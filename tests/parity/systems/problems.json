@@ -1,0 +1,615 @@
+[
+  {
+    "name": "missing frequency",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0
+        }
+      ]
+    },
+    "paths": [
+      "qudits[0].frequency_hz"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "misspelled frequency",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "frequncy_hz": 5000000000.0,
+          "t1_us": 0,
+          "t2_star_us": 0
+        }
+      ]
+    },
+    "paths": [
+      "qudits[0].frequncy_hz"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "invalid clock",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        }
+      ],
+      "clock_ghz": -2.0
+    },
+    "paths": [
+      "clock_ghz",
+      "name"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "bad thermal",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "thermal_population": 1.5
+        }
+      ]
+    },
+    "paths": [
+      "qudits[0].thermal_population"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "layout duplicate",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        }
+      ],
+      "layout": [
+        0,
+        0
+      ]
+    },
+    "paths": [
+      "layout[1]"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "mixed carriers",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        },
+        {
+          "index": 1,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": null,
+          "anharmonicity_hz": null
+        }
+      ]
+    },
+    "paths": [
+      "qudits[1].frequency_hz"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "missing pair value",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        },
+        {
+          "index": 1,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5200000000.0,
+          "anharmonicity_hz": null
+        }
+      ],
+      "couplings": [
+        {
+          "qudits": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    "paths": [
+      "couplings[0].strength_hz"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "invalid readout receiver",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "readout": {
+            "kind": "dispersive",
+            "depletion_ns": -2.0,
+            "confusion": [
+              [
+                0.3,
+                0.3
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    "paths": [
+      "qudits[0].readout.depletion_ns"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_missing_fields",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid_cat",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        }
+      ],
+      "model": {
+        "kind": "cat"
+      }
+    },
+    "paths": [
+      "model.cats",
+      "model.photons"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_uncoupled",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 1}, "photons": 4},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": []
+    },
+    "paths": ["model.cats"],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_reverse_coupling",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 1}, "photons": 4},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": [{"qudits": [1, 0], "strength_hz": 1000000.0}]
+    },
+    "paths": ["couplings[0].qudits"],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_missing_buffer",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 3}, "photons": 4},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": [{"qudits": [0, 1], "strength_hz": 1000000.0}]
+    },
+    "paths": ["model.cats"],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_invalid_photon_storage_key",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 1}, "photons": {"00": 4}},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": [{"qudits": [0, 1], "strength_hz": 1000000.0}]
+    },
+    "paths": ["model.photons"],
+    "kind": "invalid"
+  },
+  {
+    "name": "site_dimensions_and_duplicates",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "unsupported",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        }
+      ],
+      "sites": [[0, 0], [1], [0, -0.0], [2, 3, 4]],
+      "zones": {"reserved": [1]}
+    },
+    "paths": [
+      "sites[1]", "sites[2]", "sites[3]"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "zones_values",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid_zones",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "sites": [[0, 0], [1, 2]],
+      "zones": {"": [0], "numeric": [0.0, true, -1, 2], "scalar": "0"}
+    },
+    "paths": ["zones", "zones.numeric", "zones.scalar"],
+    "kind": "invalid"
+  },
+  {
+    "name": "qudit_start_sites",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid_start_sites",
+      "model": {"kind": "generic"},
+      "qudits": [
+        {"index": 5, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0},
+        {"index": 3, "frequency_hz": 5100000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0},
+        {"index": 0, "frequency_hz": 5200000000.0, "t1_us": 0, "t2_star_us": 0, "site": true},
+        {"index": 2, "frequency_hz": 5300000000.0, "t1_us": 0, "t2_star_us": 0, "site": 12}
+      ],
+      "sites": [[0, 0], [1, 2]]
+    },
+    "paths": ["qudits[1].site", "qudits[2].site", "qudits[3].site"],
+    "kind": "invalid"
+  },
+  {
+    "name": "zones_and_starts_without_sites",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "no_sites",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0}],
+      "sites": null,
+      "zones": {}
+    },
+    "paths": ["qudits[0].site", "zones"],
+    "kind": "invalid"
+  },
+  {
+    "name": "empty_sites",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "empty_sites",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0}],
+      "sites": [],
+      "zones": {"parking": [0]}
+    },
+    "paths": ["sites"],
+    "kind": "invalid"
+  },
+  {
+    "name": "neutral_atom_missing_coefficient",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "inline_atom_array",
+      "model": {"kind": "neutral_atom"},
+      "clock_ghz": 1.0,
+      "qudits": [{"index": 0, "site": 0, "frequency_hz": null, "t1_us": 0, "t2_star_us": 0}],
+      "sites": [[0.0, 0.0]]
+    },
+    "paths": ["model.c6_hz_um6"],
+    "kind": "invalid"
+  },
+  {
+    "name": "neutral_atom_invalid_coefficient",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "inline_atom_array",
+      "model": {"kind": "neutral_atom", "c6_hz_um6": 0},
+      "clock_ghz": 1.0,
+      "qudits": [{"index": 0, "site": 0, "frequency_hz": null, "t1_us": 0, "t2_star_us": 0}],
+      "sites": [[0.0, 0.0]]
+    },
+    "paths": ["model.c6_hz_um6"],
+    "kind": "invalid"
+  },
+  {
+    "name": "fluorescence_invalid_errors",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "inline_atom_array",
+      "model": {"kind": "neutral_atom", "c6_hz_um6": 862690000000.0},
+      "clock_ghz": 1.0,
+      "qudits": [{
+        "index": 0, "frequency_hz": null, "site": 0, "t1_us": 0, "t2_star_us": 0,
+        "readout": {"kind": "fluorescence", "error_1to0": 1.1, "error_0to1": true}
+      }],
+      "sites": [[0.0, 0.0]]
+    },
+    "paths": ["qudits[0].readout.error_0to1", "qudits[0].readout.error_1to0"],
+    "kind": "invalid"
+  },
+  {
+    "name": "readout_crosstalk_not_list",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "unsupported",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        }
+      ],
+      "readout_crosstalk": 7
+    },
+    "paths": [
+      "readout_crosstalk"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "readout_crosstalk_fields",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {"index": 0, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0},
+        {"index": 1, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5100000000.0, "anharmonicity_hz": -200000000.0}
+      ],
+      "readout_crosstalk": [
+        {"resonator_of": 1, "qudit": 0},
+        {"resonator_of": 1, "qudit": 0, "chi_hz": -2, "kappa": 20000},
+        7,
+        {"resonator_of": 1, "qudit": 99, "chi_hz": -2}
+      ]
+    },
+    "paths": [
+      "readout_crosstalk[0]",
+      "readout_crosstalk[1].kappa",
+      "readout_crosstalk[2]"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "readout_crosstalk_entry_values",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {"index": 0, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0},
+        {"index": 1, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5100000000.0, "anharmonicity_hz": -200000000.0}
+      ],
+      "readout_crosstalk": [
+        {"resonator_of": 0, "qudit": 0, "chi_hz": -2},
+        {"resonator_of": 0, "qudit": 1, "chi_hz": []},
+        {"resonator_of": 0, "qudit": 1, "chi_hz": [-2, false, "Hz"]},
+        {"resonator_of": 99, "qudit": true, "chi_hz": null}
+      ]
+    },
+    "paths": [
+      "readout_crosstalk[0]",
+      "readout_crosstalk[1].chi_hz",
+      "readout_crosstalk[2]",
+      "readout_crosstalk[2].chi_hz[1]",
+      "readout_crosstalk[2].chi_hz[2]",
+      "readout_crosstalk[3].chi_hz",
+      "readout_crosstalk[3].qudit",
+      "readout_crosstalk[3].resonator_of"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "registered_readout_crosstalk_override",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "transmon_surface17",
+      "readout_crosstalk": [{"resonator_of": 14, "qudit": 4, "chi_hz": -20000.0}]
+    },
+    "paths": ["name"],
+    "kind": "unsupported"
+  },
+  {
+    "name": "control_system.controllers",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "unsupported",
+      "qudits": [
+        {
+          "index": 0,
+          "t1_us": 0,
+          "t2_star_us": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0
+        }
+      ],
+      "control_system": {
+        "controllers": [
+          {},
+          {}
+        ]
+      }
+    },
+    "paths": [
+      "control_system.controllers"
+    ],
+    "kind": "unsupported"
+  },
+  {
+    "name": "controller_nonstring_version",
+    "input": {
+      "name": "controller_fields",
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0], "readout_lines": [0], "version": 2}]}
+    },
+    "paths": ["control_system.controllers[0].version"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_move_rule_as_data",
+    "input": {
+      "name": "controller_fields",
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0], "readout_lines": [0], "move_lines": [{"name": "move"}]}]}
+    },
+    "paths": ["control_system.controllers[0].move_lines[0]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_negative_acquisition_tail",
+    "input": {
+      "name": "controller_fields",
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0], "readout_lines": [0], "acquisition_stop_dead_cycles": -1}]}
+    },
+    "paths": ["control_system.controllers[0].acquisition_stop_dead_cycles"],
+    "kind": "invalid"
+  },
+  {
+    "name": "registered_run_without_calibration",
+    "input": {"name": "transmon_surface17", "measurement_run": "2022-main"},
+    "paths": ["measurement_run"],
+    "kind": "invalid"
+  },
+  {
+    "name": "registered_unknown_measurement_run",
+    "input": {"name": "transmon_surface17", "calibration": "transmon_surface17", "measurement_run": "invalid"},
+    "paths": ["measurement_run"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_invalid_processor_operation",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "processors": [{"cycles_per_op": {"bogus": 2}}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].processors"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_invalid_processor_key",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "processors": [{"extra": 0}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].processors[0]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_processor_link_twice",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "processors": [{}, {"links": [0]}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].processors[1].links[0]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_bus_line_twice",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "update_buses": [{"drive_lines": [0]}, {"drive_lines": [0]}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].update_buses[1]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_invalid_space_updates",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "space_updates": 1}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].space_updates"],
+    "kind": "invalid"
+  },
+  {
+    "name": "inline_run_without_calibration",
+    "input": {"name": "bad_measurement", "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}], "measurement_run": "run-a"},
+    "paths": ["measurement_run"],
+    "kind": "invalid"
+  },
+  {
+    "name": "inline_unknown_run",
+    "input": {"name": "bad_measurement", "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}], "calibration": {"measurement_runs": {"run-a": "First acquisition"}}, "measurement_run": "missing"},
+    "paths": ["calibration"],
+    "kind": "invalid"
+  }
+]

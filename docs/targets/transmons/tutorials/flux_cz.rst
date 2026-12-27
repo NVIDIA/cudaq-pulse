@@ -30,9 +30,17 @@ What you'll learn:
   ``gate_error`` gives the gate's error;
 - how ``rebind`` gives the gate new numbers, and new lengths.
 
-All the code on this page is also one Python script,
+The Python code on this page is also available as one script,
 :download:`flux_cz.py <../../../tutorials/scripts/flux_cz.py>`; it is the
 example :example:`transmon/transmon_surface17_flux_cz.py`.
+
+.. lang-only:: rust
+
+   Rust loads the exported compile targets with the authored and shipped
+   definitions. The simulator uses a table of calibrated flux amplitudes,
+   frequencies and anharmonicities for X2 and D4. The Rust example shares
+   the table and the measurement helpers with this tutorial. The helpers pass
+   the sampled tuning to ``Scheduled::propagate_cpu``.
 
 The gate on the chip
 --------------------
@@ -81,10 +89,16 @@ The pair and its interaction point
    :start-after: # [start imports]
    :end-before: # [end imports]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: imports
+
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start constants]
    :end-before: # [end constants]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: constants
 
 The numbers a call of the gate gives are named after the pair,
 ``X2__D4.cz.<name>``, as the calibration values of other devices are named
@@ -127,6 +141,9 @@ other lengths runs the gate timed for them.
    :start-after: # [start cz definition]
    :end-before: # [end cz definition]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: definition
+
 ``replace(mlir_definitions=...)`` compiles the kernel on the quantum
 system to the gate's definition, Pulse MLIR, which the system keeps under
 the gate's name and a system file keeps in its ``"calibrations"`` block
@@ -138,6 +155,9 @@ checks nothing more:
    :start-after: # [start system]
    :end-before: # [end system]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: system
+
 .. code-block:: text
    :class: output
 
@@ -145,6 +165,13 @@ checks nothing more:
    D4 idles at 3.878 GHz
    X2-D4: interaction at 5.276 GHz
    program clock 2.0 GHz; gates kept: ['cz']
+
+.. rust-output::
+
+   X2 idles at 5.885 GHz
+   D4 idles at 3.878 GHz
+   X2-D4: interaction at 5.276 GHz
+   program clock 2.0 GHz; gates kept: ["cz"]
 
 The interaction frequency is the pair's, from the chip's calibrated CZ. The
 two flux amplitudes follow from the qudits' tunings: the data qubit's puts
@@ -156,6 +183,9 @@ gate picked (below):
    :language: python
    :start-after: # [start amplitudes]
    :end-before: # [end amplitudes]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: amplitudes
 
 .. code-block:: text
    :class: output
@@ -181,10 +211,16 @@ which states no defaults:
    :start-after: # [start shot]
    :end-before: # [end shot]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: shot
+
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start values]
    :end-before: # [end values]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: values
 
 .. code-block:: text
    :class: output
@@ -220,11 +256,19 @@ written at and at others, and the simulator ends in the same state:
    :start-after: # [start same as shipped]
    :end-before: # [end same as shipped]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: same_schedule
+
 .. code-block:: text
    :class: output
 
    plateau 51: same schedule True, largest difference of the simulated states 0.0e+00
    plateau 53: same schedule True, largest difference of the simulated states 0.0e+00
+
+.. rust-output::
+
+   plateau 51: same schedule and density
+   plateau 53: same schedule and density
 
 What the simulator says
 -----------------------
@@ -241,10 +285,18 @@ ends outside the four states of the qubits; and the swap from a start in
    :start-after: # [start measure]
    :end-before: # [end measure]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: measure
+
 .. code-block:: text
    :class: output
 
    conditional phase 179.9 degrees, leakage 8.7e-04, |01> to |10> 1.2e-05
+   phase gathered alone: data 116.4 degrees, auxiliary -20.2 degrees
+
+.. rust-output::
+
+   conditional phase 179.9 degrees, leakage 8.7e-4, |01> to |10> 1.2e-5
    phase gathered alone: data 116.4 degrees, auxiliary -20.2 degrees
 
 The qubits relax as they do on the chip, towards a small thermal
@@ -260,19 +312,35 @@ qubit gathered, so that the gates that follow drive in the qubit's new
 phase. On the chip they are measured with a Ramsey sequence on each qubit
 around the CZ. The simulation of the whole gate then gives its error
 against a CZ, ``gate_error``: one less the average gate fidelity, leakage
-counted, which it reads from the gate simulated again from 81 states (its
-``leakage`` and ``pauli_error`` read the same simulations):
+counted. Python simulates the gate from 81 states and uses those runs for
+``gate_error``, ``leakage`` and ``pauli_error``.
+
+.. lang-only:: rust
+
+   The Rust example computes the computational map from 16 initial density
+   matrices. Four are basis states. Two superpositions for each pair of
+   basis states recover the real and imaginary coherences. The helper
+   changes the output to each final drive tone's frame before calculating
+   error, leakage and Pauli error shares.
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start corrections]
    :end-before: # [end corrections]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: corrections
+
 .. code-block:: text
    :class: output
 
    CZ error 5.8e-03, fidelity 0.9942, leakage 2.6e-04
    largest Pauli errors: IZ 2.7e-03, ZX 5.5e-04, ZY 5.5e-04, IX 5.5e-04
+
+.. rust-output::
+
+   CZ error 5.8e-3, fidelity 0.9942, leakage 2.6e-4
+   largest Pauli errors: IZ 2.7e-3, ZX 5.5e-4, ZY 5.5e-4, IX 5.5e-4
 
 Most of that error is the qubits' decay and dephasing over the gate's
 length (:doc:`../transmon_surface17` lists each qubit's T1 and T2*). Run on
@@ -284,10 +352,17 @@ error of the pulses themselves:
    :start-after: # [start without decay]
    :end-before: # [end without decay]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: without_decay
+
 .. code-block:: text
    :class: output
 
    without decay: CZ error 4.8e-05, fidelity 0.99995
+
+.. rust-output::
+
+   without decay: CZ error 4.8e-5, fidelity 0.99995
 
 So the pulses make a CZ to better than 1e-3, and the qubits' coherence
 over the gate sets the rest of its error.
@@ -295,8 +370,9 @@ over the gate sets the rest of its error.
 Sweeping the named values
 -------------------------
 
-Each amplitude of the gate is a value of the program, so ``rebind``
-gives a program with another one, without compiling or scheduling it again.
+Each amplitude of the gate is a value of the program. Python's
+``rebind`` substitutes an amplitude in the schedule. Rust lowers the
+compiled shot with the new amplitude and checks the scheduled events.
 The transition amplitude moves the conditional phase and leaves the
 leakage small:
 
@@ -305,12 +381,21 @@ leakage small:
    :start-after: # [start sweep transition]
    :end-before: # [end sweep transition]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: sweep_transition
+
 .. code-block:: text
    :class: output
 
    transition 0.97 x amplitude:  160.1 degrees, leakage 9.3e-04
    transition 0.99 x amplitude:  179.9 degrees, leakage 8.7e-04
    transition 1.01 x amplitude:  199.4 degrees, leakage 8.5e-04
+
+.. rust-output::
+
+   transition 0.97 x amplitude:  160.1 degrees, leakage 9.3e-4
+   transition 0.99 x amplitude:  179.9 degrees, leakage 8.7e-4
+   transition 1.01 x amplitude:  199.4 degrees, leakage 8.5e-4
 
 The auxiliary's park sets how close ``|11>`` and ``|20>`` come. A few MHz
 off, the conditional phase moves, and the swap no longer closes:
@@ -320,6 +405,9 @@ off, the conditional phase moves, and the swap no longer closes:
    :start-after: # [start sweep park]
    :end-before: # [end sweep park]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: sweep_park
+
 .. code-block:: text
    :class: output
 
@@ -327,21 +415,29 @@ off, the conditional phase moves, and the swap no longer closes:
    1-2 transition -1.125 MHz off:  179.9 degrees, leakage 8.7e-04
    1-2 transition +1.000 MHz off:  156.4 degrees, leakage 1.3e-03
 
+.. rust-output::
+
+   1-2 transition -3.000 MHz off:  200.8 degrees, leakage 1.9e-3
+   1-2 transition -1.125 MHz off:  179.9 degrees, leakage 8.7e-4
+   1-2 transition +1.000 MHz off:  156.4 degrees, leakage 1.3e-3
+
 These two sweeps are the two knobs a calibration of the chip's CZ turns.
 
 A new length
 ------------
 
 A value that sets a length is put into the program when it is compiled.
-``rebind`` of a plateau's length, by the name the call gives it, compiles
-the shot again with it and schedules it, and the gate gets longer by twice
-the change, one for each plateau. A new amplitude keeps every operation
-where it was:
+Python takes the plateau's name in ``rebind`` and compiles and schedules the
+shot again. Rust compiles the shot with the new plateau length. The gate
+gets longer by twice the change, one for each plateau.
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start rebind length]
    :end-before: # [end rebind length]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: new_length
 
 .. code-block:: text
    :class: output
@@ -356,10 +452,17 @@ longer, make a pulse of the same length that jumps, and the qubits swap:
    :start-after: # [start sudden]
    :end-before: # [end sudden]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: sudden
+
 .. code-block:: text
    :class: output
 
    ramps of one cycle: |01> to |10> 2.4e-03
+
+.. rust-output::
+
+   ramps of one cycle: |01> to |10> 2.4e-3
 
 On a chip with tunable couplers
 -------------------------------

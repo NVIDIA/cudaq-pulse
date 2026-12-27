@@ -24,8 +24,15 @@ What you'll learn:
 - how to check both arms in simulation;
 - how the same round calls a CUDA-Q QEC decoder.
 
-All the code on this page is also one Python script,
-:download:`realtime_decoding.py <../../../tutorials/scripts/realtime_decoding.py>`.
+.. lang-only:: python
+
+   The complete tutorial is available as
+   :download:`realtime_decoding.py <../../../tutorials/scripts/realtime_decoding.py>`.
+
+.. lang-only:: rust
+
+   The complete Rust example is available as
+   :download:`realtime_decoding.rs <../../../rust/tutorials/realtime_decoding.rs>`.
 
 The code and its syndrome
 -------------------------
@@ -62,6 +69,10 @@ The decoder below answers with that table:
        # One correction bit per data qubit.
        return [s0 & (1 - s1), s0 & s1, s1 & (1 - s0)]
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: lookup
+   :example-source: src/repetition_decoding.rs
+
 .. themed-figure:: ../../../tutorials/figures/repetition_syndromes.svg
    :alt: Four small diagrams of the three data qubits with the two syndrome bits between them, one per syndrome, with what the page's lookup corrects: syndrome (0, 0), no flip; syndrome (1, 0), flip data qubit 0; syndrome (1, 1), flip data qubit 1; syndrome (0, 1), flip data qubit 2.
    :width: 100%
@@ -86,6 +97,10 @@ and 75 µs at worst:
        nominal_latency_ns=62_000,
        max_latency_ns=75_000,
    )
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: declare
+   :example-source: src/repetition_decoding.rs
 
 ``pulse.classical`` declares a function you already have, as well as
 decorating a new one. That makes it easy to declare it again with another
@@ -145,6 +160,10 @@ the ancillas as 3 and 4:
    data = system.qudits[0:3]
    ancillas = system.qudits[3:5]
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: chain
+   :example-source: src/repetition_decoding.rs
+
 .. themed-figure:: ../../../tutorials/figures/chain_frequencies.svg
    :alt: The five transmons of the chain, in order along it and by frequency: data 0 (qudit 0) at 5.00 GHz, ancilla 0 (qudit 3) at 5.05 GHz, data 1 (qudit 1) at 5.10 GHz, ancilla 1 (qudit 4) at 5.15 GHz, data 2 (qudit 2) at 5.20 GHz. Neighbours are 50 MHz apart and each pair is coupled at 4 MHz. Each ancilla sits between a data qubit below it in frequency and one above it.
    :width: 100%
@@ -190,6 +209,10 @@ and two different ones add up to a half turn and leave it in 1:
                get_drive_line(data[1]),
                get_drive_line(data[2]),
            )
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: extract
+   :example-source: src/repetition_decoding.rs
 
 What to notice: ``tone=`` plays the pulse on the data qubit's drive line at
 the ancilla's frequency. The pulse's amplitude and its 150 ns flat top set
@@ -252,6 +275,10 @@ decoder's answer, or the table's if the answer is late:
                line = get_drive_line(data[i])
                drive(line, line.get_calibration(pulse.gates.X))
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: deadline
+   :example-source: src/repetition_decoding.rs
+
 What to notice:
 
 - the syndrome the decoder gets is what the ancillas' readouts return;
@@ -275,6 +302,9 @@ the chain, with a link to the GPU:
        control_system=control_system,
    )
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: compile
+
 With no error and an 80 µs deadline, find when the answer is due:
 
 .. code-block:: python
@@ -291,6 +321,9 @@ With no error and an 80 µs deadline, find when the answer is due:
    due_ns = call.due_cycles / system.clock_ghz
    print(f"syndrome sent at {sent_ns} ns, for {send_ns} ns")
    print(f"answer due at {due_ns} ns")
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: timing
 
 .. code-block:: text
    :class: output
@@ -359,6 +392,10 @@ back in 000:
                restored += result.density_matrix[index, index].real
        return restored
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: simulate
+   :example-source: src/repetition_decoding.rs
+
 ``levels=2`` simulates two levels per transmon. Leakage to the third
 level, which a cross-resonance pulse on hardware has to keep small, isn't
 in this simulation.
@@ -379,6 +416,9 @@ data qubit:
        flipped = "none" if error == NO_ERROR else f"data {error}"
        back = data_restored(result)
        print(f"{flipped:7}  ({s0}, {s1})    {share:.3f}           {back:.3f}")
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: fallback
 
 .. code-block:: text
    :class: output
@@ -424,6 +464,9 @@ What to notice:
    used, restored = summary(results.values())
    print(f"decoder's answer used: {used}")
    print(f"data back in 000:      {restored}")
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: summary
 
 .. code-block:: text
    :class: output
@@ -486,6 +529,9 @@ round for a flip of data 1:
    print(f"decoder's answer used: {used}")
    print(f"data back in 000:      {restored}")
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: fast
+
 .. code-block:: text
    :class: output
 
@@ -530,27 +576,48 @@ good as the decoder, so here the shortest deadline wins.
 With a CUDA-Q QEC decoder
 -------------------------
 
-`CUDA-Q QEC <https://nvidia.github.io/cudaq-qec/>`_ provides GPU decoders
-and their real-time functions. ``pulse.classical`` takes them as they are,
-with a link and a latency budget.
+.. lang-only:: python
 
-This section needs:
+   `CUDA-Q QEC <https://nvidia.github.io/cudaq-qec/>`_ provides GPU decoders
+   and their real-time functions. ``pulse.classical`` takes them as they are,
+   with a link and a latency budget.
 
-- Linux, an NVIDIA GPU, and Python 3.12 or 3.13;
-- ``pip install cudaq-qec-cu12``, or ``cudaq-qec-cu13`` next to
-  ``cudaq-pulse[cu13]``.
+   This section needs:
 
-The test suite runs it only there. The code comes from
-:example:`27_realtime_decoding.py`.
+   - Linux, an NVIDIA GPU, and Python 3.12 or 3.13;
+   - ``pip install cudaq-qec-cu12``, or ``cudaq-qec-cu13`` next to
+     ``cudaq-pulse[cu13]``.
 
-Import CUDA-Q QEC:
+   The test suite runs it only there. The code comes from
+   :example:`27_realtime_decoding.py`.
+
+.. lang-only:: python
+
+   Import CUDA-Q QEC:
+
+.. lang-only:: rust
+
+   The Rust example sends real-time requests to the
+   `CUDA-Q QEC decoding server <https://github.com/NVIDIA/cudaq-qec/blob/3e2180bc13a0ccb4db1ccb06d345a554a2aa5c38/docs/sphinx/components/qec/decoding_server.rst>`_
+   over UDP. Run the server on Linux with an NVIDIA GPU and the
+   ``nv-qldpc-decoder`` plugin.
 
 .. code-block:: python
    :class: cudaq-qec
 
    import cudaq_qec
 
-Configure decoder 0, BP+OSD for the distance-3 repetition code:
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: qec_udp_client
+   :example-source: 27_realtime_decoding.rs
+
+.. lang-only:: python
+
+   Configure decoder 0, BP+OSD for the distance-3 repetition code:
+
+.. lang-only:: rust
+
+   Decoder 0 uses BP+OSD for the distance-3 repetition code.
 
 .. literalinclude:: ../../../../examples/27_realtime_decoding.py
    :language: python
@@ -558,14 +625,55 @@ Configure decoder 0, BP+OSD for the distance-3 repetition code:
    :start-after: # [start decoder]
    :end-before: # [end decoder]
 
-Declare its real-time functions, with the same link and budget as
-``decode``:
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: qec_decoder_config
+   :example-source: 27_realtime_decoding.rs
+
+.. lang-only:: rust
+
+   From the CUDA-Q Pulse repository root, write the configuration and start
+   the server on the same machine as the Rust example.
+
+   .. code-block:: console
+
+      $ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
+          --example 27_realtime_decoding -- --decoder-config > repetition-decoder.yaml
+      $ CUDAQ_LOG_LEVEL=info decoding_server --config=repetition-decoder.yaml \
+          --transport=udp --port=50000 --timeout=3600
+
+   Wait for ``QEC_DECODING_SERVER_READY``. In another terminal from the same
+   repository root, run the Rust example against the server.
+
+   .. code-block:: console
+
+      $ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
+          --example 27_realtime_decoding -- --decoder 127.0.0.1:50000
+
+   The example queries the server for the four syndrome corrections. The
+   pulse simulations below use the CPU callbacks.
+
+.. lang-only:: rust
+
+   **CPU repetition decoder**
+
+   The Rust simulation uses the same two decoder requests and derives
+   corrections from the recorded syndrome with the distance-3 lookup table.
+   The callbacks run in the simulator process. Decoder 0 and link 0 identify
+   the endpoint, and the round sets the latency budget for the corrections.
+
+.. lang-only:: python
+
+   Declare its real-time functions, with the same link and budget as
+   ``decode``:
 
 .. literalinclude:: ../../../../examples/27_realtime_decoding.py
    :language: python
    :class: cudaq-qec
    :start-after: # [start calls]
    :end-before: # [end calls]
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: cpu_decoder
 
 The round sends the syndrome with one call and takes the corrections with
 another:
@@ -576,6 +684,10 @@ another:
    :start-after: # [start round]
    :end-before: # [end round syndromes]
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: enqueue_syndrome
+   :example-source: src/repetition_decoding.rs
+
 The corrections use the same deadline and fallback as before:
 
 .. literalinclude:: ../../../../examples/27_realtime_decoding.py
@@ -584,8 +696,19 @@ The corrections use the same deadline and fallback as before:
    :start-after: # [start round corrections]
    :end-before: # [end round]
 
-Compile it for the same chain and simulate it as before, for the four
-cases of ``ERRORS``:
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: wait_for_corrections
+   :example-source: src/repetition_decoding.rs
+
+.. lang-only:: python
+
+   Compile it for the same chain and simulate it as before, for the four
+   cases of ``ERRORS``:
+
+.. lang-only:: rust
+
+   Compile and simulate the round for the same chain, with no error and
+   with a flip on each of the three data qubits.
 
 .. code-block:: python
    :class: cudaq-qec
@@ -599,6 +722,9 @@ cases of ``ERRORS``:
    used, restored = summary(late)
    print(f"decoder's answer used: {used}")
    print(f"data back in 000:      {restored}")
+
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: cpu_late
 
 .. code-block:: text
    :class: output
@@ -631,20 +757,56 @@ this decoder the 500 ns budget too, and every correction is its answer:
    print(f"data back in 000:      {restored}")
    cudaq_qec.finalize_decoders()
 
+.. rust-code:: tutorials/realtime_decoding.rs
+   :region: cpu_fast
+
 .. code-block:: text
    :class: output
 
    decoder's answer used: 1.0
    data back in 000:      0.943
 
-What to notice: BP+OSD on the GPU and the three-line table restore the
-data qubits equally often, from syndromes the pulses extracted. The round
-with CUDA-Q QEC sends two requests where ``decode`` sends one, which moves
-its corrections by one clock cycle and the last digit of the result.
+.. lang-only:: python
 
-On hardware, these requests are the messages of CUDA-Q QEC's decoding
-server. In simulation, the configured decoder answers them in the same
-process.
+   What to notice: BP+OSD on the GPU and the three-line table restore the
+   data qubits equally often, from syndromes the pulses extracted. The round
+   with CUDA-Q QEC sends two requests where ``decode`` sends one, which moves
+   its corrections by one clock cycle and the last digit of the result.
+
+   On hardware, these requests are the messages of CUDA-Q QEC's decoding
+   server. In simulation, the configured decoder answers them in the same
+   process.
+
+.. lang-only:: rust
+
+   The Rust kernel records the same decoder reset, syndrome enqueue and
+   correction request. The decoder ID and link select the server destination.
+   It submits the reset and enqueue without waiting for replies, then takes
+   the correction bits with the same deadline and fallback.
+
+   .. rust-code:: tutorials/realtime_decoding.rs
+      :region: server_requests
+      :example-source: src/repetition_decoding.rs
+      :standalone:
+
+   The example exercises those messages through the in-process wire channel.
+   It supplies the syndrome for a flip of data qubit 1, then verifies the
+   three correction bits returned by the handler. The CPU simulation above
+   extracts the syndrome from the pulses.
+
+   .. rust-code:: tutorials/realtime_decoding.rs
+      :region: server_emulation
+      :standalone:
+
+   .. code-block:: text
+      :class: output
+
+      syndrome: [1, 1]
+      answer:   U8([0, 1, 0])
+
+   :example:`27_realtime_decoding.rs <rust/27_realtime_decoding.rs>` compares both
+   arms with an uncorrected round. Pass ``--decoder IP:PORT`` to send its host
+   queries to an existing CUDA-Q QEC UDP server.
 
 Where to go next
 ----------------

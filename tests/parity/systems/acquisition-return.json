@@ -1,0 +1,24 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "acquisition return timing",
+  "clock_ghz": 2.0,
+  "qudits": [
+    {"index": 0, "frequency_hz": 4600000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 40.0, "t2_star_us": 20.0},
+    {"index": 1, "frequency_hz": 4700000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 40.0, "t2_star_us": 20.0}
+  ],
+  "control_system": {
+    "controllers": [
+      {
+        "clock_ghz": 2.0,
+        "cycles_per_timestep": 4,
+        "acquisition_stop_dead_cycles": 6,
+        "max_fine_delay_ns": 1.0,
+        "fine_delay_step_ns": 0.25,
+        "drive_lines": [0, 1],
+        "readout_lines": [
+          {"qudits": [0, 1], "max_concurrent_tones": 2, "delay_ns": 4.75, "return_delay_ns": {"0": 15.0}}
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "regions": {
+    "lower": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "runtime": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "simulate": {
+      "gpu": true,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/gpu_execution.rs"
+}

@@ -616,3 +616,20 @@ def test_each_target_tab_says_which_qpu_its_code_is_for():
         if tabs and page.select('label.sd-tab-label[data-sync-group="target"]'):
             assert page.find("script", src=re.compile(r"design-tabs\.js")), name
     assert tabs, "no page of the site has a tab for a target"
+
+
+def test_code_language_variants_are_visible_without_scripts():
+    index = _text("index.html")
+    if 'id="pulse-code-lang-template"' not in index:
+        return  # The site-wide switch is enabled at M3.
+    for page in _pages():
+        soup = _parsed(page)
+        if soup.select_one("article.bd-article") is None:
+            continue
+        assert not soup.html.has_attr("data-pulse-lang"), page
+        assert len(soup.select("#pulse-code-lang-template")) == 1, page
+        for variant in soup.select(
+            ".pulse-code > .pulse-lang-python, .pulse-code > .pulse-lang-rust"
+        ):
+            assert not variant.has_attr("hidden"), page
+            assert variant.select_one(".pulse-lang-label") is not None, page

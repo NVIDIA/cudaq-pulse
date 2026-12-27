@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Keys are qualified Python names. Values record the owner's approval.
+# The parity ledger holds the Rust alternative and its test.
+[approved]
+"cudaq_pulse.compiler.UnsupportedInterpreterError" = "Full-parity plan §5.2, interpreter-specific tracing"
+"cudaq_pulse.compiler.UnsupportedInterpreterError.location" = "Full-parity plan §5.2, interpreter-specific tracing"
+"cudaq_pulse.compiler.UnsupportedInterpreterError.problems" = "Full-parity plan §5.2, interpreter-specific tracing"
+"cudaq_pulse.kernel._bytecode_normalize.UnsupportedInterpreterError" = "Full-parity plan §5.2, interpreter-specific tracing"

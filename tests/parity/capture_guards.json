@@ -1,0 +1,323 @@
+{
+  "projected": [
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 2,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.2
+        }
+      ]
+    },
+    {
+      "compiled": 3,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 16,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.2
+        }
+      ]
+    },
+    {
+      "compiled": 4,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.3
+        }
+      ]
+    },
+    {
+      "compiled": 4,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.3
+        }
+      ]
+    }
+  ],
+  "missing_item": "python_error",
+  "whole": [
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.5
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.25
+        },
+        {
+          "carrier": 0,
+          "duration": 24,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 2,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.5
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.75
+        },
+        {
+          "carrier": 0,
+          "duration": 24,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 3,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.5
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.75
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 1.0
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.5
+        },
+        {
+          "carrier": 0,
+          "duration": 24,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    }
+  ],
+  "method": [
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 2,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.2
+        }
+      ]
+    },
+    {
+      "compiled": 3,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.3
+        }
+      ]
+    }
+  ],
+  "signed_zero": [
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.2
+        }
+      ]
+    },
+    {
+      "compiled": 2,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": -0.1
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.2
+        }
+      ]
+    },
+    {
+      "compiled": 3,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": -0.1
+        },
+        {
+          "carrier": 0,
+          "duration": 8,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": -0.2
+        }
+      ]
+    }
+  ],
+  "rebound": [
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 10,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 2,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 10,
+          "frequency_hz": 3884968867.2938495,
+          "amplitude": 0.4
+        }
+      ]
+    }
+  ],
+  "captured_qudit": [
+    {
+      "compiled": 1,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 4999731083.292211,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 2,
+      "drives": [
+        {
+          "carrier": 3,
+          "duration": 40,
+          "frequency_hz": 5100268916.707789,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 3,
+      "drives": [
+        {
+          "carrier": 1,
+          "duration": 40,
+          "frequency_hz": 3993948484.9568615,
+          "amplitude": 0.1
+        }
+      ]
+    },
+    {
+      "compiled": 4,
+      "drives": [
+        {
+          "carrier": 0,
+          "duration": 40,
+          "frequency_hz": 4999731083.292211,
+          "amplitude": 0.1
+        }
+      ]
+    }
+  ]
+}

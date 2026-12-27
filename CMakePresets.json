@@ -52,6 +52,7 @@
       "inherits": "dev",
       "displayName": "AddressSanitizer and UndefinedBehaviorSanitizer",
       "cacheVariables": {
+        "CUDAQ_PULSE_BUILD_CAPI": "ON",
         "CUDAQ_PULSE_SANITIZERS": "address;undefined"
       }
     },
@@ -60,6 +61,7 @@
       "inherits": "dev",
       "displayName": "ThreadSanitizer",
       "cacheVariables": {
+        "CUDAQ_PULSE_BUILD_CAPI": "ON",
         "CUDAQ_PULSE_SANITIZERS": "thread"
       }
     }

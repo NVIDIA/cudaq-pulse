@@ -1,0 +1,60 @@
+{
+  "absolute frequency": "5000000000.0",
+  "cats with equal photons": "CatModel(cats={0: 1, 2: 3}, photons=4.0, dense_up_to=512)",
+  "cats with unequal photons": "CatModel(cats={0: 1, 2: 3}, photons=mappingproxy({0: 4.0, 2: 2.25}), levels={0: 5, 1: 3, 2: 5, 3: 4}, dense_up_to=64, buffer='eliminated')",
+  "empty definition report": "0 problems in the quantum system definition",
+  "fluorescence with both errors": "FluorescenceReadout(error_1to0=0.02, error_0to1=0.01)",
+  "fluorescence with bright error": "FluorescenceReadout(error_0to1=0.01)",
+  "fluorescence with dark error": "FluorescenceReadout(error_1to0=0.02)",
+  "fluorescence without errors": "FluorescenceReadout()",
+  "inline system with a subset of carriers": "<QuantumSystem lab \u03a9 (1 qudit)>",
+  "neutral atom": "NeutralAtomModel(c6_hz_um6=862690000000.0)",
+  "one definition problem": "1 problem in the quantum system definition:\n  controllers[0].drives: no drives are assigned; assign a drive line",
+  "oscillator with transition decay": "PhysicalQudit(index=0, frequency_hz=4800000000.0, t1_us={(1, 0): 24.0, (2, 1): 12.0}, t2_star_us={(0, 1): 13.0}, anharmonicity_hz=-150000000.0, label='storage', drive=MicrowaveDrive(amplitude_scale_rad_per_ns=0.23), readout=DispersiveReadout(frequency_hz=6200000000.0, confusion=((0.97, 0.03), (0.02, 0.98)), amplifiers=(Amplifier(gain_db=20.0, noise_temperature_k=1.1),)), t2_echo_us={(0, 1): 21.0}, thermal_population=0.0, calibrations={'x': DragPulse(duration_ns=40.0, sigma_ns=10.0, amplitude=0.19), 'y': DragPulse(duration_ns=40.0, sigma_ns=10.0, amplitude=0.19), 'x90': DragPulse(duration_ns=40.0, sigma_ns=10.0, amplitude=0.19), 'y90': DragPulse(duration_ns=40.0, sigma_ns=10.0, amplitude=0.19), 'z': VirtualZ(phase_rad=2.0), 's': VirtualZ(phase_rad=1.0), 't': VirtualZ(phase_rad=0.5)}, metadata={'sample': [True, None, \"lab's \u03a9\", 0.0], 'nested': {'error': False}})",
+  "physical qudit on a site": "PhysicalQudit(index=0, frequency_hz=None, t1_us=150.0, t2_star_us=4.0, anharmonicity_hz=None, label='A0', drive=Drive(amplitude_scale_rad_per_ns=0.012566370614359173), readout=FluorescenceReadout(error_1to0=0.02, error_0to1=0.01), t2_echo_us=None, thermal_population=0.0, calibrations={}, metadata={}, site=0)",
+  "physical qudit with an offset": "PhysicalQudit(index=0, frequency_hz=Offset(-11000000.0), t1_us=0, t2_star_us=0, anharmonicity_hz=-200000000.0, label='', drive=None, readout=None, t2_echo_us=None, thermal_population=0.0, calibrations={}, metadata={'value': [True, '\u03bcs']})",
+  "qudit handle attributes": {
+    "qudit handle in a subset layout": {
+      "carrier": "qudit",
+      "frame": "absolute",
+      "hz": 5200000000.0,
+      "index": 1,
+      "logical": 0,
+      "system": "lab \u03a9"
+    },
+    "qudit with a shared frequency reference": {
+      "carrier": "qudit",
+      "frame": "shared_reference",
+      "hz": 87921508.22589606,
+      "index": 2,
+      "logical": 0,
+      "system": "offset"
+    },
+    "qudit with its own carrier frequency": {
+      "carrier": "qudit",
+      "frame": "own_carrier",
+      "hz": null,
+      "index": 0,
+      "logical": 0,
+      "system": "inline_atom_array"
+    },
+    "registered qudit handle": {
+      "carrier": "qudit",
+      "frame": "absolute",
+      "hz": 3877953578.742252,
+      "index": 3,
+      "logical": 3,
+      "system": "transmon_surface17"
+    }
+  },
+  "qudit handle in a subset layout": "<Qudit 0 -> qudit 1 of lab \u03a9>",
+  "registered physical qudit": "PhysicalQudit(index=0, frequency_hz=3885000000.0, t1_us=29.1, t2_star_us=35.0, anharmonicity_hz=-184000000.0, label='D1', drive=MicrowaveDrive(), readout=DispersiveReadout(frequency_hz=6769000000.0, dispersive_shift_hz=-2000000.0, linewidth_hz=6300000.0, confusion=((0.9987181571945519, 0.0012818428054480258), (0.0012818428054480258, 0.9987181571945519))), t2_echo_us=46.2, thermal_population=0.021, calibrations={'x': DragPulse(duration_ns=40.0, sigma_ns=10.0, beta_ns=0.5138649945351855), 'readout': ReadoutPulse(duration_ns=300.0, sigma_ns=10.0, integration_ns=400.0), ('x', (1, 2)): DragPulse(duration_ns=20.0, sigma_ns=5.0, amplitude=0.18697835716516453, beta_ns=0.2526983293208297)}, metadata={})",
+  "registered qudit handle": "<Qudit 3 -> qudit 3 of transmon_surface17>",
+  "registered system": "<QuantumSystem transmon_surface17 (17 qudits)>",
+  "relative frequency": "Offset(-125000000.0)",
+  "truncated definition report": "13 problems in the quantum system definition:\n  invalid line \u03a90\n  lines[1]: invalid line \u03a91\n  lines[2]: invalid line \u03a92\n  lines[3]: invalid line \u03a93\n  lines[4]: invalid line \u03a94\n  lines[5]: invalid line \u03a95\n  lines[6]: invalid line \u03a96\n  lines[7]: invalid line \u03a97\n  lines[8]: invalid line \u03a98\n  lines[9]: invalid line \u03a99\n  ... and 3 more",
+  "unknown system with a suggestion": "no registered quantum system 'transmon_17'; did you mean 'transmon_surface17'? the registered names are atom_array, cat_chain, transmon_lattice, transmon_surface17",
+  "unknown system without a suggestion": "no registered quantum system 'unknown \"dev\\'ice\" \u03a9'; the registered names are atom_array, cat_chain, transmon_lattice, transmon_surface17",
+  "unstated frequency": "None",
+  "zero offset": "Offset(-0.0)"
+}

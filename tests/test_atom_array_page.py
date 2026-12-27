@@ -39,6 +39,13 @@ def test_the_page_runs_and_prints_what_it_shows(tmp_path, monkeypatch):
         assert printed == shown, f"block {number}: printed {printed!r}, the page shows {shown!r}"
 
 
+def test_rust_guide_fixture_matches_the_python_systems():
+    from tests.parity.make_neutral_atom_guides_golden import FIXTURE, fixture
+
+    actual = json.loads(json.dumps(fixture()))
+    assert actual == json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
 @pytest.mark.level0
 @pytest.mark.parametrize(("spec", "count"), [("atom_array:4", 4), ("atom_array:5:grid", 5)])
 def test_the_name_and_the_function_build_one_system(spec, count):

@@ -1,0 +1,399 @@
+{
+  "cases": [
+    {
+      "path": [
+        [
+          0,
+          0
+        ]
+      ],
+      "signals": [
+        {
+          "acquisition": false,
+          "envelope": [
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ]
+          ],
+          "frequency_hz": 6769000000.0,
+          "initial_frequency_hz": 6769000000.0,
+          "iteration": [],
+          "offset_cycles": 0,
+          "peak_amplitude": 0.04,
+          "readout": 0,
+          "weights": [],
+          "window_cycles": 16
+        },
+        {
+          "acquisition": true,
+          "envelope": [
+            [
+              0.010345297433625169,
+              0.0
+            ],
+            [
+              0.0160231101135806,
+              0.0
+            ],
+            [
+              0.023313487650741847,
+              0.0
+            ],
+            [
+              0.03186575946212071,
+              0.0
+            ],
+            [
+              0.040916445071420886,
+              0.0
+            ],
+            [
+              0.049354653743919875,
+              0.0
+            ],
+            [
+              0.05592614954157165,
+              0.0
+            ],
+            [
+              0.059533076295614606,
+              0.0
+            ],
+            [
+              0.059533076295614606,
+              0.0
+            ],
+            [
+              0.05592614954157165,
+              0.0
+            ],
+            [
+              0.049354653743919875,
+              0.0
+            ],
+            [
+              0.040916445071420886,
+              0.0
+            ],
+            [
+              0.03186575946212071,
+              0.0
+            ],
+            [
+              0.023313487650741847,
+              0.0
+            ],
+            [
+              0.0160231101135806,
+              0.0
+            ],
+            [
+              0.010345297433625169,
+              0.0
+            ]
+          ],
+          "frequency_hz": 6767000000.0,
+          "initial_frequency_hz": 6769000000.0,
+          "iteration": [],
+          "offset_cycles": 4,
+          "peak_amplitude": 0.06,
+          "readout": 1,
+          "weights": [
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ]
+          ],
+          "window_cycles": 8
+        }
+      ]
+    },
+    {
+      "path": [
+        [
+          0,
+          1
+        ]
+      ],
+      "signals": [
+        {
+          "acquisition": false,
+          "envelope": [
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ],
+            [
+              0.04,
+              0.0
+            ]
+          ],
+          "frequency_hz": 6769000000.0,
+          "initial_frequency_hz": 6769000000.0,
+          "iteration": [],
+          "offset_cycles": 0,
+          "peak_amplitude": 0.04,
+          "readout": 0,
+          "weights": [],
+          "window_cycles": 16
+        },
+        {
+          "acquisition": true,
+          "envelope": [
+            [
+              0.010345297433625169,
+              0.0
+            ],
+            [
+              0.0160231101135806,
+              0.0
+            ],
+            [
+              0.023313487650741847,
+              0.0
+            ],
+            [
+              0.03186575946212071,
+              0.0
+            ],
+            [
+              0.040916445071420886,
+              0.0
+            ],
+            [
+              0.049354653743919875,
+              0.0
+            ],
+            [
+              0.05592614954157165,
+              0.0
+            ],
+            [
+              0.059533076295614606,
+              0.0
+            ],
+            [
+              0.059533076295614606,
+              0.0
+            ],
+            [
+              0.05592614954157165,
+              0.0
+            ],
+            [
+              0.049354653743919875,
+              0.0
+            ],
+            [
+              0.040916445071420886,
+              0.0
+            ],
+            [
+              0.03186575946212071,
+              0.0
+            ],
+            [
+              0.023313487650741847,
+              0.0
+            ],
+            [
+              0.0160231101135806,
+              0.0
+            ],
+            [
+              0.010345297433625169,
+              0.0
+            ]
+          ],
+          "frequency_hz": 6770000000.0,
+          "initial_frequency_hz": 6769000000.0,
+          "iteration": [],
+          "offset_cycles": 4,
+          "peak_amplitude": 0.06,
+          "readout": 1,
+          "weights": [
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ],
+            [
+              0.6,
+              0.8
+            ]
+          ],
+          "window_cycles": 8
+        }
+      ]
+    }
+  ],
+  "mlir": "module @conditional_readout attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [3884968867.2938495]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 1.000000e+00 : f64\n    %c4_i64 = arith.constant 4 : i64\n    %cst_0 = arith.constant 8.000000e-01 : f64\n    %cst_1 = arith.constant 6.000000e-01 : f64\n    %c8_i64 = arith.constant 8 : i64\n    %cst_2 = arith.constant 4.000000e+00 : f64\n    %cst_3 = arith.constant 6.000000e-02 : f64\n    %cst_4 = arith.constant -2.000000e+06 : f64\n    %cst_5 = arith.constant 1.000000e+06 : f64\n    %cst_6 = arith.constant 0.000000e+00 : f64\n    %cst_7 = arith.constant 4.000000e-02 : f64\n    %c16_i64 = arith.constant 16 : i64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_readout_line %0 {frequency_hz = 6.769000e+09 : f64} : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)\n    %1 = pulse.square %c16_i64, %cst_7, %cst_6 : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone, %result = pulse.readout %line, %1, %tone, iq <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> {pulse.readout_number = 0 : i64} : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement\n    %2 = pulse.is_set %result : !pulse.measurement -> i1\n    %3 = scf.if %2 -> (!pulse.tone) {\n      %9 = pulse.shift_frequency %updated_tone, %cst_5 <{duration_cycles = 0 : i64, start_cycles = 16 : i64}> : !pulse.tone, f64 -> !pulse.tone\n      scf.yield %9 : !pulse.tone\n    } else {\n      %9 = pulse.shift_frequency %updated_tone, %cst_4 <{duration_cycles = 0 : i64, start_cycles = 16 : i64}> : !pulse.tone, f64 -> !pulse.tone\n      scf.yield %9 : !pulse.tone\n    }\n    %4 = pulse.gaussian %c16_i64, %cst_3, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_8, %updated_tone_9, %probe = pulse.probe %updated_line, %4, %3 <{duration_cycles = 16 : i64, start_cycles = 16 : i64}> : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.probe\n    %5 = pulse.square %c8_i64, %cst_1, %cst_0 : i64, f64, f64 -> !pulse.waveform\n    %6 = pulse.acquire %probe, %c4_i64, %5, levels(%cst_6, %cst_6, %cst_6, %cst, %cst_6, %cst_6) {pulse.readout_number = 1 : i64} : i64 -> !pulse.measurement\n    %7 = pulse.duration_from_int %c8_i64 : (i64) -> !pulse.duration\n    %8 = pulse.wait %updated_line_8, %7 <{duration_cycles = 8 : i64, start_cycles = 32 : i64}> : (!pulse.readout_line, !pulse.duration) -> !pulse.readout_line\n    return\n  }\n}\n"
+}

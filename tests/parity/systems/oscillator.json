@@ -1,0 +1,129 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "oscillator",
+  "qudits": [
+    {
+      "index": 0,
+      "t1_us": {
+        "(1, 0)": 24.0,
+        "(2, 1)": 12.0
+      },
+      "t2_star_us": {
+        "(0, 1)": 13.0
+      },
+      "frequency_hz": 4800000000.0,
+      "anharmonicity_hz": -150000000.0,
+      "t2_echo_us": {
+        "(0, 1)": 21.0
+      },
+      "label": "storage",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.23
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6200000000.0,
+        "amplifiers": [
+          {
+            "gain_db": 20.0,
+            "noise_temperature_k": 1.1
+          }
+        ],
+        "confusion": [
+          [
+            0.97,
+            0.03
+          ],
+          [
+            0.02,
+            0.98
+          ]
+        ]
+      },
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": 0.19
+        },
+        {
+          "gate": "y",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": 0.19
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": 0.19
+        },
+        {
+          "gate": "y90",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": 0.19
+        },
+        {
+          "gate": "z",
+          "phase_rad": 2.0
+        },
+        {
+          "gate": "s",
+          "phase_rad": 1.0
+        },
+        {
+          "gate": "t",
+          "phase_rad": 0.5
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "frequency_hz": 4920000000.0,
+      "anharmonicity_hz": null,
+      "thermal_population": 0.013
+    }
+  ],
+  "model": {
+    "kind": "oscillator",
+    "levels": {
+      "0": 4,
+      "1": 3
+    }
+  },
+  "attribution": "Inline system parity corpus",
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "strength_hz": 13000000.0,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 36.0,
+          "buffer_ns": 3.0
+        }
+      ]
+    }
+  ],
+  "residual_zz": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "rate_hz": 21000.0,
+      "levels": [
+        1,
+        2
+      ]
+    }
+  ]
+}

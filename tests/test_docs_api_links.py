@@ -12,6 +12,7 @@ against the real inventory.
 
 from __future__ import annotations
 
+import runpy
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -26,6 +27,7 @@ _EXT = Path(__file__).resolve().parents[1] / "docs" / "_ext"
 pytestmark = pytest.mark.skipif(not _EXT.exists(), reason="needs the source tree")
 sys.path.insert(0, str(_EXT))
 api_links = pytest.importorskip("api_links")
+api_docs = pytest.importorskip("api_docs")
 sys.path.remove(str(_EXT))
 
 _ADDRESS = "https://example.org/blob/main/examples/%s"
@@ -342,3 +344,138 @@ def test_api_names_and_example_paths_link_on_one_page(tmp_path):
         "../api/simulation.html#cudaq_pulse.simulate",
         "https://example.org/blob/main/examples/custom_passes/python_pass.py",
     ]
+
+
+def test_python_api_entries_link_to_the_rustdoc_counterpart():
+    doctree = publish_doctree("Example API")
+    matched = addnodes.desc(domain="py")
+    matched += addnodes.desc_signature(ids=["cudaq_pulse.Kernel"])
+    matched += addnodes.desc_content()
+    pending = addnodes.desc(domain="py")
+    pending += addnodes.desc_signature(ids=["cudaq_pulse.ScheduledKernel"])
+    pending += addnodes.desc_content()
+    operation = addnodes.desc(domain="py")
+    operation += addnodes.desc_signature(ids=["cudaq_pulse.ops.get_move_line"])
+    operation += addnodes.desc_content()
+    doctree.extend((matched, pending, operation))
+    api_docs.add_rust_api_links(
+        doctree,
+        {
+            "cudaq_pulse.kernel._kernel.Kernel": {
+                "status": "done",
+                "rust": "cudaq_pulse::KernelBuilder",
+            },
+            "cudaq_pulse.ScheduledKernel": {"status": "pending"},
+            "cudaq_pulse.ops.get_move_line": {
+                "status": "done",
+                "rust": "cudaq_pulse::kernel",
+                "rust_kind": "operation",
+                "rust_operation": "move_line",
+            },
+        },
+        "rust/cudaq_pulse/index.html",
+        {"cudaq_pulse.Kernel": {"cudaq_pulse.kernel._kernel.Kernel"}},
+    )
+    rust = list(matched.findall(nodes.reference))
+    assert len(rust) == 1
+    assert rust[0]["refuri"] == "rust/cudaq_pulse/index.html?search=cudaq_pulse%3A%3AKernelBuilder"
+    assert rust[0].astext() == "cudaq_pulse::KernelBuilder"
+    assert list(pending.findall(nodes.reference)) == []
+    (link,) = operation.findall(nodes.reference)
+    assert link["refuri"] == "rust/cudaq_pulse/attr.kernel.html#operation-move_line"
+    assert link.astext() == "move_line"
+
+
+@pytest.fixture
+def rust_parity_checker():
+    tools = _EXT.parents[1] / "tools"
+    if not (tools / "check-rust-parity.py").exists():
+        pytest.skip("needs the source tree's parity tool")
+    return runpy.run_path(str(tools / "check-rust-parity.py"))
+
+
+def test_generic_rust_parity_symbols_use_function_pointer_types(rust_parity_checker):
+    entry = {"status": "done", "test": "tests/test_stable_path.rs::parity"}
+    symbols = {
+        "builder": {**entry, "rust": "pulse::KernelBuilder"},
+        "cycles": {
+            **entry,
+            "rust": "pulse::KernelBuilder::wait",
+            "rust_kind": "value",
+            "rust_arg_types": ["_", "pulse::Line<'static>", "i64"],
+        },
+        "custom": {
+            **entry,
+            "rust": "pulse::KernelBuilder::custom",
+            "rust_kind": "value",
+            "rust_arg_types": ["_", "i64", "fn(f64) -> f64"],
+        },
+        "update": {
+            **entry,
+            "rust": "pulse::ParameterStore::update",
+            "rust_kind": "value",
+            "rust_arg_types": ["_", "Vec<(String, f64)>", "_"],
+        },
+        "readout": {**entry, "rust": "pulse::KernelBuilder::readout", "rust_kind": "value"},
+    }
+    assert rust_parity_checker["check_symbols"](set(symbols), symbols) == []
+    output = rust_parity_checker["render_rust_symbols"](symbols)
+    assert "pub use pulse::KernelBuilder as Symbol0;\n" in output
+    assert "    let _ = pulse::KernelBuilder::readout;\n" in output
+    wait = "    let _: fn(_, pulse::Line<'static>, i64) -> _ = pulse::KernelBuilder::wait;"
+    assert wait in output
+    assert "    let _: fn(_, i64, fn(f64) -> f64) -> _ = pulse::KernelBuilder::custom;" in output
+    assert "    let _: fn(_, Vec<(String, f64)>, _) -> _ = pulse::ParameterStore::update;" in output
+
+
+@pytest.mark.parametrize(
+    ("kind", "arguments"),
+    [
+        ("item", ["i64"]),
+        ("value", "i64"),
+        ("value", []),
+        ("value", ["_"]),
+        ("value", [7]),
+        ("value", ["i64); put_code_here(); //"]),
+        ("value", ["type_macro!()"]),
+        ("value", ["Vec<String>; put_code_here()"]),
+        ("value", ["fn(f64) -> f64\n/*"]),
+    ],
+)
+def test_rust_parity_symbol_checks_reject_invalid_arg_types(rust_parity_checker, kind, arguments):
+    entry = {
+        "status": "done",
+        "rust": "pulse::KernelBuilder::gaussian",
+        "test": "tests/test_stable_path.rs::parity",
+        "rust_kind": kind,
+        "rust_arg_types": arguments,
+    }
+    errors = rust_parity_checker["check_symbols"]({"gaussian"}, {"gaussian": entry})
+    assert len(errors) == 1
+    assert "gaussian rust_arg_types" in errors[0]
+
+
+def test_rustdoc_backlinks_are_generated_and_required_at_parity(tmp_path, rust_parity_checker):
+    checker = rust_parity_checker
+    api = tmp_path / "docs/api"
+    api.mkdir(parents=True)
+    (api / "kernel.rst").write_text(".. autoclass:: cudaq_pulse.Kernel\n")
+    rust = tmp_path / "rust/cudaq-pulse/src"
+    rust.mkdir(parents=True)
+    symbols = {
+        "cudaq_pulse.Kernel": {"status": "done", "rust": "cudaq_pulse::KernelBuilder"},
+        "cudaq_pulse.ScheduledKernel": {"status": "pending"},
+    }
+    missing = checker["check_rustdoc_links"](tmp_path, symbols, write=True)
+    assert len(missing) == 1
+    assert "python_links/KernelBuilder.md" in missing[0]
+    path = rust / "python_links/KernelBuilder.md"
+    fragment = path.read_text()
+    assert "https://nvidia.github.io/cudaq-pulse/api/kernel.html#cudaq_pulse.Kernel" in fragment
+    assert not (rust / "python_links/ScheduledKernel.md").exists()
+    (rust / "builder.rs").write_text(
+        '#[doc = include_str!("python_links/KernelBuilder.md")]\npub struct KernelBuilder;\n'
+    )
+    assert checker["check_rustdoc_links"](tmp_path, symbols) == []
+    path.write_text(fragment.replace("#cudaq_pulse.Kernel", "#stale"))
+    assert "out of date" in checker["check_rustdoc_links"](tmp_path, symbols)[0]

@@ -28,6 +28,11 @@ What you'll learn:
 All the code on this page is also one Python script,
 :download:`kernel_to_controller.py <../../../tutorials/scripts/kernel_to_controller.py>`.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../../../rust/tutorials/kernel_to_controller.rs>`
+   writes the controller /2 export and reads it with ``ControllerProgram``.
+
 The exported program
 --------------------
 
@@ -69,6 +74,9 @@ nanosecond, and a kernel that drives it and reads it out:
        sync(drive_line, readout_line)
        readout(readout_line, square(200 * pulse.ns, 0.05))
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: kernel
+
 Export one call and list its events:
 
 .. code-block:: python
@@ -84,12 +92,23 @@ Export one call and list its events:
        length = event["duration_cycles"]
        print(f"{event['kind']:8} {line:>4} {start:>6} {length:>6}")
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: export
+
 .. code-block:: text
    :class: output
 
    format: cudaq-pulse.controller/1
    kind     line  start length
    drive       0      0     40
+   sync     None     40      0
+   readout     1     40    200
+
+.. rust-output::
+
+   format: cudaq-pulse.controller/2
+   kind     line  start length
+   play        0      0     40
    sync     None     40      0
    readout     1     40    200
 
@@ -109,11 +128,13 @@ The format's name carries a version. Within ``/1``, keys and event kinds
 may be added but never change meaning, so a backend written today keeps
 reading programs from later releases.
 
-Check a limit in Python
------------------------
+.. _check-a-limit-in-python:
+
+Check a limit from the schedule
+-------------------------------
 
 The schedule lists every operation with its line, start and end. So a check
-the compiler doesn't know about is a short Python function.
+can read several events and compare their intervals.
 
 Suppose a controller can play at most two drive lines at once. Each drive
 adds a step up at its start and a step down at its end, and the running
@@ -137,6 +158,9 @@ count is how many play at once:
                violations.append((time, active))
        return violations
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: lane_check
+
 Try it on four π pulses:
 
 .. code-block:: python
@@ -153,6 +177,9 @@ Try it on four π pulses:
    four = surface.qudits[0:4]
    violations = concurrent_drives(flip_four.lower(four), limit=2)
    print("(cycle, drives at once):", violations)
+
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: flip_four
 
 .. code-block:: text
    :class: output
@@ -189,6 +216,9 @@ system states it. Use the resource-constrained policy, ``"rcp"``:
    starts = sorted(event.start for event in program.schedule)
    print("violations:", concurrent_drives(program, limit=2))
    print("pulse starts:", starts)
+
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: limited
 
 .. code-block:: text
    :class: output
@@ -232,6 +262,10 @@ It needs the controller interface and the export format's name:
    :start-after: # [start imports]
    :end-before: # [end imports]
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: imports
+   :example-source: src/backend_examples/text.rs
+
 Each drive and readout becomes one line of text:
 
 .. literalinclude:: ../../../../examples/controller_backend/text_backend.py
@@ -239,13 +273,21 @@ Each drive and readout becomes one line of text:
    :start-after: # [start describe]
    :end-before: # [end describe]
 
-The class states the controller's limits:
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: describe
+   :example-source: src/backend_examples/text.rs
+
+:lang-py:`The class` :lang-rs:`The implementation` states what the controller can play.
 
 .. literalinclude:: ../../../../examples/controller_backend/text_backend.py
    :language: python
    :class: continues
    :start-after: # [start class]
    :end-before: # [end class]
+
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: backend_limits
+   :example-source: src/backend_examples/text.rs
 
 Those limits are a 1 GHz clock, one instruction every 2 cycles, and idle
 gaps of at least 2 cycles. Compiling against them checks a program before
@@ -260,6 +302,10 @@ what it can't play:
    :start-after: # [start emit]
    :end-before: # [end emit]
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: emit
+   :example-source: src/backend_examples/text.rs
+
 What to notice: a pulse inside a branch is refused with
 ``IncompatibleBackendError``, instead of being played as something else.
 
@@ -270,13 +316,25 @@ What to notice: a pulse inside a branch is refused with
    :start-after: # [start run]
    :end-before: # [end run]
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: run
+   :example-source: src/backend_examples/text.rs
+
 .. _kernel-to-controller-register:
 
 Register it and run a program
 -----------------------------
 
-An installed backend is found by its entry point. ``register`` adds one to
-the running process instead:
+.. lang-only:: python
+
+   An installed backend is found by its entry point. ``register`` adds one to
+   the running process instead:
+
+.. lang-only:: rust
+
+   ``BackendRegistry`` registers a typed factory under a name. The first
+   ``get`` constructs the backend and the registry shares that instance on
+   later calls.
 
 .. code-block:: python
 
@@ -293,6 +351,9 @@ the running process instead:
 
    for line in backend.run(artifact)[0]:
        print(line)
+
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: register
 
 .. code-block:: text
    :class: output
@@ -313,8 +374,16 @@ Step through what ``emit`` and ``run`` do with the program:
 Validate it
 -----------
 
-``backends.validate`` runs a corpus of test programs through a backend, one
-for each kind of event. Each must be either emitted or refused cleanly:
+.. lang-only:: python
+
+   ``backends.validate`` runs a corpus of test programs through a backend, one
+   for each kind of event. Each must be either emitted or refused cleanly:
+
+.. lang-only:: rust
+
+   ``BackendRegistry::validate`` resolves the named backend and compiles the
+   corpus for its controller. The report records which programs the backend
+   emitted or refused and whether the validation succeeded.
 
 .. code-block:: python
 
@@ -326,10 +395,18 @@ for each kind of event. Each must be either emitted or refused cleanly:
    print(str(report).splitlines()[-1])
    backends.unregister("text")
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: validate
+
 .. code-block:: text
    :class: output
 
    ok: True
+   backend 'text': 12 passed, 8 refused
+
+.. rust-output::
+
+   ok: true
    backend 'text': 12 passed, 8 refused
 
 What the text backend does with the corpus:

@@ -1,0 +1,10 @@
+{
+  "regions": {
+    "walsh": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 0, colour 0 of 2: flip centres [840, 2440]\nqudit 13, colour 1 of 2: flip centres [440, 1240, 2040, 2840]\nsigned overlap: 0 cycles"
+    }
+  },
+  "source": "user_guide/staggered_idle.rs"
+}

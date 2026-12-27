@@ -1,0 +1,115 @@
+{
+  "anharmonicity_hz": -183995398.73549747,
+  "branches": [
+    {
+      "answer": false,
+      "in_time": true,
+      "levels": [
+        0
+      ],
+      "probability": 0.39220819511780314
+    },
+    {
+      "answer": null,
+      "in_time": false,
+      "levels": [
+        0
+      ],
+      "probability": 0.11270350434419629
+    },
+    {
+      "answer": true,
+      "in_time": true,
+      "levels": [
+        1
+      ],
+      "probability": 0.3844118927404366
+    },
+    {
+      "answer": null,
+      "in_time": false,
+      "levels": [
+        1
+      ],
+      "probability": 0.11046318756909096
+    },
+    {
+      "answer": true,
+      "in_time": true,
+      "levels": [
+        2
+      ],
+      "probability": 0.0001656264275128174
+    },
+    {
+      "answer": null,
+      "in_time": false,
+      "levels": [
+        2
+      ],
+      "probability": 4.759380100943028e-05
+    }
+  ],
+  "carrier": 0,
+  "control_system": {
+    "controllers": [],
+    "drive_lanes": 4,
+    "line_owners": [],
+    "line_switch_penalty_cycles": 0,
+    "links": [
+      {
+        "bytes_per_ns": 0.0,
+        "controllers": null,
+        "dispatch_keys": {},
+        "export_integer_costs": {
+          "feedback_ns": 50
+        },
+        "feedback_ns": 50.0,
+        "fixed_ns": 0.0,
+        "id": 0,
+        "name": "gpu",
+        "per_controller": false,
+        "slot_bytes": 1024,
+        "slots": 64
+      }
+    ],
+    "max_concurrent_drives": null,
+    "max_concurrent_readouts": null,
+    "native": {
+      "controllers": [],
+      "lines": [],
+      "links": [
+        [
+          0,
+          0.0,
+          0.0,
+          50.0,
+          0.0,
+          64,
+          1024,
+          false,
+          ""
+        ]
+      ],
+      "program_limits": []
+    },
+    "readout_lanes": 2,
+    "readout_latency_cycles": 0,
+    "reference_clock_ghz": null
+  },
+  "drive_scale": 1.0,
+  "frame_hz": 3884968867.2938805,
+  "ground": 0.9330033719020305,
+  "t1_ns": 29100.0,
+  "t2_star_ns": 35000.0,
+  "thermal": 0.021,
+  "times_ns": [
+    0.0,
+    4390.5
+  ],
+  "timing_cycles": [
+    600,
+    8701,
+    0
+  ]
+}

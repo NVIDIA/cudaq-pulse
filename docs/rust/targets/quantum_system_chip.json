@@ -1,0 +1,199 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.1.dev4351",
+  "name": "chip",
+  "model": {
+    "kind": "transmon"
+  },
+  "attribution": "",
+  "qudits": [
+    {
+      "index": 4,
+      "frequency_hz": 3895000000.0,
+      "anharmonicity_hz": -186000000.0,
+      "t1_us": 32.2,
+      "t2_star_us": 46.1,
+      "label": "D5",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7180000000.0,
+        "dispersive_shift_hz": -1500000.0,
+        "linewidth_hz": 3500000.0,
+        "confusion": [
+          [
+            0.9972041179663147,
+            0.002795882033685292
+          ],
+          [
+            0.002795882033685292,
+            0.9972041179663147
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": 56.1,
+      "thermal_population": 0.027000000000000003,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.5084295902971134,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        },
+        {
+          "gate": "x",
+          "transition": [
+            1,
+            2
+          ],
+          "duration_ns": 20.0,
+          "sigma_ns": 5.0,
+          "amplitude": 0.18694660946048577,
+          "beta_ns": 0.2500733406181108,
+          "phase_rad": 0.0
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "frequency_hz": 3740000000.0,
+      "anharmonicity_hz": -184000000.0,
+      "t1_us": 60.2,
+      "t2_star_us": 78.1,
+      "label": "D6",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7032000000.0,
+        "dispersive_shift_hz": -1600000.0,
+        "linewidth_hz": 9000000.0,
+        "confusion": [
+          [
+            0.9977997985102534,
+            0.0022002014897466466
+          ],
+          [
+            0.0022002014897466466,
+            0.9977997985102534
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": 89.3,
+      "thermal_population": 0.022000000000000002,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.5138649945351855,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        },
+        {
+          "gate": "x",
+          "transition": [
+            1,
+            2
+          ],
+          "duration_ns": 20.0,
+          "sigma_ns": 5.0,
+          "amplitude": 0.18697835716516453,
+          "beta_ns": 0.2526983293208297,
+          "phase_rad": 0.0
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "frequency_hz": 4056000000.0,
+      "anharmonicity_hz": -181000000.0,
+      "t1_us": 36.0,
+      "t2_star_us": 74.8,
+      "label": "D7",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6910000000.0,
+        "dispersive_shift_hz": -2300000.0,
+        "linewidth_hz": 8600000.0,
+        "confusion": [
+          [
+            0.9812718108260186,
+            0.01872818917398144
+          ],
+          [
+            0.01872818917398144,
+            0.9812718108260186
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": 72.5,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.5224312694007427,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        },
+        {
+          "gate": "x",
+          "transition": [
+            1,
+            2
+          ],
+          "duration_ns": 20.0,
+          "sigma_ns": 5.0,
+          "amplitude": 0.1870272385912173,
+          "beta_ns": 0.25673627733378207,
+          "phase_rad": 0.0
+        }
+      ]
+    }
+  ],
+  "couplings": [],
+  "residual_zz": [],
+  "layout": [
+    4,
+    5,
+    6
+  ],
+  "clock_ghz": 2.0
+}

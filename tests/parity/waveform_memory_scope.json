@@ -1,0 +1,193 @@
+{
+  "cases": {
+    "default scope": {
+      "input": {
+        "waveform_memory_samples": 16.0
+      },
+      "samples": 16,
+      "scope": "per_line",
+      "serialized_scope": null,
+      "violations": []
+    },
+    "per-line shortage": {
+      "input": {
+        "waveform_memory": "per_line",
+        "waveform_memory_samples": 15
+      },
+      "samples": 15,
+      "scope": "per_line",
+      "serialized_scope": null,
+      "violations": [
+        "line 0: its waveforms take 16 samples; the controller's waveform memory holds 15",
+        "line 1: its waveforms take 16 samples; the controller's waveform memory holds 15"
+      ]
+    },
+    "shared fits": {
+      "input": {
+        "waveform_memory": "shared",
+        "waveform_memory_samples": 32
+      },
+      "samples": 32,
+      "scope": "shared",
+      "serialized_scope": "shared",
+      "violations": []
+    },
+    "shared shortage": {
+      "input": {
+        "waveform_memory": "shared",
+        "waveform_memory_samples": 31
+      },
+      "samples": 31,
+      "scope": "shared",
+      "serialized_scope": "shared",
+      "violations": [
+        "its waveforms take 32 samples; the controller's shared waveform memory holds 31"
+      ]
+    },
+    "unbounded": {
+      "input": {
+        "waveform_memory": "shared",
+        "waveform_memory_samples": null
+      },
+      "samples": null,
+      "scope": "shared",
+      "serialized_scope": "shared",
+      "violations": []
+    }
+  },
+  "members": {
+    "PER_LINE": "per_line",
+    "SHARED": "shared"
+  },
+  "rejected": {
+    "max_amplitude": [
+      0.0,
+      -0.1,
+      "bad"
+    ],
+    "max_frequencies_per_line": [
+      true,
+      0,
+      1.5
+    ],
+    "max_pulses": [
+      true,
+      0,
+      1.5
+    ],
+    "waveform_memory": [
+      "global",
+      null,
+      1
+    ],
+    "waveform_memory_samples": [
+      false,
+      0,
+      0.5
+    ]
+  },
+  "related": {
+    "combined limits": {
+      "input": {
+        "max_amplitude": 0.125,
+        "max_frequencies_per_line": 1,
+        "max_pulses": 1
+      },
+      "limits": {
+        "max_amplitude": 0.125,
+        "max_frequencies_per_line": 1,
+        "max_pulses": 1
+      },
+      "violations": [
+        "2 drives and readouts, a rolled loop's body counted once; the controller holds at most 1",
+        "line 0: 2 tone frequencies; the controller holds 1 per line",
+        "line 0 (drive of qudit 0): the drive at 0 peaks at amplitude 0.25; the controller plays at most 0.125 (Controller.max_amplitude)"
+      ]
+    },
+    "envelope amplitude": {
+      "input": {
+        "max_amplitude": 0.125
+      },
+      "limits": {
+        "max_amplitude": 0.125,
+        "max_frequencies_per_line": null,
+        "max_pulses": null
+      },
+      "violations": [
+        "line 0 (drive of qudit 0): the drive at 0 peaks at amplitude 0.25; the controller plays at most 0.125 (Controller.max_amplitude)"
+      ]
+    },
+    "exact bounds": {
+      "input": {
+        "max_amplitude": 0.25,
+        "max_frequencies_per_line": 2.0,
+        "max_pulses": 2.0
+      },
+      "limits": {
+        "max_amplitude": 0.25,
+        "max_frequencies_per_line": 2,
+        "max_pulses": 2
+      },
+      "violations": []
+    },
+    "no limits": {
+      "input": {},
+      "limits": {
+        "max_amplitude": null,
+        "max_frequencies_per_line": null,
+        "max_pulses": null
+      },
+      "violations": []
+    },
+    "pulse count": {
+      "input": {
+        "max_pulses": 1
+      },
+      "limits": {
+        "max_amplitude": null,
+        "max_frequencies_per_line": null,
+        "max_pulses": 1
+      },
+      "violations": [
+        "2 drives and readouts, a rolled loop's body counted once; the controller holds at most 1"
+      ]
+    },
+    "tone count": {
+      "input": {
+        "max_frequencies_per_line": 1
+      },
+      "limits": {
+        "max_amplitude": null,
+        "max_frequencies_per_line": 1,
+        "max_pulses": null
+      },
+      "violations": [
+        "line 0: 2 tone frequencies; the controller holds 1 per line"
+      ]
+    }
+  },
+  "source": {
+    "clock_ghz": 1.0,
+    "format": "cudaq-pulse.system/1",
+    "model": {
+      "kind": "transmon"
+    },
+    "name": "waveform_scope",
+    "qudits": [
+      {
+        "anharmonicity_hz": -200000000.0,
+        "frequency_hz": 5000000000.0,
+        "index": 0,
+        "t1_us": 0.0,
+        "t2_star_us": 0.0
+      },
+      {
+        "anharmonicity_hz": -200000000.0,
+        "frequency_hz": 5100000000.0,
+        "index": 1,
+        "t1_us": 0.0,
+        "t2_star_us": 0.0
+      }
+    ]
+  }
+}

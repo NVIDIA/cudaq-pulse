@@ -1,0 +1,114 @@
+{
+  "IR levels": {
+    "CUDM": "cudm",
+    "LLVM": "llvm",
+    "PULSE": "pulse",
+    "QOP": "qop"
+  },
+  "UDP channels": {
+    "custom UDP settings": "UdpChannel(('127.0.0.1', 54001), slot_bytes=256, timeout_s=0.125)",
+    "default UDP settings": "UdpChannel(('127.0.0.1', 53907), slot_bytes=65536, timeout_s=2.0)"
+  },
+  "classical call timing": {
+    "fully exposed reply": {
+      "call": {
+        "compiled_name": "decode",
+        "controller": 1,
+        "deadline_cycles": 70,
+        "dispatch_key": 7,
+        "due_cycles": 64,
+        "exposed_cycles": 43,
+        "first_use_cycles": 64,
+        "function": "decode",
+        "iteration": [
+          3,
+          0
+        ],
+        "link": 2,
+        "link_name": "controller",
+        "segment": 1,
+        "submit_cycles": 24,
+        "submit_duration_cycles": 4,
+        "taken_cycles": 65
+      },
+      "deadline_slack_cycles": 6,
+      "hidden_cycles": 0,
+      "slack_cycles": 0
+    },
+    "reply with no known consumer or deadline": {
+      "call": {
+        "compiled_name": "decode",
+        "controller": 1,
+        "deadline_cycles": null,
+        "dispatch_key": 7,
+        "due_cycles": 64,
+        "exposed_cycles": null,
+        "first_use_cycles": null,
+        "function": "decode",
+        "iteration": [
+          3,
+          0
+        ],
+        "link": 2,
+        "link_name": "controller",
+        "segment": 1,
+        "submit_cycles": 24,
+        "submit_duration_cycles": 4,
+        "taken_cycles": null
+      },
+      "deadline_slack_cycles": null,
+      "hidden_cycles": null,
+      "slack_cycles": null
+    },
+    "reply with overlap and missed deadline": {
+      "call": {
+        "compiled_name": "decode",
+        "controller": 1,
+        "deadline_cycles": 63,
+        "dispatch_key": 7,
+        "due_cycles": 64,
+        "exposed_cycles": 15,
+        "first_use_cycles": 85,
+        "function": "decode",
+        "iteration": [
+          3,
+          0
+        ],
+        "link": 2,
+        "link_name": "controller",
+        "segment": 1,
+        "submit_cycles": 24,
+        "submit_duration_cycles": 4,
+        "taken_cycles": 65
+      },
+      "deadline_slack_cycles": -1,
+      "hidden_cycles": 25,
+      "slack_cycles": 21
+    }
+  },
+  "classical declarations": {
+    "mixed fixed wire fields": "<classical function mix_\u00b5(bits:3, i32[2], iq:1, f64, i64, f64[2]) -> (f64, i64, bits:1) on link 7>",
+    "no request or response fields": "<classical function notify() -> () on link 0>"
+  },
+  "controller events": {
+    "ANSWER": "answer",
+    "CALL": "call",
+    "FRAME_UPDATE": "frame_update",
+    "LOOP": "loop",
+    "PLAY": "play",
+    "READOUT": "readout",
+    "SYNC": "sync",
+    "WAIT": "wait"
+  },
+  "reports and channels": {
+    "configured transport": "Transport(fixed_ns=125.25, bytes_per_ns=64.0, jitter_ns=0.3)",
+    "empty channel": "<InProcess serving nothing>",
+    "empty emulation": "<EmulationResult 0 shots, 0 calls, 0 late, 0 s wall>",
+    "named handlers": "<InProcess serving Alpha, zeta, \u00e9cho's>",
+    "named link": "LinkUsage(link='log \"\u00e9cho\\'s\"\\\\\\t', calls_per_shot=2, peak_slots_used=1, slots=4, largest_message_bytes=64, slot_bytes=128, bytes_per_shot=110, controller=1)",
+    "numbered link": "LinkUsage(link=3, calls_per_shot=0, peak_slots_used=0, slots=4, largest_message_bytes=0, slot_bytes=64, bytes_per_shot=0, controller=None)",
+    "several calls": "<EmulationResult 2 shots, 3 calls, 1 late, 1.23457e-05 s wall>",
+    "single call": "<EmulationResult 1 shot, 1 call, 1 late, 0.125 s wall>",
+    "unlimited transport": "Transport(fixed_ns=0.0, bytes_per_ns=0.0, jitter_ns=0.0)"
+  }
+}

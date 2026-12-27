@@ -1,0 +1,45 @@
+{
+  "regions": {
+    "cat_backend": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 0, 200)]\nI/Q at cycle 100: (0.05, 0)\ntone: 1000000000.0 Hz, 0.0 rad\n[(Drive, 0)]"
+    },
+    "cat_limits": {
+      "abridged": true,
+      "gpu": false,
+      "output": "the program does not fit the control system:\n  line 0 (coupling of qudits 0 and 1): the drive at 0 reaches 0.5 V;\n    the line plays at most 0.4 V (CouplingLine((0, 1)).max_volts;\n    0.1 at 0.2 per volt)"
+    },
+    "cat_line": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 coupling [0, 1]\n1 drive [1]"
+    },
+    "export_refusal": {
+      "abridged": false,
+      "gpu": false,
+      "output": "this program holds a coupling line, which is not exported"
+    },
+    "output": {
+      "abridged": false,
+      "gpu": false,
+      "output": "coupling 0 0.2 0.4"
+    },
+    "transmon_backend": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 80, 160)]\n[(Drive, 0), (Drive, 240)]"
+    },
+    "transmon_limits": {
+      "abridged": true,
+      "gpu": false,
+      "output": "the program does not fit the control system:\n  line 0 (coupling of qudit 14): the drive at 80 reaches 0.5 V; the\n    line plays at most 0.4 V (CouplingLine(14).max_volts; 0.1 at 0.2\n    per volt)\n  line 0 (coupling of qudit 14): the drive at 80 changes by\n    0.0512673 V per ns into idle at its end; the line plays at most\n    0.05 V per ns (CouplingLine(14).max_volts_per_ns)"
+    },
+    "transmon_line": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 coupling [14]\n1 drive [14]"
+    }
+  },
+  "source": "tutorials/coupling_lines.rs"
+}

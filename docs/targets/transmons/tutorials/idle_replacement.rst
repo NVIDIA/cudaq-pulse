@@ -30,8 +30,21 @@ What you'll learn:
   fills them;
 - why the spacing of echo pulses matters when the shift is not constant.
 
-All the code on this page is also one Python script,
-:download:`idle_replacement.py <../../../tutorials/scripts/idle_replacement.py>`.
+.. lang-only:: python
+
+   Download :download:`idle_replacement.py <../../../tutorials/scripts/idle_replacement.py>`
+   to run the examples together.
+
+.. lang-only:: rust
+
+   The :download:`Rust example <../../../rust/tutorials/idle_replacement.rs>`
+   places fills on a qudit's drive line in fixed, flat schedules. Run it
+   from the repository root.
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+          --example tutorials--idle_replacement
 
 The crosstalk
 -------------
@@ -61,10 +74,17 @@ and ``READOUT`` calibration, as the readout plays:
    d5, z2 = system.qudit("D5"), system.qudit("Z2")
    print(system.readout_crosstalk)
 
+.. rust-code:: tutorials/idle_replacement.rs
+   :region: crosstalk
+
 .. code-block:: text
    :class: output
 
    (ReadoutCrosstalk(resonator_of=14, qudit=4, chi_hz=-20000.0),)
+
+.. rust-output::
+
+   readout on qudit 14 shifts qudit 4 by -20000 Hz
 
 The photons ring up while the readout plays and ring down after it, in
 about ``1 / kappa``, 13 ns for Z2; they ring up about half as fast. Played
@@ -106,6 +126,9 @@ shifts the phase of D5's second turn by 90 degrees:
            shift_phase(data_drive.tone, math.pi / 2)
        drive(data_drive, data_drive.get_calibration(pulse.gates.X90))
 
+.. rust-code:: tutorials/idle_replacement.rs
+   :region: kernel
+
 D5's excited population with and without the quarter turn gives the angle
 D5 turned through. The conditional phase is that angle with Z2 excited less
 the angle with Z2 in its ground state:
@@ -127,8 +150,15 @@ the angle with Z2 in its ground state:
    compiled = pulse.compile(data_beside_readout, quantum_system=system)
    print(f"no fill: {conditional_phase(compiled):+.2f} degrees")
 
+.. rust-code:: tutorials/idle_replacement.rs
+   :region: phase
+
 .. code-block:: text
    :class: output
+
+   no fill: +2.15 degrees
+
+.. rust-output::
 
    no fill: +2.15 degrees
 
@@ -153,10 +183,17 @@ without a fill only lists that stretch:
            f"{window.result}"
        )
 
+.. rust-code:: tutorials/idle_replacement.rs
+   :region: windows
+
 .. code-block:: text
    :class: output
 
    qudit 4: cycles 80 to 600; not filled: the rule has no fill
+
+.. rust-output::
+
+   qudit 4: cycles 80 to 600; no fill
 
 The window is 260 ns long: the 200 ns readout and the 60 ns wait after it,
 during which Z2's resonator rings down.
@@ -216,8 +253,17 @@ so the rule's threshold is 160 ns, four 40 ns pulses:
        phase = conditional_phase(compiled.replace_idle(rule))
        print(f"{count} flip{'s' if count > 1 else ''}: {phase:+.2f} degrees")
 
+.. rust-code:: tutorials/idle_replacement.rs
+   :region: fill
+
 .. code-block:: text
    :class: output
+
+   1 flip: +0.29 degrees
+   2 flips: -1.51 degrees
+   4 flips: -0.10 degrees
+
+.. rust-output::
 
    1 flip: +0.29 degrees
    2 flips: -1.51 degrees

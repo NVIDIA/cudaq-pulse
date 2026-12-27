@@ -1,0 +1,8 @@
+{
+  "coupled in a loop": "QuditExposure(qudit=2, loop=0, rounds=200, cycles=48, drive_cycles=7, readout_cycles=24, idle_cycles=12, exact=False, decay=1e-05, dephasing=0.0002, coupling_cycles=5)",
+  "default shot": "Shot(overhead=0.0, result_transfer=0.0, period=None, programs_per_shot=None, program_gap=None, tones_across_programs=None, outcomes_across_programs=False, cut_at='round')",
+  "outside loops": "QuditExposure(qudit=2, loop=None, rounds=1, cycles=90, drive_cycles=20, readout_cycles=0, idle_cycles=70, exact=True, decay=0.0, dephasing=0.0, coupling_cycles=0)",
+  "periodic shot": "Shot(overhead=2000.0, result_transfer=50.0, period=1000.0, programs_per_shot=None, program_gap=None, tones_across_programs=None, outcomes_across_programs=False, cut_at='round')",
+  "split shot with continued tones": "Shot(overhead=0.0, result_transfer=0.0, period=None, programs_per_shot=4, program_gap=0.125, tones_across_programs='continue', outcomes_across_programs=False, cut_at='round')",
+  "split shot with restarted tones": "Shot(overhead=1e-05, result_transfer=-0.0, period=None, programs_per_shot=3, program_gap=0.0, tones_across_programs='restart', outcomes_across_programs=True, cut_at='idle')"
+}

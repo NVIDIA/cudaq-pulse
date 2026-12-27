@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+0 0 drive gaussian 0.5 5e+09
+1 40 readout square 0.05 5e+09
+ToyResult(played=((0, 0, 'drive'), (1, 40, 'readout')), outcomes=((0,), (0,)))

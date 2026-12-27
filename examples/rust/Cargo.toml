@@ -1,0 +1,362 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "cudaq-pulse-examples"
+workspace = "../../rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autoexamples = false
+
+[dependencies]
+cudaq-pulse = { path = "../../rust/cudaq-pulse" }
+cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "01_single_qubit_rabi"
+path = "01_single_qubit_rabi.rs"
+test = true
+harness = false
+
+[[example]]
+name = "02_two_qubit_cross_resonance"
+path = "02_two_qubit_cross_resonance.rs"
+test = true
+harness = false
+
+[[example]]
+name = "03_t1_t2_dissipator"
+path = "03_t1_t2_dissipator.rs"
+test = true
+harness = false
+
+[[example]]
+name = "04_hahn_echo"
+path = "04_hahn_echo.rs"
+test = true
+harness = false
+
+[[example]]
+name = "05_waveform_gallery"
+path = "05_waveform_gallery.rs"
+test = true
+harness = false
+
+[[example]]
+name = "06_phase_frequency_control"
+path = "06_phase_frequency_control.rs"
+test = true
+harness = false
+
+[[example]]
+name = "07_multi_qubit_sync"
+path = "07_multi_qubit_sync.rs"
+test = true
+harness = false
+
+[[example]]
+name = "08_readout_and_branching"
+path = "08_readout_and_branching.rs"
+test = true
+harness = false
+
+[[example]]
+name = "09_compilation_pipeline"
+path = "09_compilation_pipeline.rs"
+test = true
+harness = false
+
+[[example]]
+name = "10_scheduling_comparison"
+path = "10_scheduling_comparison.rs"
+test = true
+harness = false
+
+[[example]]
+name = "12_error_detection"
+path = "12_error_detection.rs"
+test = true
+harness = false
+
+[[example]]
+name = "13_dynamical_decoupling"
+path = "13_dynamical_decoupling.rs"
+test = true
+harness = false
+
+[[example]]
+name = "14_randomized_benchmarking"
+path = "14_randomized_benchmarking.rs"
+test = true
+harness = false
+
+[[example]]
+name = "16_visualization"
+path = "16_visualization.rs"
+test = true
+harness = false
+
+[[example]]
+name = "17_ghz_state_prep"
+path = "17_ghz_state_prep.rs"
+test = true
+harness = false
+
+[[example]]
+name = "18_per_kernel_schedules"
+path = "18_per_kernel_schedules.rs"
+test = true
+harness = false
+
+[[example]]
+name = "19_classical_calls"
+path = "19_classical_calls.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_memory_gadgets"
+path = "transmon/transmon_surface17_memory_gadgets.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_rabi"
+path = "transmon/transmon_surface17_rabi.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_surface_code_cycle"
+path = "transmon/transmon_surface17_surface_code_cycle.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_flux_cz_call"
+path = "transmon/transmon_surface17_flux_cz_call.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_flux_cz"
+path = "transmon/transmon_surface17_flux_cz.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_full_pipeline"
+path = "transmon/transmon_surface17_full_pipeline.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_evolve_gpu"
+path = "transmon/transmon_surface17_evolve_gpu.rs"
+test = true
+
+[[example]]
+name = "neutral_atom_control_electronics"
+path = "neutral_atom/control_electronics.rs"
+test = true
+harness = false
+
+[[example]]
+name = "neutral_atom_drive_line_slew"
+path = "neutral_atom/drive_line_slew.rs"
+test = true
+harness = false
+
+[[example]]
+name = "neutral_atom_decay_per_transition"
+path = "neutral_atom/decay_per_transition.rs"
+test = true
+harness = false
+
+[[example]]
+name = "neutral_atom_van_der_waals_blockade"
+path = "neutral_atom/van_der_waals_blockade.rs"
+test = true
+harness = false
+
+[[example]]
+name = "neutral_atom_transition_carriers"
+path = "neutral_atom/transition_carriers.rs"
+test = true
+harness = false
+
+[[example]]
+name = "neutral_atom_rydberg_blockade"
+path = "neutral_atom/rydberg_blockade.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_multiplexed_readout"
+path = "transmon/transmon_surface17_multiplexed_readout.rs"
+test = true
+harness = false
+
+[[example]]
+name = "23_define_a_qpu"
+path = "23_define_a_qpu.rs"
+test = true
+harness = false
+
+[[example]]
+name = "24_pipelined_calibration"
+path = "24_pipelined_calibration.rs"
+test = true
+harness = false
+
+[[example]]
+name = "25_precompiled_branches"
+path = "25_precompiled_branches.rs"
+test = true
+harness = false
+
+[[example]]
+name = "26_drift_following"
+path = "26_drift_following.rs"
+test = true
+harness = false
+
+[[example]]
+name = "27_realtime_decoding"
+path = "27_realtime_decoding.rs"
+test = true
+harness = false
+
+[[example]]
+name = "28_t_state_injection"
+path = "28_t_state_injection.rs"
+test = true
+harness = false
+
+[[example]]
+name = "29_waveform_envelopes"
+path = "29_waveform_envelopes.rs"
+test = true
+harness = false
+
+[[example]]
+name = "30_control_systems_compared"
+path = "30_control_systems_compared.rs"
+test = true
+harness = false
+
+[[example]]
+name = "31_pair_level_shift"
+path = "31_pair_level_shift.rs"
+test = true
+harness = false
+
+[[example]]
+name = "22_runtime_qudits"
+path = "22_runtime_qudits.rs"
+test = true
+harness = false
+
+[[example]]
+name = "20_adaptive_calibration"
+path = "20_adaptive_calibration.rs"
+test = true
+harness = false
+
+[[example]]
+name = "21_calibration_protocol"
+path = "21_calibration_protocol.rs"
+test = true
+harness = false
+
+[[example]]
+name = "32_qutrit_second_line"
+path = "32_qutrit_second_line.rs"
+test = true
+harness = false
+
+[[example]]
+name = "33_drag_and_custom_readout"
+path = "33_drag_and_custom_readout.rs"
+test = true
+harness = false
+
+[[example]]
+name = "34_driven_oscillator_with_loss"
+path = "34_driven_oscillator_with_loss.rs"
+test = true
+harness = false
+
+[[example]]
+name = "35_compose_control_hardware"
+path = "35_compose_control_hardware.rs"
+test = true
+harness = false
+
+[[example]]
+name = "custom_passes_schedule"
+path = "custom_passes/python_pass.rs"
+test = true
+harness = false
+
+[[example]]
+name = "cat_dispersive_shift"
+path = "cat/dispersive_shift.rs"
+test = true
+harness = false
+
+[[example]]
+name = "cat_storage_mode_displacement"
+path = "cat/storage_mode_displacement.rs"
+test = true
+harness = false
+
+[[example]]
+name = "cat_storage_mode_loss"
+path = "cat/storage_mode_loss.rs"
+test = true
+harness = false
+
+[[example]]
+name = "cat_photon_number_parity"
+path = "cat/photon_number_parity.rs"
+test = true
+harness = false
+
+[[example]]
+name = "cat_stabilized_cat"
+path = "cat/stabilized_cat.rs"
+test = true
+harness = false
+
+[[example]]
+name = "isa_lowering_toy_isa"
+path = "isa_lowering/toy_isa.rs"
+test = true
+harness = false
+
+[[example]]
+name = "text_backend"
+path = "controller_backend/text_backend.rs"
+test = true
+harness = false
+
+[[example]]
+name = "sequencer_backend"
+path = "controller_backend/sequencer_backend.rs"
+test = true
+harness = false
+
+[[example]]
+name = "toy_controller"
+path = "controller_backend/toy_controller/main.rs"
+test = true
+harness = false

@@ -1,0 +1,16 @@
+{
+  "bounded segment": "Segment(index=1, opened_by='wait', line=0, start_cycles=1264, min_shift_cycles=0, max_shift_cycles=160)",
+  "fixed timing summary": "<Timing exact>",
+  "initial segment": "Segment(index=0, opened_by='start', line=-1, start_cycles=0, min_shift_cycles=0, max_shift_cycles=0)",
+  "multiple elastic timing breaks": "<Timing elastic: 2 breaks>",
+  "one elastic timing break": "<Timing elastic: 1 break>",
+  "reserved answer": "ReservedAnswer(function='phase', calls=3, cycles=400)",
+  "reserved answer with escaped characters": "ReservedAnswer(function='classical\\'\"\\t\\r\\n\\\\\\x08\\xa0\\u200b\\u200d\u0301\u20dd\\U000e0001', calls=1, cycles=3)",
+  "scheduled answer": "ScheduledEvent(kind='answer', line=3, qudit=-1, start_cycles=56, duration_cycles=0)",
+  "scheduled drive": "ScheduledEvent(kind='drive', line=2, qudit=1, start_cycles=16, duration_cycles=40)",
+  "stated loop": "LoopTiming(source_file=\"remote's/\u00e9cho.py\", source_line=19, trips=100, period_cycles=78, held_cycles=45)",
+  "unbound loop": "LoopTiming(source_file=None, source_line=0, trips=-1, period_cycles=None, held_cycles=0)",
+  "unbounded segment": "Segment(index=2, opened_by='answer', line=1, start_cycles=1292, min_shift_cycles=0, max_shift_cycles=None)",
+  "unscheduled wait": "ScheduledEvent(kind='wait', line=5, qudit=2, start_cycles=None, duration_cycles=None)",
+  "unspecified period": "LoopTiming(source_file=None, source_line=0, trips=100, period_cycles=None, held_cycles=45)"
+}

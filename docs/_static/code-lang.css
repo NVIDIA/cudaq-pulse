@@ -1,0 +1,58 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+html[data-pulse-lang="python"] .pulse-lang-rust,
+html[data-pulse-lang="rust"] .pulse-lang-python:not(.pulse-lang-fallback),
+html[data-pulse-lang="python"] .pulse-lang-note {
+  display: none;
+}
+
+.pulse-code-lang-switch {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+  color: var(--pst-color-text-base);
+  font-size: 0.875rem;
+}
+
+.pulse-code-lang-switch legend {
+  float: none;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.pulse-code-lang-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.pulse-code-lang-options label {
+  white-space: nowrap;
+}
+
+.pulse-code-lang-options input:focus-visible {
+  outline: 3px solid var(--a11y-focus);
+  outline-offset: 2px;
+}
+
+.pulse-lang-label {
+  margin-block-end: 0.25rem;
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.pulse-lang-note {
+  margin-block-end: 0.5rem;
+  border-inline-start: 0.2rem solid var(--pst-color-border);
+  padding-inline-start: 0.75rem;
+  color: var(--pst-color-text-base);
+}
+
+.pulse-lang-note p {
+  margin: 0;
+}

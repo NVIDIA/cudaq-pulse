@@ -1,0 +1,377 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Every Python performance case belongs here in CASES order.
+# Available means the Rust frontend has the operations needed to build a twin.
+# Partial means the note identifies an operation or behavior the twin needs.
+# Pending means the twin still needs a hosted Rust measurement with equal program sizes.
+# The measured_on field records whether the measurement used the integrated frontend.
+# Run 51972110234 verified all 41 cases on staging at c0334f5a09ac9176e458fb75afdb69ee0db83273.
+
+[twins.first_compile]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "first_compile"
+note = "Hosted Callgrind run 51851908738 measured the first Bell compile in its own process and verified the Python workload's packed size, operation count, and controller bytes."
+
+[twins.compile_bell]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_bell"
+note = "Hosted Callgrind run 51851908738 measured steady Bell compilation after matching the Python workload's packed size, operation count, and controller bytes."
+
+[twins.compile_cnot_cr]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_cnot_cr"
+note = "Hosted Callgrind run 51851908738 measured echoed cross-resonance compilation and verified the Python workload's packed size, operation count, and controller bytes."
+
+[twins.compile_qaoa4]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_qaoa4"
+note = "Hosted Callgrind run 51851908738 measured QAOA4 compilation and verified the Python workload's packed size, operation count, and controller bytes."
+
+[twins.compile_syndrome]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_syndrome"
+note = "Hosted Callgrind run 51852575410 measured syndrome compilation after matching the Python workload's packed size, operation count, and canonical controller export."
+
+[twins.compile_dd_cpmg8]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_dd_cpmg8"
+note = "Hosted Callgrind run 51852575410 measured CPMG-8 compilation after matching the Python workload's packed size, operation count, and canonical controller export."
+
+[twins.compile_vqe_hea]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_vqe_hea"
+note = "Hosted Callgrind run 51852575410 measured hardware-efficient VQE compilation after matching the Python workload's packed size, operation count, and canonical controller export."
+
+[twins.compile_tone_list]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_tone_list"
+note = "Hosted Callgrind run 51853262129 measured tone-list compilation and verified the Python workload's packed size, operation count, and canonical controller export."
+
+[twins.compile_drifting_nest]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_drifting_nest"
+note = "Hosted Callgrind run 51853262129 measured nested feedback compilation and verified the Python workload's packed size, operation count, and canonical controller export."
+
+[twins.compile_surface_d5]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_surface_d5"
+note = "Hosted Callgrind run 51853262129 measured distance-five syndrome compilation and verified the Python workload's packed size, operation count, and canonical controller export."
+
+[twins.compile_calls_small]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_calls_small"
+note = "Hosted Callgrind run 51857315472 measured decoder reset compilation and verified Python's packed size, operation count, and canonical controller bytes."
+
+[twins.compile_calls_large]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_calls_large"
+note = "Hosted Callgrind run 51857315472 measured compilation of 256 classical calls on four links and verified Python's packed size, operation count, and canonical controller bytes."
+
+[twins.compile_arm_first_fetches]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_arm_first_fetches"
+note = "Hosted Callgrind run 51855446855 measured arm-local drive acquisition after matching Python's packed size, operation count, and canonical controller export."
+
+[twins.bind_cached]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "bind_cached"
+note = "Hosted Callgrind run 51848413234 measured cached lowering with the Python case's operation count."
+
+[twins.bind_new_value]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "bind_new_value"
+note = "Hosted Callgrind run 51848413234 measured lowering a new duration with the Python case's operation count."
+
+[twins.specialize_wait]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "specialize_wait"
+note = "Hosted Callgrind run 51848413234 measured wait specialization with the Python case's schedule size and duration."
+
+[twins.specialize_amplitude]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "specialize_amplitude"
+note = "Hosted Callgrind run 51851150878 measured amplitude specialization and verified the Python case's Pulse MLIR size and controller bytes."
+
+[twins.specialize_length_and_amplitude]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "specialize_length_and_amplitude"
+note = "Hosted Callgrind run 51851150878 measured length and amplitude specialization and verified Python's Pulse MLIR sizes and controller bytes for both alternating lengths."
+
+[twins.submit]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "submit"
+note = "Hosted Callgrind run 51871991563 verified the Python submission's six arguments, one result, and value. The profile counted 10,062 instructions."
+
+[twins.export_to_controller]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "export_to_controller"
+note = "Hosted Callgrind run 51867089760 verified the exact 87,794-byte Python /1 export on a staging-derived benchmark branch."
+
+[twins.export_to_controller_sampled]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "export_to_controller_sampled"
+note = "Hosted Callgrind run 51867089760 verified the exact 49,449-byte sampled Python /1 export on a staging-derived benchmark branch."
+
+[twins.export_to_controller_detuned]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "export_to_controller_detuned"
+note = "Hosted Callgrind run 51867089760 verified 1,001 Python detuned /1 events and their phase values on a staging-derived benchmark branch."
+
+[twins.export_to_emulator]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "export_to_emulator"
+note = "Hosted Callgrind run 51867089760 verified the exact 39,736-byte four-link Python emulator export on a staging-derived benchmark branch."
+
+[twins.simulate_setup]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "simulate_setup"
+note = "Hosted Callgrind run 51856411714 measured the fixed-step, two-level simulation after matching the Python density and time bounds."
+
+[twins.load_calls_asap]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "load_calls_asap"
+note = "Hosted Callgrind run 51868024448 verified 44 Python operations and the ASAP controller schedule on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
+
+[twins.load_calls_rcp]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "load_calls_rcp"
+note = "Hosted Callgrind run 51868024448 verified 44 Python operations and the RCP controller schedule on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
+
+[twins.load_calls_delayed]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "load_calls_delayed"
+note = "Hosted Callgrind run 51868455107 verified 164 Python operations and their scheduled lines, carriers, times and durations on a staging-derived benchmark branch."
+
+[twins.load_kept_loop]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "load_kept_loop"
+note = "Hosted Callgrind run 51868024448 verified 3,000 expanded Python operations and the retained-loop controller schedule on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
+
+[twins.load_bytecode]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "load_bytecode"
+note = "Hosted Callgrind run 51855446855 measured loading the same 300-round bytecode and verified the Python operation count and canonical controller export."
+
+[twins.rebind_amplitude]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "rebind_amplitude"
+note = "Hosted Callgrind run 51869847168 verified the loaded Python amplitudes, controller schedule, and 44 operations on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
+
+[twins.walk_tree_tone_changes]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "walk_tree_tone_changes"
+note = "Hosted Callgrind run 51875858265 verified 64 Python drive lines and 10,240 tree nodes, including 5,120 bound tone changes. The profile counted 165,124,137 instructions over three walks."
+
+[twins.first_idle_replacement]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "first_idle_replacement"
+note = "Hosted Callgrind run 51874390026 counted 8,461,900 instructions for the first idle replacement and verified the exact Python format /1 export with 21 events."
+
+[twins.rebind_definitions_same_timing]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "rebind_definitions_same_timing"
+note = "Hosted Callgrind run 51871558021 verified 44 Python operations and the controller output while reusing the placed schedule. The profile counted 33,231,375 instructions."
+
+[twins.rebind_definitions_length]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "rebind_definitions_length"
+note = "Hosted Callgrind run 51871558021 verified 44 Python operations and both controller durations after a length change. The profile counted 28,599,370 instructions."
+
+[twins.without_coupling_lines]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "without_coupling_lines"
+note = "Hosted Callgrind run 51875858265 verified both retained lines, 128 scheduled events across 1,296 cycles, and controller events, lines, and waveforms for the flat program. The profile counted 45,698,360 instructions over twenty projections."
+
+[twins.without_coupling_lines_rolled]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "without_coupling_lines_rolled"
+note = "Hosted Callgrind run 51875858265 verified the retained loop, both retained lines, 128 scheduled events across 1,296 cycles, and controller events, lines, and waveforms. The profile counted 5,308,275 instructions over twenty projections."
+
+[twins.compile_kept_requests]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_kept_requests"
+note = "Hosted Callgrind run 51857884704 measured compilation of the 100-round program on a two-slot link and verified Python's packed size, operation count, and canonical export digest."
+
+[twins.compile_constant_tone_chains]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_constant_tone_chains"
+note = "Hosted Callgrind run 51857315472 measured 100 drives and 800 constant tone changes and verified Python's packed size, operation count, and canonical controller bytes."
+
+[twins.replace_definition_kernels]
+status = "measured"
+measured_on = "integrated"
+milestone = "M21"
+capability = "available"
+rust_case = "replace_definition_kernels"
+note = "Hosted Callgrind run 51874390026 counted 155,684,488 instructions over ten replacements and verified the Python controller output for three Rust-authored calibrations, including the measurement and variable length."
+
+[twins.compile_kept_retunes]
+status = "measured"
+measured_on = "isolated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_kept_retunes"
+note = "Hosted Callgrind run 51988159496 verified the Python packed size, operation count and controller digest at 8ab465b9241e and counted 8,644,968 instructions over five compiles."
+
+[twins.compile_kept_retune_chain]
+status = "measured"
+measured_on = "isolated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_kept_retune_chain"
+note = "Hosted Callgrind run 51988159496 verified the Python packed size, operation count and controller digest at 8ab465b9241e and counted 51,988,477 instructions over five compiles."
+
+[twins.compile_kept_phases_then_retune]
+status = "measured"
+measured_on = "isolated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_kept_phases_then_retune"
+note = "Hosted Callgrind run 51988159496 verified the Python packed size, operation count and controller digest at 8ab465b9241e and counted 63,335,554 instructions over five compiles."
+
+[twins.compile_kept_retune_loops]
+status = "measured"
+measured_on = "isolated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_kept_retune_loops"
+note = "Hosted Callgrind run 51988159496 verified the Python packed size, operation count and controller digest at 8ab465b9241e and counted 74,702,900 instructions over five compiles."
+
+[twins.compile_kept_phase_loops]
+status = "measured"
+measured_on = "isolated"
+milestone = "M17"
+capability = "available"
+rust_case = "compile_kept_phase_loops"
+note = "Hosted Callgrind run 51988159496 verified the Python packed size, operation count and controller digest at 8ab465b9241e and counted 121,159,102 instructions over five compiles."
+
+[twins.export_to_controller_v2]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "export_to_controller_v2"
+note = "Hosted Callgrind run 51850042296 measured the 64-round feedback export and verified all 41,043 Python bytes."
+
+[twins.export_to_controller_v2_sampled]
+status = "measured"
+measured_on = "integrated"
+milestone = "M17"
+capability = "available"
+rust_case = "export_to_controller_v2_sampled"
+note = "Hosted Callgrind run 51850042296 measured the sampled 16-round feedback export and verified all 12,954 Python bytes."

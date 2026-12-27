@@ -1,0 +1,40 @@
+{
+  "walk_tree_tone_changes": {
+    "lines_sha256": "2d48e579d861e10ba6e2f4d80f521d4cccef653ebe32b10df709121a684ba5bf",
+    "nodes_sha256": "b0915772d4df26f05e22e45432dc274b418788624ae91f67a2f56ad6f2448a6a",
+    "repetitions": 3,
+    "sizes": {
+      "tree_nodes": 10240
+    }
+  },
+  "without_coupling_lines": {
+    "frequencies_hz": [
+      4600079968.025575,
+      4399920031.974425
+    ],
+    "program_sha256": "c5883df67c4c46d59aa4c7cc35aea3864d176cc040a39178cf5402404a69c17b",
+    "repetitions": 20,
+    "rolled": false,
+    "schedule_sha256": "f7b02332af6204dc333c2f99246e7ed751ca12fe9a8bd7ac943c33b270a639be",
+    "sizes": {
+      "lines": 2,
+      "schedule_cycles": 1296,
+      "schedule_events": 128
+    }
+  },
+  "without_coupling_lines_rolled": {
+    "frequencies_hz": [
+      4600079968.025575,
+      4399920031.974425
+    ],
+    "program_sha256": "8867b4d53a47763d0d586a34e451e8a06a9836ec6bd2eccaacfe6410d29329d5",
+    "repetitions": 20,
+    "rolled": true,
+    "schedule_sha256": "f7b02332af6204dc333c2f99246e7ed751ca12fe9a8bd7ac943c33b270a639be",
+    "sizes": {
+      "lines": 2,
+      "schedule_cycles": 1296,
+      "schedule_events": 128
+    }
+  }
+}

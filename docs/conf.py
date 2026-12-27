@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent / "_ext"))
 
 extensions = [
     "code_style",
+    "code_lang",
     "themed_figure",
     "pulse_visual",
     "step_figure",
@@ -50,6 +51,8 @@ extensions = [
     "sphinx_sitemap",
     "sphinxext.opengraph",
 ]
+
+code_lang_enabled = True
 
 extlinks = {
     "example": ("https://github.com/NVIDIA/cudaq-pulse/blob/main/examples/%s", "examples/%s"),

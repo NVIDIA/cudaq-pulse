@@ -1,0 +1,10 @@
+{
+  "regions": {
+    "measure_and_flip": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[]\nreadout 1 0 200\ndrive 0 400 440"
+    }
+  },
+  "source": "architecture/pipeline.rs"
+}

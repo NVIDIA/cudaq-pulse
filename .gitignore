@@ -3,6 +3,7 @@
 
 # Build trees
 build*/
+!rust/cudaq-pulse/src/builder/
 dist/
 wheelhouse/
 _skbuild/

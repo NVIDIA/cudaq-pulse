@@ -17,6 +17,9 @@ outputs:
   docs:
     description: "true when it can reach the built pages or the tests that read them"
     value: ${{ steps.kind.outputs.docs }}
+  rust:
+    description: "true when it can reach the Rust frontend, its ABI, schema, tools or parity corpus"
+    value: ${{ steps.kind.outputs.rust }}
 runs:
   using: composite
   steps:

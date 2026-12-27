@@ -1,0 +1,58 @@
+{
+  "regions": {
+    "backend_limits": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "describe": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "emit": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "export": {
+      "abridged": false,
+      "gpu": false,
+      "output": "format: cudaq-pulse.controller/2\nkind     line  start length\nplay        0      0     40\nsync     None     40      0\nreadout     1     40    200"
+    },
+    "flip_four": {
+      "abridged": false,
+      "gpu": false,
+      "output": "(cycle, drives at once): [(0, 3), (0, 4)]"
+    },
+    "imports": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "lane_check": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "limited": {
+      "abridged": false,
+      "gpu": false,
+      "output": "violations: []\npulse starts: [0, 0, 80, 80]"
+    },
+    "register": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 drive line 0 gaussian at 5e+09 Hz\n40 readout line 1 square at 5e+09 Hz"
+    },
+    "run": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "validate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "ok: true\nbackend 'text': 12 passed, 8 refused"
+    }
+  },
+  "source": "tutorials/kernel_to_controller.rs"
+}

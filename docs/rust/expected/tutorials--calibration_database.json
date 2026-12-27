@@ -1,0 +1,42 @@
+{
+  "regions": {
+    "definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"mz\", \"x\"]\nmodule attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = [\"amplitude\"]} {\n  func.func @x(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 0.000000e+00 : f64\n    %c40_i64 = arith.constant 40 : i64\n    %line, %tone = pulse.get_drive_line %arg1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %0 = pulse.square %c40_i64, %arg0, %cst : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %0, %tone <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+    },
+    "new_shape": {
+      "abridged": false,
+      "gpu": false,
+      "output": "false true\ndrive 0 80\nreadout 80 64"
+    },
+    "retune": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"x_amplitude\", \"readout_amplitude\"]\n[0.25, 0.1]\n[0.3, 0.1]\n[0, 40]"
+    },
+    "save": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cudaq-pulse.system/2\ntrue"
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 40\nreadout 40 64"
+    },
+    "shot": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "write_mz": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "write_x": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/calibration_database.rs"
+}

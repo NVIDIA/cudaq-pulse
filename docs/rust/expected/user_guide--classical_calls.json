@@ -1,0 +1,72 @@
+{
+  "regions": {
+    "converged_search": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "deadline": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "declare": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "emulate_decoder": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "external": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "feed_forward": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "fixed_signature": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "links": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "nested_drift": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "parameter_store": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait: 2000 ns\nwait: 3000 ns"
+    },
+    "qec_messages": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "random_index": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "simulate_timeout": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[0] 0.416667 Some(false)\n[0] 0.083333 None\n[1] 0.416667 Some(true)\n[1] 0.083333 None"
+    },
+    "t1_estimator": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0 6000.0 3000.0"
+    },
+    "variable_signature": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "variable_wait": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/classical_calls.rs"
+}

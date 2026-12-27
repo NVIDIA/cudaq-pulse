@@ -1,0 +1,124 @@
+{
+  "regions": {
+    "broken": {
+      "abridged": false,
+      "gpu": false,
+      "output": "ok: false\nFAIL branch: line 0: event 1 is a play at 308 cycles; the controller program has a play at 312"
+    },
+    "lower_reset": {
+      "abridged": false,
+      "gpu": false,
+      "output": "timestep: 4 cycles\nw0: 40 samples\nw1: 200 samples\ndrive0 (times in timesteps):\n    set_freq 5000000000\n    drive w0 gain=0.5 phase=0 for 10\n    idle 100\n    if m2: drive w0 gain=0.5 phase=0 for 10\nreadout0 (times in timesteps):\n    idle 10\n    set_freq 5000000000\n    acquire w1 gain=0.05 phase=0 for 50 into m2"
+    },
+    "off_grid": {
+      "abridged": false,
+      "gpu": false,
+      "output": "step 0 is off the timestep"
+    },
+    "parameters": {
+      "abridged": false,
+      "gpu": false,
+      "output": "amplitude"
+    },
+    "read_reset": {
+      "abridged": false,
+      "gpu": false,
+      "output": "{0: \"drive0\", 1: \"readout0\"}\ndrive 0 0 40 gaussian None\nreadout 1 40 200 square None\ndrive 0 440 40 gaussian Some((2, true))"
+    },
+    "readback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 0 40\nreadout 1 40 200\ndrive 0 440 40"
+    },
+    "reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "run": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[{\"m2\": 1}, {\"m2\": 0}]"
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "length: 480 ns\nkind     line  start    end\ndrive       0      0     40\nreadout     1     40    240\ndrive       0    440    480"
+    },
+    "sequencer_backend": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_control_system": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_dry_run": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_imports": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_listing": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_lower": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_readback": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_reader": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sequencer_records": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "slower": {
+      "abridged": false,
+      "gpu": false,
+      "output": "- line 0: the drive at 0 lasts 40 cycles; minimum 64\n- line 0: the drive at 440 lasts 40 cycles; minimum 64\n- line 0: the drive at 440 depends on the readout ending at 240; the controller needs 400 cycles of feedback latency (start at 640 or later; schedule with rcp and readout_latency_cycles >= feedback_latency_cycles)"
+    },
+    "sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive w0 gain=0.1 phase=0 for 10\ndrive w0 gain=0.2 phase=0 for 10"
+    },
+    "system": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 controller\nclock: 1.0 GHz"
+    },
+    "unbound": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kernel needs 1 arguments, received 0"
+    },
+    "validate": {
+      "abridged": true,
+      "gpu": false,
+      "output": "PASS play\nPASS readout\nPASS wait\nPASS sync\nPASS loop\nPASS call\nREFUSED answer: event 3 tests more than one measurement register\nREFUSED frame_update: no instruction for a frame_update\nPASS branch\nREFUSED answer_timeout: event 3 tests more than one measurement register\nREFUSED timeout_function: event 3 tests more than one measurement register\nREFUSED runtime: event 3 changes a tone at run time\nSKIP runtime_frequency: exceeds the controller's limits: line 0 (drive of qudit -1): the drive at 172 peaks at amplitude 2; the controller plays at most 1 (Controller.max_amplitude)\nPASS shared_line\nPASS shared_drive_line_two_tones\nPASS shared_drive_line_one_tone\nPASS several_controllers[0]\nPASS several_controllers[1]\nPASS unsupported_event\nPASS newer_format\nbackend 'sequencer': 14 passed, 5 refused, 1 skipped"
+    },
+    "wait_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "wait_listing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "timestep: 4 cycles\nw0: 200 samples\nw1: 40 samples\ndrive0 (times in timesteps):\n    idle 128\n    wait_reg r2/4 min=20 max=100\n    set_freq 5000000000\n    drive w1 gain=0.5 phase=0 for 10\nreadout0 (times in timesteps):\n    set_freq 5000000000\n    acquire w0 gain=0.05 phase=0 for 50 into m0\nlink:controller (times in clock cycles):\n    idle 400\n    send pick_wait__1(m0) for 4\n    idle 108\n    recv r2"
+    },
+    "wait_segments": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 start starts at 0 and up to 0 later\n1 wait starts at 592 and up to 320 later"
+    }
+  },
+  "source": "tutorials/control_electronics.rs"
+}

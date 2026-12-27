@@ -1,0 +1,99 @@
+{
+  "calibration_gamma_prior": {
+    "kind": "InvalidValueError",
+    "code": null,
+    "message": "alpha and beta must be positive, got -0.0, 10.0"
+  },
+  "calibration_gaussian_prior": {
+    "kind": "InvalidValueError",
+    "code": null,
+    "message": "sigma_hz must be positive, got -1e-05"
+  },
+  "compile_missing_value": {"kind": "TypeError", "code": null},
+  "compile_duplicate_qudit": {
+    "kind": "InvalidTypeError",
+    "code": null,
+    "message": "each argument needs a distinct qudit"
+  },
+  "compile_minimum_pulse": {
+    "kind": "ControllerLimitError",
+    "code": "controller_limit",
+    "message": "the drive at 0 lasts 8 cycles; the controller plays none shorter than 16"
+  },
+  "compile_duration_budget": {
+    "kind": "TimingError",
+    "code": "timing",
+    "message": "kernel 'run' cannot meet a timing it declares:\n  kernel 'run' takes 160 cycles, more than max_duration_cycles=100; let its operations overlap, shorten them or raise max_duration_cycles"
+  },
+  "resource_constrained_schedule_block": {
+    "kind": "CompilationError",
+    "code": "schedule_block",
+    "message": "does not support kernels called with their own schedule= yet; remove schedule= from the called kernels, or compile with flatten_schedules=True"
+  },
+  "classical_link_slot_overflow": {
+    "kind": "CompilationError",
+    "code": "control_system",
+    "message": "a request of 'f' takes 40 bytes, but a slot of link 0 holds 32"
+  },
+  "load_duplicate_carrier": {"kind": "InvalidValueError", "code": null},
+  "load_missing_entry": {
+    "kind": "CompilationError",
+    "code": "wrong_argument",
+    "message": "load: the module has no function named missing"
+  },
+  "load_overlapping_events": {
+    "kind": "CompilationError",
+    "code": "other",
+    "message": "operation overlaps or precedes its physical-line predecessor: start 0 < prior end 16"
+  },
+  "load_unscheduled_entry": {
+    "kind": "CompilationError",
+    "code": "wrong_argument",
+    "message": "load: shot is not scheduled; give schedule= (\"asap\", \"alap\", \"rcp\" or \"alap_rcp\") to schedule it, or a function whose operations all have their start and duration"
+  },
+  "lookup_qudit_index": {
+    "kind": "IndexOutOfRangeError",
+    "code": null,
+    "message": "qudit index 2 is out of range: quantum system 'transmon_surface17' has 2 qudits, indexed 0 to 1 (or -2 to -1)"
+  },
+  "lookup_qudit_label": {
+    "kind": "NotFoundError",
+    "code": null,
+    "message": "quantum system 'transmon_surface17' has no qudit labelled 'd6'; did you mean 'D6'? its labels are D5, D6"
+  },
+  "lookup_omitted_qudit": {
+    "kind": "NotFoundError",
+    "code": null,
+    "message": "qudit 'D1' is carrier 0 of transmon_surface17, which the layout of quantum system 'transmon_surface17' leaves out"
+  },
+  "system_data_type": {
+    "kind": "InvalidTypeError",
+    "code": null,
+    "message": "quantum system data must be a mapping, got list"
+  },
+  "unknown_system_name": {
+    "kind": "UnknownQuantumSystemError",
+    "code": null,
+    "message": "no registered quantum system 'transmon_17'; did you mean 'transmon_surface17'? the registered names are "
+  },
+  "record_negative_duration": {
+    "kind": "CompilationError",
+    "code": "invalid_duration",
+    "message": "duration is -1 cycles; a wait cannot be negative"
+  },
+  "record_empty_envelope": {
+    "kind": "CompilationError",
+    "code": "invalid_waveform",
+    "message": "requires at least one sample"
+  },
+  "record_oversized_envelope": {
+    "kind": "CompilationError",
+    "code": "limit_exceeded",
+    "message": "is over the limit of 252"
+  },
+  "record_incomplete_calibration": {
+    "kind": "CompilationError",
+    "code": "calibration",
+    "message": "has no duration_ns, so it does not play"
+  }
+}

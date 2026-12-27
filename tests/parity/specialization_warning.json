@@ -1,0 +1,4 @@
+{
+  "line": 3,
+  "message": "pulse kernel warned_amplitude(): float argument 'amplitude' is used in abs() at line 3, which needs its value while tracing, so the kernel is compiled again for every new value of 'amplitude'. To keep it a runtime parameter, compute that value on the host and pass it in; otherwise annotate it as int, or give it a fixed value, to make the specialization explicit."
+}

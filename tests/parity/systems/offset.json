@@ -1,0 +1,49 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "offset",
+  "qudits": [
+    {
+      "index": 0,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "frequency_hz": {
+        "offset_hz": -11000000.0
+      },
+      "anharmonicity_hz": -200000000.0,
+      "metadata": {
+        "value": [
+          true,
+          "\u03bcs"
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "frequency_hz": {
+        "offset_hz": 85000000.0
+      },
+      "anharmonicity_hz": -200000000.0,
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": {
+          "offset_hz": 420000000.0
+        }
+      }
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        2
+      ],
+      "strength_hz": 17000000.0
+    }
+  ],
+  "layout": [
+    2,
+    0
+  ]
+}

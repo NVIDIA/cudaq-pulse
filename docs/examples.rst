@@ -20,11 +20,20 @@ New here? Start with :doc:`getting_started`, then
 explain the same ideas step by step, and each one ends by naming the
 examples that take it further.
 
-All examples use the canonical import convention:
+.. lang-only:: rust
 
-.. code-block:: python
+   The :example:`Rust examples <rust/README.md>` compile pulse programs
+   and check schedules, exports, or simulation results. Run them from the repository root
+   after following the Rust installation steps in :doc:`getting_started`.
 
-   import cudaq_pulse as pulse
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
+          --example 02_two_qubit_cross_resonance
+
+.. lang-only:: python
+
+   The examples import the frontend as ``import cudaq_pulse as pulse``.
 
 .. _running-examples:
 
@@ -119,7 +128,8 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       A toy controller backend: its limits, ``emit`` and ``run``
 
-      Source: :example:`controller_backend/toy_controller/__init__.py <controller_backend/toy_controller/__init__.py>`
+      Source: :example:`Python <controller_backend/toy_controller/__init__.py>`,
+      :example:`Rust <rust/controller_backend/toy_controller/main.rs>`
 
    .. grid-item-card:: ``controller_backend/pyproject.toml``
 
@@ -145,6 +155,13 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`35_compose_control_hardware.py <35_compose_control_hardware.py>`
 
+   .. grid-item-card:: ``35_compose_control_hardware.rs``
+
+      Derive instrument clocks, line delays and feedback wires, then compile
+      cross-instrument active reset.
+
+      :example:`Rust source <rust/35_compose_control_hardware.rs>`
+
    .. grid-item-card:: ``30_control_systems_compared.py``
 
       One QPU under five control systems, each defined in the file: the length of an active reset and of one surface-code round, the reset's ground-state population and a data qubit's idle error, side by side; the tutorial :doc:`targets/transmons/tutorials/control_systems` builds it step by step
@@ -169,6 +186,12 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`33_drag_and_custom_readout.py <33_drag_and_custom_readout.py>`
 
+   .. grid-item-card:: ``33_drag_and_custom_readout.rs``
+
+      Build a DRAG x90 from a raised cosine and its derivative. Verify its I and Q samples and read the probe, acquisition window, and threshold from the scheduled program.
+
+      :example:`Rust source <rust/33_drag_and_custom_readout.rs>`
+
    .. grid-item-card:: ``transmon/transmon_surface17_multiplexed_readout.py``
 
       One readout feedline shared by the four X-check ancillas: the tones it plays at once, and each readout's tone slot in the controller export
@@ -180,6 +203,11 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
       A drive line that limits how fast its output may change, as a laser's modulator does: a square pulse refused at compile time, naming the line, the step and the limit, and a Gaussian of the same area kept
 
       Source: :example:`neutral_atom/drive_line_slew.py <neutral_atom/drive_line_slew.py>`
+
+      .. lang-only:: rust
+
+         :example:`Rust source <rust/neutral_atom/drive_line_slew.rs>` measures the
+         same slew from the exported envelope samples.
 
    .. grid-item-card:: ``neutral_atom/control_electronics.py``
 
@@ -235,13 +263,18 @@ For people who tune up and characterize qubits. Run first:
 
       Adaptive calibration with variable waits, tracking a drifting quantum system
 
-      Source: :example:`20_adaptive_calibration.py <20_adaptive_calibration.py>`
+      Source: :example:`Python <20_adaptive_calibration.py>`,
+      :example:`Rust <rust/20_adaptive_calibration.rs>`
 
    .. grid-item-card:: ``21_calibration_protocol.py``
 
       A millisecond calibration chain run on the controller: readout errors, Ramsey frequency, pi and pi/2 amplitudes, and T1 by the analytical decay estimator and adaptive tracking, each step's answer setting the next step's pulses; the frequency binary search; and what each estimator costs the controller, after Marciniak et al., "Millisecond-Scale Calibration and Benchmarking of Superconducting Qubits", arXiv:2602.11912 (2026), and Berritta et al., "Real-time adaptive tracking of fluctuating relaxation rates in superconducting qubits", arXiv:2506.09576 (2025)
 
-      Source: :example:`21_calibration_protocol.py <21_calibration_protocol.py>`
+      Source: :example:`Python <21_calibration_protocol.py>`,
+      :example:`Rust <rust/21_calibration_protocol.rs>`
+
+      The Rust example runs the chain and frequency search on the CPU. It uses
+      Python operation profiles for the processor cost comparison.
 
    .. grid-item-card:: ``24_pipelined_calibration.py``
 
@@ -255,6 +288,12 @@ For people who tune up and characterize qubits. Run first:
 
       Source: :example:`25_precompiled_branches.py <25_precompiled_branches.py>`
 
+      .. lang-only:: rust
+
+         :example:`Rust source <rust/25_precompiled_branches.rs>` uses scoped
+         threads to prepare all 135 controller programs, then checks the four
+         drive populations against Python before readout.
+
    .. grid-item-card:: ``transmon/transmon_surface17_flux_cz_call.py``
 
       A flux CZ written as a kernel, kept in the calibrations of ``transmon_surface17`` and called by a name of its own, ``cz = system.gate("cz")``, beside a pulse written in place: the same schedule as the library's CZ, a kernel argument and a number the call names rebound by name, and a length rebound
@@ -265,7 +304,14 @@ For people who tune up and characterize qubits. Run first:
 
       Following a drifting qudit: a background process recompiles when the quantum system fingerprint changes, and the host swaps programs in between batches
 
-      Source: :example:`26_drift_following.py <26_drift_following.py>`
+      Source: :example:`Python <26_drift_following.py>`,
+      :example:`Rust <rust/26_drift_following.rs>`
+
+      .. lang-only:: rust
+
+         The Rust worker sends compiled bytecode to the host over a channel.
+         The example applies each completed calibration at the next batch
+         boundary and checks that history against a Python replay.
 
    .. grid-item-card:: ``transmon/transmon_surface17_flux_cz.py``
 
@@ -273,9 +319,10 @@ For people who tune up and characterize qubits. Run first:
 
       Source: :example:`transmon/transmon_surface17_flux_cz.py <transmon/transmon_surface17_flux_cz.py>`
 
-Examples 24 to 26 send compiled programs between processes, which works
-because programs pickle; their worker processes use the ``spawn`` start
-method.
+.. lang-only:: python
+
+   Examples 24 to 26 send pickled programs between processes started with
+   ``spawn``.
 
 Run feedback and error correction
 ---------------------------------
@@ -292,11 +339,23 @@ decoders and estimators. Run first: ``08_readout_and_branching.py``.
 
       Source: :example:`08_readout_and_branching.py <08_readout_and_branching.py>`
 
+   .. grid-item-card:: ``08_readout_and_branching.rs``
+
+      Compile IQ readout and feedback, then simulate active reset on the CPU.
+
+      :example:`Rust source <rust/08_readout_and_branching.rs>`
+
    .. grid-item-card:: ``19_classical_calls.py``
 
       Classical calls at QPU runtime: real-time decoding with feed-forward, call slack and hidden latency
 
       Source: :example:`19_classical_calls.py <19_classical_calls.py>`
+
+   .. grid-item-card:: ``19_classical_calls.rs``
+
+      Decode with a timeout, track T1 within a shot, and emulate the decoder link in virtual time.
+
+      :example:`Rust source <rust/19_classical_calls.rs>`
 
    .. grid-item-card:: ``transmon/transmon_surface17_surface_code_cycle.py``
 
@@ -315,6 +374,13 @@ decoders and estimators. Run first: ``08_readout_and_branching.py``.
       Real-time QEC decoding with a deadline and a fallback table: the syndrome extracted with cross-resonance pulses on a five-transmon chain, and a decoder configured in CUDA-Q QEC, called with CUDA-Q QEC's own functions
 
       Source: :example:`27_realtime_decoding.py <27_realtime_decoding.py>`
+
+   .. grid-item-card:: ``27_realtime_decoding.rs``
+
+      Extract a repetition-code syndrome, compare the deadline and fallback,
+      and query the decoder through its wire protocol.
+
+      :example:`Rust source <rust/27_realtime_decoding.rs>`
 
    .. grid-item-card:: ``28_t_state_injection.py``
 
@@ -415,7 +481,15 @@ For people who run programs without control electronics. Run first:
 
       A cat held by the pump and the buffer drive on the shipped ``cat_chain:1``, its code states, the same hold with the buffer left out, and ``pump_fill`` holding a waiting cat of ``cat_chain:2``
 
-      Source: :example:`cat/stabilized_cat.py <cat/stabilized_cat.py>`
+      Source: :example:`Python <cat/stabilized_cat.py>`,
+      :example:`Rust <rust/cat/stabilized_cat.rs>` for the CPU holds, code-state projection,
+      and independent-storage evolution with a hold placed in the idle interval.
+
+      The Rust example reads idle intervals from a fixed, flat schedule and
+      builds the pump and buffer drive for the selected interval. Its CPU
+      replay uses the two storage modes' independent dynamics. General idle
+      replacement, including arbitrary fills and control flow, is tracked
+      separately in the Rust parity ledger.
 
    .. grid-item-card:: ``neutral_atom/transition_carriers.py``
 
@@ -500,9 +574,10 @@ first: ``09_compilation_pipeline.py``.
 
    .. grid-item-card:: ``custom_passes/python_pass.py``
 
-      A schedule check written in Python over ``ScheduledKernel.schedule``
+      Check a schedule against a concurrent-drive limit
 
-      Source: :example:`custom_passes/python_pass.py <custom_passes/python_pass.py>`
+      Source: :example:`Python <custom_passes/python_pass.py>`,
+      :example:`Rust <rust/custom_passes/python_pass.rs>`
 
    .. grid-item-card:: ``custom_passes/cpp/DriveCount.cpp``
 

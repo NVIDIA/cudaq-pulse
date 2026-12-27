@@ -1,0 +1,59 @@
+{
+  "regions": {
+    "change_description": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "embedded": {
+      "abridged": false,
+      "gpu": false,
+      "output": "transmon_surface17 17\ntransmon_lattice:4 4\ncat_chain:2 5\natom_array:4:grid 4"
+    },
+    "exchange_control": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "flux_operating_point": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "gates": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "layout": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "measurement_calibration": {
+      "abridged": false,
+      "gpu": false,
+      "output": "D4 charging energy: 165.184 MHz\nX2-D4 exchange: 5.683 MHz at idle, 6.054 MHz with D4 at 4.4 GHz\nX2-D4 idle ZZ: -5.888 kHz\nD4 flux for +500 MHz: 0.363949\nX2 detuning at 0.25 flux quanta: -665.203 MHz"
+    },
+    "pair": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "retune": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sites": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "transition_decay": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "transition_gate": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "tuning_tables": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/quantum_systems.rs"
+}

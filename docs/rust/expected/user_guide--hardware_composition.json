@@ -1,0 +1,41 @@
+{
+  "regions": {
+    "compile": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "components": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "explain": {
+      "abridged": true,
+      "gpu": false,
+      "output": "line delays: each controller adds to a line the longest line's 20 ns (drive line\n  of element 0) minus its own, so that every line reaches its element at once\nqa.tones: one bank of 8 tones shared by qa.probe, qa.read; each line is held to\n  8 (max_frequencies_per_line); the check of the tones they use at once comes in\n  a later release\nawg.cores[0].sequencer -> controllers[0] at 0.3 GHz\n  sample rate 2.4 GHz <- awg.cores[0].i, awg.cores[0].q\n  timestep 2 cycles <- lcm of 16-sample grid of awg.cores[0].i at 8 samples per\n    cycle = 2; 16-sample grid of awg.cores[0].q at 8 samples per cycle = 2;\n    issue every 1\n  line delays on timesteps of 6.66667 ns at a program clock that is a whole\n    multiple of 0.15 GHz; at another, the program compiles them on the fewest\n    whole program cycles that are whole timesteps\n  shortest pulse 4 cycles <- 32 samples of awg.cores[0].i at 8 samples per cycle\n  waveform memory per line, 64000000 samples <- awg.cores[0].memory\n  tones per line 4 <- awg.cores[0].tones (4)\n  drive line of element 0: 20 ns <- Attenuator 0 + Cable 20; delay 0 ns = 20 ns\n    - 20 ns\nqa.sequencer -> controllers[1] at 0.5 GHz\n  sample rate 2 GHz <- qa.probe.dacs[0], qa.read.adc\n  timestep 4 cycles <- lcm of 1-sample grid of qa.probe.dacs[0] at 4 samples per\n    cycle = 1; issue every 4\n  line delays on timesteps of 8 ns at a program clock that is a whole multiple\n    of 0.125 GHz; at another, the program compiles them on the fewest whole\n    program cycles that are whole timesteps\n  waveform memory per line, 1048576 samples <- qa.probe.memory\n  tones per line 8 <- qa.tones (8)\n  probe line of element 0: 12 ns <- Cable 12; delay 8 ns = 20 ns - 12 ns = 1\n    timesteps of 8 ns\n    round trip of element 0: 28 ns = probe 12 ns derived + return 16 ns derived;\n      return delay 28 ns\n  feedback 228 ns = 114 cycles <- round trip 28 + ADC 60 + discriminator 140\n    (qa.read)\n  wire qa.read -> awg.cores[0].sequencer via link 100 ns: measured 330 ns, 2 ns\n    above the 328 ns derived (probe line 12 + return line 16 + ADC 60 +\n    discriminator 140 + link 100); using 330 ns = 165 cycles\n  peer latency, cycles after the feedback latency <- controllers[0] 51\nreference clock 0.1 GHz <- lab_clock, shared by every sequencer"
+    },
+    "fine": {
+      "abridged": true,
+      "gpu": false,
+      "output": "drive line of element 0: 10 ns <- Cable 10; delay 21.5 ns = 31.5 ns - 10 ns = 3\n  timesteps of 6.66667 ns + 1.5 ns fine delay (tuned.fine_delay)"
+    },
+    "identity": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "measured": {
+      "abridged": true,
+      "gpu": false,
+      "output": "round trip of element 0: 44 ns = probe 20 ns measured, 8 ns above the 12 ns\n  derived + return 24 ns of the measured round trip 44 ns, 8 ns above the 16 ns\n  derived; return delay 44 ns"
+    },
+    "replace": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "wiring": {
+      "abridged": false,
+      "gpu": false,
+      "output": "shared (one object, used by several):\n  qa.sequencer: qa.probe, qa.read\n  qa.tones: qa.probe, qa.read\nwires:\n  qa.read -> awg.cores[0].sequencer via link 100 ns\nlines:\n  awg.cores[0].out -> element 0 drive via Attenuator 0, Cable 20: 20 ns, -23 dB\n  qa.probe -> element 0 readout via Cable 12: 12 ns, +0 dB\n  element 0 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB"
+    }
+  },
+  "source": "user_guide/hardware_composition.rs"
+}

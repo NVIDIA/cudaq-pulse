@@ -53,6 +53,9 @@ the measurement it makes, so the gate does too:
    )
    print(device.mlir_definitions["mz"].splitlines()[-3].strip())
 
+.. rust-code:: tutorials/calibration_database_readouts.rs
+   :region: readout_definition
+
 .. code-block:: text
    :class: output
 
@@ -80,6 +83,9 @@ amplitudes are arguments of the shot:
        x(q, amplitude=x_amplitude)
        if mz(q, amplitude=readout_amplitude):
            x(q, amplitude=x_amplitude)
+
+.. rust-code:: tutorials/calibration_database_readouts.rs
+   :region: react
 
 When the correction starts
 --------------------------
@@ -123,12 +129,26 @@ of 37 cycles:
        print(event["kind"], event["start_cycles"], event["duration_cycles"],
              arms)
 
+.. rust-code:: tutorials/calibration_database_readouts.rs
+   :region: schedule
+
 .. code-block:: text
    :class: output
 
    drive 0 40 []
    readout 40 64 []
    drive 141 40 [True]
+
+.. rust-output::
+
+   play 0 40 []
+   readout 40 64 []
+   play 141 40 [true]
+
+.. lang-only:: rust
+
+   The Rust example reads the controller /2 export, where each drive is
+   a ``play`` event. Its conditions identify the readout and the branch arm.
 
 The readout follows the first ``x``: the call of ``mz`` passes the qudit's
 drive line, and the readout waits for it, at cycle 40. The correction is
@@ -147,6 +167,16 @@ Change the latency and the correction moves with it:
    # 0 104
    # 37 141
    # 100 204
+
+.. rust-code:: tutorials/calibration_database_readouts.rs
+   :region: latencies
+
+.. code-block:: text
+   :class: output
+
+   0 104
+   37 141
+   100 204
 
 Where to go next
 ----------------

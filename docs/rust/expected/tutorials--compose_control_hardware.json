@@ -1,0 +1,55 @@
+{
+  "regions": {
+    "bad_measurement": {
+      "abridged": true,
+      "gpu": false,
+      "output": "wire qa.read -> awg.cores[1].sequencer via link 100 ns: measured 300 ns, below\n  the 328 ns its parts take (probe line 12 + return line 16 + ADC 60 +\n  discriminator 140 + link 100); a measured latency is at least what the parts\n  derive: check the measurement or the parts"
+    },
+    "cat_explanation": {
+      "abridged": true,
+      "gpu": false,
+      "output": "timestep 2 cycles <- lcm of 8-sample grid of awg.cores[0].i at 4\n  samples per cycle = 2; 8-sample grid of awg.cores[0].q at 4\n  samples per cycle = 2; issue every 1\nshortest pulse 8 cycles <- 32 samples of awg.cores[0].i at 4 samples\n  per cycle\ntimestep 2 cycles <- lcm of 8-sample grid of awg.cores[1].i at 4\n  samples per cycle = 2; 8-sample grid of awg.cores[1].q at 4\n  samples per cycle = 2; issue every 1\nshortest pulse 8 cycles <- 32 samples of awg.cores[1].i at 4 samples\n  per cycle\ntimestep 4 cycles <- lcm of 1-sample grid of qa.probe.dacs[0] at 4\n  samples per cycle = 1; issue every 4\nround trip of element 4: 28 ns = probe 12 ns derived + return 16 ns\n  derived; return delay 28 ns\nfeedback 228 ns = 114 cycles <- round trip 28 + ADC 60 +\n  discriminator 140 (qa.read)\nwire qa.read -> awg.cores[0].sequencer via link 100 ns: measured 330\n  ns, 2 ns above the 328 ns derived (probe line 12 + return line 16\n  + ADC 60 + discriminator 140 + link 100); using 330 ns = 165\n  cycles\nwire qa.read -> awg.cores[1].sequencer via link 100 ns: 328 ns\n  derived (round trip 28 + ADC 60 + discriminator 140 + link 100),\n  not measured; using 328 ns = 164 cycles"
+    },
+    "cat_schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0.5\ndrive    qudit  0     0.0 ->   40.0 ns\ndrive    qudit  4    40.0 ->   60.0 ns\nwait     qudit  4    60.0 ->  540.0 ns\ndrive    qudit  4   540.0 ->  560.0 ns\nreadout  qudit  4   568.0 ->  768.0 ns\ndrive    qudit  4  1100.0 -> 1140.0 ns"
+    },
+    "cat_wiring": {
+      "abridged": true,
+      "gpu": false,
+      "output": "shared (one object, used by several):\n  qa.sequencer: qa.probe, qa.read\n  qa.tones: qa.probe, qa.read\nwires:\n  qa.read -> awg.cores[0].sequencer via link 100 ns\n  qa.read -> awg.cores[1].sequencer via link 100 ns\nlines:\n  awg.cores[0].out -> element 4 drive via Attenuator 0, Cable 20: 20\n    ns, -23 dB\n  awg.cores[1].out -> element 0 drive via Attenuator 0, Cable 20: 20\n    ns, -23 dB\n  qa.probe -> element 4 readout via Cable 12: 12 ns, +0 dB\n  element 4 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB"
+    },
+    "instruments": {
+      "abridged": false,
+      "gpu": false,
+      "output": "false\ntrue\ntrue"
+    },
+    "latency_drift": {
+      "abridged": false,
+      "gpu": false,
+      "output": "link measured at 330 ns: the drive leaves 332 ns after the probe ends\nlink measured at 410 ns: the drive leaves 412 ns after the probe ends"
+    },
+    "short_pulse": {
+      "abridged": false,
+      "gpu": false,
+      "output": "['min_pulse_cycles']"
+    },
+    "transmon_explanation": {
+      "abridged": true,
+      "gpu": false,
+      "output": "timestep 2 cycles <- lcm of 8-sample grid of awg.cores[0].i at 4\n  samples per cycle = 2; 8-sample grid of awg.cores[0].q at 4\n  samples per cycle = 2; issue every 1\nshortest pulse 8 cycles <- 32 samples of awg.cores[0].i at 4 samples\n  per cycle\ntimestep 2 cycles <- lcm of 8-sample grid of awg.cores[1].i at 4\n  samples per cycle = 2; 8-sample grid of awg.cores[1].q at 4\n  samples per cycle = 2; issue every 1\nshortest pulse 8 cycles <- 32 samples of awg.cores[1].i at 4 samples\n  per cycle\ntimestep 4 cycles <- lcm of 1-sample grid of qa.probe.dacs[0] at 4\n  samples per cycle = 1; issue every 4\nround trip of element 14: 28 ns = probe 12 ns derived + return 16 ns\n  derived; return delay 28 ns\nfeedback 228 ns = 114 cycles <- round trip 28 + ADC 60 +\n  discriminator 140 (qa.read)\nwire qa.read -> awg.cores[0].sequencer via link 100 ns: measured 330\n  ns, 2 ns above the 328 ns derived (probe line 12 + return line 16\n  + ADC 60 + discriminator 140 + link 100); using 330 ns = 165\n  cycles\nwire qa.read -> awg.cores[1].sequencer via link 100 ns: 328 ns\n  derived (round trip 28 + ADC 60 + discriminator 140 + link 100),\n  not measured; using 328 ns = 164 cycles"
+    },
+    "transmon_schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0.5\ndrive    qudit 14     0.0 ->   40.0 ns\nreadout  qudit 14    48.0 ->  248.0 ns\ndrive    qudit 14   580.0 ->  620.0 ns"
+    },
+    "transmon_wiring": {
+      "abridged": true,
+      "gpu": false,
+      "output": "shared (one object, used by several):\n  qa.sequencer: qa.probe, qa.read\n  qa.tones: qa.probe, qa.read\nwires:\n  qa.read -> awg.cores[0].sequencer via link 100 ns\n  qa.read -> awg.cores[1].sequencer via link 100 ns\nlines:\n  awg.cores[0].out -> element 14 drive via Attenuator 0, Cable 20:\n    20 ns, -23 dB\n  awg.cores[1].out -> element 4 drive via Attenuator 0, Cable 20: 20\n    ns, -23 dB\n  qa.probe -> element 14 readout via Cable 12: 12 ns, +0 dB\n  element 14 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB"
+    }
+  },
+  "source": "tutorials/compose_control_hardware.rs"
+}

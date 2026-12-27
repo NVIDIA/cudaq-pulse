@@ -19,8 +19,10 @@ sqrt(2) W (the blockade).
 from __future__ import annotations
 
 import copy
+import json
 import math
 import pickle
+from pathlib import Path
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -264,16 +266,17 @@ def test_the_default_step_resolves_the_sum_of_all_pair_terms(monkeypatch):
 def test_a_given_step_too_long_for_the_pair_terms_is_used_and_warns_once(monkeypatch):
     # Three atoms at 0, 3 and 10 um: the pair terms add to 1192 MHz, the
     # strongest, atoms 0 and 1, 1183 MHz.
+    expected = json.loads(
+        (Path(__file__).parents[1] / "parity/fixtures/neutral_atom_coarse_step.json").read_bytes()
+    )
+    step = expected["coarse_dt_ns"]
     taken = _steps_taken(monkeypatch)
-    system = _atoms([(0.0, 0.0), (3.0, 0.0), (10.0, 0.0)])
+    system = _atoms(expected["positions_um"])
     with pytest.warns(_CoarseStepWarning) as caught:
-        _simulated(system, 100, dt_ns=0.045)
-    assert taken == [0.045]
+        _simulated(system, 100, dt_ns=step)
+    assert taken == [step]
     assert len(caught) == 1
-    message = str(caught[0].message)
-    assert "dt_ns=0.045" in message
-    assert "add to 1192 MHz" in message
-    assert "the strongest, atoms 0 and 1, is 1183 MHz" in message
+    assert str(caught[0].message) == expected["message"]
 
 
 @pytest.mark.level2

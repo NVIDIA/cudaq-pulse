@@ -1,0 +1,44 @@
+{
+  "regions": {
+    "calibrated": {
+      "abridged": false,
+      "gpu": false,
+      "output": "40.0 ns DRAG, amplitude 0.1313"
+    },
+    "excite": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 0 excited: 0.993\nqudit 1 excited: 0.991\ncompilations: 2"
+    },
+    "excite_any": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 0 excited: 0.993\nqudit 1 excited: 0.991\ncompilations: 1"
+    },
+    "pair": {
+      "abridged": false,
+      "gpu": false,
+      "output": "<QuantumSystem my_pair (2 qudits)>"
+    },
+    "qudits": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "recalibrated": {
+      "abridged": false,
+      "gpu": false,
+      "output": "before drive at 5.100 GHz\nafter  drive at 5.102 GHz"
+    },
+    "save": {
+      "abridged": false,
+      "gpu": false,
+      "output": "same system: true\nformat: cudaq-pulse.system/1"
+    },
+    "validation": {
+      "abridged": false,
+      "gpu": false,
+      "output": "layout[1]: carrier is not in the system\nlayout[2]: carrier is not in the system"
+    }
+  },
+  "source": "tutorials/own_quantum_system.rs"
+}

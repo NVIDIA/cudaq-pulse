@@ -36,6 +36,12 @@ the qudits it acts on. This X gate drives a square pulse of 40 cycles
 whose amplitude is a number; the kernel is named for its pulse, and the
 device keeps it under the gate's name, ``x``:
 
+.. lang-only:: rust
+
+   Rust loads the Pulse MLIR definitions for the two gates and attaches
+   them to an inline transmon system. The system file keeps both
+   definitions under the same gate names.
+
 .. code-block:: python
 
    import json
@@ -49,6 +55,9 @@ device keeps it under the gate's name, ``x``:
    def square_x(amplitude: float, q: Qudit):
        drive(get_drive_line(q), square(40, amplitude))
 
+.. rust-code:: tutorials/calibration_database.rs
+   :region: write_x
+
 A readout is a gate too. ``square_mz`` reads its qudit out and returns
 the measurement:
 
@@ -57,6 +66,9 @@ the measurement:
    @pulse.kernel
    def square_mz(amplitude: float, q: Qudit):
        return readout(get_readout_line(q), square(64, amplitude))
+
+.. rust-code:: tutorials/calibration_database.rs
+   :region: write_mz
 
 Keep them with the device
 -------------------------
@@ -73,10 +85,27 @@ give it the two gates, as ``x`` and ``mz``:
    print(list(system.mlir_definitions))
    print(system.mlir_definitions["x"])
 
+.. rust-code:: tutorials/calibration_database.rs
+   :region: definitions
+
 .. code-block:: text
    :class: output
 
    ['mz', 'x']
+   module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = ["amplitude"]} {
+     func.func @x(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
+       %cst = arith.constant 0.000000e+00 : f64
+       %c40_i64 = arith.constant 40 : i64
+       %line, %tone = pulse.get_drive_line %arg1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+       %0 = pulse.square %c40_i64, %arg0, %cst : i64, f64, f64 -> !pulse.waveform
+       %updated_line, %updated_tone = pulse.drive %line, %0, %tone <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+       return
+     }
+   }
+
+.. rust-output::
+
+   ["mz", "x"]
    module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = ["amplitude"]} {
      func.func @x(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
        %cst = arith.constant 0.000000e+00 : f64
@@ -107,11 +136,19 @@ back with it:
    print(device.as_dict()["format"])
    print(device == system)
 
+.. rust-code:: tutorials/calibration_database.rs
+   :region: save
+
 .. code-block:: text
    :class: output
 
    cudaq-pulse.system/2
    True
+
+.. rust-output::
+
+   cudaq-pulse.system/2
+   true
 
 The file keeps the definitions in its ``"calibrations"`` block, each under
 its name; a file with the block is format ``cudaq-pulse.system/2``, and a
@@ -142,11 +179,18 @@ with any device's numbers.
        x(q, amplitude=x_amplitude)
        return mz(q, amplitude=readout_amplitude)
 
+.. rust-code:: tutorials/calibration_database.rs
+   :region: shot
+
+.. code-block:: python
 
    compiled = pulse.compile(shot, schedule="asap")
    program = compiled.lower(device.qudits[0], 0.25, 0.1)
    for event in program.schedule:
        print(event.kind, event.start_cycles, event.duration_cycles)
+
+.. rust-code:: tutorials/calibration_database.rs
+   :region: schedule
 
 .. code-block:: text
    :class: output
@@ -189,12 +233,22 @@ new number for one of them. Nothing is compiled or scheduled again:
    print(retuned.arguments)
    print([event.start_cycles for event in retuned.schedule])
 
+.. rust-code:: tutorials/calibration_database.rs
+   :region: retune
+
 .. code-block:: text
    :class: output
 
    ('x_amplitude', 'readout_amplitude')
    (0.25, 0.1)
    (0.3, 0.1)
+   [0, 40]
+
+.. rust-output::
+
+   ["x_amplitude", "readout_amplitude"]
+   [0.25, 0.1]
+   [0.3, 0.1]
    [0, 40]
 
 ``program`` itself is unchanged. A value that sets a length, such as the
@@ -229,10 +283,19 @@ new gate, and its readout moves with it:
    for event in program.schedule:
        print(event.kind, event.start_cycles, event.duration_cycles)
 
+.. rust-code:: tutorials/calibration_database.rs
+   :region: new_shape
+
 .. code-block:: text
    :class: output
 
    False True
+   drive 0 80
+   readout 80 64
+
+.. rust-output::
+
+   false true
    drive 0 80
    readout 80 64
 

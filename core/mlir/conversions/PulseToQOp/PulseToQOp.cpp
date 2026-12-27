@@ -1427,15 +1427,18 @@ struct PulseToQOpPass
           << " is not supported by the simulator yet; only iq is";
       return signalPassFailure();
     }
+    const bool boundedClassical =
+        module->hasAttr("pulse.bounded_classical_window");
     Operation *unanswered = nullptr;
-    module.walk([&](Operation *op) {
-      if (op->getName().getStringRef() == "classical.wait" &&
-          !op->hasAttr("classical.answers")) {
-        unanswered = op;
-        return WalkResult::interrupt();
-      }
-      return WalkResult::advance();
-    });
+    if (!boundedClassical)
+      module.walk([&](Operation *op) {
+        if (op->getName().getStringRef() == "classical.wait" &&
+            !op->hasAttr("classical.answers")) {
+          unanswered = op;
+          return WalkResult::interrupt();
+        }
+        return WalkResult::advance();
+      });
     if (unanswered) {
       unanswered->emitError(
           "a program with classical calls evolves in intervals between their "
@@ -1526,6 +1529,15 @@ struct PulseToQOpPass
         driveOrder.push_back(occurrence.op);
       list.push_back(occurrence);
     };
+    if (boundedClassical)
+      walker.onSubmit = [&](const pulse::Occurrence &occurrence) {
+        if (!occurrence.op->hasAttr("classical.bound") &&
+            (!windowEnd || occurrence.startCycles / clockGHz < *windowEnd)) {
+          unanswered = occurrence.op;
+          return true;
+        }
+        return false;
+      };
     walker.onReadout = [&](const pulse::Occurrence &occurrence,
                            const pulse::MeasurementKey &key) {
       measurementEndNs[key] =
@@ -1540,6 +1552,14 @@ struct PulseToQOpPass
       module->setAttr(
           pulse::kWalkFailureAttr,
           b.getStringAttr(pulse::walkFailure(walker.error, walker.errorOp)));
+      return signalPassFailure();
+    }
+    if (unanswered) {
+      unanswered->emitError("a classical call inside the CPU window needs "
+                            "its answer bound");
+      module->setAttr(pulse::kInvalidValueAttr,
+                      b.getStringAttr("a classical call inside the CPU window "
+                                      "needs its answer bound"));
       return signalPassFailure();
     }
     // The pulses on coupling lines of this path, from the walk that reports

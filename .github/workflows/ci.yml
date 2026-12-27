@@ -49,6 +49,7 @@ jobs:
       native: ${{ steps.kind.outputs.native }}
       python: ${{ steps.kind.outputs.python }}
       docs: ${{ steps.kind.outputs.docs }}
+      rust: ${{ steps.kind.outputs.rust }}
     steps:
       # actions/checkout sometimes takes 7 to 9 minutes for what is
       # otherwise 1 to 20 seconds. The first attempt stops after 3 minutes
@@ -95,12 +96,110 @@ jobs:
       # workflow-pin, release-hygiene and classical-remnant checks, and
       # zizmor offline.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+      - name: Rust parity ledger and system reader keys
+        run: uv run --no-sync python tools/check-rust-parity.py
+      - name: Packed schema and generated tables
+        run: uv run --no-sync python tools/check-packed-schema.py --check
       # pre-commit runs zizmor offline; online, it also checks that every
       # pinned commit belongs to its action's repository.
       - name: zizmor (online audits)
         env:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
+
+  rust:
+    name: rust (${{ matrix.platform }})
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    needs: changes
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: macos-aarch64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: ${{ matrix.platform }}-rust
+      - name: Build and test the C API
+        env:
+          ABI_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: |
+          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
+          uv run --no-sync cmake --build build/dev --target cudaq_pulse_c cqp-capi-test
+          uv run --no-sync lit -v build/dev/test/CAPI
+          extension=so
+          [[ "$RUNNER_OS" != macOS ]] || extension=dylib
+          uv run --no-sync python tools/check-capi-abi.py \
+            "build/dev/core/capi/libcudaq_pulse_c.$extension" --base "$ABI_BASE"
+      - uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: ${{ matrix.platform }}-rust
+      - name: Check C and C++ headers
+        run: |
+          for compiler_spec in 'cc c c11' 'c++ c++ c++20'; do
+            read -r compiler language standard <<< "$compiler_spec"
+            printf '#include <cudaq-pulse-c/cudaq_pulse.h>\n' |
+              "$compiler" -x "$language" -std="$standard" -Wall -Werror -pedantic \
+              -fsyntax-only -I core/capi/include -
+          done
+      - name: Format, lint and test Rust
+        working-directory: rust
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked --tests --features cudaq-pulse/linked-backends
+          cargo test --locked --doc
+          cargo test --locked -p cudaq-pulse-examples --examples
+      - name: Check the Rust API reference
+        if: runner.os == 'Linux'
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_SYS_NO_LINK: "1"
+          RUSTDOCFLAGS: "-D warnings -D missing-docs"
+        run: cargo doc --locked --no-deps -p cudaq-pulse --all-features
+      - name: Record packed opcode coverage
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_REPORT_PACKED_OPCODES: "1"
+        shell: bash
+        run: |
+          cargo test --locked -p cudaq-pulse --lib builder_corpus:: -- --nocapture |
+            tee "$RUNNER_TEMP/rust-builder-opcodes.log"
+          cargo test --locked -p cudaq-pulse --lib kernel_macro_corpus:: -- --nocapture |
+            tee "$RUNNER_TEMP/rust-macro-opcodes.log"
+      - name: Install generator prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-18-dev
+      - name: Verify checked-in bindings
+        working-directory: rust
+        run: |
+          cargo install bindgen-cli --version 0.72.1 --locked
+          uv run --no-sync python ../tools/gen-rust-bindings.py --check
+      - name: Write parity summary
+        run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
+      - name: Report full Rust parity
+        run: >-
+          uv run --no-sync python tools/check-full-parity.py
+          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
+          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check documentation snippet outputs
+        run: uv run --no-sync python tools/docs-rust.py --check --strict --report >> "$GITHUB_STEP_SUMMARY"
 
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
@@ -293,7 +392,9 @@ jobs:
 
       - name: Native exports, sizes and import time
         if: env.PART == 'checks' || env.PART == 'all'
-        run: uv run --no-sync python tools/check-native-exports.py build/dev/python --max-exports 8
+        run: >-
+          uv run --no-sync python tools/check-native-exports.py build/dev/python --max-exports 8
+          --core build/dev/core/mlir/core/libCudaqPulseCore.a
 
       - name: mypy
         if: env.PART == 'checks' || env.PART == 'all'
@@ -1077,6 +1178,14 @@ jobs:
           tests/test_ci_changes.py tests/test_perf_gate.py
           -q -m "not gpu" -p no:cacheprovider -n auto --dist worksteal
 
+  perf-gate-rust:
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    needs: changes
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/rust-callgrind.yml
+
   # The check of this workflow to require on main. It always runs, and holds
   # the run to the plan the classifier's answers give (tools/ci-ok.py): every
   # job the change needs succeeded and every other job was skipped. A needed
@@ -1090,7 +1199,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
+    needs: [changes, lint, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, perf-gate-rust, build-free-threaded, test-free-threaded, old-compilers, native-equivalence-build, native-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1112,8 +1221,8 @@ jobs:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: python3 tools/ci-ok.py summary
 
-  export-v2-equivalence-build:
-    name: build for export-v2-equivalence
+  native-equivalence-build:
+    name: build for native-equivalence
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
@@ -1151,15 +1260,16 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  export-v2-equivalence:
-    name: export-v2-equivalence (${{ matrix.shard }})
+  native-equivalence:
+    name: native-equivalence (${{ matrix.surface }}, ${{ matrix.shard }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
-    needs: [changes, export-v2-equivalence-build]
+    needs: [changes, native-equivalence-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        surface: [export-v2]
         shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     env:
       PYTHONPATH: ${{ github.workspace }}/build/dev/python
@@ -1191,6 +1301,7 @@ jobs:
         run: tar -xf "$RUNNER_TEMP/build/build.tar"
       - name: Compare every CPU test export and the packed parity corpus
         id: compare-tests
+        if: matrix.surface == 'export-v2'
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
@@ -1199,7 +1310,7 @@ jobs:
           --shard="$SHARD" --durations-log="$RUNNER_TEMP/export-v2-durations.tsv"
       - name: Compare documentation and example script exports
         id: compare-scripts
-        if: ${{ !cancelled() && matrix.shard == '1/8' && steps.unpack.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.surface == 'export-v2' && matrix.shard == '1/8' && steps.unpack.outcome == 'success' }}
         run: uv run --no-sync python -m tests.export_v2.scripts compare
       # The replay captures Python reference bytes for review after a failed comparison.
       - name: Record Python exports for failed tests

@@ -1,0 +1,222 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Rust Callgrind
+
+on:
+  push:
+    branches: ["rust-frontend-perf-*", "staging/rust-frontend"]
+  workflow_call:
+    inputs:
+      required_gate:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      baseline_run_id:
+        description: Successful Rust Callgrind run to use as the baseline
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: rust-callgrind-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instructions:
+    name: Rust instruction counts (linux-x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Keep the compiler and Valgrind aligned with ci.yml's Python perf gate.
+    container:
+      image: ghcr.io/nvidia/cudaq-pulse/perf-gate@sha256:ced99b381105a44c1f08fc82f8e7cba598e9e484c2f2f65668328443dcd81dfa
+      options: --security-opt seccomp=unconfined
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify baseline run provenance
+        if: inputs.required_gate || github.event_name == 'push' || inputs.baseline_run_id != ''
+        id: baseline
+        env:
+          BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
+          BASELINE_BRANCH: ${{ inputs.required_gate && (github.base_ref == 'main' || github.ref_name == 'main') && 'main' || 'staging/rust-frontend' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/rust-callgrind-baseline.py --branch "$BASELINE_BRANCH" --run-id "$BASELINE_RUN_ID"
+      - name: Download the verified baseline run's measurements
+        if: steps.baseline.outputs.run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-callgrind-linux-x86_64
+          path: ${{ runner.temp }}/rust-callgrind-baseline
+          run-id: ${{ steps.baseline.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.23"
+          python-version: "3.12.15"
+      - run: uv sync --locked --no-default-groups --group build --group test
+      - uses: ./.github/actions/mlir-toolchain
+      - name: Install the pinned Rust toolchain
+        working-directory: rust
+        run: |
+          installer="$RUNNER_TEMP/rustup-init"
+          python3 - "$installer" <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          url = "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init"
+          expected = "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+          with urlopen(url, timeout=60) as source:
+              installer = source.read()
+          if hashlib.sha256(installer).hexdigest() != expected:
+              raise SystemExit("The pinned rustup installer checksum differs")
+          Path(sys.argv[1]).write_bytes(installer)
+          PY
+          chmod +x "$installer"
+          "$installer" -y --default-toolchain none --no-modify-path
+          cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+          version="$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$version"
+          "$cargo_bin/rustup" toolchain install "$version" --profile minimal \
+            --no-self-update --component rustfmt,clippy
+          echo "$cargo_bin" >> "$GITHUB_PATH"
+      - name: Install the pinned benchmark runner
+        working-directory: rust
+        run: cargo install iai-callgrind-runner --version 0.16.2 --locked
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: rust-callgrind
+      - name: Build the C API and Python bindings
+        run: |
+          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON \
+            -DCUDAQ_PULSE_BUILD_TESTS=OFF -DCUDAQ_PULSE_KEEP_SYMBOLS=ON
+          uv run --no-sync cmake --build build/dev --target pulse --parallel 2
+      - uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: rust-callgrind
+      - name: Check the Python benchmark fixtures
+        env:
+          PYTHONPATH: build/dev/python
+        run: uv run --no-sync python -m pytest tests/test_rust_perf_twins.py -q
+      - name: Check benchmark sizes and measure instructions
+        id: measure
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/dev/core/capi
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          mkdir -p "$result"
+          {
+            git rev-parse HEAD
+            rustc -Vv
+            valgrind --version
+            uname -r
+            lscpu
+          } > "$result/environment.txt"
+          cargo test --locked --release -p cudaq-pulse --lib \
+            target::tests::calibration_lookup_preserves_resolved_rows_and_rejects_duplicates
+          cargo test --locked --release -p cudaq-pulse-bench --lib |& tee "$result/shapes.log"
+          export IAI_CALLGRIND_HOME="$result/callgrind"
+          setarch "$(uname -m)" -R cargo bench --locked -p cudaq-pulse-bench \
+            --bench instructions -- --save-summary=json |& tee "$result/instructions.log"
+      - name: Report the native instruction floor
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          uv run --no-sync python benchmarks/rust/native_floor.py "$result" --commit "$GITHUB_SHA" \
+            | tee -a "$result/native-floor.md" "$GITHUB_STEP_SUMMARY"
+      - name: Observe complete Python binding and export operations
+        run: |
+          uv run --no-sync python benchmarks/rust/complete_frontend.py \
+            --capture "$RUNNER_TEMP/rust-callgrind/python" |& tee "$RUNNER_TEMP/rust-callgrind/python.log"
+      - name: Run the strict Rust instruction gate
+        if: steps.baseline.outputs.run_id != ''
+        env:
+          BASELINE_COMMIT: ${{ steps.baseline.outputs.commit }}
+          BASELINE_RUN_ID: ${{ steps.baseline.outputs.run_id }}
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          status=0
+          uv run --no-sync python tools/perf-gate-rust.py \
+            --compare "$RUNNER_TEMP/rust-callgrind-baseline" "$result" \
+            --base-commit "$BASELINE_COMMIT" --head-commit "$GITHUB_SHA" \
+            --max-regression-percent 0.4 --strict > "$result/comparison.log" 2>&1 || status=$?
+          cat "$result/comparison.log"
+          {
+            echo '### Rust instruction gate'
+            echo "[Baseline workflow run $BASELINE_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN_ID)"
+            echo
+            echo '```'
+            cat "$result/comparison.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Gate Rust user build times
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
+        env:
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          uv run --no-sync python benchmarks/rust/build_times.py "$result/build-times" --strict \
+            | tee -a "$result/build-times.log" "$GITHUB_STEP_SUMMARY"
+      - name: Measure Python performance twins
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          uv run --no-sync python benchmarks/rust/complete_frontend.py \
+            --all-twins --capture "$result/python-twins" |& tee "$result/python-twins.log"
+          uv run --no-sync python benchmarks/rust/complete_frontend.py \
+            --compare-twins "$result" | tee -a "$result/python-twins/comparison.md" "$GITHUB_STEP_SUMMARY"
+      - name: Count crossings and allocations in warmed Rust compiles
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/dev/core/capi
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          cargo run --release --locked -p cudaq-pulse-bench --features count-ffi \
+            --bin compile-counts -- "$result/compile-counts.json" \
+            | tee -a "$result/compile-counts.md" "$GITHUB_STEP_SUMMARY"
+      - name: Measure Rust-native instruction budgets
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/dev/core/capi
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          export IAI_CALLGRIND_HOME="$result/callgrind"
+          setarch "$(uname -m)" -R cargo bench --locked -p cudaq-pulse-bench \
+            --features native-budgets --bench budgets -- --save-summary=json |& tee "$result/budgets.log"
+          uv run --no-sync python ../benchmarks/rust/native_budgets.py "$result" --commit "$GITHUB_SHA" \
+            | tee -a "$result/native-budgets.md" "$GITHUB_STEP_SUMMARY"
+      - name: Summarize the hosted Rust performance evidence
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
+        run: |
+          result="$RUNNER_TEMP/rust-callgrind"
+          uv run --no-sync python tools/check-full-parity.py \
+            --rust-perf-artifact "$result" --rust-perf-commit "$GITHUB_SHA" \
+            | tee -a "$result/parity.md" "$GITHUB_STEP_SUMMARY"
+      - name: Upload measurement logs and Callgrind reports
+        if: ${{ !cancelled() && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-callgrind-linux-x86_64
+          path: ${{ runner.temp }}/rust-callgrind
+          if-no-files-found: error
+          retention-days: 30

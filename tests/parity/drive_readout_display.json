@@ -1,0 +1,215 @@
+[
+  {
+    "amplifiers": [],
+    "case": "defaults",
+    "drive": "Drive()",
+    "properties": {
+      "confusion": null,
+      "delay_ns": 0.0,
+      "depletion_ns": null,
+      "dispersive_shift_hz": null,
+      "efficiency": null,
+      "linewidth_hz": null,
+      "loss_db": 0.0,
+      "phase_rad": 0.0,
+      "photons_at_unit_amplitude": null
+    },
+    "readout": "DispersiveReadout()",
+    "replacement": "DispersiveReadout(confusion=((0.9, 0.1), (0.2, 0.8), (0.3, 0.7)), delay_ns=42.5)",
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "display_components",
+      "qudits": [
+        {
+          "drive": {
+            "kind": "drive"
+          },
+          "frequency_hz": 5000000000.0,
+          "index": 0,
+          "readout": {
+            "kind": "dispersive"
+          },
+          "t1_us": 0.0,
+          "t2_star_us": 0.0
+        }
+      ]
+    }
+  },
+  {
+    "amplifiers": [],
+    "case": "calibrated",
+    "drive": "MicrowaveDrive(amplitude_scale_rad_per_ns=1.5)",
+    "properties": {
+      "confusion": [
+        [
+          0.97,
+          0.03
+        ],
+        [
+          0.07,
+          0.93
+        ]
+      ],
+      "delay_ns": 0.0,
+      "depletion_ns": 0.0,
+      "dispersive_shift_hz": -435000.0,
+      "efficiency": 0.5,
+      "linewidth_hz": 800000.0,
+      "loss_db": 0.0,
+      "phase_rad": -0.0,
+      "photons_at_unit_amplitude": null
+    },
+    "readout": "DispersiveReadout(frequency_hz=6300000000.0, dispersive_shift_hz=-435000, linewidth_hz=800000, efficiency=0.5, confusion=((0.97, 0.03), (0.07, 0.93)), depletion_ns=0)",
+    "replacement": "DispersiveReadout(frequency_hz=6300000000.0, dispersive_shift_hz=-435000, linewidth_hz=800000, efficiency=0.5, confusion=((0.9, 0.1), (0.2, 0.8), (0.3, 0.7)), depletion_ns=0, delay_ns=42.5)",
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "display_components",
+      "qudits": [
+        {
+          "drive": {
+            "amplitude_scale_rad_per_ns": 1.5,
+            "kind": "microwave"
+          },
+          "frequency_hz": 5000000000.0,
+          "index": 0,
+          "readout": {
+            "confusion": [
+              [
+                0.97,
+                0.03
+              ],
+              [
+                0.07,
+                0.93
+              ]
+            ],
+            "depletion_ns": 0,
+            "dispersive_shift_hz": -435000,
+            "efficiency": 0.5,
+            "frequency_hz": 6300000000.0,
+            "kind": "dispersive",
+            "linewidth_hz": 800000,
+            "phase_rad": -0.0
+          },
+          "t1_us": 0.0,
+          "t2_star_us": 0.0
+        }
+      ]
+    }
+  },
+  {
+    "amplifiers": [
+      {
+        "gain_db": 20.0,
+        "noise_temperature_k": 0.5,
+        "text": "Amplifier(gain_db=20.0, noise_temperature_k=0.5)"
+      }
+    ],
+    "case": "single amplifier",
+    "drive": "Drive(amplitude_scale_rad_per_ns=0.0)",
+    "properties": {
+      "confusion": null,
+      "delay_ns": 50.0,
+      "depletion_ns": null,
+      "dispersive_shift_hz": null,
+      "efficiency": null,
+      "linewidth_hz": null,
+      "loss_db": 0.5,
+      "phase_rad": 0.05,
+      "photons_at_unit_amplitude": 480.0
+    },
+    "readout": "DispersiveReadout(frequency_hz=Offset(1000000000.0), phase_rad=0.05, delay_ns=50, loss_db=0.5, amplifiers=(Amplifier(gain_db=20, noise_temperature_k=0.5),), photons_at_unit_amplitude=480.0)",
+    "replacement": "DispersiveReadout(frequency_hz=Offset(1000000000.0), confusion=((0.9, 0.1), (0.2, 0.8), (0.3, 0.7)), phase_rad=0.05, delay_ns=42.5, loss_db=0.5, amplifiers=(Amplifier(gain_db=20, noise_temperature_k=0.5),), photons_at_unit_amplitude=480.0)",
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "display_components",
+      "qudits": [
+        {
+          "drive": {
+            "amplitude_scale_rad_per_ns": 0.0,
+            "kind": "drive"
+          },
+          "frequency_hz": {
+            "offset_hz": 0.0
+          },
+          "index": 0,
+          "readout": {
+            "amplifiers": [
+              {
+                "gain_db": 20,
+                "noise_temperature_k": 0.5
+              }
+            ],
+            "delay_ns": 50,
+            "frequency_hz": {
+              "offset_hz": 1000000000.0
+            },
+            "kind": "dispersive",
+            "loss_db": 0.5,
+            "phase_rad": 0.05,
+            "photons_at_unit_amplitude": 480.0
+          },
+          "t1_us": 0.0,
+          "t2_star_us": 0.0
+        }
+      ]
+    }
+  },
+  {
+    "amplifiers": [
+      {
+        "gain_db": 0.0,
+        "noise_temperature_k": 0.02,
+        "text": "Amplifier(gain_db=0.0, noise_temperature_k=0.02)"
+      },
+      {
+        "gain_db": 20.0,
+        "noise_temperature_k": 3.5,
+        "text": "Amplifier(gain_db=20.0, noise_temperature_k=3.5)"
+      }
+    ],
+    "case": "amplifier chain",
+    "drive": "MicrowaveDrive()",
+    "properties": {
+      "confusion": null,
+      "delay_ns": 0.0,
+      "depletion_ns": null,
+      "dispersive_shift_hz": null,
+      "efficiency": null,
+      "linewidth_hz": null,
+      "loss_db": 0.0,
+      "phase_rad": 0.0,
+      "photons_at_unit_amplitude": null
+    },
+    "readout": "DispersiveReadout(amplifiers=(Amplifier(gain_db=0.0, noise_temperature_k=0.02), Amplifier(gain_db=20.0, noise_temperature_k=3.5)))",
+    "replacement": "DispersiveReadout(confusion=((0.9, 0.1), (0.2, 0.8), (0.3, 0.7)), delay_ns=42.5, amplifiers=(Amplifier(gain_db=0.0, noise_temperature_k=0.02), Amplifier(gain_db=20.0, noise_temperature_k=3.5)))",
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "display_components",
+      "qudits": [
+        {
+          "drive": {
+            "kind": "microwave"
+          },
+          "frequency_hz": 5000000000.0,
+          "index": 0,
+          "readout": {
+            "amplifiers": [
+              {
+                "gain_db": 0.0,
+                "noise_temperature_k": 0.02
+              },
+              {
+                "gain_db": 20.0,
+                "noise_temperature_k": 3.5
+              }
+            ],
+            "kind": "dispersive"
+          },
+          "t1_us": 0.0,
+          "t2_star_us": 0.0
+        }
+      ]
+    }
+  }
+]

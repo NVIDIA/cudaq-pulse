@@ -100,8 +100,21 @@ Scheduling Operations
           weights = (square(320, 1.0), square(320, 0.0))
           return acquire(p, 64, weights, ((0.0, 0.0, threshold), (1.0, 0.0, 0.0)))
 
-   A backend reads the probe and its windows from
-   ``ScheduledKernel.detail()`` (:doc:`backend_program`).
+   .. rust-code:: user_guide/operations.rs
+      :region: probe
+
+   .. lang-only:: python
+
+      A backend reads the probe and its windows from
+      ``ScheduledKernel.detail()`` (:doc:`backend_program`).
+
+   .. lang-only:: rust
+
+      Read the scheduled probe and its windows with ``Scheduled::detail``.
+      Each acquisition names the probe in ``Detail::pulses`` and the
+      integration weights by waveform index. Use ``Detail::waveform``
+      to get the envelope or the weights for sampling. A single-controller
+      target supplies the detector assignment for its acquired qudit.
 
 .. function:: wait(line, duration, bounds=None)
 
@@ -174,6 +187,9 @@ calibration value does:
        wait(pair, 20 * pulse.ns)
 
    lowered = detune.lower(qs.qudits[0], qs.qudits[1], 0.31, 60)
+
+.. rust-code:: user_guide/operations.rs
+   :region: detune
 
 A coupling line plays at baseband: ``drive(line, waveform)`` plays the
 waveform itself. The phase a detuned qudit gains is not tracked for it: a
@@ -353,6 +369,9 @@ takes no time and adds no error.
        drive(d, d.get_calibration(pulse.gates.Y90))   # |0> to |+>
        drive(d, d.get_calibration(pulse.gates.T))     # |+> to |T>, a frame change
 
+.. rust-code:: user_guide/operations.rs
+   :region: t_state
+
 The sign convention is that of McKay et al., PRA 96, 022330 (2017): a
 positive phase is a positive rotation about +Z, so ``T`` takes ``|+>`` to
 ``(|0> + e^{i pi/4} |1>) / sqrt(2)``. There are no inverse gates; a
@@ -462,6 +481,13 @@ frame (see :ref:`conventions-frames`).
    (20 ns) long, as ``sample_waveform`` samples them. With JavaScript on,
    the explorer replaces this figure.
 
+.. lang-only:: rust
+
+   :example:`29_waveform_envelopes.rs <rust/29_waveform_envelopes.rs>`
+   compiles all eight envelopes, samples them with
+   ``cudaq_pulse::export::sample_waveform`` and can save the I and Q traces
+   as an SVG.
+
 ``custom(duration, f)`` calls ``f`` once per sample of the lines it plays on
 while the kernel is traced, at the middle of each sample, and holds each
 value until the next: the IR records the ``custom_samples`` of those values,
@@ -494,6 +520,9 @@ or use ``custom``:
        # 1 GHz samples, for a controller at half of a 2 GHz program clock:
        # 8 samples last 16 clock cycles.
        drive(d, custom_samples(samples_1ghz, sample_rate_ghz=1.0))
+
+.. rust-code:: user_guide/operations.rs
+   :region: samples
 
 .. _operations-area:
 
@@ -531,6 +560,32 @@ chosen in a measured ``if`` as any other:
        print(event["waveform"]["params"])
    x = qs.qudits[0].get_calibration(pulse.gates.X)
    assert events[0]["waveform"]["params"]["amplitude"] == x.amplitude   # 0.1313: the X
+
+.. rust-code:: user_guide/operations.rs
+   :region: rotation_area
+
+Rust's ``gaussian_area_auto`` and ``drag_area_auto`` use the default
+shape parameters on a dedicated physical drive with a linear response.
+
+.. lang-only:: rust
+
+   Use ``area_pulse`` with ``AreaEnvelope`` for a square, raised cosine,
+   Gaussian, or tanh ramp. ``AreaLength`` selects a fixed duration, an
+   explicit peak ceiling, or the target's automatic limits. Use
+   ``gaussian_square_area`` to solve a flat-topped Gaussian under the same
+   duration choices.
+   Use ``gaussian_square_area_with_shape`` to set sigma and the flat-top
+   width for a fixed duration. Use ``gaussian_area_with_sigma`` and
+   ``tanh_ramp_area_with_sigma`` to set sigma for a fixed duration, or
+   ``drag_area_with_shape`` to set both sigma and beta for a transition.
+   Use ``shaped_area_pulse`` with a Gaussian, tanh ramp, or DRAG
+   ``AreaShape`` to keep sigma fixed while solving the duration from a
+   known rotation. Choose a peak ceiling or the target's automatic limits.
+   With ``AreaShape::GaussianSquare(sigma)``, the flat top is inferred
+   and the rotation can be a runtime parameter.
+   Use ``custom_area`` to sample a function on the drive's clock grid or
+   ``custom_samples_area`` to scale existing samples. Both take a signed
+   rotation in radians.
 
 The rotation of a pulse is the Rabi rate integrated over it, ``integral
 Omega(A s(t)) dt`` for the envelope ``A s(t)``; the qudit's drive gives
@@ -648,6 +703,14 @@ gives ``get_calibration`` the amplitude of that rotation, and ``X90``,
    assert amplitude is not None
    assert math.isclose(amplitude, math.pi * 1.004 / (measured * area_ns))
 
+.. rust-code:: user_guide/operations.rs
+   :region: calibrated_area
+
+.. code-block:: text
+   :class: output abridged
+
+   0.1279...
+
 A system file writes ``area_rad`` only for a pulse that has one; files
 without it load as before.
 
@@ -674,6 +737,13 @@ known while the kernel compiles, so a sweep compiles once:
    for k in range(51):
        compiled.lower(qs.qudits[0], -math.pi + 2 * math.pi * k / 50)
    print(compiled.cache_info().compiled)   # 1
+
+.. rust-code:: user_guide/operations.rs
+   :region: area_sweep
+
+Rust's ``drive_gaussian_area`` uses the physical carrier's dedicated default
+``(0, 1)`` drive and its linear Rabi rate from the quantum system. The area
+parameter binds to a concrete schedule on each call to ``lower``.
 
 Without a duration the length is solved while the program runs as well:
 it is the same formula of the area, rounded up to whole cycles in the
@@ -704,6 +774,12 @@ compile for that value gives:
    ]
    print(lengths, compiled.cache_info().compiled)
 
+.. rust-code:: user_guide/operations.rs
+   :region: area_length_sweep
+
+Rust's ``drive_gaussian_area_with_ceiling`` solves the length on the
+dedicated default drive with the specified peak amplitude ceiling.
+
 A shape with a *sigma* given has no such formula: with a runtime area it
 needs the duration (or leave *sigma* out). A drive whose response is not
 linear takes its area while the kernel compiles.
@@ -729,6 +805,28 @@ scaled and summed (a sum with another waveform, say), or one of a drive
 whose response is not linear, cannot be solved again and is refused there;
 make it with ``tone=`` of the tone it is driven at.
 
+.. lang-only:: rust
+
+   Use ``area_pulse_with_tone`` to calibrate a waveform for a transition
+   selected by ``transition_tone``. Play it on the same physical carrier
+   with ``drive`` for the line's default tone or ``drive_with_tone`` for
+   another transition. The recorder uses the ratio of the calibration rates
+   and retains the original duration. An area pulse on a broadcast line
+   calibrates every qudit on that line when they share a Rabi rate. When
+   their rates differ, use ``area_pulse_for_qudit`` to choose whose rotation
+   to calibrate. The drive reaches every qudit on the shared line.
+
+   Register a nonlinear Rabi response with
+   ``QuantumSystem::set_rabi_response``. The callback takes the
+   amplitude, physical qudit, and transition, and returns radians per
+   nanosecond. Rust evaluates it during kernel recording to solve a literal
+   rotation. Play the waveform at the transition used to solve it, and
+   select its physical carrier when using a broadcast line.
+
+   A recorded loop can reuse a waveform from outside the loop. When each
+   round transforms the waveform from the previous round, use a Rust
+   ``for`` loop with an assignment to expand the rounds during recording.
+
 Waveform Arithmetic
 -------------------
 
@@ -750,6 +848,9 @@ functions they stand for:
        scaled = 0.5 * envelope_a               # wf_scale(envelope_a, 0.5)
        inverted = -envelope_a                  # wf_neg(envelope_a)
 
+.. rust-code:: user_guide/operations.rs
+   :region: compose
+
 A factor may be complex, a ``float`` argument of the kernel, or arithmetic
 of both. With ``derivative``, the exact time derivative of an analytic
 waveform per cycle, that makes the DRAG pulse of any shape:
@@ -763,6 +864,9 @@ waveform per cycle, that makes the DRAG pulse of any shape:
        drive_line = get_drive_line(qudit)
        envelope = cosine(40, 1.0)
        drive(drive_line, amp * envelope + 1j * beta * derivative(envelope))
+
+.. rust-code:: user_guide/operations.rs
+   :region: derivative
 
 .. list-table::
    :header-rows: 1

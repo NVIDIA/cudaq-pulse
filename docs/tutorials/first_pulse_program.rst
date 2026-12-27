@@ -8,13 +8,24 @@ Your First Pulse Program
 .. meta::
    :description: A first pulse-level quantum program in Python: drive one qudit, simulate its populations, sweep the pulse amplitude for Rabi oscillations, read the schedule.
 
-This tutorial goes from installing CUDA-Q Pulse to a first simulated pulse
-program on one qudit: one pulse, the population of the qudit's levels after
-it, a sweep of the pulse's amplitude, shots, and the schedule the compiler
-made. Everything runs on a laptop CPU, with no GPU or quantum hardware.
+.. lang-only:: python
 
-:doc:`../getting_started` installs CUDA-Q Pulse and compiles the transmon
-kernel of this page; this page explains it line by line and simulates it.
+   This tutorial goes from installing CUDA-Q Pulse to a first simulated pulse
+   program on one qudit: one pulse, the population of the qudit's levels after
+   it, a sweep of the pulse's amplitude, shots, and the schedule the compiler
+   made. Everything runs on a laptop CPU, with no GPU or quantum hardware.
+
+   :doc:`../getting_started` installs CUDA-Q Pulse and compiles the transmon
+   kernel of this page; this page explains it line by line and simulates it.
+
+.. lang-only:: rust
+
+   This tutorial builds a pulse program for one qudit, binds the drive
+   amplitude and inspects the schedule and Pulse MLIR. The transmon and
+   neutral-atom examples also simulate the pulse on the CPU.
+
+   :doc:`../getting_started` installs the Rust crate and compiles the transmon
+   kernel. This tutorial walks through the same program and two other targets.
 
 Each step is the same for every type of QPU; its code is that QPU's own.
 Pick the QPU here: every step of the page, and every tutorial with the same
@@ -32,8 +43,20 @@ choice, then shows that QPU's code.
       grows. It runs on the shipped quantum system ``transmon_surface17``;
       :doc:`../targets/transmons/target` describes the target.
 
-      All the code of this tab is also one Python script,
-      :download:`first_pulse_program-transmons.py <scripts/first_pulse_program-transmons.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`first_pulse_program-transmons.py <scripts/first_pulse_program-transmons.py>`.
+
+      .. lang-only:: rust
+
+         Download the :download:`complete Rust example <../rust/tutorials/first_pulse_program-transmons.rs>`
+         or run it from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--first_pulse_program-transmons
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -45,8 +68,20 @@ choice, then shows that QPU's code.
       stabilizes it. The target is in development:
       :doc:`../targets/cat_qubits/target` says what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`first_pulse_program-cat-qubits.py <scripts/first_pulse_program-cat-qubits.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`first_pulse_program-cat-qubits.py <scripts/first_pulse_program-cat-qubits.py>`.
+
+      .. lang-only:: rust
+
+         Download the :download:`complete Rust example <../rust/tutorials/first_pulse_program-cat-qubits.rs>`
+         or run it from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--first_pulse_program-cat-qubits
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -58,8 +93,20 @@ choice, then shows that QPU's code.
       development: :doc:`../targets/neutral_atoms/target` says what of it
       runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`first_pulse_program-neutral-atoms.py <scripts/first_pulse_program-neutral-atoms.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`first_pulse_program-neutral-atoms.py <scripts/first_pulse_program-neutral-atoms.py>`.
+
+      .. lang-only:: rust
+
+         Download the :download:`complete Rust example <../rust/tutorials/first_pulse_program-neutral-atoms.rs>`
+         or run it from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--first_pulse_program-neutral-atoms
 
 What you'll learn:
 
@@ -71,26 +118,34 @@ What you'll learn:
 Install
 -------
 
-CUDA-Q Pulse needs Python 3.12 or newer, on Linux (x86_64 or aarch64, glibc
-2.28 or newer) or on macOS 11 or newer on arm64. Install it in a
-virtual environment, then run the doctor:
+.. lang-only:: python
 
-.. code-block:: bash
+   CUDA-Q Pulse needs Python 3.12 or newer, on Linux (x86_64 or aarch64, glibc
+   2.28 or newer) or on macOS 11 or newer on arm64. Install it in a
+   virtual environment, then run the doctor:
 
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install cudaq-pulse
-   python -m cudaq_pulse.doctor
+   .. code-block:: bash
 
-The doctor lists what was installed and checks that it works. Without a
-CUDA extra, it ends with:
+      python -m venv .venv
+      source .venv/bin/activate
+      pip install cudaq-pulse
+      python -m cudaq_pulse.doctor
 
-.. code-block:: text
+   The doctor lists what was installed and checks that it works. Without a
+   CUDA extra, it ends with:
 
-   Result: OK, compilation and CPU simulation work; GPU simulation is not set up.
+   .. code-block:: text
 
-That is all this tutorial needs. :doc:`../getting_started` lists the
-supported platforms and the GPU extras.
+      Result: OK, compilation and CPU simulation work; GPU simulation is not set up.
+
+   That is all this tutorial needs. :doc:`../getting_started` lists the
+   supported platforms and the GPU extras.
+
+.. lang-only:: rust
+
+   Build the native C API and install the Rust crate as described in
+   :doc:`../getting_started`. The complete Rust examples and their target
+   files are in ``docs/rust`` in the CUDA-Q Pulse checkout.
 
 Pick a quantum system
 ---------------------
@@ -111,6 +166,11 @@ machine. It holds:
       CUDA-Q Pulse ships a model of a 17-qubit superconducting processor
       built for a distance-3 surface code. Take its first qubit:
 
+      .. lang-only:: rust
+
+         Save the :download:`transmon_surface17.json <../rust/targets/transmon_surface17.json>`
+         target next to the example's ``tutorials`` directory in ``targets/``.
+
       .. code-block:: python
 
          import cudaq_pulse as pulse
@@ -123,12 +183,21 @@ machine. It holds:
          print(f"0-1 transition: {frequency_ghz} GHz")
          print(f"clock:          {system.clock_ghz} GHz")
 
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: target
+
       .. code-block:: text
          :class: output
 
          <Qudit 0 -> qudit 0 of transmon_surface17>
          0-1 transition: 3.885 GHz
          clock:          2.0 GHz
+
+      .. rust-output::
+
+         qudit: 0
+         dressed transition: 3.884968867 GHz
+         clock: 2.0 GHz
 
       CUDA-Q Pulse calls it a qudit because a transmon has more than two
       levels. The simulator keeps the lowest three, so a pulse that drives
@@ -153,6 +222,11 @@ machine. It holds:
       per photon. The system's values are illustrative, not those of a
       device:
 
+      .. lang-only:: rust
+
+         Save the :download:`cat_chain_1.json <../rust/targets/cat_chain_1.json>`
+         target next to the example's ``tutorials`` directory in ``targets/``.
+
       .. code-block:: python
 
          import math
@@ -170,11 +244,20 @@ machine. It holds:
          print(model)
          print(model.energies_hz(system.physical_qudits[0], 4))
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: target
+
       .. code-block:: text
          :class: output
 
          CatModel(cats={0: 1}, photons=4.0, levels={0: 20, 1: 4}, dense_up_to=512)
          [0.0, 4000000000.0, 7999990000.0, 11999970000.0]
+
+      .. rust-output::
+
+         storage mode C0: qudit 0
+         drive frequency: 4.0 GHz
+         clock: 1.0 GHz
 
       .. themed-figure:: figures/storage_levels.svg
          :alt: The 5 lowest of the 20 levels the simulator keeps for the storage mode, nearly evenly spaced: every step is 4.000 GHz, the frequency the drive is tuned to, less 10 kHz for each photon already there, so a drive moves population up and down the whole ladder.
@@ -190,10 +273,22 @@ machine. It holds:
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
-      No neutral-atom system ships yet, so build one in Python: one atom
-      at a site, two levels under ``NeutralAtomModel``, driven at a Rabi
-      rate of 2 MHz at amplitude 1 and read by fluorescence imaging. The
-      numbers are illustrative, not those of a device:
+      .. lang-only:: python
+
+         No neutral-atom system ships yet, so build one in Python: one atom
+         at a site, two levels under ``NeutralAtomModel``, driven at a Rabi
+         rate of 2 MHz at amplitude 1 and read by fluorescence imaging. The
+         numbers are illustrative, not those of a device:
+
+      .. lang-only:: rust
+
+         Load the compile target exported from the same one-atom system.
+         The drive frequency is an offset from the atom's resonance.
+
+      .. lang-only:: rust
+
+         Save the :download:`one_atom.json <../rust/targets/one_atom.json>`
+         target next to the example's ``tutorials`` directory in ``targets/``.
 
       .. code-block:: python
 
@@ -233,11 +328,20 @@ machine. It holds:
          print(system.model)
          print(f"clock: {system.clock_ghz} GHz")
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: target
+
       .. code-block:: text
          :class: output
 
          <Qudit 0 -> qudit 0 of one-atom>
          NeutralAtomModel(c6_hz_um6=862690000000.0)
+         clock: 1.0 GHz
+
+      .. rust-output::
+
+         atom: qudit 0
+         drive offset: 0 Hz
          clock: 1.0 GHz
 
       What to notice: the atom states no frequency (``None``). The laser's
@@ -255,7 +359,18 @@ machine. It holds:
 Write a pulse kernel
 --------------------
 
-A pulse program is a Python function with the ``@pulse.kernel`` decorator.
+.. lang-only:: python
+
+   A pulse program is a Python function with the ``@pulse.kernel`` decorator.
+
+.. lang-only:: rust
+
+   In Rust, write a function with ``#[kernel]`` and call it with the target
+   to record its pulse operations.
+   The ``Param<f64>`` at index zero leaves the drive amplitude open until
+   you bind a value to it. Operations that advance a line take it by mutable
+   reference so later operations use its latest state.
+
 Each qudit has two lines:
 
 - a drive line, which carries the microwave pulses that drive it;
@@ -286,6 +401,9 @@ Each qudit has two lines:
              # Start the readout after the drive pulse ends.
              sync(drive_line, readout_line)
              return readout(readout_line, square(300 * pulse.ns, 0.05))
+
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: kernel
 
       What the kernel does:
 
@@ -325,6 +443,9 @@ Each qudit has two lines:
              sync(drive_line, readout_line)
              return readout(readout_line, square(200 * pulse.ns, 0.05))
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: kernel
+
       What the kernel does:
 
       - the drive is a square pulse, 40 ns long, at an amplitude you
@@ -344,6 +465,9 @@ Each qudit has two lines:
          scale = system.drive_amplitude_scale(storage.index)
          amplitude = 2 * 2.0 / (scale * 40)
          print(f"scale {scale:.4f} rad/ns, amplitude {amplitude:.4f}")
+
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: amplitude
 
       .. code-block:: text
          :class: output
@@ -377,6 +501,9 @@ Each qudit has two lines:
              sync(drive_line, readout_line)
              return readout(readout_line, square(10 * pulse.us, 0.1))
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: kernel
+
       What the kernel does:
 
       - the drive is a square pulse, 250 ns long, at an amplitude you
@@ -393,9 +520,17 @@ Each qudit has two lines:
 
          The laser pulse at amplitude 1, on the atom's drive line.
 
-Inside a kernel, the operations are used by their bare names. Editors that
-use Pylance or pyright complete and check them with no setup (see
-:doc:`../user_guide/editors`).
+.. lang-only:: python
+
+   Inside a kernel, the operations are used by their bare names. Editors that
+   use Pylance or pyright complete and check them with no setup (see
+   :doc:`../user_guide/editors`).
+
+.. lang-only:: rust
+
+   The Rust examples use ``NS`` and ``US`` for durations.
+   ``checked_scale`` constructs a time of the requested length, and the
+   builder converts it to cycles using the target clock.
 
 Durations carry units, so the same kernel runs unchanged on a quantum
 system with another clock. The amplitude has no unit: it is a
@@ -406,8 +541,17 @@ quantum system says how fast a given amplitude drives the qudit (see
 Simulate it
 -----------
 
-``pulse.simulate`` compiles the kernel for the qudit's quantum system and
-evolves it on the CPU, with the qudit's relaxation and dephasing included.
+.. lang-only:: python
+
+   ``pulse.simulate`` compiles the kernel for the qudit's quantum system and
+   evolves it on the CPU with relaxation and dephasing included.
+
+.. lang-only:: rust
+
+   ``compile`` prepares the kernel, and ``lower`` binds the drive amplitude
+   and schedules the pulses. ``simulate`` evolves that schedule on the CPU.
+   Pass the number of levels and the qudit's relaxation and dephasing times
+   in ``CpuProgramOptions``.
 
 .. tab-set::
    :sync-group: target
@@ -423,6 +567,9 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          for level, population in enumerate(levels):
              print(f"level {level}: {population:.3f}")
 
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: simulate
+
       .. code-block:: text
          :class: output
 
@@ -430,14 +577,20 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          level 1: 0.963
          level 2: 0.001
 
+      .. rust-output::
+
+         level 0: 0.036
+         level 1: 0.963
+         level 2: 0.000
+
       .. themed-figure:: figures/rabi_levels.svg
          :alt: The population of each level of qudit 0 after the 0.16 pulse: level 0, 0.036; level 1, 0.963; level 2, 0.001.
          :width: 100%
 
          The population of each level after the pulse, on a log scale.
 
-      What to notice: level 2 holds a thousandth of the population, so
-      this pulse barely leaks out of the qubit.
+      Very little of the population reaches level 2, so the pulse barely
+      leaks out of the qubit's two lowest levels.
 
       At amplitude 0.16 the pulse is close to a π pulse (the sweep below
       puts it at 0.165), and 96% of the population ends up excited. A π
@@ -450,18 +603,28 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
         excited, which the pulse flips the other way;
       - it relaxes a little during the 300 ns readout.
 
-      To start from a known state instead of the thermal mixture, pass
-      ``initial_state`` to ``pulse.simulate``:
-      ``pulse.simulate(rabi, qubit, 0.16, initial_state=[1, 0, 0])`` starts
-      the qubit in level 0. The list holds one amplitude per level, so
-      ``[1, 0, 0]`` puts all of the population in level 0 and none in
-      levels 1 and 2.
+      .. lang-only:: python
+
+         ``pulse.simulate(rabi, qubit, 0.16, initial_state=[1, 0, 0])`` starts
+         the qubit in level 0. The list holds one amplitude per level, so
+         ``[1, 0, 0]`` puts all of the population in level 0.
+
+      .. lang-only:: rust
+
+         ``initial_density`` specifies the starting density matrix in row
+         order. The example puts 97.9% of the population in level 0 and 2.1%
+         in level 1. To start in level 0, leave ``initial_density`` empty.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
       The storage loses photons slowly, at its T1 of 100 µs, so the
       readout leaves the photon numbers nearly as the pulse made them:
+
+      .. lang-only:: rust
+
+         Set the storage's 20 photon levels, Kerr anharmonicity, coherence
+         times, and drive scale in ``CpuProgramOptions``.
 
       .. code-block:: python
 
@@ -474,10 +637,26 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          mean = sum(n * population for n, population in enumerate(levels))
          print(f"mean photon number: {mean:.3f}")
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: simulate
+
       .. code-block:: text
          :class: output
 
          levels simulated: (20,)
+         0 photons: 0.018
+         1 photons: 0.074
+         2 photons: 0.147
+         3 photons: 0.196
+         4 photons: 0.195
+         5 photons: 0.156
+         6 photons: 0.104
+         7 photons: 0.059
+         mean photon number: 3.991
+
+      .. rust-output::
+
+         levels simulated: [20]
          0 photons: 0.018
          1 photons: 0.074
          2 photons: 0.147
@@ -521,6 +700,9 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          print(f"<a> = {abs(beta.real):.3f} {beta.imag:+.3f}i")
          print(f"purity: {purity:.6f}")
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: displace_only
+
       .. code-block:: text
          :class: output
 
@@ -550,8 +732,16 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          for level, population in enumerate(levels):
              print(f"level {level}: {population:.3f}")
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: simulate
+
       .. code-block:: text
          :class: output
+
+         level 0: 0.079
+         level 1: 0.921
+
+      .. rust-output::
 
          level 0: 0.079
          level 1: 0.921
@@ -570,10 +760,18 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
 Sweep the amplitude
 -------------------
 
-An experiment repeats the program over a range of amplitudes. Give
-``pulse.simulate`` an array of amplitudes in place of one, and it simulates
-the program once per value, a sweep, and its result reads every value at
-once:
+An experiment repeats the program over a range of amplitudes.
+
+.. lang-only:: python
+
+   Give ``pulse.simulate`` an array of amplitudes to run the program once
+   per value and read the results as a sweep.
+
+.. lang-only:: rust
+
+   Pass the compiled kernel, the sweep shape and one argument row per
+   amplitude to ``simulate_sweep``. The result preserves the order of the
+   supplied rows.
 
 .. tab-set::
    :sync-group: target
@@ -598,6 +796,9 @@ once:
          print(f"largest: {populations[best]:.3f} at {amplitudes[best]:.2f}")
          print(sweep[best])
 
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: sweep
+
       .. code-block:: text
          :class: output
 
@@ -605,6 +806,11 @@ once:
          compilations: 1
          largest: 0.963 at 0.16
          <SimulationResult qudits (0,), dims (3,), 1 measurement, 3 branches, no records, 0.0 to 332.0 ns>
+
+      .. rust-output::
+
+         members: [41], populations: 41
+         largest: 0.963 at 0.16
 
       .. themed-figure:: figures/rabi_sweep.svg
          :alt: Simulated excited-state population after the 32 ns Gaussian pulse, for drive amplitudes from 0 to 0.4, with a cosine fit. The population rises from 0.02 to 0.96; the fit puts the pi pulse at amplitude 0.165, and the population falls back near 0.33, a full turn.
@@ -633,10 +839,20 @@ once:
          for each, mean in zip(amplitudes[::5], photons[::5]):
              print(f"amplitude {each:.3f}: mean photon number {mean:.3f}")
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: sweep
+
       .. code-block:: text
          :class: output
 
          compilations: 1
+         amplitude 0.000: mean photon number 0.000
+         amplitude 0.398: mean photon number 0.998
+         amplitude 0.796: mean photon number 3.991
+         amplitude 1.194: mean photon number 8.978
+
+      .. rust-output::
+
          amplitude 0.000: mean photon number 0.000
          amplitude 0.398: mean photon number 0.998
          amplitude 0.796: mean photon number 3.991
@@ -675,10 +891,21 @@ once:
                  f"Rydberg population {population:.3f}"
              )
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: sweep
+
       .. code-block:: text
          :class: output
 
          compilations: 1
+         amplitude 0.0: Rydberg population 0.000
+         amplitude 0.5: Rydberg population 0.458
+         amplitude 1.0: Rydberg population 0.921
+         amplitude 1.5: Rydberg population 0.471
+         amplitude 2.0: Rydberg population 0.015
+
+      .. rust-output::
+
          amplitude 0.0: Rydberg population 0.000
          amplitude 0.5: Rydberg population 0.458
          amplitude 1.0: Rydberg population 0.921
@@ -695,15 +922,21 @@ once:
       What to notice: the population turns once from amplitude 0 to 2, a
       π pulse at 1 and a full turn at 2.
 
-Because ``amplitude`` is annotated ``float``, it stays a parameter of the
-compiled program instead of being fixed into it. So a sweep compiles the
-program once, binds each amplitude to it, and on the CPU evolves every
-member's state together, one integration step for all of them: each
-member's result is the one ``pulse.simulate(rabi, qubit, amplitude)``
-gives alone, in a fraction of the time a loop of those calls takes.
-``sweep[i]`` is member ``i``'s result, and two arrays sweep together, as
-NumPy broadcasts them: :ref:`simulation-sweeps` has the rules, a grid and
-what runs together.
+.. lang-only:: python
+
+   The ``float`` annotation keeps ``amplitude`` as a parameter of the
+   compiled program. A sweep compiles once, binds each amplitude, and on
+   the CPU evolves every member's state together. Each result matches the
+   result of its own ``pulse.simulate(rabi, qubit, amplitude)`` call.
+   ``sweep[i]`` gives member ``i``. See :ref:`simulation-sweeps` for the
+   NumPy broadcasting rules and an example grid.
+
+.. lang-only:: rust
+
+   The ``Param<f64>`` leaves the amplitude open in the compiled kernel.
+   ``simulate_sweep`` binds and simulates each argument row in turn.
+   ``sweep.get(&[i])`` reads member ``i``. To sweep more than one parameter,
+   supply a shape with multiple axes and argument rows in row-major order.
 
 Take shots
 ----------
@@ -732,11 +965,19 @@ evolution.
          print("shape:", outcomes.shape)
          print("fraction that read 1:", outcomes.mean())
 
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: shots
+
       .. code-block:: text
          :class: output
 
          shape: (1000, 1)
          fraction that read 1: 0.956
+
+      .. rust-output::
+
+         shape: (1000, 1)
+         fraction that read 1: 0.968
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single readout.
@@ -769,12 +1010,21 @@ evolution.
          print("first ten shots:", outcomes[:10, 0].tolist())
          print("mean photon number of the shots:", outcomes.mean())
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: shots
+
       .. code-block:: text
          :class: output
 
          shape: (1000, 1)
          first ten shots: [4, 5, 2, 3, 3, 2, 3, 8, 8, 5]
          mean photon number of the shots: 3.944
+
+      .. rust-output::
+
+         shape: (1000, 1)
+         first ten shots: [3, 0, 7, 4, 4, 3, 4, 3, 2, 3]
+         mean photon number of the shots: 3.947
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single readout. Each outcome is the number of photons
@@ -794,9 +1044,17 @@ evolution.
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
-      ``readout="model"`` reports each shot through the readout's
-      assignment errors, as a camera that miscounts the photons of a few
-      atoms:
+      The camera occasionally miscounts an atom's photons. The assignment
+      probabilities model the resulting error in each shot.
+
+      .. lang-only:: python
+
+         ``readout="model"`` uses the errors from the quantum system.
+
+      .. lang-only:: rust
+
+         Each row of ``ReadoutAssignment.probabilities`` gives the chance of
+         reporting 0 or 1 for one true level.
 
       .. code-block:: python
 
@@ -813,11 +1071,19 @@ evolution.
          print("shape:", outcomes.shape)
          print("fraction that read 1:", outcomes.mean())
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: shots
+
       .. code-block:: text
          :class: output
 
          shape: (1000, 1)
          fraction that read 1: 0.892
+
+      .. rust-output::
+
+         shape: (1000, 1)
+         fraction that read 1: 0.906
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single image.
@@ -836,8 +1102,16 @@ evolution.
 See what was compiled
 ---------------------
 
-``lower`` compiles and schedules a call without running it, so you can see
-when each pulse is driven:
+.. lang-only:: python
+
+   ``lower`` compiles and schedules a call without running it, so you can see
+   when each pulse is driven:
+
+.. lang-only:: rust
+
+   ``compile`` prepares the kernel. ``lower`` fills in the amplitude and
+   schedules the pulses. The event table shows when the drive and readout
+   occur in clock cycles.
 
 .. tab-set::
    :sync-group: target
@@ -854,6 +1128,9 @@ when each pulse is driven:
              start = event.start_cycles
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
+
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -878,6 +1155,9 @@ when each pulse is driven:
              start = event.start_cycles
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
+
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -904,6 +1184,9 @@ when each pulse is driven:
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: schedule
+
       .. code-block:: text
          :class: output
 
@@ -918,14 +1201,19 @@ when each pulse is driven:
 Draw it
 -------
 
-``timeline()`` draws the schedule with matplotlib. Install it with the
-``[viz]`` extra:
+.. lang-only:: python
 
-.. code-block:: bash
+   ``timeline()`` draws the schedule with matplotlib. Install it with the
+   ``[viz]`` extra.
 
-   pip install "cudaq-pulse[viz]"
+   .. code-block:: bash
 
-Then draw and save the schedule:
+      pip install "cudaq-pulse[viz]"
+
+.. lang-only:: rust
+
+   ``Timeline::from_schedule`` lays out the scheduled pulses in clock cycles
+   and ``save_schedule`` writes the SVG.
 
 .. tab-set::
    :sync-group: target
@@ -938,6 +1226,9 @@ Then draw and save the schedule:
 
          figure = scheduled.timeline()
          figure.savefig("rabi_schedule.svg")
+
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: timeline
 
       .. themed-figure:: figures/rabi_schedule.svg
          :alt: Timeline of one call of the Rabi kernel on D1: a 32 ns Gaussian drive pulse, then, where sync puts it, a 300 ns square readout pulse on the readout line.
@@ -956,6 +1247,9 @@ Then draw and save the schedule:
          figure = scheduled.timeline()
          figure.savefig("displace_schedule.svg")
 
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: timeline
+
       .. themed-figure:: figures/displace_schedule.svg
          :alt: Timeline of one call of the displace kernel on the storage mode: a 40 ns square drive pulse, then, where sync puts it, a 200 ns square readout pulse on the readout line.
          :width: 100%
@@ -973,6 +1267,9 @@ Then draw and save the schedule:
          figure = scheduled.timeline()
          figure.savefig("atom_rabi_schedule.svg")
 
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: timeline
+
       .. themed-figure:: figures/atom_rabi_schedule.svg
          :alt: Timeline of one call of the rabi kernel on the atom: a 250 ns square laser pulse on its drive line, then, where sync puts it, the image on its readout line, shown for its first 1500 ns of 10 microseconds.
          :width: 100%
@@ -983,11 +1280,19 @@ Then draw and save the schedule:
 The same program as MLIR
 ------------------------
 
-``mlir()`` returns the program in the Pulse dialect, the form that compiler
-passes, simulators and controller backends read. The text has one operation
-per line. This page wraps the long lines to fit, and writes ``{...}`` for
-the module's attributes, one long line of settings, the clock and the qudit
-among them:
+.. lang-only:: python
+
+   ``mlir()`` returns the program in the Pulse dialect, the form that compiler
+   passes, simulators and controller backends read. The text has one operation
+   per line. This page wraps the long lines to fit, and writes ``{...}`` for
+   the module's attributes, one long line of settings, the clock and the qudit
+   among them:
+
+.. lang-only:: rust
+
+   ``mlir(IrLevel::Pulse)`` returns the scheduled program in the Pulse
+   dialect. The examples below abbreviate the module's attribute line and
+   wrap long operation lines.
 
 .. tab-set::
    :sync-group: target
@@ -998,6 +1303,9 @@ among them:
       .. code-block:: python
 
          print(scheduled.mlir())
+
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: mlir
 
       .. code-block:: text
          :class: output abridged
@@ -1038,15 +1346,66 @@ among them:
            }
          }
 
+      .. rust-output::
+         :class: abridged
+
+         module @rabi attributes {...} {
+           func.func @main()
+               attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
+             %cst = arith.constant 0.000000e+00 : f64
+             %cst_0 = arith.constant 5.000000e-02 : f64
+             %c600_i64 = arith.constant 600 : i64
+             %cst_1 = arith.constant 1.600000e+01 : f64
+             %c64_i64 = arith.constant 64 : i64
+             %cst_2 = arith.constant 1.600000e-01 : f64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64}
+                 : !pulse.qudit
+             %line, %tone = pulse.get_drive_line %0
+                 {frequency_hz = 3884968867.2938495 : f64}
+                 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+             %line_3, %tone_4 = pulse.get_readout_line %0
+                 {frequency_hz = 6.769000e+09 : f64}
+                 : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+             %1 = pulse.gaussian %c64_i64, %cst_2, %cst_1
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line, %updated_tone = pulse.drive %line, %1, %tone
+                 <{duration_cycles = 64 : i64, start_cycles = 0 : i64}>
+                 : !pulse.drive_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.drive_line, !pulse.tone
+             %2:2 = pulse.sync %updated_line, %line_3
+                 : !pulse.drive_line, !pulse.readout_line
+                 -> !pulse.drive_line, !pulse.readout_line
+             %3 = pulse.square %c600_i64, %cst_0, %cst
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line_5, %updated_tone_6, %result = pulse.readout %2#1, %3,
+                 %tone_4, iq
+                 <{duration_cycles = 600 : i64, start_cycles = 64 : i64}>
+                 : !pulse.readout_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+             return
+           }
+         }
+
       What to notice: the kernel's ``drive``, ``sync`` and ``readout`` are
       ``pulse.drive``, ``pulse.sync`` and ``pulse.readout``, in that
       order. The drive and the readout carry the start and duration in
       cycles listed above, between ``<{`` and ``}>``. The constants at the
       top are the program's numbers, such as the pulse lengths of 64 and
-      600 cycles and this call's amplitude, 0.16, which ``lower`` fills
-      in. The drive line's frequency is qudit 0's 0-1 transition with its
-      couplings to its neighbours included, 31 kHz below the 3.885 GHz
-      printed above: its ``dressed_frequency_hz``.
+      600 cycles and this call's amplitude, 0.16.
+
+      .. lang-only:: python
+
+         ``lower`` fills in the amplitude. The drive line's frequency is
+         qudit 0's 0-1 transition with its couplings to its neighbours
+         included, 31 kHz below the 3.885 GHz printed above. The model
+         calls it ``dressed_frequency_hz``.
+
+      .. lang-only:: rust
+
+         ``lower`` fills in the amplitude. The drive line uses the
+         dressed transition frequency from the target.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -1054,6 +1413,9 @@ among them:
       .. code-block:: python
 
          print(scheduled.mlir())
+
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: mlir
 
       .. code-block:: text
          :class: output abridged
@@ -1093,13 +1455,54 @@ among them:
            }
          }
 
+      .. rust-output::
+         :class: abridged
+
+         module @displace attributes {...} {
+           func.func @main()
+               attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
+             %cst = arith.constant 5.000000e-02 : f64
+             %c200_i64 = arith.constant 200 : i64
+             %cst_0 = arith.constant 0.000000e+00 : f64
+             %c40_i64 = arith.constant 40 : i64
+             %cst_1 = arith.constant 0.79577471545947675 : f64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64}
+                 : !pulse.qudit
+             %line, %tone = pulse.get_drive_line %0
+                 {frequency_hz = 4.000000e+09 : f64}
+                 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+             %line_2, %tone_3 = pulse.get_readout_line %0
+                 {frequency_hz = 4.000000e+09 : f64}
+                 : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+             %1 = pulse.square %c40_i64, %cst_1, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line, %updated_tone = pulse.drive %line, %1, %tone
+                 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}>
+                 : !pulse.drive_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.drive_line, !pulse.tone
+             %2:2 = pulse.sync %updated_line, %line_2
+                 : !pulse.drive_line, !pulse.readout_line
+                 -> !pulse.drive_line, !pulse.readout_line
+             %3 = pulse.square %c200_i64, %cst, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line_4, %updated_tone_5, %result = pulse.readout %2#1, %3,
+                 %tone_3, iq
+                 <{duration_cycles = 200 : i64, start_cycles = 40 : i64}>
+                 : !pulse.readout_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+             return
+           }
+         }
+
       What to notice: the kernel's ``drive``, ``sync`` and ``readout`` are
       ``pulse.drive``, ``pulse.sync`` and ``pulse.readout``, in that
       order, as on any target. The drive and the readout carry the start
       and duration in cycles listed above, between ``<{`` and ``}>``. The
       constants at the top are the program's numbers, such as the pulse
-      lengths of 40 and 200 cycles and this call's amplitude, which
-      ``lower`` fills in. The drive line's frequency is the storage mode's
+      lengths of 40 and 200 cycles and this call's amplitude. The drive
+      line's frequency is the storage mode's
       4 GHz.
 
    .. tab-item:: Neutral Atoms
@@ -1108,6 +1511,9 @@ among them:
       .. code-block:: python
 
          print(scheduled.mlir())
+
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: mlir
 
       .. code-block:: text
          :class: output abridged
@@ -1140,6 +1546,47 @@ among them:
                  : i64, f64, f64 -> !pulse.waveform
              %updated_line_4, %updated_tone_5, %result =
                  pulse.readout %2#1, %3, %tone_3, iq
+                 <{duration_cycles = 10000 : i64, start_cycles = 250 : i64}>
+                 : !pulse.readout_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+             return
+           }
+         }
+
+      .. rust-output::
+         :class: abridged
+
+         module @rabi attributes {...} {
+           func.func @main()
+               attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
+             %cst = arith.constant 1.000000e-01 : f64
+             %c10000_i64 = arith.constant 10000 : i64
+             %cst_0 = arith.constant 0.000000e+00 : f64
+             %c250_i64 = arith.constant 250 : i64
+             %cst_1 = arith.constant 1.000000e+00 : f64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64}
+                 : !pulse.qudit
+             %line, %tone = pulse.get_drive_line %0
+                 {frequency_hz = 0.000000e+00 : f64}
+                 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+             %line_2, %tone_3 = pulse.get_readout_line %0
+                 {frequency_hz = 0.000000e+00 : f64}
+                 : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+             %1 = pulse.square %c250_i64, %cst_1, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line, %updated_tone = pulse.drive %line, %1, %tone
+                 <{duration_cycles = 250 : i64, start_cycles = 0 : i64}>
+                 : !pulse.drive_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.drive_line, !pulse.tone
+             %2:2 = pulse.sync %updated_line, %line_2
+                 : !pulse.drive_line, !pulse.readout_line
+                 -> !pulse.drive_line, !pulse.readout_line
+             %3 = pulse.square %c10000_i64, %cst, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line_4, %updated_tone_5, %result = pulse.readout %2#1, %3,
+                 %tone_3, iq
                  <{duration_cycles = 10000 : i64, start_cycles = 250 : i64}>
                  : !pulse.readout_line, !pulse.waveform, !pulse.tone
                  -> !pulse.readout_line, !pulse.tone, !pulse.measurement

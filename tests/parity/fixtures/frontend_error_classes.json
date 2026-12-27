@@ -1,0 +1,363 @@
+{
+  "cudaq_pulse._call_schedule._NotScheduledError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._classical_report._UnshiftedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._controller_cost._NotAnalyzableError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._coupling_limits._NotSummarizedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._device.NoQuantumSystemError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._device.QuantumSystemMismatchError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::BuildError::QuantumSystemMismatch",
+        "test": "rust/cudaq-pulse/tests/register_target_inference.rs::captured_handles_infer_one_system_and_reject_mixed_targets"
+      }
+    ]
+  },
+  "cudaq_pulse._editor_setup._NoTomlHeaderError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._errors.CompilationError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::Compilation",
+        "test": "rust/cudaq-pulse/tests/error_kinds.rs::load_diagnostic_kinds_and_codes_match_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.ExecutionError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::Execution",
+        "test": "rust/cudaq-pulse/tests/emulation.rs::decoder_not_ready_uses_timeout_and_requires_one_for_an_answer"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.IndexOutOfRangeError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::IndexOutOfRange",
+        "test": "rust/cudaq-pulse/tests/qudit_lookup.rs::checked_qudit_lookups_match_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.InternalError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._errors.InvalidTypeError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::system::SystemError::InvalidType",
+        "test": "rust/cudaq-pulse/tests/system_data_diagnostics.rs::system_data_type_matches_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.InvalidValueError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::InvalidValue",
+        "test": "rust/cudaq-pulse/tests/error_kinds.rs::load_diagnostic_kinds_and_codes_match_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.NotFoundError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::NotFound",
+        "test": "rust/cudaq-pulse/tests/qudit_lookup.rs::checked_qudit_lookups_match_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.PulseError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::Error",
+        "test": "rust/cudaq-pulse/tests/module.rs::native_error_survives_the_temporary_context_and_the_next_call"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.PulseWarning": {
+    "status": "pending"
+  },
+  "cudaq_pulse._errors.QuantumSystemDefinitionError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::system::SystemError::Definition",
+        "test": "rust/cudaq-pulse/tests/system_corpus.rs::inline_system_problem_paths_match_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.TimingError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::Timing",
+        "test": "rust/cudaq-pulse/tests/timing_diagnostics.rs::schedule_duration_budget_matches_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.UnsupportedError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::Unsupported",
+        "test": "rust/cudaq-pulse/tests/gpu_runtime.rs::neutral_atom_model_refuses_gpu_without_opening_a_runtime"
+      }
+    ]
+  },
+  "cudaq_pulse._errors.UpgradeNotice": {
+    "status": "pending"
+  },
+  "cudaq_pulse._errors._CallTimeoutError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::Error::ClassicalCallTimeout",
+        "test": "rust/cudaq-pulse/tests/udp_timeout.rs::a_udp_timeout_matches_the_python_execution_error"
+      }
+    ]
+  },
+  "cudaq_pulse._errors._CoarseStepWarning": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::simulation::CoarseStepWarning",
+        "test": "rust/cudaq-pulse/tests/coarse_step_warnings.rs::explicit_neutral_atom_coarse_step_warning_matches_python"
+      }
+    ]
+  },
+  "cudaq_pulse._errors._DressedLayoutWarning": {
+    "status": "pending"
+  },
+  "cudaq_pulse._errors._SpecializationWarning": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::SpecializationWarning",
+        "test": "rust/cudaq-pulse/src/kernel_macro_corpus.rs::explicit_specialization_warning_matches_python_text_and_reports_its_rust_location"
+      }
+    ]
+  },
+  "cudaq_pulse._idle._EmptyFillError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._idle._LaneGapError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._idle_fills.LeftAloneError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._idle_fills._LaneGapError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._idle_reads.NotPlainError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._idle_reads._ProbedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._idle_windows._UncomparedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._loops.UnsyncedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._named_lines.LineKeywordError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._shared_lines._TangledError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._shared_lines._WalkedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._slides.OrderError": {
+    "status": "pending"
+  },
+  "cudaq_pulse._units.UnitError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.backends.BackendError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::backends::BackendError",
+        "test": "examples/rust/controller_backend/toy_controller/main.rs::main; examples/rust/controller_backend/text_backend.rs::main"
+      }
+    ]
+  },
+  "cudaq_pulse.backends.BackendNotFoundError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::backends::BackendError::NotFound",
+        "test": "examples/rust/controller_backend/toy_controller/main.rs::main"
+      }
+    ]
+  },
+  "cudaq_pulse.backends.IncompatibleBackendError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::backends::BackendError::Incompatible",
+        "test": "examples/rust/controller_backend/text_backend.rs::main"
+      }
+    ]
+  },
+  "cudaq_pulse.classical._NotReadyError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::Error::ClassicalNotReady",
+        "test": "rust/cudaq-pulse/tests/qec_decoder.rs::decoder_replays_only_the_selected_branch_and_wire_id"
+      }
+    ]
+  },
+  "cudaq_pulse.classical._infer.InferenceError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.classical._infer._GiveUpError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.classical._infer._NoLengthError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.controller.ControllerLimitError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::ErrorKind::ControllerLimit",
+        "test": "rust/cudaq-pulse/tests/controller_pulse_length.rs::small_compilation_failures_keep_each_diagnostic_in_controller_cycles"
+      }
+    ]
+  },
+  "cudaq_pulse.kernel._bytecode_normalize.UnsupportedInterpreterError": {
+    "status": "waived"
+  },
+  "cudaq_pulse.kernel._chosen_numbers._NoAttributeError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._emitter._ChosenOperandError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._emitter._NotRollableError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._emitter._UndefinedLocalError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._host_state.ChangesStateError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._kept_slots.CrossingError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._kernel._QuditTwiceError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::CompileError::DuplicateCarrier",
+        "test": "rust/cudaq-pulse/tests/compiler.rs::duplicate_runtime_qudits_match_python"
+      }
+    ]
+  },
+  "cudaq_pulse.kernel._settled.EnteringResultError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.kernel._unit_warnings.UnitWarning": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::UnitWarning",
+        "test": "rust/cudaq-pulse/tests/unit_warnings.rs::opt_in_diagnostics_survive_compilation_without_changing_the_program"
+      },
+      {
+        "path": "cudaq_pulse::UnitWarning",
+        "test": "rust/cudaq-pulse/tests/unit_warnings.rs::warning_locations_follow_helpers_and_waveform_operands"
+      }
+    ]
+  },
+  "cudaq_pulse.kernel.ir_builder.SymbolicValueError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.quantum_systems._registry.NoProcessQuantumSystemError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::system::SystemError::NoProcessSystem",
+        "test": "rust/cudaq-pulse/tests/doctor.rs::compiler_only_doctor_reports_unconfigured_gpu_and_process_system"
+      }
+    ]
+  },
+  "cudaq_pulse.quantum_systems._registry.UnknownQuantumSystemError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::system::SystemError::UnknownSystem",
+        "test": "rust/cudaq-pulse/tests/system_data_diagnostics.rs::unknown_system_name_matches_python"
+      }
+    ]
+  },
+  "cudaq_pulse.runtime.gpu.GpuDeviceUnavailableError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::gpu::GpuRuntimeError::DeviceUnavailable",
+        "test": "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda"
+      }
+    ]
+  },
+  "cudaq_pulse.runtime.gpu.GpuRuntimeError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::gpu::GpuRuntimeError",
+        "test": "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda"
+      }
+    ]
+  },
+  "cudaq_pulse.runtime.gpu.GpuRuntimeLoadError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::gpu::GpuRuntimeError::Load",
+        "test": "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda"
+      }
+    ]
+  },
+  "cudaq_pulse.runtime.gpu.GpuSupportNotBuiltError": {
+    "status": "done",
+    "rust": [
+      {
+        "path": "cudaq_pulse::gpu::GpuRuntimeError::SupportNotBuilt",
+        "test": "rust/cudaq-pulse/tests/doctor.rs::compiler_only_doctor_reports_unconfigured_gpu_and_process_system"
+      }
+    ]
+  },
+  "cudaq_pulse.runtime.simulate._DivergedError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.runtime.simulate._ExpectationsHeldError": {
+    "status": "pending"
+  },
+  "cudaq_pulse.runtime.simulate._UnbatchedError": {
+    "status": "pending"
+  }
+}

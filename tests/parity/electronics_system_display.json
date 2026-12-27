@@ -1,0 +1,6 @@
+{
+  "direct": "System(parts=['reference', 'drive', 'probe', 'read'], lines=3, wires=1)",
+  "listed": "System(parts=['instruments'], lines=3, wires=1)",
+  "measured": "System(parts=[\"lab's.cabinet\", 'reference', 'placeholder'], lines=3, wires=1)",
+  "nested": "System(parts=[\"lab's.cabinet\", 'reference', 'placeholder'], lines=3, wires=1)"
+}

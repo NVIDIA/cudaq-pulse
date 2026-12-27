@@ -68,6 +68,12 @@ Address it in a program
 ``pulse.quantum_system`` loads the system. ``system.qudit`` takes a label
 and gives the qudit's handle, which a kernel takes as an argument:
 
+.. lang-only:: rust
+
+   The Rust examples load the inline Surface-17 description for the physical
+   qudits and attribution, and the exported target for the calibrated pulses.
+   The final example reads the default run from the shipped calibration JSON.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -78,6 +84,9 @@ and gives the qudit's handle, which a kernel takes as an argument:
    print(z4.index)
    print(system.physical_qudits[z4.index].label)
    print(system.qudit_freq[z4.index] / 1e9, "GHz")
+
+.. rust-code:: targets/transmons/transmon_surface17.rs
+   :region: address
 
 .. code-block:: text
    :class: output
@@ -96,6 +105,9 @@ A handle gives its qudit's calibrated pulses, and a coupling gives its CZ:
    pair = system.coupling(system.qudit("X1"), system.qudit("D2"))
    cz = pair.get_calibration(pulse.gates.CZ)
    print(type(cz).__name__, cz.duration_ns, "ns")
+
+.. rust-code:: targets/transmons/transmon_surface17.rs
+   :region: calibrations
 
 .. code-block:: text
    :class: output
@@ -128,6 +140,9 @@ its own:
 
    result = pulse.simulate(flip_and_measure, z4, readout="model")
    print(f"P(1) = {result.level_population(1):.3f}")
+
+.. rust-code:: targets/transmons/transmon_surface17.rs
+   :region: flip_and_measure
 
 .. code-block:: text
    :class: output
@@ -253,6 +268,9 @@ Importing the example runs it. It prints the steps and compiles the cycle:
 
    print(cycle.duration)
 
+.. rust-code:: targets/transmons/transmon_surface17.rs
+   :region: cycle
+
 .. code-block:: text
    :class: output abridged
 
@@ -267,6 +285,19 @@ Importing the example runs it. It prints the steps and compiles the cycle:
    Compiled and verified: 617 ops, total = 1024 ns: 8 CZ steps of
    98 ns and 6 single-qubit slots of 40 ns (the quantum system's
    cycle, with readout, takes 1.1 us)
+   1.024 us
+
+.. rust-output::
+
+   CZ step 1: Z1-D1, Z2-D5, Z3-D3
+   CZ step 2: Z1-D4, Z2-D8, Z3-D5
+   CZ step 3: Z2-D4, Z3-D2, Z4-D6
+   CZ step 4: Z2-D7, Z3-D6, Z4-D9
+   CZ step 5: X2-D1, X3-D5, X4-D7
+   CZ step 6: X2-D2, X3-D6, X4-D8
+   CZ step 7: X1-D3, X2-D5, X3-D9
+   CZ step 8: X1-D2, X2-D4, X3-D8
+   Scheduled 100 pulse events
    1.024 us
 
 .. themed-figure:: figures/surface17_round.svg
@@ -302,8 +333,19 @@ The system carries its source:
    print(textwrap.fill(system.attribution, width=64))
    print(system.calibration.name, system.calibration.measurement_run)
 
+.. rust-code:: targets/transmons/transmon_surface17.rs
+   :region: source
+
 .. code-block:: text
    :class: output
+
+   S. Krinner, N. Lacroix et al., 'Realizing repeated quantum error
+   correction in a distance-three surface code', Nature 605, 669
+   (2022). arXiv:2112.03708
+   transmon_surface17 2022-main
+
+.. rust-output::
+   :class: abridged
 
    S. Krinner, N. Lacroix et al., 'Realizing repeated quantum error
    correction in a distance-three surface code', Nature 605, 669

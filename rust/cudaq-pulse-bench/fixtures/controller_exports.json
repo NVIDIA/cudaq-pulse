@@ -1,0 +1,44 @@
+{
+  "export_to_controller_v2": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 41043
+    },
+    "golden": "export_to_controller_v2.json"
+  },
+  "export_to_controller_v2_sampled": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 12954
+    },
+    "golden": "export_to_controller_v2_sampled.json"
+  },
+  "export_to_controller": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 87794
+    },
+    "sha256": "afa20e23a61c282de0e0ea7d3c717668b34a0e11b9c2675afba3d5339ce0afcd"
+  },
+  "export_to_controller_sampled": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 49449
+    },
+    "sha256": "df8ff974686013145d41bdea86c586e79c7955bab2b41ce75a1953be5ee01191"
+  },
+  "export_to_controller_detuned": {
+    "repetitions": 3,
+    "sizes": {
+      "export_events": 1001
+    },
+    "sha256": "658130b344fe5b7fec7260fa3ac0af724b0b350753875177658d2ca40342ccb9"
+  },
+  "export_to_emulator": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 39736
+    },
+    "sha256": "48f92825c5be5372163e4458a168deaf1ffce5bda062aafaa6fc239b7053e23e"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "regions": {
+    "crosstalk": {
+      "abridged": false,
+      "gpu": false,
+      "output": "readout on qudit 14 shifts qudit 4 by -20000 Hz"
+    },
+    "fill": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 flip: +0.29 degrees\n2 flips: -1.51 degrees\n4 flips: -0.10 degrees"
+    },
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "phase": {
+      "abridged": false,
+      "gpu": false,
+      "output": "no fill: +2.15 degrees"
+    },
+    "windows": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 4: cycles 80 to 600; no fill"
+    }
+  },
+  "source": "tutorials/idle_replacement.rs"
+}

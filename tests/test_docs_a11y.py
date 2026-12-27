@@ -872,3 +872,20 @@ def test_a_tab_shows_the_focus_ring_on_its_label():
         pytest.skip("needs sphinx_design")
     sheets = "".join(p.read_text() for p in Path(spec.origin).parent.rglob("*.css"))
     assert ".sd-tab-set>input{opacity:0" in sheets.replace(" ", "")
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_the_code_language_radio_has_a_high_contrast_focus_ring_and_labels(theme):
+    css = (_DOCS / "_static" / "code-lang.css").read_text(encoding="utf-8")
+    template = (_DOCS / "_templates" / "layout.html").read_text(encoding="utf-8")
+    assert re.search(
+        r"\.pulse-code-lang-options input:focus-visible\s*\{[^}]*var\(--a11y-focus\)", css
+    )
+    assert re.search(r"<fieldset[^>]*>\s*<legend>Code</legend>", template)
+    assert re.search(r'<label>[^<]*<input[^>]*type="radio"[^>]*> Python</label>', template)
+    assert re.search(r'<label>[^<]*<input[^>]*type="radio"[^>]*> Rust</label>', template)
+    assert 'aria-live="polite"' in template
+    colors = _theme_colors(theme)
+    for surface in ("--pst-color-background", "--pst-color-surface"):
+        assert _contrast(_ring(theme), colors[surface]) >= 3
+        assert _contrast(colors["--pst-color-text-base"], colors[surface]) >= 4.5

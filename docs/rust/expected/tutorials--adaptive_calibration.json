@@ -1,0 +1,42 @@
+{
+  "regions": {
+    "aged_playback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "same calibrated program at both ages: true\nP(1) after 20 \u00b5s at 0 h: 0.501\nP(1) after 20 \u00b5s at 1 h: 0.082"
+    },
+    "compile": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "count_calls": {
+      "abridged": false,
+      "gpu": false,
+      "output": "calls to the estimator: 50"
+    },
+    "drift_laws": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 h: T1  29.1 \u00b5s, frequency  +0.0 kHz\n1 h: T1   7.3 \u00b5s, frequency -15.0 kHz\n2 h: T1   7.3 \u00b5s, frequency  -9.4 kHz\n1 h: T1   7.3 \u00b5s, frequency -15.0 kHz"
+    },
+    "estimator": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "likeliest_branch": {
+      "abridged": false,
+      "gpu": false,
+      "output": "T1 estimate   next wait\n   127.7 \u00b5s     65.1 \u00b5s\n   111.0 \u00b5s     56.6 \u00b5s\n    98.1 \u00b5s     50.1 \u00b5s"
+    },
+    "simulate_three": {
+      "abridged": false,
+      "gpu": false,
+      "output": "branches: 8"
+    },
+    "tracking_kernel": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/adaptive_calibration.rs"
+}

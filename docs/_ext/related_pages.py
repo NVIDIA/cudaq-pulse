@@ -173,6 +173,10 @@ RELATED: dict[str, Entry] = {
     # The index lists its pages, and the errors page names its guide pages in
     # its own text.
     "api/index": {"start": None, "see": []},
+    "api/rust": {
+        "start": "tutorials/first_pulse_program",
+        "see": ["architecture/compile_targets"],
+    },
     "api/errors": {"start": None, "see": []},
     "api/simulation": {
         "start": "tutorials/coherence",
@@ -226,6 +230,10 @@ RELATED: dict[str, Entry] = {
     "architecture/calibration_database": {
         "start": None,
         "see": ["architecture/pipeline", "architecture/mlir_passes"],
+    },
+    "architecture/compile_targets": {
+        "start": None,
+        "see": ["architecture/pipeline", "user_guide/quantum_systems"],
     },
     # The dialect reference pages, which the build generates.
     "architecture/dialects/pulse": {

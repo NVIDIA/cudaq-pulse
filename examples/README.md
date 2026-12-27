@@ -24,6 +24,11 @@ The examples are in the groups of the documentation's
 [examples page](https://nvidia.github.io/cudaq-pulse/examples.html): "Start",
 for everyone, then its six use cases. Each example is listed once.
 
+## Rust
+
+The [Rust examples](rust/README.md) compile the same pulse sequences and
+check their schedules against the Python examples.
+
 ## Start
 
 For everyone who writes kernels: the kernel language itself. This group

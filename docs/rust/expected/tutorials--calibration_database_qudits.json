@@ -1,0 +1,30 @@
+{
+  "regions": {
+    "definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"x\", \"x_q1\"]"
+    },
+    "missing_gate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "the calibration definition is absent from the target"
+    },
+    "new_amplitude": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[0.25, 0.15]"
+    },
+    "own_gate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 0 40\ndrive 1 0 56"
+    },
+    "two_calls": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 0 40\ndrive 1 0 40\n[\"amplitude_0\", \"amplitude_1\"]\n[0.25, 0.2]"
+    }
+  },
+  "source": "tutorials/calibration_database_qudits.rs"
+}

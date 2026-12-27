@@ -1,0 +1,25 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "inline_sites_3d",
+  "clock_ghz": 1.0,
+  "sites": [[0, 0, 0], [0, 0, 5.5], [1, 3, 5]],
+  "zones": null,
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "site": 1
+    },
+    {
+      "index": 1,
+      "frequency_hz": 5100000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "site": 0
+    }
+  ]
+}

@@ -1,0 +1,297 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "cudaq-pulse-docs-snippets"
+workspace = "../../rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autoexamples = false
+
+[lib]
+name = "docs_snippets"
+
+[dependencies]
+cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
+
+[dev-dependencies]
+cudaq-pulse = { path = "../../rust/cudaq-pulse" }
+cudaq-pulse-examples = { path = "../../examples/rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+gpu = []
+
+[lints]
+workspace = true
+
+# BEGIN GENERATED docs-rust examples
+
+[[example]]
+name = "architecture--pipeline"
+path = "architecture/pipeline.rs"
+
+[[example]]
+name = "getting_started"
+path = "getting_started.rs"
+
+[[example]]
+name = "targets--cat_qubits--cat_chain"
+path = "targets/cat_qubits/cat_chain.rs"
+
+[[example]]
+name = "targets--cat_qubits--memory_round"
+path = "targets/cat_qubits/memory_round.rs"
+
+[[example]]
+name = "targets--cat_qubits--target"
+path = "targets/cat_qubits/target.rs"
+
+[[example]]
+name = "targets--neutral_atoms--atom_array"
+path = "targets/neutral_atoms/atom_array.rs"
+
+[[example]]
+name = "targets--neutral_atoms--target"
+path = "targets/neutral_atoms/target.rs"
+
+[[example]]
+name = "targets--transmons--target"
+path = "targets/transmons/target.rs"
+
+[[example]]
+name = "targets--transmons--transmon_surface17"
+path = "targets/transmons/transmon_surface17.rs"
+
+[[example]]
+name = "tutorials--adaptive_calibration"
+path = "tutorials/adaptive_calibration.rs"
+
+[[example]]
+name = "tutorials--calibration_database"
+path = "tutorials/calibration_database.rs"
+
+[[example]]
+name = "tutorials--calibration_database_limits"
+path = "tutorials/calibration_database_limits.rs"
+
+[[example]]
+name = "tutorials--calibration_database_qudits"
+path = "tutorials/calibration_database_qudits.rs"
+
+[[example]]
+name = "tutorials--calibration_database_readouts"
+path = "tutorials/calibration_database_readouts.rs"
+
+[[example]]
+name = "tutorials--classical_calls"
+path = "tutorials/classical_calls.rs"
+
+[[example]]
+name = "tutorials--coherence"
+path = "tutorials/coherence.rs"
+
+[[example]]
+name = "tutorials--compose_control_hardware"
+path = "tutorials/compose_control_hardware.rs"
+
+[[example]]
+name = "tutorials--control_electronics"
+path = "tutorials/control_electronics.rs"
+
+[[example]]
+name = "tutorials--control_systems"
+path = "tutorials/control_systems.rs"
+
+[[example]]
+name = "tutorials--controller_headroom"
+path = "tutorials/controller_headroom.rs"
+
+[[example]]
+name = "tutorials--coupling_lines"
+path = "tutorials/coupling_lines.rs"
+
+[[example]]
+name = "tutorials--error_budget"
+path = "tutorials/error_budget.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-cat-qubits"
+path = "tutorials/first_pulse_program-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-neutral-atoms"
+path = "tutorials/first_pulse_program-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-transmons"
+path = "tutorials/first_pulse_program-transmons.rs"
+
+[[example]]
+name = "tutorials--flux_cz"
+path = "tutorials/flux_cz.rs"
+
+[[example]]
+name = "tutorials--gpu_simulation"
+path = "tutorials/gpu_simulation.rs"
+
+[[example]]
+name = "tutorials--idle_replacement"
+path = "tutorials/idle_replacement.rs"
+
+[[example]]
+name = "tutorials--isa_limits"
+path = "tutorials/isa_limits.rs"
+
+[[example]]
+name = "tutorials--isa_lowering"
+path = "tutorials/isa_lowering.rs"
+
+[[example]]
+name = "tutorials--kernel_to_controller"
+path = "tutorials/kernel_to_controller.rs"
+
+[[example]]
+name = "tutorials--many_rounds"
+path = "tutorials/many_rounds.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-cat-qubits"
+path = "tutorials/measure_and_react-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-neutral-atoms"
+path = "tutorials/measure_and_react-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-transmons"
+path = "tutorials/measure_and_react-transmons.rs"
+
+[[example]]
+name = "tutorials--own_quantum_system"
+path = "tutorials/own_quantum_system.rs"
+
+[[example]]
+name = "tutorials--rabi_chevron-cat-qubits"
+path = "tutorials/rabi_chevron-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--rabi_chevron-neutral-atoms"
+path = "tutorials/rabi_chevron-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--rabi_chevron-transmons"
+path = "tutorials/rabi_chevron-transmons.rs"
+
+[[example]]
+name = "tutorials--realtime_decoding"
+path = "tutorials/realtime_decoding.rs"
+
+[[example]]
+name = "tutorials--round_budget"
+path = "tutorials/round_budget.rs"
+
+[[example]]
+name = "tutorials--schedule_resources"
+path = "tutorials/schedule_resources.rs"
+
+[[example]]
+name = "tutorials--several_qubits-cat-qubits"
+path = "tutorials/several_qubits-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--several_qubits-neutral-atoms"
+path = "tutorials/several_qubits-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--several_qubits-transmons"
+path = "tutorials/several_qubits-transmons.rs"
+
+[[example]]
+name = "tutorials--simulation_size"
+path = "tutorials/simulation_size.rs"
+
+[[example]]
+name = "tutorials--storage_mode"
+path = "tutorials/storage_mode.rs"
+
+[[example]]
+name = "tutorials--t_state_injection"
+path = "tutorials/t_state_injection.rs"
+
+[[example]]
+name = "user_guide--backend_program"
+path = "user_guide/backend_program.rs"
+
+[[example]]
+name = "user_guide--calibrations"
+path = "user_guide/calibrations.rs"
+
+[[example]]
+name = "user_guide--classical_calls"
+path = "user_guide/classical_calls.rs"
+
+[[example]]
+name = "user_guide--classical_processor_usage"
+path = "user_guide/classical_processor_usage.rs"
+
+[[example]]
+name = "user_guide--compilation"
+path = "user_guide/compilation.rs"
+
+[[example]]
+name = "user_guide--control_systems"
+path = "user_guide/control_systems.rs"
+
+[[example]]
+name = "user_guide--conventions"
+path = "user_guide/conventions.rs"
+
+[[example]]
+name = "user_guide--custom_passes"
+path = "user_guide/custom_passes.rs"
+
+[[example]]
+name = "user_guide--gpu_execution"
+path = "user_guide/gpu_execution.rs"
+
+[[example]]
+name = "user_guide--hardware_composition"
+path = "user_guide/hardware_composition.rs"
+
+[[example]]
+name = "user_guide--kernels"
+path = "user_guide/kernels.rs"
+
+[[example]]
+name = "user_guide--operations"
+path = "user_guide/operations.rs"
+
+[[example]]
+name = "user_guide--quantum_systems"
+path = "user_guide/quantum_systems.rs"
+
+[[example]]
+name = "user_guide--scheduling"
+path = "user_guide/scheduling.rs"
+
+[[example]]
+name = "user_guide--simulation"
+path = "user_guide/simulation.rs"
+
+[[example]]
+name = "user_guide--staggered_idle"
+path = "user_guide/staggered_idle.rs"
+
+[[example]]
+name = "user_guide--timing"
+path = "user_guide/timing.rs"
+
+[[example]]
+name = "user_guide--writing_backends"
+path = "user_guide/writing_backends.rs"
+# END GENERATED docs-rust examples

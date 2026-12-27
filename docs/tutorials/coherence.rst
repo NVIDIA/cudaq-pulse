@@ -79,6 +79,9 @@ these times during the pulses as well as during the wait.
          print(f"T2*:     {physical.t2_star_us} µs")
          print(f"T2 echo: {physical.t2_echo_us} µs")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: model
+
       .. code-block:: text
          :class: output
 
@@ -95,6 +98,9 @@ these times during the pulses as well as during the wait.
 
          flip = qubit.get_calibration(pulse.gates.X)
          print(f"{flip.duration_ns} ns DRAG, amplitude {flip.amplitude:.4f}")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: calibration
 
       .. code-block:: text
          :class: output
@@ -124,6 +130,9 @@ these times during the pulses as well as during the wait.
          print(f"T1: {physical.t1_us} µs, T2*: {physical.t2_star_us} µs")
          print(f"displacement amplitude: {amplitude:.4f}")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: cat_model
+
       .. code-block:: text
          :class: output
 
@@ -152,6 +161,9 @@ these times during the pulses as well as during the wait.
          flip = math.pi / (scale * 250)
          print(f"T1: {physical.t1_us} µs, T2*: {physical.t2_star_us} µs")
          print(f"π pulse amplitude: {flip:.4f}")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_model
 
       .. code-block:: text
          :class: output
@@ -186,6 +198,9 @@ an array of waits runs the whole :ref:`sweep <simulation-sweeps>`.
              sync(drive_line, readout_line)
              return readout(readout_line, measurement)
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: t1_kernel
+
       .. themed-figure:: figures/t1_sequence.svg
          :alt: Timeline of the t1 kernel on D1's drive and readout lines: a pi pulse, a 10 microsecond wait, cut short here, and the readout.
          :width: 100%
@@ -212,6 +227,9 @@ an array of waits runs the whole :ref:`sweep <simulation-sweeps>`.
          for wait_ns, excited in zip(waits, populations):
              print(f"{wait_ns / 1000:9.0f}  {excited:.3f}")
          print("compilations:", t1.cache_info().compiled)
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: t1_sweep
 
       .. code-block:: text
          :class: output
@@ -257,6 +275,9 @@ an array of waits runs the whole :ref:`sweep <simulation-sweeps>`.
          populations = mean_photons(sweep)
          print("mean photons:", populations.round(3).tolist())
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: cat_t1
+
       .. code-block:: text
          :class: output
 
@@ -281,6 +302,9 @@ an array of waits runs the whole :ref:`sweep <simulation-sweeps>`.
          waits = np.linspace(0, 300_000, 7)
          populations = pulse.simulate(t1, atom, flip, waits).level_population(1)
          print("excited:", populations.round(3).tolist())
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_t1
 
       .. code-block:: text
          :class: output
@@ -307,6 +331,9 @@ microseconds and check the result against the model to within 10%.
    fitted_t1_us = fit_us(waits, excess)
    assert np.isclose(fitted_t1_us, physical.t1_us, rtol=0.1)
 
+.. rust-code:: tutorials/coherence.rs
+   :region: fit_t1
+
 .. tab-set::
    :sync-group: target
 
@@ -316,6 +343,9 @@ microseconds and check the result against the model to within 10%.
       .. code-block:: python
 
          print(f"fitted T1: {fitted_t1_us:.1f} µs")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: t1_fit
 
       .. code-block:: text
          :class: output
@@ -342,6 +372,9 @@ microseconds and check the result against the model to within 10%.
          excess = two_level.level_population(1) - physical.thermal_population
          two_level_us = fit_us(waits, excess)
          print(f"fitted T1, two levels: {two_level_us:.1f} µs")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: t1_two_levels
 
       .. code-block:: text
          :class: output
@@ -374,6 +407,9 @@ microseconds and check the result against the model to within 10%.
 
          print(f"fitted T1: {fitted_t1_us:.1f} µs")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: cat_t1_fit
+
       .. code-block:: text
          :class: output
 
@@ -388,6 +424,9 @@ microseconds and check the result against the model to within 10%.
       .. code-block:: python
 
          print(f"fitted T1: {fitted_t1_us:.1f} µs")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_t1_fit
 
       .. code-block:: text
          :class: output
@@ -435,6 +474,9 @@ signals for opposite signs of the last pulse.
              sync(drive_line, readout_line)
              return readout(readout_line, measurement)
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: ramsey_kernel
+
       The detuning is a tone change on the drive's tone, so it costs no pulse.
 
       .. themed-figure:: figures/ramsey_sequence.svg
@@ -457,6 +499,9 @@ signals for opposite signs of the last pulse.
          # The first revival lies between the 5th and the 15th wait.
          first_peak = 5 + int(np.argmax(fringes[5:15]))
          print(f"first revival at {taus[first_peak]:.0f} ns")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: ramsey_sweep
 
       .. code-block:: text
          :class: output
@@ -488,6 +533,9 @@ signals for opposite signs of the last pulse.
              for last in (1, -1)
          )
          contrast = plus - minus
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: ramsey_contrast
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -522,6 +570,9 @@ signals for opposite signs of the last pulse.
          )
          contrast = plus - minus
          print("contrast:", contrast[::3].round(4).tolist())
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: cat_ramsey
 
       .. code-block:: text
          :class: output
@@ -569,6 +620,9 @@ signals for opposite signs of the last pulse.
          contrast = plus - minus
          print("contrast:", contrast[::2].round(3).tolist())
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_ramsey
+
       .. code-block:: text
          :class: output
 
@@ -586,6 +640,9 @@ takes to fall to ``1/e`` of its initial value is T2*.
    fitted_t2_us = fit_us(ramsey_waits, contrast)
    assert np.isclose(fitted_t2_us, physical.t2_star_us, rtol=0.1)
 
+.. rust-code:: tutorials/coherence.rs
+   :region: fit_t2
+
 .. tab-set::
    :sync-group: target
 
@@ -595,6 +652,9 @@ takes to fall to ``1/e`` of its initial value is T2*.
       .. code-block:: python
 
          print(f"fitted T2*: {fitted_t2_us:.1f} µs")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: t2_fit
 
       .. code-block:: text
          :class: output
@@ -611,6 +671,9 @@ takes to fall to ``1/e`` of its initial value is T2*.
 
          print(f"fitted T2*: {fitted_t2_us:.1f} µs")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: cat_t2_fit
+
       .. code-block:: text
          :class: output
 
@@ -625,6 +688,9 @@ takes to fall to ``1/e`` of its initial value is T2*.
       .. code-block:: python
 
          print(f"fitted T2*: {fitted_t2_us:.1f} µs")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_t2_fit
 
       .. code-block:: text
          :class: output
@@ -672,6 +738,9 @@ first two levels like a π pulse.
              sync(drive_line, readout_line)
              return readout(readout_line, measurement)
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: echo_kernel
+
       .. themed-figure:: figures/echo_sequence.svg
          :alt: Timeline of the echo kernel on D1's drive and readout lines: the same +1 MHz shift and pi/2 pulse, half the 1 microsecond wait, a pi pulse, the other half, a second pi/2 pulse and the readout.
          :width: 100%
@@ -689,6 +758,9 @@ first two levels like a π pulse.
          print("wait (ns)  excited")
          for tau_ns, excited in zip(taus[::5], echoed):
              print(f"{tau_ns:9.0f}  {excited:.3f}")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: echo_sweep
 
       .. code-block:: text
          :class: output
@@ -735,6 +807,9 @@ first two levels like a π pulse.
          print("Ramsey:", plain.round(3).tolist())
          print("echo:", echoed.round(3).tolist())
          assert np.ptp(echoed) < np.ptp(plain) / 10
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_echo
 
       .. code-block:: text
          :class: output
@@ -790,6 +865,9 @@ the echo still cancels the phase picked up during the free waits.
              sync(drive_line, readout_line)
              return readout(readout_line, measurement)
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: detuned_kernel
+
       Hold the wait at 2 µs and sweep the detuning, without the π pulse and
       with it. ``refocus`` is an ``int`` switch, not a ``float``, so each value
       is a sweep of its own:
@@ -805,6 +883,9 @@ the echo still cancels the phase picked up during the free waits.
          print("detuning (kHz)  no echo   echo")
          for detuning_hz, a, b in zip(detunings, plain, refocused):
              print(f"{detuning_hz / 1e3:14.0f}  {a:7.3f}  {b:.3f}")
+
+      .. rust-code:: tutorials/coherence.rs
+         :region: detuning_sweep
 
       .. code-block:: text
          :class: output
@@ -859,6 +940,9 @@ the echo still cancels the phase picked up during the free waits.
              excited = sweep.level_population(1)
              print("echo" if refocus else "Ramsey", excited.round(3).tolist())
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_detuning_sweep
+
       .. code-block:: text
          :class: output
 
@@ -906,6 +990,9 @@ which sign of the final pulse leaves more excitation.
          two_level = echo_t2_us(dephasing="t2_echo", levels=2)
          print(f"the same, two levels:  {two_level:.1f} µs")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: echo_fit
+
       .. code-block:: text
          :class: output
 
@@ -946,6 +1033,9 @@ which sign of the final pulse leaves more excitation.
          print(f"echo T2: {echo_us:.1f} µs")
          assert np.isclose(echo_us, physical.t2_star_us, rtol=0.1)
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: atom_echo_fit
+
       .. code-block:: text
          :class: output
 
@@ -984,6 +1074,9 @@ cost over a single pulse.
          for label, p in x_result.pauli_error(pulse.gates.X).items():
              print(f"{label}: {p:.2e}")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: gate_error
+
       .. code-block:: text
          :class: output
 
@@ -991,6 +1084,13 @@ cost over a single pulse.
          X: 3.45e-04
          Y: 3.05e-04
          Z: 2.68e-04
+
+      .. rust-output::
+
+         error 7.57e-4, leakage 1.45e-4
+         X: 3.45e-4
+         Y: 3.05e-4
+         Z: 2.68e-4
 
       What to notice: ``gate_error`` is one minus the average gate fidelity,
       with the population that leaves for level 2 counted; ``pauli_error``
@@ -1028,12 +1128,21 @@ cost over a single pulse.
          x_moved = pulse.simulate(x_gate, qubit, quantum_system=moved)
          print(f"X at +100 kHz: error {x_moved.gate_error(pulse.gates.X):.2e}")
 
+      .. rust-code:: tutorials/coherence.rs
+         :region: gate_drift
+
       .. code-block:: text
          :class: output
 
          as simulate reports it: +0.000 rad
          the wait against the identity: error 7.75e-02
          X at +100 kHz: error 7.79e-04
+
+      .. rust-output::
+
+         as simulate reports it: +0.000 rad
+         the wait against the identity: error 7.75e-2
+         X at +100 kHz: error 7.79e-4
 
       What to notice: the wait's error is mostly the 0.628 rad turn against the
       tone, which ``density_matrix`` does not show: a Z rotation by that angle

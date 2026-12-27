@@ -26,8 +26,24 @@ choice, then shows that QPU's code.
       the shipped quantum system ``transmon_surface17``;
       :doc:`../targets/transmons/target` describes the target.
 
-      All the code of this tab is also one Python script,
-      :download:`measure_and_react-transmons.py <scripts/measure_and_react-transmons.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`measure_and_react-transmons.py <scripts/measure_and_react-transmons.py>`.
+
+      .. lang-only:: rust
+
+         Run the Rust example from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--measure_and_react-transmons
+
+         The :download:`source <../rust/tutorials/measure_and_react-transmons.rs>`
+         uses a :download:`schedule helper <../rust/tutorials/support/measure_and_react.rs>`,
+         the :download:`base target <../rust/targets/transmon_surface17.json>` and a
+         :download:`target with feedback latency <../rust/targets/transmon_surface17_feedback.json>`.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -41,8 +57,24 @@ choice, then shows that QPU's code.
       holds a cat with the pump. The target is in development:
       :doc:`../targets/cat_qubits/target` says what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`measure_and_react-cat-qubits.py <scripts/measure_and_react-cat-qubits.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`measure_and_react-cat-qubits.py <scripts/measure_and_react-cat-qubits.py>`.
+
+      .. lang-only:: rust
+
+         Run the Rust example from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--measure_and_react-cat-qubits
+
+         The :download:`source <../rust/tutorials/measure_and_react-cat-qubits.rs>`
+         uses a :download:`schedule helper <../rust/tutorials/support/measure_and_react.rs>`,
+         the :download:`base target <../rust/targets/cat_chain_2.json>` and a
+         :download:`target with feedback latency <../rust/targets/cat_chain_2_feedback.json>`.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -53,8 +85,24 @@ choice, then shows that QPU's code.
       imaged is not modelled yet. The target is in development:
       :doc:`../targets/neutral_atoms/target` says what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`measure_and_react-neutral-atoms.py <scripts/measure_and_react-neutral-atoms.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`measure_and_react-neutral-atoms.py <scripts/measure_and_react-neutral-atoms.py>`.
+
+      .. lang-only:: rust
+
+         Run the Rust example from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--measure_and_react-neutral-atoms
+
+         The :download:`source <../rust/tutorials/measure_and_react-neutral-atoms.rs>`
+         uses a :download:`schedule helper <../rust/tutorials/support/measure_and_react.rs>`,
+         the :download:`base target <../rust/targets/one_atom.json>` and a
+         :download:`target with feedback latency <../rust/targets/one_atom_feedback.json>`.
 
 What you'll learn:
 
@@ -99,6 +147,9 @@ First, prepare a state whose readout is a coin toss, and read it out.
              sync(drive_line, readout_line)
              return readout(readout_line, measurement)
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: measurement
+
       Both pulses come from the quantum system, so the kernel holds no
       pulse parameters of its own.
 
@@ -135,6 +186,9 @@ First, prepare a state whose readout is a coin toss, and read it out.
          print(f"quarter turn: amplitude {quarter_rate:.3f}, {quarter_ns:g} ns")
          print(f"push: {beta**2:.2f} photons, even with probability {even:.3f}")
 
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: target
+
       .. code-block:: text
          :class: output
 
@@ -142,6 +196,12 @@ First, prepare a state whose readout is a coin toss, and read it out.
          wait to the readout: 500 ns
          quarter turn: amplitude 0.625, 20 ns
          push: 2.27 photons, even with probability 0.505
+
+      .. rust-output::
+
+         storage C0: qudit 0
+         ancilla A01: qudit 4
+         clock: 1.0 GHz
 
       The kernel displaces the storage into a coherent state of that many
       photons, which holds even and odd photon numbers in near equal
@@ -169,6 +229,9 @@ First, prepare a state whose readout is a coin toss, and read it out.
              drive(ancilla_drive, quarter_turn)
              sync(ancilla_drive, ancilla_readout)
              return readout(ancilla_readout, measurement)
+
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: measurement
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -223,6 +286,15 @@ First, prepare a state whose readout is a coin toss, and read it out.
              sync(drive_line, readout_line)
              return readout(readout_line, square(10 * pulse.us, 0.1))
 
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: measurement
+
+.. lang-only:: rust
+
+   The transmon and neutral-atom examples use native CPU evolution and ideal
+   projective readout. The simulation options give the carrier, level count
+   and coherence times. The Rust seed makes its sampled records repeatable.
+
 Take 1000 shots. The ``seed`` makes them repeatable:
 
 .. tab-set::
@@ -244,28 +316,44 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          print("first five shots:", records[:5, 0].tolist())
          print("fraction that read 1:", records.mean())
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: sample_measurement
+
       .. code-block:: text
          :class: output
 
          first five shots: [1, 0, 0, 1, 1]
          fraction that read 1: 0.496
 
+      .. rust-output::
+
+         first five shots: [0, 0, 1, 1, 0]
+         fraction that read 1: 0.469
+
       What to notice: ``records`` has one row per shot and one column per
       readout, and about half of the shots read 1, as a π/2 pulse should
       give.
 
-      .. themed-figure:: figures/superposition_shots.svg
-         :alt: The 1000 shots of measure_superposition, one square per shot in the order they were taken, 100 to a row. 496 read 1 and 504 read 0, with no pattern in which do.
-         :width: 100%
+      .. lang-only:: python
 
-         The same 1000 shots, one square each. The squares that stand out
-         read 1.
+         .. themed-figure:: figures/superposition_shots.svg
+            :alt: The 1000 shots of measure_superposition, one square per shot in the order they were taken, 100 to a row. 496 read 1 and 504 read 0, with no pattern in which do.
+            :width: 100%
+
+            The same 1000 shots, one square each. The squares that stand out
+            read 1.
 
       What to notice: each shot is a coin toss. Only the share that read 1
       is fixed by the pulse.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
+
+      .. lang-only:: rust
+
+         The ``ResidualZZ`` term sets the ancilla's dispersive shift to
+         1 MHz per storage photon. The register uses the storage's 20
+         levels and the ancilla's two.
 
       .. code-block:: python
 
@@ -281,11 +369,19 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          print("first five shots:", records[:5, 0].tolist())
          print("fraction that read 1:", records.mean())
 
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: sample_measurement
+
       .. code-block:: text
          :class: output
 
          first five shots: [1, 1, 1, 1, 1]
          fraction that read 1: 0.503
+
+      .. rust-output::
+
+         first five shots: [0, 0, 1, 1, 0]
+         fraction that read 1: 0.478
 
       What to notice: ``records`` has one row per shot and one column per
       readout, and half of the shots read 1, an even photon number: a
@@ -330,17 +426,27 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          print("first five shots:", records[:5, 0].tolist())
          print("fraction that read 1:", records.mean())
 
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: sample_measurement
+
       .. code-block:: text
          :class: output
 
          first five shots: [1, 1, 0, 1, 1]
          fraction that read 1: 0.463
 
-      .. themed-figure:: figures/atom_superposition_shots.svg
-         :alt: The 1000 shots of measure_superposition on the atom, one square per shot in the order they were taken, 100 to a row. 463 read 1, the Rydberg level, and 537 read 0, with no pattern in which do.
-         :width: 100%
+      .. rust-output::
 
-         The same 1000 shots, one square each. The squares that stand out read 1, the Rydberg level.
+         first five shots: [0, 0, 1, 1, 0]
+         fraction that read 1: 0.439
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/atom_superposition_shots.svg
+            :alt: The 1000 shots of measure_superposition on the atom, one square per shot in the order they were taken, 100 to a row. 463 read 1, the Rydberg level, and 537 read 0, with no pattern in which do.
+            :width: 100%
+
+            The same 1000 shots, one square each. The squares that stand out read 1, the Rydberg level.
 
       What to notice: a little under half of the shots find the atom in its
       Rydberg level: the π/2 pulse makes it half and half, and the Rydberg
@@ -386,6 +492,9 @@ the controller takes while the shot runs.
              sync(drive_line, readout_line)
              return readout(readout_line, measurement)
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: reset
+
       What to notice: the π pulse inside the ``if`` is driven only on the
       shots whose first readout read 1.
 
@@ -406,6 +515,9 @@ the controller takes while the shot runs.
          print(f"second readout read 1: {second:.3f}")
          print(f"ground state at the end: {result.level_population(0):.3f}")
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: sample_reset
+
       .. code-block:: text
          :class: output
 
@@ -413,11 +525,19 @@ the controller takes while the shot runs.
          second readout read 1: 0.002
          ground state at the end: 0.999
 
-      .. themed-figure:: figures/reset_outcomes.svg
-         :alt: The share of the active reset's 1000 shots that read 1: 0.496 at the first readout, after the pi/2 pulse, and 0.002 at the second, after the conditional pi pulse.
-         :width: 100%
+      .. rust-output::
 
-         The shots that read 1, before and after the reset.
+         first readout read 1:  0.469
+         second readout read 1: 0.000
+         ground state at the end: 1.000
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/reset_outcomes.svg
+            :alt: The share of the active reset's 1000 shots that read 1: 0.496 at the first readout, after the pi/2 pulse, and 0.002 at the second, after the conditional pi pulse.
+            :width: 100%
+
+            The shots that read 1, before and after the reset.
 
       What to notice:
 
@@ -461,6 +581,9 @@ the controller takes while the shot runs.
              sync(ancilla_drive, ancilla_readout)
              return readout(ancilla_readout, measurement)
 
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: reset
+
       What to notice: the π pulse inside the ``if`` is driven only on the
       shots whose parity readout read 1.
 
@@ -485,11 +608,20 @@ the controller takes while the shot runs.
              f"{result.level_populations(ancilla)[0]:.3f}"
          )
 
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: sample_reset
+
       .. code-block:: text
          :class: output
 
          parity readout read 1:  0.503
          second readout read 1:  0.019
+         ancilla in |0> at the end: 0.977
+
+      .. rust-output::
+
+         parity readout read 1:  0.478
+         second readout read 1:  0.025
          ancilla in |0> at the end: 0.977
 
       What to notice:
@@ -533,6 +665,9 @@ the controller takes while the shot runs.
              sync(drive_line, readout_line)
              return readout(readout_line, image)
 
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: reset
+
       What to notice: the π pulse inside the ``if`` is driven only on the
       shots whose first image found the atom in its Rydberg level.
 
@@ -553,6 +688,9 @@ the controller takes while the shot runs.
          print(f"second image read 1: {second:.3f}")
          print(f"ground level at the end: {result.level_population(0):.3f}")
 
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: sample_reset
+
       .. code-block:: text
          :class: output
 
@@ -560,11 +698,19 @@ the controller takes while the shot runs.
          second image read 1: 0.005
          ground level at the end: 0.993
 
-      .. themed-figure:: figures/atom_reset_outcomes.svg
-         :alt: The share of the atom's active reset's 1000 shots that read 1: 0.463 at the first image, after the pi/2 pulse, and 0.005 at the second, after the conditional pi pulse.
-         :width: 100%
+      .. rust-output::
 
-         The shots that read 1, before and after the reset.
+         first image read 1:  0.440
+         second image read 1: 0.007
+         ground level at the end: 0.993
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/atom_reset_outcomes.svg
+            :alt: The share of the atom's active reset's 1000 shots that read 1: 0.463 at the first image, after the pi/2 pulse, and 0.005 at the second, after the conditional pi pulse.
+            :width: 100%
+
+            The shots that read 1, before and after the reset.
 
       What to notice: the second image reads 1 in about one shot in 200, so
       the reset works whichever outcome came first, and 99.3% of the
@@ -593,11 +739,19 @@ Print the likely branches:
              probability = round(branch.probability, 3)
              print(f"readouts {branch.levels}: {probability}")
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: branches
+
       .. code-block:: text
          :class: output
 
          readouts (0, 0): 0.505
          readouts (1, 0): 0.494
+
+      .. rust-output::
+
+         readouts [0, 0]: 0.506
+         readouts [1, 0]: 0.494
 
       Each branch's ``levels`` are what its readouts found. Both likely
       branches end with a second readout of 0.
@@ -607,12 +761,14 @@ Print the likely branches:
       is followed, the final state is the exact average over shots, not an
       estimate from a sample.
 
-      .. themed-figure:: figures/reset_branches.svg
-         :alt: The branches of the active reset's simulation, by the outcome of each readout: first read 0 with probability 0.505; first read 1 with probability 0.494; first read 2 with probability 7e-4. Every likely branch reads 0 the second time; 0 then 0: 0.505, 0 then 1: 1e-4, 0 then 2: 3e-8, 1 then 0: 0.494, 1 then 1: 4e-4, 1 then 2: 7e-5, 2 then 0: 1e-6, 2 then 1: 1e-5, 2 then 2: 7e-4.
-         :width: 100%
+      .. lang-only:: python
 
-         Every branch of the active reset. Line widths follow the
-         probabilities: the two thick paths are the ones the loop prints.
+         .. themed-figure:: figures/reset_branches.svg
+            :alt: The branches of the active reset's simulation, by the outcome of each readout: first read 0 with probability 0.505; first read 1 with probability 0.494; first read 2 with probability 7e-4. Every likely branch reads 0 the second time; 0 then 0: 0.505, 0 then 1: 1e-4, 0 then 2: 3e-8, 1 then 0: 0.494, 1 then 1: 4e-4, 1 then 2: 7e-5, 2 then 0: 1e-6, 2 then 1: 1e-5, 2 then 2: 7e-4.
+            :width: 100%
+
+            Every branch of the active reset. Line widths follow the
+            probabilities: the two thick paths are the ones the loop prints.
 
       What to notice: the faint paths are the decays and leaks, each below
       one shot in a thousand.
@@ -628,12 +784,21 @@ Print the likely branches:
              probability = round(branch.probability, 3)
              print(f"readouts {branch.levels}: {probability}")
 
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: branches
+
       .. code-block:: text
          :class: output
 
          readouts (0, 0): 0.497
          readouts (1, 0): 0.48
          readouts (1, 1): 0.023
+
+      .. rust-output::
+
+         readouts [0, 0]: 0.497
+         readouts [1, 0]: 0.480
+         readouts [1, 1]: 0.023
 
       Each branch's ``levels`` are what its readouts found, here the
       ancilla's. The two likeliest branches end with a second readout of
@@ -666,17 +831,27 @@ Print the likely branches:
              probability = round(branch.probability, 3)
              print(f"images {branch.levels}: {probability}")
 
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: branches
+
       .. code-block:: text
          :class: output
 
          images (0, 0): 0.537
          images (1, 0): 0.456
 
-      .. themed-figure:: figures/atom_reset_branches.svg
-         :alt: The branches of the atom's active reset, by the outcome of each image: first read 0 with probability 0.537; first read 1 with probability 0.463. Then: 0 then 0: 0.537, 1 then 0: 0.456, 1 then 1: 0.007.
-         :width: 100%
+      .. rust-output::
 
-         Every branch of the atom's active reset. Line widths follow the probabilities.
+         images [0, 0]: 0.536
+         images [1, 0]: 0.457
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/atom_reset_branches.svg
+            :alt: The branches of the atom's active reset, by the outcome of each image: first read 0 with probability 0.537; first read 1 with probability 0.463. Then: 0 then 0: 0.537, 1 then 0: 0.456, 1 then 1: 0.007.
+            :width: 100%
+
+            Every branch of the atom's active reset. Line widths follow the probabilities.
 
       Each branch's ``levels`` are what its images found.
 
@@ -703,6 +878,9 @@ clock:
              start = event.start_cycles
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
+
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -739,6 +917,9 @@ clock:
              start = event.start_cycles
              length = event.duration_cycles
              print(f"{event.kind:8} {event.qudit:>5} {start:>6} {length:>6}")
+
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -777,6 +958,9 @@ clock:
              start = event.start_cycles
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
+
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -831,6 +1015,9 @@ and compile the same kernel again:
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: feedback
+
       .. code-block:: text
          :class: output
 
@@ -856,11 +1043,19 @@ and compile the same kernel again:
              ground = pulse.simulate(program).level_population(0)
              print(f"{name:18} ground state at the end: {ground:.4f}")
 
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: feedback_simulation
+
       .. code-block:: text
          :class: output
 
          no control system  ground state at the end: 0.9987
          200 ns feedback    ground state at the end: 0.9952
+
+      .. rust-output::
+
+         no control system  ground state at the end: 0.9996
+         200 ns feedback    ground state at the end: 0.9963
 
       What to notice: the latency costs 200 ns and about 0.4% of the
       reset, with no change to the kernel.
@@ -893,6 +1088,9 @@ and compile the same kernel again:
              length = event.duration_cycles
              print(f"{event.kind:8} {event.qudit:>5} {start:>6} {length:>6}")
 
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: feedback
+
       .. code-block:: text
          :class: output
 
@@ -921,6 +1119,9 @@ and compile the same kernel again:
          ):
              ready = pulse.simulate(program).level_populations(ancilla.index)[0]
              print(f"{name:18} ancilla in |0> at the end: {ready:.4f}")
+
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: feedback_simulation
 
       .. code-block:: text
          :class: output
@@ -952,12 +1153,8 @@ and compile the same kernel again:
              length = event.duration_cycles
              print(f"{event.kind:8} {start:>6} {length:>6}")
 
-         for name, program in (
-             ("no control system", scheduled),
-             ("200 ns feedback", delayed),
-         ):
-             ground = pulse.simulate(program).level_population(0)
-             print(f"{name:18} ground level at the end: {ground:.4f}")
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: feedback
 
       .. code-block:: text
          :class: output
@@ -967,6 +1164,27 @@ and compile the same kernel again:
          readout     125  10000
          drive     10325    250
          readout   10575  10000
+
+      .. code-block:: python
+
+         for name, program in (
+             ("no control system", scheduled),
+             ("200 ns feedback", delayed),
+         ):
+             ground = pulse.simulate(program).level_population(0)
+             print(f"{name:18} ground level at the end: {ground:.4f}")
+
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: feedback_simulation
+
+      .. code-block:: text
+         :class: output
+
+         no control system  ground level at the end: 0.9932
+         200 ns feedback    ground level at the end: 0.9926
+
+      .. rust-output::
+
          no control system  ground level at the end: 0.9932
          200 ns feedback    ground level at the end: 0.9926
 

@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""The scheduled packed parity programs shared by the controller formats."""
+
+import json
+from array import array
+
+from cudaq_pulse._native._cudaq_pulse_native import PulseModuleBuilder
+from cudaq_pulse.compiler import CompileMetrics, ScheduledKernel
+
+from tests._handles import LADDER
+from tests.parity.make_goldens import _OPTIONS, GOLDENS
+
+
+def packed_program(name: str) -> ScheduledKernel:
+    golden = json.loads((GOLDENS / f"{name}.json").read_text(encoding="utf-8"))
+    inputs = golden["build_inputs"]
+    module = PulseModuleBuilder().build_from_packed(
+        array("q", golden["packed_words"]),
+        inputs["clock_ghz"],
+        inputs["qudit_count"],
+        array("d", inputs["qubit_freqs"]),
+        inputs["param_names"],
+        inputs["param_types"],
+        name=inputs["name"],
+        readout_freqs=array("d", inputs["readout_freqs"]),
+    )
+    if golden["bind"]:
+        floats, ints = [], []
+        for kind, value in zip(inputs["param_types"], golden["bind"], strict=True):
+            if kind == "f64":
+                floats.append(float(value))
+            else:
+                ints.append(int(value))
+        module = module.specialize(floats, ints, *golden["schedule_args"])
+    module.run_passes(golden["passes"])
+    module.schedule(*golden["schedule_args"])
+    carriers = sorted({q for _, qudits in module.lines() for q in qudits})
+    return ScheduledKernel(
+        module,
+        quantum_system=LADDER,
+        metrics=CompileMetrics(op_count=golden["op_count"], quantum_system=LADDER.name),
+        parameters=(),
+        qudits=carriers,
+        options=_OPTIONS,
+    )

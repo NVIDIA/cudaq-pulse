@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "cudaq-pulse"
+description = "Rust frontend for CUDA-Q Pulse"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["macros"]
+macros = ["dep:cudaq-pulse-macros"]
+count-ffi = ["cudaq-pulse-sys/count-ffi"]
+linked-backends = []
+
+[dependencies]
+blake2 = "0.10.6"
+cudaq-pulse-macros = { path = "../cudaq-pulse-macros", version = "=0.0.0", optional = true }
+cudaq-pulse-sys = { path = "../cudaq-pulse-sys", version = "=0.0.0" }
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "raw_value"] }
+unicode-ident = "1"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+sha2 = "0.10.9"

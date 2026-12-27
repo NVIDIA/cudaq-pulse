@@ -1,0 +1,13 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "inline_sites_2d",
+  "model": {"kind": "generic"},
+  "layout": [5, 1, 2],
+  "sites": [[0, -0.0], [4.25, 0], [0, 10.5], [4.25, 10.5]],
+  "zones": {"transport": [3, 2, 3], "parking": [0, 2], "empty": []},
+  "qudits": [
+    {"index": 5, "frequency_hz": 5200000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0},
+    {"index": 1, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": null},
+    {"index": 2, "frequency_hz": 5100000000.0, "t1_us": 0, "t2_star_us": 0, "site": 3}
+  ]
+}

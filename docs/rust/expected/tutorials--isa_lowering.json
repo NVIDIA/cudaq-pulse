@@ -1,0 +1,147 @@
+{
+  "regions": {
+    "answer": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "arm": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "backend": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "branch_code": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "channel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "check": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "description": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "emit": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "export": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive   at   0: 5.000 GHz, 0.000000 rad\ndrive   at 140: 5.002 GHz, 2.827433 rad\nreadout at 180: 5.000 GHz, 0.000000 rad\ndrive   at 460: 5.000 GHz, -2.953097 rad"
+    },
+    "frame": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "listing_head": {
+      "abridged": false,
+      "gpu": false,
+      "output": ".chan ch0 drive q0\n.chan ch1.0 readout q0\n.wave w0 40\n.wave w1 200\nset_freq ch0 5000000000\nplay ch0 w0 0.25\nwait 35\nset_freq ch0 5002000000\nshift_phase ch0 2.827433\nplay ch0 w0 0.25"
+    },
+    "listing_tail": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait 10\nset_freq ch1.0 5000000000\nacquire ch1.0 w1 0.05 m4\nwait 70\nbranch !m4 end0\nset_freq ch0 5000000000\nshift_phase ch0 0.502655\nplay ch0 w0 0.5\nshift_phase ch0 -0.502655\nend0:"
+    },
+    "lower": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "own_program": {
+      "abridged": false,
+      "gpu": false,
+      "output": "plays as scheduled: True"
+    },
+    "play": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "qpu": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers: 2\nsecond line drives: [2]"
+    },
+    "qudits": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "ramsey": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "read_back": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "refuse": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "reset_condition": {
+      "abridged": false,
+      "gpu": false,
+      "output": "test: is_set\non readouts: [4]"
+    },
+    "restore_phases": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "scheduled_ir": {
+      "abridged": false,
+      "gpu": false,
+      "output": "pulse.drive             start   0  length  40\npulse.shift_frequency   start  40  length   0\npulse.wait              start  40  length 100\npulse.drive             start 140  length  40\npulse.shift_frequency   start 180  length   0\npulse.readout           start 180  length 200\npulse.drive             start 460  length  40"
+    },
+    "skips": {
+      "abridged": false,
+      "gpu": false,
+      "output": "SKIP runtime\nSKIP runtime_frequency"
+    },
+    "state": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "submit": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "tested_bit": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "units": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "validate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "backend 'toy': 29 passed, 2 skipped"
+    },
+    "wait": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "waveforms": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "wire": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "wiring": {
+      "abridged": false,
+      "gpu": false,
+      "output": "model:      toy.sequencer\nmax pulses: 256"
+    }
+  },
+  "source": "tutorials/isa_lowering.rs"
+}

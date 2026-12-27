@@ -4,19 +4,19 @@
 """Check that the packed op stream is written and read with one schema.
 
 Usage:
-    python tools/check-packed-schema.py [--root DIR] [--unchecked]
+    python tools/check-packed-schema.py [--root DIR] [--unchecked] [--check] [--base REV]
 
 The kernel builder writes a program as a stream of records (a header word
 with the opcode, the payload length and a mask of the slots that hold value
 ids, then the payload) and the native module reads it. The opcodes, the
 payload lengths, the kinds of the waveform slots and the codes inside a
-payload are written by hand on both sides. This reads both sides from their
-source text, without importing or building anything, and exits 1 naming each
+payload have generated declarations. This reads the writers and the decoder
+from their source text without importing or building anything, and exits 1 naming each
 opcode or field on which they disagree:
 
 - the opcodes of ``kernel/packed_ir_builder.py``, with those another file
   that writes records names below its own ``# OpCodes`` comment, and the
-  ``kOp*`` constants of ``bindings.cpp``: the same names with the same
+  ``kOp*`` constants of the generated C++ header: the same names with the same
   values, each one a case of the decoder;
 - the header: where the payload length and the slot mask sit in the word,
   and the length that says the next word holds the length;
@@ -61,6 +61,10 @@ Not checked, since the sources do not say it in a form to compare:
 a length or an opcode set at run time, a header whose words it could not
 count, an opcode no record is written with by name, and a slot name of the
 decoder without a ``_WF_FIELDS`` entry.
+
+``--check`` also checks generated files, schema versions and Rust writer coverage.
+By default it compares versions with the merge base of HEAD and origin/main.
+Pass ``--base REV`` to choose a different revision.
 """
 
 from __future__ import annotations
@@ -68,7 +72,10 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import runpy
+import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -81,6 +88,9 @@ CONTROLLER = f"{PACKAGE}/controller.py"
 CLOCKS = f"{PACKAGE}/_clocks.py"
 IDLE = f"{PACKAGE}/_idle_windows.py"
 BINDINGS = "core/mlir/bindings/bindings.cpp"
+PACKED_CPP = "core/mlir/core/Packed.cpp"
+CPP_SCHEMA = "core/mlir/include/cudaq-pulse/Packed/Schema.h.inc"
+SPEC = "core/schema/packed.toml"
 DIALECT = "core/mlir/include/cudaq-pulse/Dialect/Pulse/PulseOps.td"
 
 # The line above the builder's opcodes.
@@ -596,9 +606,14 @@ def writers(root: Path) -> list[str]:
     return found
 
 
+def decoder_source(root: Path) -> str:
+    return PACKED_CPP if (root / PACKED_CPP).is_file() else BINDINGS
+
+
 def sources(root: Path) -> list[str]:
     """Every file the check reads."""
-    fixed = [BUILDER, IR_BUILDER, CONTROLLER, CLOCKS, IDLE, BINDINGS, DIALECT]
+    fixed = [BUILDER, IR_BUILDER, CONTROLLER, CLOCKS, IDLE, BINDINGS, CPP_SCHEMA, DIALECT]
+    fixed.append(decoder_source(root))
     return sorted({*fixed, *writers(root)})
 
 
@@ -620,6 +635,7 @@ class Case:
 class Read:
     """What the native module reads, as its source says it."""
 
+    source: str
     opcodes: dict[str, int] = field(default_factory=dict)
     cases: dict[str, Case] = field(default_factory=dict)
     shifts: dict[str, int] = field(default_factory=dict)
@@ -635,49 +651,52 @@ def _one(pattern: str, text: str, what: str, flags: int = 0) -> re.Match[str]:
     return found
 
 
-def _number(text: str, what: str) -> int:
+def _number(text: str, what: str, source: str) -> int:
     try:
         return int(text, 0)
     except ValueError:
-        raise UnreadableError(f"{BINDINGS}: {what} is {text}, not a number") from None
+        raise UnreadableError(f"{source}: {what} is {text}, not a number") from None
 
 
 def read(root: Path) -> Read:
     """The schema the native decoder reads."""
-    out = Read()
-    text = _text(root, BINDINGS)
-    for name, value in re.findall(r"^constexpr int kOp(\w+) = ([^;]+);", text, re.M):
+    source = decoder_source(root)
+    out = Read(source)
+    header = _text(root, CPP_SCHEMA)
+    text = _text(root, source)
+    for name, value in re.findall(r"^constexpr int kOp(\w+) = ([^;]+);", header, re.M):
         if _snake(name) in out.opcodes:
-            out.problems.append(f"opcode {_snake(name)}: {BINDINGS} defines kOp{name} twice")
-        out.opcodes[_snake(name)] = _number(value, f"kOp{name}")
+            out.problems.append(f"opcode {_snake(name)}: {CPP_SCHEMA} defines kOp{name} twice")
+        out.opcodes[_snake(name)] = _number(value, f"kOp{name}", CPP_SCHEMA)
     if not out.opcodes:
-        raise UnreadableError(f"{BINDINGS}: no 'constexpr int kOp... = n;' opcodes")
+        raise UnreadableError(f"{CPP_SCHEMA}: no 'constexpr int kOp... = n;' opcodes")
     out.extended = _number(
-        _one(r"constexpr int kExtendedPayload = (\w+);", text, "kExtendedPayload")[1],
+        _one(r"constexpr int kExtendedPayload = (\w+);", header, "kExtendedPayload")[1],
         "kExtendedPayload",
+        CPP_SCHEMA,
     )
-    opcode = _one(r"int opcode = static_cast<int>\(hdr & (\w+)\);", text, "the header's opcode")
-    length = _one(r"int64_t plen = \(hdr >> (\d+)\) & (\w+);", text, "the header's length")
+    opcode = _one(r"int opcode = static_cast<int>\(hdr & (\w+)\);", header, "the header's opcode")
+    length = _one(r"int64_t plen = \(hdr >> (\d+)\) & (\w+);", header, "the header's length")
     mask = _one(
-        r"int pmask = static_cast<int>\(\(hdr >> (\d+)\) & (\w+)\);", text, "the header's mask"
+        r"int pmask = static_cast<int>\(\(hdr >> (\d+)\) & (\w+)\);", header, "the header's mask"
     )
     out.shifts = {"opcode": 0, "payload_len": int(length[1]), "param_mask": int(mask[1])}
     out.widths = {
-        "opcode": _number(opcode[1], "the header's opcode mask").bit_length(),
-        "payload_len": _number(length[2], "the header's length mask").bit_length(),
-        "param_mask": _number(mask[2], "the header's slot mask").bit_length(),
+        "opcode": _number(opcode[1], "the header's opcode mask", CPP_SCHEMA).bit_length(),
+        "payload_len": _number(length[2], "the header's length mask", CPP_SCHEMA).bit_length(),
+        "param_mask": _number(mask[2], "the header's slot mask", CPP_SCHEMA).bit_length(),
     }
     # The decoder's switch, from the header's words to its default.
-    start = text.find("switch (opcode) {", mask.end())
+    start = text.find("switch (opcode) {")
     if start < 0:
-        raise UnreadableError(f"{BINDINGS}: cannot find the decoder's switch (opcode)")
+        raise UnreadableError(f"{source}: cannot find the decoder's switch (opcode)")
     first = re.compile(r"^( *)case kOp\w+:", re.M).search(text, start)
     if first is None:
-        raise UnreadableError(f"{BINDINGS}: the decoder's switch has no case kOp...")
+        raise UnreadableError(f"{source}: the decoder's switch has no case kOp...")
     indent = first[1]
     end = re.compile(rf"^{indent}default:", re.M).search(text, start)
     if end is None:
-        raise UnreadableError(f"{BINDINGS}: the decoder's switch has no default")
+        raise UnreadableError(f"{source}: the decoder's switch has no default")
     # Without its comments, which may name what the code does not do.
     switch = re.sub(
         r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/',
@@ -691,7 +710,7 @@ def read(root: Path) -> Read:
         body = switch[label.end() : len(switch) if following is None else following.start()]
         name = _snake(label[1])
         if name in out.cases or name in pending:
-            out.problems.append(f"opcode {name}: {BINDINGS} has two cases for kOp{label[1]}")
+            out.problems.append(f"opcode {name}: {source} has two cases for kOp{label[1]}")
         pending.append(name)
         if not body.strip():
             continue  # falls through to the next label
@@ -699,11 +718,17 @@ def read(root: Path) -> Read:
         lengths = {int(n) for n in re.findall(r"requirePayload\((\d+)\)", body)}
         if len(lengths) > 1:
             out.problems.append(
-                f"opcode {name}: {BINDINGS} requires payloads of {sorted(lengths)} words"
+                f"opcode {name}: {source} requires payloads of {sorted(lengths)} words"
             )
         case.length = lengths.pop() if len(lengths) == 1 else -1 if lengths else None
-        other = re.search(r"if \(plen != (\d+)\)\s*requirePayload\(\d+\);", body)
-        case.other = int(other[1]) if other else None
+        other = re.search(r"if \(plen != (\w+)\)\s*requirePayload\(\d+\);", body)
+        if other:
+            if other[1] == "kNamedLinePayload":
+                case.other = int(
+                    _one(r"kNamedLinePayload = (\d+);", header, "named line payload")[1]
+                )
+            else:
+                case.other = _number(other[1], f"other payload length for {name}", source)
         for slot in re.findall(r"getI64Arg\((\d+)\)", body):
             case.kinds[int(slot)] = "i64"
         for slot in re.findall(r"getF64Arg\((\d+)\)", body):
@@ -743,21 +768,21 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
     def body(opcode: str) -> str:
         case = found.cases.get(opcode)
         if case is None:
-            raise UnreadableError(f"{BINDINGS}: no case for {opcode}")
+            raise UnreadableError(f"{found.source}: no case for {opcode}")
         return case.body
 
     def differs(table: str, name: str, ours: object, theirs: object, where: str) -> None:
         if ours != theirs:
             out.append(
                 f"{table}[{name!r}]: {BUILDER if table != '_SITE_KINDS' else IDLE} says "
-                f"{ours}, {BINDINGS} ({where}) says {theirs}"
+                f"{ours}, {found.source} ({where}) says {theirs}"
             )
 
     numeric = sent.codes["_NUMERIC_TYPE"]
 
     def types(where: str, codes: dict[str, int]) -> None:
         if set(codes) != {"i64", "f64"}:
-            raise UnreadableError(f"{BINDINGS}: cannot read the numeric types of {where}")
+            raise UnreadableError(f"{found.source}: cannot read the numeric types of {where}")
         for kind, code in sorted(codes.items()):
             differs("_NUMERIC_TYPE", kind, numeric.get(kind), code, where)
 
@@ -775,7 +800,7 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
             body("NUM_CAST"),
         )
         if sorted(op for _, _, op in casts) != ["FPToSI", "SIToFP"]:
-            raise UnreadableError(f"{BINDINGS}: cannot read the numeric types of kOpNumCast")
+            raise UnreadableError(f"{found.source}: cannot read the numeric types of kOpNumCast")
         for source, target, op in casts:
             kinds = ("i64", "f64") if op == "SIToFP" else ("f64", "i64")
             types(f"kOpNumCast, {op}", {kinds[0]: int(source), kinds[1]: int(target)})
@@ -785,7 +810,9 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
         parts = re.split(r"p\[1\] == (\d+)\)", body("NUM_BINARY"))
         codes, branches = parts[1::2], parts[2::2]
         if len(branches) != 2:
-            raise UnreadableError(f"{BINDINGS}: cannot read the two type branches of kOpNumBinary")
+            raise UnreadableError(
+                f"{found.source}: cannot read the two type branches of kOpNumBinary"
+            )
         kinds = {}
         for code, branch in zip(codes, branches, strict=True):
             made = {
@@ -793,7 +820,7 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
                 for n, op in re.findall(r"case (\d+):\s*result =\s*mlir::arith::(\w+)Op::", branch)
             }
             if not made or len({op[-1] for op in made.values()}) != 1:
-                raise UnreadableError(f"{BINDINGS}: cannot read the operations of kOpNumBinary")
+                raise UnreadableError(f"{found.source}: cannot read the operations of kOpNumBinary")
             kind = "f64" if next(iter(made.values())).endswith("F") else "i64"
             kinds[kind] = int(code)
             suffixes = ("F",) if kind == "f64" else ("I", "SI")
@@ -805,16 +832,16 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
                     if kind == "i64" or name not in _INTEGER_ONLY:
                         out.append(
                             f"_BINARY_OP[{name!r}]: {BUILDER} says {n}, which "
-                            f"{BINDINGS} (kOpNumBinary, {kind}) does not read"
+                            f"{found.source} (kOpNumBinary, {kind}) does not read"
                         )
                 elif made[n] not in [stem + suffix for suffix in suffixes]:
                     out.append(
-                        f"_BINARY_OP[{name!r}]: {BUILDER} says {n}, where {BINDINGS} "
+                        f"_BINARY_OP[{name!r}]: {BUILDER} says {n}, where {found.source} "
                         f"(kOpNumBinary, {kind}) builds arith.{made[n]}"
                     )
             for n in sorted(set(made) - set(table.values())):
                 out.append(
-                    f"_BINARY_OP: {BINDINGS} (kOpNumBinary, {kind}) reads {n} "
+                    f"_BINARY_OP: {found.source} (kOpNumBinary, {kind}) reads {n} "
                     f"(arith.{made[n]}), which {BUILDER} does not write"
                 )
         types("kOpNumBinary", kinds)
@@ -829,7 +856,9 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
         ):
             listed = re.search(rf"{enum} {array}\[\] = \{{([^}}]*)\}}", text)
             if listed is None:
-                raise UnreadableError(f"{BINDINGS}: cannot read {array}[] of kOpClassicalCompare")
+                raise UnreadableError(
+                    f"{found.source}: cannot read {array}[] of kOpClassicalCompare"
+                )
             order = re.findall(rf"{enum}::(\w+)", listed[1])
             orders.append(len(order))
             for name, predicate in expected.items():
@@ -837,7 +866,7 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
                 theirs = order[at] if at is not None and 0 <= at < len(order) else None
                 if theirs != predicate:
                     out.append(
-                        f"_COMPARE[{name!r}]: {BUILDER} says {at}, where {BINDINGS} "
+                        f"_COMPARE[{name!r}]: {BUILDER} says {at}, where {found.source} "
                         f"(kOpClassicalCompare, {array}[]) has {theirs}, not {predicate}"
                     )
         both = re.search(r"p\[1\] == (\d+)\)\s*result = mlir::arith::(And|Or)IOp", text)
@@ -845,18 +874,20 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
         logical = re.search(r"if \(p\[1\] > (\d+)\) \{", text)
         floats = re.search(r"p\[2\] == (\d+)\) \{\s*static const mlir::arith::CmpFPredicate", text)
         if both is None or highest is None or logical is None or floats is None:
-            raise UnreadableError(f"{BINDINGS}: cannot read the branches of kOpClassicalCompare")
+            raise UnreadableError(
+                f"{found.source}: cannot read the branches of kOpClassicalCompare"
+            )
         first, second = ("and", "or") if both[2] == "And" else ("or", "and")
         differs("_COMPARE", first, table.get(first), int(both[1]), "kOpClassicalCompare")
         differs("_COMPARE", second, table.get(second), int(highest[1]), "kOpClassicalCompare")
         if max(table.values()) != int(highest[1]):
             out.append(
-                f"_COMPARE: {BUILDER} writes up to {max(table.values())}, {BINDINGS} "
+                f"_COMPARE: {BUILDER} writes up to {max(table.values())}, {found.source} "
                 f"(kOpClassicalCompare) reads up to {highest[1]}"
             )
         if {int(logical[1]) + 1} != set(orders):
             out.append(
-                f"_COMPARE: {BINDINGS} (kOpClassicalCompare) reads the codes above "
+                f"_COMPARE: {found.source} (kOpClassicalCompare) reads the codes above "
                 f"{logical[1]} as and/or, and has {orders} predicates below them"
             )
         # The type word is 1 for a float, as the builder's int(is_float).
@@ -867,18 +898,18 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
         policy = re.search(r'p\[0\] == (\d+) \? "(\w+)" : "(\w+)"', text)
         limit = re.search(r"p\[0\] > (\d+)", text)
         if policy is None or limit is None:
-            raise UnreadableError(f"{BINDINGS}: cannot read the policies of kOpBlockBegin")
+            raise UnreadableError(f"{found.source}: cannot read the policies of kOpBlockBegin")
         table = sent.codes["_BLOCK_POLICY"]
         differs("_BLOCK_POLICY", policy[2], table.get(policy[2]), int(policy[1]), "kOpBlockBegin")
         if table.get(policy[3]) in (None, int(policy[1])) or set(table) != {policy[2], policy[3]}:
             out.append(
-                f"_BLOCK_POLICY: {BUILDER} has {table}, {BINDINGS} (kOpBlockBegin) "
+                f"_BLOCK_POLICY: {BUILDER} has {table}, {found.source} (kOpBlockBegin) "
                 f"reads {policy[1]} as {policy[2]} and any other as {policy[3]}"
             )
         if max(table.values()) != int(limit[1]):
             out.append(
                 f"_BLOCK_POLICY: {BUILDER} writes up to {max(table.values())}, "
-                f"{BINDINGS} (kOpBlockBegin) reads up to {limit[1]}"
+                f"{found.source} (kOpBlockBegin) reads up to {limit[1]}"
             )
 
     def lines() -> None:
@@ -886,13 +917,13 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
             r"vtype == (\d+)\s*\? mlir::Type\((\w+)Ty\)\s*:\s*mlir::Type\((\w+)Ty\)", body("SYNC")
         )
         if line is None:
-            raise UnreadableError(f"{BINDINGS}: cannot read the line types of kOpSync")
+            raise UnreadableError(f"{found.source}: cannot read the line types of kOpSync")
         table = sent.codes["_LINE_TYPE_CODES"]
         name = f"{line[2]}_line"
         differs("_LINE_TYPE_CODES", name, table.get(name), int(line[1]), "kOpSync")
         if table.get(f"{line[3]}_line") in (None, int(line[1])) or len(table) != 2:
             out.append(
-                f"_LINE_TYPE_CODES: {BUILDER} has {table}, {BINDINGS} (kOpSync) reads "
+                f"_LINE_TYPE_CODES: {BUILDER} has {table}, {found.source} (kOpSync) reads "
                 f"{line[1]} as a {line[2]} line and any other as a {line[3]} line"
             )
 
@@ -901,27 +932,27 @@ def _codes(found: Read, out: list[str], sent: Written) -> None:
         times = re.findall(r"p\[(\d+)\] != (-?\d+)\s*\?", text)
         marks = {int(mark) for _, mark in times}
         if len(marks) != 1 or len(times) != len(re.findall(r"std::optional<int64_t>\(p\[", text)):
-            raise UnreadableError(f"{BINDINGS}: cannot read the unscheduled mark of kOpDrive")
+            raise UnreadableError(f"{found.source}: cannot read the unscheduled mark of kOpDrive")
         slots = sorted(int(slot) for slot, _ in times)
         if marks != {sent.unscheduled}:
             out.append(
-                f"_UNSCHEDULED: {BUILDER} says {sent.unscheduled}, {BINDINGS} "
+                f"_UNSCHEDULED: {BUILDER} says {sent.unscheduled}, {found.source} "
                 f"(kOpDrive) says {marks.pop()}"
             )
         if sent.unscheduled_at != slots:
             out.append(
                 f"opcode DRIVE: {BUILDER} writes _UNSCHEDULED in payload words "
-                f"{sent.unscheduled_at}, {BINDINGS} reads the times from words {slots}"
+                f"{sent.unscheduled_at}, {found.source} reads the times from words {slots}"
             )
 
     def sites() -> None:
         text = body("SITE")
         single = re.findall(r"isa<pulse::(\w+)Op>\(op\)\s*\? (\d+)", text)
-        frame = re.search(r"isa<pulse::\w+Op,[^>]*>\(op\)\s*\? (\d+)", text)
-        if sorted(op for op, _ in single) != sorted(_SITE_OPS) or frame is None:
-            raise UnreadableError(f"{BINDINGS}: cannot read the kinds of kOpSite")
+        tone = re.search(r"isa<pulse::\w+Op,[^>]*>\(op\)\s*\? (\d+)", text)
+        if sorted(op for op, _ in single) != sorted(_SITE_OPS) or tone is None:
+            raise UnreadableError(f"{found.source}: cannot read the kinds of kOpSite")
         kinds = {_SITE_OPS[op]: int(code) for op, code in single}
-        kinds["f"] = int(frame[1])
+        kinds["f"] = int(tone[1])
         table = sent.codes["_SITE_KINDS"]
         for letter in sorted(set(kinds) | set(table)):
             differs("_SITE_KINDS", letter, table.get(letter), kinds.get(letter), "kOpSite")
@@ -1023,14 +1054,14 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     ):
         ours, theirs = sent.opcodes.get(name), found.opcodes.get(name)
         if ours is None:
-            out.append(f"opcode {name}: {BINDINGS} says {theirs}, {BUILDER} has no _{name}")
+            out.append(f"opcode {name}: {CPP_SCHEMA} says {theirs}, {BUILDER} has no _{name}")
         elif theirs is None:
-            out.append(f"opcode {name}: {BUILDER} says {ours}, {BINDINGS} has no kOp for it")
+            out.append(f"opcode {name}: {BUILDER} says {ours}, {CPP_SCHEMA} has no kOp for it")
         elif ours != theirs:
-            out.append(f"opcode {name}: {BUILDER} says {ours}, {BINDINGS} says {theirs}")
+            out.append(f"opcode {name}: {BUILDER} says {ours}, {CPP_SCHEMA} says {theirs}")
         if theirs is not None and name not in found.cases:
-            out.append(f"opcode {name}: the decoder in {BINDINGS} has no case for it")
-    for side, opcodes in ((BUILDER, sent.opcodes), (BINDINGS, found.opcodes)):
+            out.append(f"opcode {name}: the decoder in {found.source} has no case for it")
+    for side, opcodes in ((BUILDER, sent.opcodes), (CPP_SCHEMA, found.opcodes)):
         seen: dict[int, str] = {}
         for name, value in opcodes.items():
             kept = _RESERVED.get(value)
@@ -1046,16 +1077,16 @@ def check(root: Path) -> tuple[list[str], list[str]]:
         if sent.shifts[part] != found.shifts[part]:
             out.append(
                 f"header {part}: {BUILDER} writes it at bit {sent.shifts[part]}, "
-                f"{BINDINGS} reads it at bit {found.shifts[part]}"
+                f"{CPP_SCHEMA} reads it at bit {found.shifts[part]}"
             )
     if found.widths["opcode"] != found.shifts["payload_len"] or (
         found.shifts["payload_len"] + found.widths["payload_len"] != found.shifts["param_mask"]
     ):
-        out.append(f"header: the fields {BINDINGS} reads overlap or leave a gap")
+        out.append(f"header: the fields {CPP_SCHEMA} reads overlap or leave a gap")
     if sent.extended != found.extended:
         out.append(
             f"header extended length: {BUILDER} (_MAX_PAYLOAD) says {sent.extended}, "
-            f"{BINDINGS} (kExtendedPayload) says {found.extended}"
+            f"{CPP_SCHEMA} (kExtendedPayload) says {found.extended}"
         )
     if found.extended != (1 << found.widths["payload_len"]) - 1:
         out.append(f"header extended length: {found.extended} is not the length field's highest")
@@ -1071,7 +1102,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
         ):
             out.append(
                 f"opcode {site.opcode}: {site.where} writes {site.length} payload "
-                f"words, {BINDINGS} "
+                f"words, {found.source} "
                 + (
                     "has no requirePayload for it"
                     if case.length is None
@@ -1082,12 +1113,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
         if any(slot is not None and slot >= found.widths["param_mask"] for slot in marked):
             out.append(
                 f"opcode {site.opcode}: {site.where} marks a slot beyond the "
-                f"{found.widths['param_mask']} bits of the mask {BINDINGS} reads"
+                f"{found.widths['param_mask']} bits of the mask {found.source} reads"
             )
         if site.masked is not None and site.masked not in case.masked:
             out.append(
                 f"opcode {site.opcode}: {site.where} marks slot {site.masked} as a "
-                f"value id, which {BINDINGS} reads as a literal"
+                f"value id, which {found.source} reads as a literal"
             )
         if site.kinds is not None:
             # "t64" is a time written as a float.
@@ -1096,7 +1127,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 if kinds.get(slot) != case.kinds.get(slot):
                     out.append(
                         f"opcode {site.opcode}, slot {slot}: {site.where} writes "
-                        f"{kinds.get(slot)}, {BINDINGS} reads {case.kinds.get(slot)}"
+                        f"{kinds.get(slot)}, {found.source} reads {case.kinds.get(slot)}"
                     )
 
     try:
@@ -1107,14 +1138,14 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     for opcode, (op, fields) in sent.waveforms.items():
         case = found.cases.get(opcode)
         if case is None:
-            out.append(f"_WF_FIELDS: {BUILDER} names {opcode}, which {BINDINGS} does not read")
+            out.append(f"_WF_FIELDS: {BUILDER} names {opcode}, which {found.source} does not read")
             continue
         for slot, name in sorted(case.names.items()):
             named = f"{op} {fields[slot - 1]}" if slot - 1 < len(fields) else None
             if named != name:
                 out.append(
                     f"opcode {opcode}, slot {slot}: {BUILDER} (_WF_FIELDS) names it "
-                    f"{named!r}, {BINDINGS} names it {name!r}"
+                    f"{named!r}, {found.source} names it {name!r}"
                 )
         entry = table.get(op)
         attributes = entry[1] if isinstance(entry, tuple) and len(entry) > 1 else None
@@ -1139,14 +1170,154 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     return out, sent.unchecked + unnamed
 
 
+def _schema_version(schema: dict) -> tuple[int, int]:
+    return schema["version"]["major"], schema["version"]["minor"]
+
+
+def _version_problems(old: dict, new: dict) -> list[str]:
+    previous, current = _schema_version(old), _schema_version(new)
+    if current < previous:
+        return [f"{SPEC}: schema version went backwards from {previous} to {current}"]
+    if current[0] > previous[0]:
+        return []
+
+    breaking = []
+    added = []
+    for table in ("header", "marks"):
+        if old[table] != new[table]:
+            breaking.append(table)
+
+    before = {record["name"]: record for record in old["opcodes"]}
+    after = {record["name"]: record for record in new["opcodes"]}
+    for name, record in before.items():
+        updated = after.get(name)
+        if updated is None or any(
+            record.get(field) != updated.get(field) for field in ("value", "payload", "slots")
+        ):
+            breaking.append(name)
+    added.extend(sorted(after.keys() - before.keys()))
+
+    old_codes = {
+        (table, key): value for table, codes in old["codes"].items() for key, value in codes.items()
+    }
+    new_codes = {
+        (table, key): value for table, codes in new["codes"].items() for key, value in codes.items()
+    }
+    breaking.extend(
+        f"{table}.{key}"
+        for (table, key), value in old_codes.items()
+        if new_codes.get((table, key)) != value
+    )
+    added.extend(f"{table}.{key}" for table, key in sorted(new_codes.keys() - old_codes.keys()))
+    problems = []
+    if breaking:
+        problems.append(f"{SPEC}: {', '.join(breaking)} changed without a major version bump")
+    if added and current == previous:
+        problems.append(f"{SPEC}: {', '.join(added)} added without a minor version bump")
+    return problems
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _version_from_base(root: Path, schema: dict, base: str | None) -> list[str]:
+    if base is None and _git(root, "rev-parse", "--is-inside-work-tree").returncode:
+        return []
+    if base is None:
+        tip = _git(root, "merge-base", "HEAD", "origin/main")
+        if tip.returncode:
+            return [f"{SPEC}: cannot find the merge base with origin/main (pass --base REV)"]
+        base = tip.stdout.strip()
+    tree = _git(root, "ls-tree", base, "--", SPEC)
+    if tree.returncode:
+        return [f"{SPEC}: cannot inspect base revision {base}"]
+    if not tree.stdout.strip():
+        return []  # the first commit that introduces the packed schema
+    previous = _git(root, "show", f"{base}:{SPEC}")
+    if previous.returncode:
+        return [f"{SPEC}: cannot read the schema at {base}"]
+    return _version_problems(tomllib.loads(previous.stdout), schema)
+
+
+def _schema_problems(root: Path, base: str | None) -> list[str]:
+    generator = runpy.run_path(str(Path(__file__).with_name("gen-packed-schema.py")))
+    schema = generator["load_schema"](root)
+    problems = generator["generate"](root, True)
+    native = read(root)
+    sent = written(root)
+    pending = set(schema["rust_pending"])
+    rust_writer = root / "rust/cudaq-pulse/src/builder"
+    use_sites = "\n".join(path.read_text(encoding="utf-8") for path in rust_writer.rglob("*.rs"))
+    for record in schema["opcodes"]:
+        name, payload = record["name"], record["payload"]
+        case = native.cases.get(name)
+        if case is None:
+            problems.append(f"{SPEC}: {name} has no decoder case")
+            continue
+        shapes = (
+            None
+            if case.length is None
+            else sorted(size for size in (case.length, case.other) if size is not None)
+        )
+        lengths = None if payload == "variable" else [payload] if type(payload) is int else payload
+        if lengths != shapes:
+            problems.append(
+                f"{SPEC}: {name} declares payload {payload}, decoder lengths are {shapes}"
+            )
+        slots = [generator["slot"](word) for word in record["slots"]]
+        masked = {index for index, (_, _, marked) in enumerate(slots) if marked}
+        if masked != case.masked:
+            problems.append(
+                f"{SPEC}: {name} declares mask slots {sorted(masked)}, "
+                f"decoder reads {sorted(case.masked)}"
+            )
+        for index, kind in case.kinds.items():
+            expected = {"i64": "Int", "f64": "Float"}[kind]
+            if index >= len(slots) or slots[index][1] != expected:
+                problems.append(f"{SPEC}: {name} slot {index} is {kind} in the decoder")
+        errors = {int(index): text for index, text in record.get("errors", {}).items()}
+        if case.names != errors:
+            problems.append(f"{SPEC}: {name} diagnostic slot names differ from the decoder")
+        if name not in pending and not re.search(rf"\bwrite_{name.lower()}\b", use_sites):
+            problems.append(
+                f"{SPEC}: {name} has no Rust builder reference to write_{name.lower()} "
+                "and is absent from rust_pending"
+            )
+    for table, values in schema["codes"].items():
+        python_name = generator["PYTHON_NAMES"][table]
+        path = IDLE if table == "site_kind" else BUILDER
+        if _table(root, path, python_name) != values:
+            problems.append(f"{SPEC}: {table} differs from {python_name} in {path}")
+    if (
+        _table(root, f"{PACKAGE}/kernel/_expectation.py", "_LINE_TYPE_CODES")
+        != sent.codes["_LINE_TYPE_CODES"]
+    ):
+        problems.append(f"{SPEC}: line_type differs between the builder and _expectation.py")
+    problems.extend(_version_from_base(root, schema, base))
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument(
         "--unchecked", action="store_true", help="list the records this does not check"
     )
+    parser.add_argument("--check", action="store_true", help="verify generated files and versions")
+    parser.add_argument("--base", help="revision to compare the schema version with")
     args = parser.parse_args(argv)
     problems, unchecked = check(args.root)
+    if args.check or args.base:
+        try:
+            problems.extend(_schema_problems(args.root, args.base))
+        except (KeyError, OSError, TypeError, ValueError, UnreadableError) as error:
+            problems.append(f"{SPEC}: {error}")
     if args.unchecked:
         for line in unchecked:
             print(f"not checked: {line}")

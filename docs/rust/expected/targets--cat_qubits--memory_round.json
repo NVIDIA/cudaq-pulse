@@ -1,0 +1,15 @@
+{
+  "regions": {
+    "memory_checks": {
+      "abridged": false,
+      "gpu": false,
+      "output": "3 recorded rounds with two conditional ancilla resets each"
+    },
+    "memory_cpu": {
+      "abridged": false,
+      "gpu": false,
+      "output": "000 -> 00 (p=1.000000), C1 photons 0.0\n100 -> 10 (p=0.999704), C1 photons 0.0\n010 -> 11 (p=0.999409), C1 photons 1.0\n001 -> 01 (p=0.999704), C1 photons 0.0"
+    }
+  },
+  "source": "targets/cat_qubits/memory_round.rs"
+}

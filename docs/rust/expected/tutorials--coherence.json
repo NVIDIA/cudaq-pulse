@@ -1,0 +1,168 @@
+{
+  "regions": {
+    "atom_detuning_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Ramsey [0.784, 0.429, 0.248, 0.689, 0.655]\necho [0.224, 0.229, 0.233, 0.223, 0.26]"
+    },
+    "atom_echo": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Ramsey: [0.784, 0.248]\necho: [0.224, 0.233]"
+    },
+    "atom_echo_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "echo T2: 4.0 \u00b5s"
+    },
+    "atom_model": {
+      "abridged": false,
+      "gpu": false,
+      "output": "T1: 150.0 \u00b5s, T2*: 4.0 \u00b5s\n\u03c0 pulse amplitude: 1.0000"
+    },
+    "atom_ramsey": {
+      "abridged": false,
+      "gpu": false,
+      "output": "contrast: [0.939, 0.57, 0.346, 0.21, 0.127]"
+    },
+    "atom_t1": {
+      "abridged": false,
+      "gpu": false,
+      "output": "excited: [0.984, 0.705, 0.505, 0.362, 0.259, 0.186, 0.133]"
+    },
+    "atom_t1_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T1: 150.0 \u00b5s"
+    },
+    "atom_t2_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T2*: 4.0 \u00b5s"
+    },
+    "calibration": {
+      "abridged": false,
+      "gpu": false,
+      "output": "40.0 ns DRAG, amplitude 0.1313"
+    },
+    "cat_model": {
+      "abridged": false,
+      "gpu": false,
+      "output": "T1: 100.0 \u00b5s, T2*: 150.0 \u00b5s\ndisplacement amplitude: 0.7958"
+    },
+    "cat_ramsey": {
+      "abridged": false,
+      "gpu": false,
+      "output": "contrast: [0.04, 0.024, 0.0145, 0.0088]"
+    },
+    "cat_t1": {
+      "abridged": false,
+      "gpu": false,
+      "output": "mean photons: [3.999, 2.426, 1.471, 0.892, 0.541]"
+    },
+    "cat_t1_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T1: 100.0 \u00b5s"
+    },
+    "cat_t2_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T2*: 149.6 \u00b5s"
+    },
+    "detuned_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "detuning_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "detuning (kHz)  no echo   echo\n             0    0.940  0.049\n           100    0.619  0.048\n           250    0.049  0.048\n           400    0.681  0.048\n          1000    0.919  0.048"
+    },
+    "echo_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "default dephasing:     34.0 \u00b5s\ndephasing='t2_echo':   44.6 \u00b5s\nthe same, two levels:  46.2 \u00b5s"
+    },
+    "echo_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "echo_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait (ns)  excited\n        0  0.022\n      500  0.031\n     1000  0.035\n     1500  0.047\n     2000  0.048\n     2500  0.055\n     3000  0.061\n     3500  0.074\n     4000  0.073"
+    },
+    "fit_t1": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "fit_t2": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "gate_drift": {
+      "abridged": false,
+      "gpu": false,
+      "output": "as simulate reports it: +0.000 rad\nthe wait against the identity: error 7.75e-2\nX at +100 kHz: error 7.79e-4"
+    },
+    "gate_error": {
+      "abridged": false,
+      "gpu": false,
+      "output": "error 7.57e-4, leakage 1.45e-4\nX: 3.45e-4\nY: 3.05e-4\nZ: 2.68e-4"
+    },
+    "gate_process": {
+      "abridged": false,
+      "gpu": false,
+      "output": "F_pro 0.998937, 1 - F 7.57e-4"
+    },
+    "gate_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "lowest error 3.20e-3 at amplitude 0.165"
+    },
+    "model": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qubit:   D1\nT1:      29.1 \u00b5s\nT2*:     35.0 \u00b5s\nT2 echo: 46.2 \u00b5s"
+    },
+    "ramsey_contrast": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "ramsey_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "ramsey_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "first revival at 1000 ns"
+    },
+    "t1_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T1: 29.3 \u00b5s"
+    },
+    "t1_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "t1_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait (\u00b5s)  excited\n        0  0.968\n       10  0.686\n       20  0.491\n       30  0.355\n       40  0.259\n       50  0.191\n       60  0.143\ncompilations: 1"
+    },
+    "t1_two_levels": {
+      "abridged": false,
+      "gpu": false,
+      "output": "level 2 after 20 \u00b5s:   0.011\nfitted T1, two levels: 29.1 \u00b5s"
+    },
+    "t2_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T2*: 34.1 \u00b5s"
+    }
+  },
+  "source": "tutorials/coherence.rs"
+}

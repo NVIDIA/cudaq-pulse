@@ -9,6 +9,7 @@
 - [ ] New behavior has tests; GPU-only changes say how they were tested on a GPU.
 - [ ] The title says what changes for users: release notes are drafted from pull request titles, so `CHANGELOG.md` is not edited.
 - [ ] Breaking changes follow the versioning policy in `CONTRIBUTING.md`.
+- [ ] Public Python API changes are listed in `rust/PARITY.toml`, and system-file key changes are listed in `rust/systems_subset.toml`, if applicable.
 - [ ] Every commit is signed off with a `Signed-off-by:` line (Developer Certificate of Origin, `CONTRIBUTING.md`).
 
 <!-- Thank you for contributing. If CUDA-Q Pulse is useful to you, a star on the repository helps others find it. -->

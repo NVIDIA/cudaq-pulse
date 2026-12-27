@@ -63,10 +63,18 @@ transition, each at 0 Hz from its carrier, so every transition sits at
    :start-after: # [start atom]
    :end-before: # [end atom]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: carriers
+
 .. code-block:: text
    :class: output
 
    None
+   0.0 0.0
+
+.. rust-output::
+
+   own carrier per transition
    0.0 0.0
 
 Each tone drives its transition alone, with the same strength on every
@@ -80,12 +88,22 @@ between levels 1 and 2:
    :start-after: # [start drive]
    :end-before: # [end drive]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: transition_pulses
+   :example-source: src/atom_examples/transitions.rs
+
 .. code-block:: text
    :class: output
 
    pi on 0-1, then pi on 1-2  P(0, 1, 2) = 0.0000 0.0000 1.0000
    pi on 1-2 alone, from 0    P(0, 1, 2) = 1.0000 0.0000 0.0000
    pi/2 on 1-2, from 1        P(0, 1, 2) = 0.0000 0.5000 0.5000
+
+.. rust-output::
+
+   pi on 0–1, then pi on 1–2   P(0, 1, 2) = 0.0000 0.0000 1.0000
+   pi on 1–2 alone, from 0     P(0, 1, 2) = 1.0000 0.0000 0.0000
+   pi/2 on 1–2, from 1         P(0, 1, 2) = 0.0000 0.5000 0.5000
 
 A tone's frequency and phase change as on any line, with
 ``set_frequency``, ``shift_frequency`` and ``shift_phase``: each changes the
@@ -104,10 +122,19 @@ stated:
    :start-after: # [start decay]
    :end-before: # [end decay]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: decay
+   :example-source: src/atom_examples/decay.rs
+
 .. code-block:: text
    :class: output
 
    after 1 us from level 2: P(0, 1, 2) = 0.1967 0.1967 0.6065
+   closed form: P(2) = 0.6065, P(0) = P(1) = 0.1967
+
+.. rust-output::
+
+   after 1 μs from level 2: P(0, 1, 2) = 0.1967 0.1967 0.6065
    closed form: P(2) = 0.6065, P(0) = P(1) = 0.1967
 
 ``t2_star_us={(lower, upper): us}`` gives each coherence its T2*: the pure
@@ -122,11 +149,24 @@ own T2*:
    :start-after: # [start dephasing]
    :end-before: # [end dephasing]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: dephasing
+   :example-source: src/atom_examples/decay.rs
+
 .. code-block:: text
    :class: output
 
    (0, 1) and (1, 2) stated: |rho01| 0.7788, |rho12| 0.6065, |rho02| 0.4724
    every pair stated: |rho01| 0.7788, |rho12| 0.6065, |rho02| 0.2865
+
+.. rust-output::
+
+   adjacent pairs: |rho01| ratio 0.7788
+   adjacent pairs: |rho12| ratio 0.6065
+   adjacent pairs: |rho02| ratio 0.4724
+   every pair: |rho01| ratio 0.7788
+   every pair: |rho12| ratio 0.6065
+   every pair: |rho02| ratio 0.2865
 
 The rules a stated group must keep, and how a pair that joins two levels
 more than once is refused, are in "Stating decay per transition" of
@@ -152,10 +192,18 @@ with both atoms in level 2 by h V and moves no other state:
    :start-after: # [start pair]
    :end-before: # [end pair]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: rydberg_term
+   :example-source: src/atom_examples/rydberg.rs
+
 .. code-block:: text
    :class: output
 
    ResidualZZ(qudits=(0, 1), rate_hz=50000000.0, levels=(2, 2))
+
+.. rust-output::
+
+   ResidualZZ { qudits: [0, 1], rate_hz: 50000000.0, levels: Some([2, 2]) }
 
 Both atoms start in level 1 and are driven at once on their 1-2 tones.
 Without the term each turns on its own, and the pair ends mostly with both
@@ -169,11 +217,20 @@ example checks each against the exact evolution of the three pair states:
    :start-after: # [start blockade]
    :end-before: # [end blockade]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: rydberg_blockade
+   :example-source: src/atom_examples/rydberg.rs
+
 .. code-block:: text
    :class: output
 
    no term  after 175 ns: P(1,1) 0.0389, P(one in 2) 0.3166, P(2,2) 0.6446
    blockade after 175 ns: P(1,1) 0.0002, P(one in 2) 0.9989, P(2,2) 0.0009
+
+.. rust-output::
+
+   independent, 175 ns: P(1,1) 0.0389, P(one in 2) 0.3166, P(2,2) 0.6446
+   blockaded, 175 ns: P(1,1) 0.0002, P(one in 2) 0.9989, P(2,2) 0.0009
 
 An entry without ``levels`` would be the term of a ladder, which moves
 every pair state with both qudits excited; a pair may have one entry
@@ -215,6 +272,9 @@ offset the two are the same. Two atoms at sites, driven by one global laser:
    :start-after: # [start system]
    :end-before: # [end system]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: radius
+
 .. code-block:: text
    :class: output
 
@@ -231,6 +291,9 @@ same Hamiltonian propagated in numpy from the positions alone:
    :start-after: # [start blockade]
    :end-before: # [end blockade]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: van_der_waals
+
 .. code-block:: text
    :class: output
 
@@ -244,6 +307,9 @@ of the section above does:
    :language: python
    :start-after: # [start rate]
    :end-before: # [end rate]
+
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: rate
 
 .. code-block:: text
    :class: output
@@ -282,6 +348,9 @@ steps faster, naming the line, the step and the limit:
    :start-after: # [start line]
    :end-before: # [end line]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: slew_line
+
 .. code-block:: text
    :class: output
 
@@ -292,11 +361,22 @@ steps faster, naming the line, the step and the limit:
    :start-after: # [start slew]
    :end-before: # [end slew]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: slew
+   :example-source: src/atom_examples/drive_line_slew.rs
+
 .. code-block:: text
    :class: output
 
    line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
    the Gaussian, amplitude 0.199: compiled, 320 ns
+
+.. lang-only:: rust
+
+   :example:`The Rust example <rust/neutral_atom/drive_line_slew.rs>` samples
+   each scheduled envelope at 1 GHz and checks the largest change per
+   nanosecond, including the transitions to and from idle. It finds 0.100
+   per ns for the square and 0.003 per ns for the Gaussian.
 
 How each step is read, on a line several qudits share and across branches
 and loops, is in "How fast a line's output may change" of
@@ -352,10 +432,29 @@ those lines:
    :start-after: # [start lines]
    :end-before: # [end lines]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_lines
+
 .. code-block:: text
    :class: output
 
    (DriveLine([0, 1, 2, 3], broadcast=True, name='rydberg', max_slew_per_ns=0.01), DriveLine(0, name='steered0'), DriveLine(1, name='steered1'), DriveLine(2, name='steered2'), DriveLine(3, name='steered3'))
+
+.. rust-output::
+
+   rydberg: broadcast to [0,1,2,3], slew limit 0.01 per ns
+   steered0: qudit 0
+   steered1: qudit 1
+   steered2: qudit 2
+   steered3: qudit 3
+
+.. lang-only:: rust
+
+   The drive-line listing reads the controller data from the Python-exported
+   target. The kernels resolve the broadcast and named steered lines
+   from that target. For the parked schedule, Rust computes the move
+   duration from the same distances and speed as the Python tweezers'
+   ``shortest_ns`` rule.
 
 A program parks two atoms, drives the other two with the steered beam,
 then lights all four with the global laser and images them:
@@ -364,6 +463,10 @@ then lights all four with the global laser and images them:
    :language: python
    :start-after: # [start program]
    :end-before: # [end program]
+
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_program
+   :example-source: src/atom_examples/control_electronics.rs
 
 .. code-block:: text
    :class: output
@@ -403,6 +506,10 @@ names the line:
    :start-after: # [start limits]
    :end-before: # [end limits]
 
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_limits
+   :example-source: src/atom_examples/control_electronics.rs
+
 .. code-block:: text
    :class: output
 
@@ -419,6 +526,10 @@ them:
    :language: python
    :start-after: # [start export]
    :end-before: # [end export]
+
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_export
+   :example-source: src/atom_examples/control_electronics.rs
 
 .. code-block:: text
    :class: output

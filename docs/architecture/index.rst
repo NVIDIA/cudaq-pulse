@@ -20,3 +20,4 @@ program and on to control electronics or a simulator.
    dialects
    mlir_passes
    calibration_database
+   compile_targets

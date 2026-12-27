@@ -10,6 +10,22 @@ Set Up Your Editor
 .. meta::
    :description: Set up your editor for CUDA-Q Pulse: completion, hover and Pyright or mypy type checking for the bare-name pulse operations inside @pulse.kernel functions.
 
+.. lang-only:: rust
+
+   Open the Cargo workspace in an editor with rust-analyzer. It resolves
+   kernel builder methods and expands the ``#[cudaq_pulse::kernel]`` attribute.
+   Use ``cargo clippy`` to run the compiler lints in the workspace.
+
+   In a source checkout, run the Rust doctor to check the C API, compiler,
+   and available simulation runtimes:
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml --bin cudaq-pulse-doctor -- --json
+
+   Use ``--system NAME`` or ``--system FILE`` to inspect a system's layout,
+   clock and controller declarations.
+
 Inside a ``@pulse.kernel`` the operations (``drive``, ``gaussian``,
 ``get_drive_line``, ...) are used by bare name, as extensions of the
 language, with only ``import cudaq_pulse as pulse`` at the top of the file.

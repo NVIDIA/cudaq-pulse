@@ -1,0 +1,287 @@
+{
+  "target": {
+    "format": "cudaq-pulse.target/1",
+    "written_by": "cudaq-pulse target/1",
+    "system_format": "cudaq-pulse.system/1",
+    "clock_ghz": 2.0,
+    "clock_ratio": [
+      2,
+      1
+    ],
+    "layout": [
+      0
+    ],
+    "sites": [],
+    "zones": {},
+    "carrier_count": 1,
+    "carrier_ids": [
+      0
+    ],
+    "qudit_frequencies_hz": [
+      5000000000.0
+    ],
+    "readout_frequencies_hz": [
+      5000000000.0
+    ],
+    "line_tones": [
+      {
+        "qudit": 0,
+        "is_readout": false,
+        "default_transition": [
+          0,
+          1
+        ],
+        "tones": [
+          {
+            "transition": [
+              0,
+              1
+            ],
+            "frequency_hz": 5000000000.0
+          },
+          {
+            "transition": [
+              0,
+              2
+            ],
+            "frequency_hz": 9800000000.0
+          },
+          {
+            "transition": [
+              1,
+              2
+            ],
+            "frequency_hz": 4800000000.0
+          }
+        ]
+      },
+      {
+        "qudit": 0,
+        "is_readout": true,
+        "default_transition": [
+          0,
+          1
+        ],
+        "tones": [
+          {
+            "transition": [
+              0,
+              1
+            ],
+            "frequency_hz": 5000000000.0
+          }
+        ]
+      }
+    ],
+    "own_carrier": false,
+    "derived_numeric": {
+      "qudit_frequencies_hz": [],
+      "readout_frequencies_hz": [],
+      "line_tones": []
+    },
+    "line_grids": [
+      {
+        "role": "drive",
+        "qudit": 0,
+        "grid_cycles": 1,
+        "sample_rate": [
+          1,
+          1
+        ]
+      },
+      {
+        "role": "readout",
+        "qudit": 0,
+        "grid_cycles": 1,
+        "sample_rate": [
+          1,
+          1
+        ]
+      }
+    ],
+    "control_system": {
+      "drive_lanes": 4,
+      "readout_lanes": 2,
+      "max_concurrent_drives": null,
+      "max_concurrent_readouts": null,
+      "readout_latency_cycles": 0,
+      "line_switch_penalty_cycles": 0,
+      "reference_clock_ghz": null,
+      "controllers": [],
+      "line_owners": [],
+      "links": [
+        {
+          "id": 0,
+          "name": "controller",
+          "controllers": null,
+          "fixed_ns": 0.0,
+          "bytes_per_ns": 0.0,
+          "feedback_ns": 0.0,
+          "slots": 4,
+          "slot_bytes": 1024,
+          "per_controller": false,
+          "dispatch_keys": {}
+        }
+      ],
+      "native": {
+        "lines": [],
+        "controllers": [],
+        "program_limits": [],
+        "links": [
+          [
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            4,
+            1024,
+            false,
+            ""
+          ]
+        ]
+      }
+    },
+    "calibration_definitions": {},
+    "gate_calibrations": [
+      {
+        "qudit": 0,
+        "gate": "s",
+        "transition": [
+          0,
+          1
+        ],
+        "pulse": {
+          "shape": "virtual_z",
+          "phase_rad": 1.5707963267948966
+        }
+      },
+      {
+        "qudit": 0,
+        "gate": "t",
+        "transition": [
+          0,
+          1
+        ],
+        "pulse": {
+          "shape": "virtual_z",
+          "phase_rad": 0.7853981633974483
+        }
+      },
+      {
+        "qudit": 0,
+        "gate": "z",
+        "transition": [
+          0,
+          1
+        ],
+        "pulse": {
+          "shape": "virtual_z",
+          "phase_rad": 3.141592653589793
+        }
+      }
+    ],
+    "coupling_lines": [],
+    "move_lines": []
+  },
+  "versions": [
+    {
+      "name": "decode_slice__2",
+      "dispatch_key": 368243230,
+      "argument_types": [
+        "bits:2"
+      ],
+      "result_types": [
+        "f64",
+        "bits:1"
+      ],
+      "request_bytes": 25,
+      "answer_bytes": 33
+    },
+    {
+      "name": "decode_slice__3",
+      "dispatch_key": 385020849,
+      "argument_types": [
+        "bits:3"
+      ],
+      "result_types": [
+        "f64",
+        "bits:2"
+      ],
+      "request_bytes": 25,
+      "answer_bytes": 33
+    },
+    {
+      "name": "fixed_pair",
+      "dispatch_key": 387508834,
+      "argument_types": [
+        "bits:2",
+        "i32[2]"
+      ],
+      "result_types": [
+        "bits:2"
+      ],
+      "request_bytes": 33,
+      "answer_bytes": 25
+    }
+  ],
+  "calls": [
+    {
+      "name": "decode_slice__2",
+      "inputs": [
+        [
+          0,
+          0
+        ]
+      ],
+      "answer": [
+        0.25,
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "name": "decode_slice__3",
+      "inputs": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "answer": [
+        0.5,
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "fixed_pair",
+      "inputs": [
+        [
+          0,
+          0
+        ],
+        [
+          7,
+          11
+        ]
+      ],
+      "answer": [
+        1,
+        0
+      ]
+    }
+  ],
+  "argument_error": {
+    "code": "wrong_argument",
+    "message": "fixed_pair.submit(): 'outcomes' takes 2 bits (pulse.Length[pulse.Bits, 2]), got 1"
+  },
+  "answer_errors": {
+    "simulation": "decode_slice__3 returned 1 bit as result 1; its result is pulse.Length[pulse.Bits, 2]",
+    "emulation": "decode_slice__3 returned 1 bit as result 1; its result is pulse.Length[pulse.Bits, 2]"
+  }
+}

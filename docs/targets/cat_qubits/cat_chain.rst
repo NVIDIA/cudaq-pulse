@@ -29,6 +29,11 @@ after the colon. ``pulse.systems.cat_chain(3)`` builds the same
 system. Cat ``k`` is the storage ``C{k}`` and its buffer ``B{k}``; the
 ancillas come after the cats:
 
+.. lang-only:: rust
+
+   The Rust examples load the cat model from a system definition and read
+   the exported compile target and the published pump parameters.
+
 .. code-block:: python
 
    import math
@@ -40,6 +45,9 @@ ancillas come after the cats:
    print(system.name, f"{system.clock_ghz:g} GHz clock")
    for index, qudit in system.physical_qudits.items():
        print(f"{index}: {qudit.label} at {qudit.frequency_hz / 1e9:g} GHz")
+
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: address
 
 .. code-block:: text
    :class: output
@@ -65,6 +73,9 @@ levels each qudit is simulated with:
    model = system.model
    assert isinstance(model, CatModel)
    print(model)
+
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: model
 
 .. code-block:: text
    :class: output
@@ -98,6 +109,9 @@ kappa_b``, while its own single photons go at ``kappa_1``:
    print(f"kappa_1: {kappa_1_hz / 1e3:.2f} kHz, kappa_1 / kappa_2: {kappa_1_hz / kappa_2_hz:.4f}")
    print(f"storage Kerr: {storage.anharmonicity_hz / 1e3:g} kHz")
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: exchange
+
 .. code-block:: text
    :class: output
 
@@ -117,6 +131,9 @@ share a pump tone:
        s, b = system.physical_qudits[2 * k], system.physical_qudits[2 * k + 1]
        pump_hz = 2 * s.frequency_hz - b.frequency_hz
        print(f"cat {k}: pump tone at {pump_hz / 1e9:g} GHz")
+
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: pump_tones
 
 .. code-block:: text
    :class: output
@@ -161,6 +178,9 @@ storage and the buffer, with its values passed in:
    print(f"buffer amplitude {buffer_amplitude:g}")
    print(f"leakage out of |+alpha>, |-alpha>: {cat.leakage:.4f}")
    print(f"<+alpha| rho |-alpha>: {cat.density_matrix[0, 1].real:.3f}")
+
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: hold
 
 .. code-block:: text
    :class: output
@@ -207,12 +227,21 @@ The register is then the storage alone:
            f"coherence {state.density_matrix[0, 1].real:.3f}"
        )
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: eliminated
+
 .. code-block:: text
    :class: output
 
    kappa_b / g2: 9.95, 4 g2^2 / kappa_b^2: 0.040
    modeled: levels (20, 4), leakage 0.0014, coherence 0.470
    eliminated: levels (20,), leakage 0.0011, coherence 0.469
+
+.. lang-only:: rust
+
+   The Rust example reads the resonant pump and buffer drive from the
+   schedule. For each interval it builds the storage's effective collapse
+   operator with ``eliminated_cat_jump`` and evolves the storage alone.
 
 The two agree to the order of what the elimination leaves out, the
 buffer's own share of the photons. A slower buffer, which loses its
@@ -229,6 +258,9 @@ photons no faster than the pump moves them, cannot be left out:
    except pulse.UnsupportedError as error:
        print(textwrap.fill(str(error).split(";")[0], width=64))
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: slow_buffer
+
 .. code-block:: text
    :class: output
 
@@ -236,6 +268,10 @@ photons no faster than the pump moves them, cannot be left out:
    reaches g2 / 2 pi = 1 MHz on a buffer of kappa_b / 2 pi = 0.9947
    MHz: 4 g2^2 / kappa_b^2 = 4.043, past 0.25, where leaving the
    buffer out is not a good approximation
+
+.. rust-output::
+
+   the buffer loses photons too slowly for this pump to eliminate it
 
 The register without the buffers is simulated as a density matrix only,
 up to the model's ``dense_up_to`` levels; with the buffers modeled, a larger register is simulated by
@@ -250,11 +286,19 @@ trajectories. For the whole of ``cat_chain:3``:
    print(f"cat_chain:3 with its buffers: {with_buffers:,} levels")
    print(f"cat_chain:3 without them: {without:,} levels, dense_up_to {model.dense_up_to}")
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: register_size
+
 .. code-block:: text
    :class: output
 
    cat_chain:3 with its buffers: 2,048,000 levels
    cat_chain:3 without them: 32,000 levels, dense_up_to 512
+
+.. rust-output::
+
+   cat_chain:3 with its buffers: 2048000 levels
+   cat_chain:3 without them: 32000 levels, dense_up_to 512
 
 A program on a few of its qudits simulates only those. Two cats of
 ``cat_chain:2`` held at once, with their buffers left out, are a register of
@@ -290,12 +334,21 @@ their two storages:
        coherence = state.density_matrix[0, 1].real
        print(f"{label}: leakage {state.leakage:.4f}, coherence {coherence:.3f}")
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: hold_both
+
 .. code-block:: text
    :class: output
 
    levels (20, 20)
    C0: leakage 0.0011, coherence 0.469
    C1: leakage 0.0011, coherence 0.469
+
+.. lang-only:: rust
+
+   The two storages start in vacuum, and the program leaves the shared
+   ancilla unused. The state therefore factorizes, so Rust evolves each
+   storage locally and reads both results.
 
 With the buffers modeled, the same program is a register of each storage
 and its buffer, above ``dense_up_to``, and is simulated by trajectories,
@@ -338,12 +391,28 @@ for 2 us more while cat 0 waits:
        coherence = state.density_matrix[0, 1].real
        print(f"C0 {name}: leakage {state.leakage:.4f}, coherence {coherence:.3f}")
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: pump_fill
+
 .. code-block:: text
    :class: output
 
    1000 3000 filled by pump_on()
    C0 left alone: leakage 0.5326, coherence 0.410
    C0 pump_fill: leakage 0.0010, coherence 0.400
+
+.. rust-output::
+
+   1000 3000 filled by explicit pump and buffer drive
+   C0 left alone: leakage 0.5326, coherence 0.410
+   C0 pump_fill: leakage 0.0010, coherence 0.400
+
+.. lang-only:: rust
+
+   Rust reads the scheduled idle window, checks that the buffer drive is
+   free over the same interval, and places the pump and buffer drive in
+   the kernel. Automatic idle replacement with a fill spanning multiple
+   lines still requires Python.
 
 Held, the cat stays in its code states. The hold does not stop the
 parity flips of single-photon loss, at ``kappa_1 |alpha|^2``: a cat kept
@@ -369,6 +438,9 @@ the repetition code's ``X_k X_(k+1)``, which single-photon loss flips:
    a01_readout = system.physical_qudits[6].readout
    assert a01_readout is not None and a01_readout.frequency_hz is not None
    print(a01_readout.frequency_hz / 1e9, "GHz readout of A01")
+
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: parity_checks
 
 .. code-block:: text
    :class: output
@@ -406,6 +478,9 @@ line's limit in volts checks a program against it:
    except ControllerLimitError as error:
        print(error)
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: wired_limits
+
 .. code-block:: text
    :class: output
 
@@ -435,8 +510,20 @@ The system carries its source:
 
    print(textwrap.fill(system.attribution, width=64))
 
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: attribution
+
 .. code-block:: text
    :class: output
+
+   Illustrative values of the order the public literature reports
+   for cat qubits stabilized by a two-photon exchange: g2 of 1 MHz
+   at pump amplitude 1, a buffer kappa_b of 10 MHz, a storage T1 of
+   100 us and Kerr of -10 kHz, cats of 4 photons, and transmon
+   ancillas shifted by 1 MHz per photon of each neighbour. Not a
+   device.
+.. rust-output::
+   :class: abridged
 
    Illustrative values of the order the public literature reports
    for cat qubits stabilized by a two-photon exchange: g2 of 1 MHz

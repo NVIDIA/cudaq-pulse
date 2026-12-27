@@ -1,0 +1,86 @@
+{
+  "regions": {
+    "cache": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "duration_budget": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "exposure": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit  loop  rounds  cycles  drive  readout  idle  idle %  exact     decay  dephasing\n    0     0    1000     216     16        0   200    92.6    yes  3.43e-03   5.69e-04\n    9     0    1000     216     16      200     0     0.0    yes  0.00e+00   0.00e+00"
+    },
+    "idle_active_reset": {
+      "abridged": false,
+      "gpu": false,
+      "output": "idle reset starts at cycle 40\n2 readouts after filling the window"
+    },
+    "idle_echo": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 0: idle from cycle 80 to 480; echo at cycle 240"
+    },
+    "idle_other_carrier": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "idle_patch_rounds": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Surface-17 idle from cycle 1824 to 6472\nextraction requests at cycles [3648, 5472]"
+    },
+    "idle_rules": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "load": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "loaded_callback": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "loaded_calls": {
+      "abridged": false,
+      "gpu": false,
+      "output": "enqueue_syndromes__3_2 Some(100) None\nenqueue_syndromes__3_2 Some(200) None\nenqueue_syndromes__3_2 Some(300) None\nenqueue_syndromes__3_2 Some(400) None\nget_corrections__3_1 Some(500) Some(2800)"
+    },
+    "loaded_definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 40), (40, 40)]\n[(0, 64), (64, 64)]"
+    },
+    "loaded_values": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"q0.pi_amplitude\", \"q0.drag_beta\"] [0.25, 0.5]"
+    },
+    "loaded_width": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 40), (40, 8), (48, 40)]"
+    },
+    "lower": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "rebind": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "shot_records": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2000 shots, 2 readouts per shot\nfirst four shots: [[0, 1], [0, 0], [1, 1], [1, 0]]\nones in the first eight shots: [1, 0, 2, 1, 1, 0, 1, 1]\ncounts for zero, one, and two ones: [535, 998, 467]"
+    },
+    "sweep": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/compilation.rs"
+}

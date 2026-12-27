@@ -86,6 +86,16 @@ another holds the same detector.
                weights,
            )
 
+.. rust-code:: user_guide/backend_program.rs
+   :region: windows
+
+.. lang-only:: rust
+
+   Pass ``&program.detail()?`` to ``windows`` to read acquisition
+   windows from a Rust ``Scheduled`` program.
+   ``Scheduled::export_v1()`` and ``Scheduled::export_v2()`` write the
+   controller formats described below.
+
 .. _backend-program-exporting:
 
 Exporting a program

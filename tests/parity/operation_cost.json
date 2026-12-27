@@ -1,0 +1,86 @@
+{
+  "classes": [
+    "add",
+    "mul",
+    "div",
+    "compare",
+    "branch",
+    "load",
+    "convert",
+    "popcount",
+    "sqrt",
+    "exp",
+    "log",
+    "trig",
+    "loop"
+  ],
+  "cases": [
+    {
+      "counts": {},
+      "cycles": {},
+      "total": 0,
+      "counts_text": "OpCounts()",
+      "cycles_text": "OpCycles()"
+    },
+    {
+      "counts": {
+        "add": 8,
+        "exp": 1
+      },
+      "cycles": {
+        "div": 20,
+        "load": 0,
+        "loop": 2
+      },
+      "total": 9,
+      "counts_text": "OpCounts(add=8, exp=1)",
+      "cycles_text": "OpCycles(div=20, load=0, loop=2)"
+    },
+    {
+      "counts": {
+        "add": 12,
+        "mul": 11,
+        "div": 10,
+        "compare": 9,
+        "branch": 8,
+        "load": 7,
+        "convert": 6,
+        "popcount": 5,
+        "sqrt": 4,
+        "exp": 3,
+        "log": 2,
+        "trig": 1
+      },
+      "cycles": {
+        "add": 14,
+        "mul": 13,
+        "div": 12,
+        "compare": 11,
+        "branch": 10,
+        "load": 9,
+        "convert": 8,
+        "popcount": 7,
+        "sqrt": 6,
+        "exp": 5,
+        "log": 4,
+        "trig": 3,
+        "loop": 2
+      },
+      "total": 78,
+      "counts_text": "OpCounts(add=12, mul=11, div=10, compare=9, branch=8, load=7, convert=6, popcount=5, sqrt=4, exp=3, log=2, trig=1)",
+      "cycles_text": "OpCycles(add=14, mul=13, div=12, compare=11, branch=10, load=9, convert=8, popcount=7, sqrt=6, exp=5, log=4, trig=3, loop=2)"
+    },
+    {
+      "counts": {
+        "mul": 18446744073709551615,
+        "popcount": 7
+      },
+      "cycles": {
+        "sqrt": 18446744073709551615
+      },
+      "total": 18446744073709551622,
+      "counts_text": "OpCounts(mul=18446744073709551615, popcount=7)",
+      "cycles_text": "OpCycles(sqrt=18446744073709551615)"
+    }
+  ]
+}

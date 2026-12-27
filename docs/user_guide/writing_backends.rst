@@ -21,6 +21,22 @@ It is for people who write a backend for their own control electronics.
 The program a backend receives is in :doc:`backend_program`, and how a
 backend states what its controller can run is in :doc:`control_systems`.
 
+.. lang-only:: rust
+
+   The Rust examples use the ``Backend`` trait with explicit backend instances.
+   Each supplies the control-system object for compilation and emits an
+   artifact from the resulting flat export. See the
+   :example:`text backend <rust/controller_backend/text_backend.rs>` and
+   :example:`sequencer backend <rust/controller_backend/sequencer_backend.rs>`.
+
+   Enable the Cargo feature ``linked-backends`` to register factory
+   declarations from crates linked into the application. A backend crate
+   exports a ``LinkedBackend`` constant, and the application passes those
+   declarations to ``BackendRegistry::from_linked``. The registry lists the
+   names immediately and constructs each backend on its first lookup.
+   Calling ``register`` for the same name takes precedence until
+   ``unregister`` removes that runtime registration.
+
 .. contents:: On this page
    :local:
    :depth: 1
@@ -207,6 +223,10 @@ This one emits one line of text per drive and readout:
        def run(self, artifact: Any, *, shots_count: int = 1) -> list[list[str]]:
            return [list(artifact) for _ in range(shots_count)]
 
+.. rust-code:: user_guide/writing_backends.rs
+   :region: text_backend
+   :example-source: src/backend_examples/text.rs
+
 A backend that sets a carrier or a local oscillator for a line takes the
 line's frequency from the export's ``native_frequency_hz`` (the same number
 as ``dressed_frequency_hz`` of the line's qudit), not from the qudit's
@@ -271,6 +291,21 @@ same name:
    print(backend.run(backend.emit(program), shots_count=1))
    # [['0 drive line 0 gaussian at 5e+09 Hz', '40 readout line 1 square at 5e+09 Hz']]
 
+.. rust-code:: user_guide/writing_backends.rs
+   :region: using_backend
+
+.. rust-output::
+
+   [["0 drive line 0 gaussian at 5e+09 Hz", "40 readout line 1 square at 5e+09 Hz"]]
+
+.. lang-only:: rust
+
+   A system file can bind a controller to a backend by its name and
+   ``backend_id()``. Pass the matching instances to
+   ``QuantumSystem::load_with_backends`` or
+   ``QuantumSystem::from_dict_with_backends``, then use
+   ``controller_backend`` to select the instance for a controller.
+
 .. _writing-backends-validating:
 
 Validating a backend
@@ -325,6 +360,21 @@ corpus is as written.
    # backend 'text': 12 passed, 8 refused
    print(report.ok)  # True
 
+.. rust-code:: user_guide/writing_backends.rs
+   :region: validate_backend
+
+.. rust-output::
+
+   backend 'text': 12 passed, 8 refused
+
+.. lang-only:: rust
+
+   Rust's ``backends::validate`` generates the corpus for the selected
+   controller. A backend can return timing through ``validation_events``
+   and measurement outcomes through ``emulate``. Use
+   ``validate_with_options`` to set the emulator shot count and
+   probability tolerance.
+
 A backend that accepted the unknown event would instead report ``FAIL
 unsupported_event: emit() accepted 'forward_outcome'; it should raise
 IncompatibleBackendError``.
@@ -339,6 +389,18 @@ schedule waits for it, so a controller with long feedback latency runs
    slow = Controller(clock_ghz=1.0, feedback_latency_cycles=2000)  # 2 us
    backends.validate(backend, controller=slow)
    # PASS branch
+
+.. rust-code:: user_guide/writing_backends.rs
+   :region: slow_backend
+
+.. rust-output::
+
+   conditional drive waits 2000 cycles after readout
+
+.. lang-only:: rust
+
+   The Rust example compiles one active reset for a sequencer with the
+   longer feedback latency, then measures the wait from its instruction listing.
 
 Two optional methods make the checks stronger. With ``events(artifact)``,
 which gives the emitted programs back, one list of events per controller
@@ -413,6 +475,20 @@ drives, the coupler's delayed 1.5 ns (3 cycles):
    print([(e["kind"], e.get("line", e.get("lines")), e["start_cycles"]) for e in rest["events"]])
    # [('play', 0, 0), ('sync', [0, 1], 16), ('frame_update', 0, 16), ('wait', 0, 16),
    #  ('wait', 1, 16), ('play', 1, 40)]
+
+.. rust-code:: user_guide/writing_backends.rs
+   :region: flux_cz
+
+.. rust-output::
+
+   [(2, 19, 24, 0.3), (3, 16, 24, -0.2)]
+   [["play",0,0],["sync",[0,1],16],["frame_update",0,16],["wait",0,16],["wait",1,16],["play",1,40]]
+
+.. lang-only:: rust
+
+   The Rust example samples this schedule's untuned coupling pulses and
+   removes their operations from its timed IR before exporting the
+   remaining program in format ``/2``.
 
 The program without its coupling lines is a copy of the program's module
 with its values in; nothing in it is scheduled again. Every other

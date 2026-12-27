@@ -240,6 +240,7 @@ test-sources = [
     "benchmarks/baselines/compile_time.json",
     "benchmarks/perf_gate/cases.py",
     "benchmarks/classical/classical_calls.py",
+    "examples/24_pipelined_calibration.py",
     "examples/transmon/transmon_surface17_surface_code_cycle.py",
     "examples/transmon/transmon_surface17_memory_gadgets.py",
     "examples/transmon/transmon_surface17_flux_cz.py",
@@ -282,7 +283,8 @@ test-command = [
 ]
 
 [tool.codespell]
-ignore-words-list = "anc,ans,atleast,collet,expandin,fo,incase,ket,nd,notin,olt,ot,precess,precesses,retuned,startin,statics,stretchin,te"
+# num-rational exposes Ratio::numer.
+ignore-words-list = "anc,ans,atleast,collet,expandin,fo,incase,ket,nd,notin,numer,olt,ot,precess,precesses,retuned,startin,statics,stretchin,te"
 skip = "*.svg,*.json,uv.lock,LICENSES/*,THIRD_PARTY_NOTICES"
 
 [tool.ruff]

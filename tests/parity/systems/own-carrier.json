@@ -1,0 +1,26 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "own-carrier",
+  "qudits": [
+    {
+      "index": 3,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "frequency_hz": null,
+      "anharmonicity_hz": null
+    },
+    {
+      "index": 1,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "frequency_hz": null,
+      "anharmonicity_hz": -200000000.0
+    }
+  ],
+  "model": {
+    "kind": "transmon",
+    "levels": {
+      "3": 4
+    }
+  }
+}

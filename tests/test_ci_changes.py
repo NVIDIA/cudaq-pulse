@@ -60,8 +60,8 @@ def test_classifier_rejects_unknown_options_without_reading_stdin(args, monkeypa
 @pytest.mark.parametrize(
     "args, expected",
     [
-        ([], "native=false\npython=false\ndocs=true\n"),
-        (["--all"], "native=true\npython=true\ndocs=true\n"),
+        ([], "native=false\npython=false\ndocs=true\nrust=false\n"),
+        (["--all"], "native=true\npython=true\ndocs=true\nrust=true\n"),
     ],
 )
 def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, capsys):
@@ -75,11 +75,12 @@ def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, ca
     assert (paths.tell() == 0) == bool(args)
 
 
-META, DOCS, PYTHON, NATIVE = (
-    {"native": False, "python": False, "docs": False},
-    {"native": False, "python": False, "docs": True},
-    {"native": False, "python": True, "docs": True},
-    {"native": True, "python": True, "docs": True},
+META, DOCS, PYTHON, RUST, NATIVE = (
+    {"native": False, "python": False, "docs": False, "rust": False},
+    {"native": False, "python": False, "docs": True, "rust": False},
+    {"native": False, "python": True, "docs": True, "rust": False},
+    {"native": False, "python": False, "docs": False, "rust": True},
+    {"native": True, "python": True, "docs": True, "rust": True},
 )
 
 
@@ -105,6 +106,12 @@ META, DOCS, PYTHON, NATIVE = (
         (["pyrightconfig.json", ".pre-commit-config.yaml"], PYTHON),
         (["tools/perf-gate.py", "benchmarks/perf_gate/cases.py"], PYTHON),
         (["tools/build-mlir-toolchain.sh", "tests/runtime/test_simulate.py"], PYTHON),
+        (["rust/cudaq-pulse/src/lib.rs"], RUST),
+        (["docs/rust/getting_started.rs"], DOCS | {"rust": True}),
+        (["examples/rust/02_two_qubit_cross_resonance.rs"], PYTHON | {"rust": True}),
+        (["core/capi/abi/cqp-0.symbols", "core/schema/packed.toml"], RUST),
+        (["tests/parity/cases.toml"], PYTHON | {"rust": True}),
+        (["core/capi/lib/Version.cpp"], NATIVE),
         # What the native build reads from those directories is native: the
         # pinned toolchain and its fetcher, the compiled fake of the GPU
         # runtime, compiled sources and CMake files, the build's
@@ -153,6 +160,7 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     }
     assert _classify(["core/frontend/cudaq_pulse/compiler.py"]) == PYTHON
     assert _classify([".github/ISSUE_TEMPLATE/bug.yml"]) == META
+    assert _classify(["rust/Cargo.toml"]) == RUST
 
 
 def test_every_compiled_source_and_cmake_file_is_native():
@@ -209,11 +217,13 @@ _CI = {
     "build-free-threaded": "python == 'true'",
     "perf-gate": "python == 'true'",
     "perf-gate-base": "python == 'true'",
+    "perf-gate-rust": "rust == 'true'",
     "test-free-threaded": "python == 'true'",
     "old-compilers": "native == 'true'",
     "test-docs": "docs == 'true'",
-    "export-v2-equivalence-build": "docs == 'true'",
-    "export-v2-equivalence": "docs == 'true'",
+    "rust": "rust == 'true'",
+    "native-equivalence-build": "docs == 'true'",
+    "native-equivalence": "docs == 'true'",
 }
 
 
@@ -266,17 +276,17 @@ def test_each_test_job_runs_every_part_of_its_leg_once(job):
         ) in text
     # The parts' pytest runs take --shard I/SHARDS, and each part's times
     # go to an artifact of its own.
-    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    ci = _job_text("ci.yml", "build") + _job_text("ci.yml", "build-free-threaded")
     assert ci.count("format('{0}/{1}', matrix.shard, env.SHARDS)") == 2
-    assert ci.count('--shard="$SHARD"') == 3
+    assert ci.count('--shard="$SHARD"') == 2
     assert ci.count("-${{ matrix.shard || 1 }}\n") == 2
 
 
 def test_export_equivalence_runs_every_cpu_shard():
-    text = _job_text("ci.yml", "export-v2-equivalence")
+    text = _job_text("ci.yml", "native-equivalence")
     shards = re.search(r"(?m)^        shard: (\[.*\])$", text).group(1)
     assert json.loads(shards) == [f"{index}/8" for index in range(1, 9)]
-    assert "needs: [changes, export-v2-equivalence-build]" in text
+    assert "needs: [changes, native-equivalence-build]" in text
     assert "--export-v2-mode=compare" in text
     assert "-m 'not gpu' --level 3" in text
     assert '--shard="$SHARD" --durations-log=' in text
@@ -432,6 +442,8 @@ def test_no_compiler_cache_key_is_another_s_prefix():
             keys |= {f"{p}-py{v}" for p in platforms for v in pythons}
         elif key == "linux-x86_64-${{ matrix.compiler }}":
             keys |= {f"linux-x86_64-{c}" for c in compilers}
+        elif key == "${{ matrix.platform }}-rust":
+            keys.update(("linux-x86_64-rust", "macos-aarch64-rust"))
         else:
             assert "${{" not in key, key
             keys.add(key)
@@ -449,8 +461,8 @@ def test_a_pull_request_runs_no_macos_job():
     plan = _ok().plan
     for job in macos:
         assert "github.event_name != 'pull_request'" in jobs[job][1], job
-        assert not plan(native=True, python=True, docs=True, pull_request=True)[job]
-        assert plan(native=True, python=True, docs=True, pull_request=False)[job]
+        assert not plan(native=True, python=True, docs=True, rust=True, pull_request=True)[job]
+        assert plan(native=True, python=True, docs=True, rust=True, pull_request=False)[job]
     nightly = (_WORKFLOWS / "property-nightly.yml").read_text(encoding="utf-8")
     assert "  schedule:\n" in nightly
     assert '{ platform: macos-aarch64, runner: macos-15, python: "3.12" }' in nightly
@@ -572,10 +584,12 @@ def _summary(results, answers=None, **env):
 def _answers(widest):
     """The classifier's outputs for a change of the class *widest*."""
     order = ("none", "docs", "python", "native")
-    return {
-        name: "true" if order.index(widest) >= order.index(name) else "false"
+    answers = {
+        name: "true" if widest in order[order.index(name) :] else "false"
         for name in ("native", "python", "docs")
     }
+    answers["rust"] = "true" if widest in ("native", "rust") else "false"
+    return answers
 
 
 _ALL = (
@@ -588,11 +602,13 @@ _ALL = (
     "test-docs",
     "perf-gate",
     "perf-gate-base",
+    "perf-gate-rust",
     "build-free-threaded",
     "test-free-threaded",
     "old-compilers",
-    "export-v2-equivalence-build",
-    "export-v2-equivalence",
+    "rust",
+    "native-equivalence-build",
+    "native-equivalence",
 )
 
 
@@ -612,17 +628,11 @@ _PYTHON_JOBS = (
     "perf-gate-base",
     "build-free-threaded",
     "test-free-threaded",
-    "export-v2-equivalence-build",
-    "export-v2-equivalence",
+    "native-equivalence-build",
+    "native-equivalence",
 )
-_NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers")
-_DOCS_JOBS = (
-    "changes",
-    "lint",
-    "test-docs",
-    "export-v2-equivalence-build",
-    "export-v2-equivalence",
-)
+_NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers", "rust", "perf-gate-rust")
+_DOCS_JOBS = ("changes", "lint", "test-docs", "native-equivalence-build", "native-equivalence")
 
 
 @pytest.mark.parametrize(
@@ -632,6 +642,9 @@ _DOCS_JOBS = (
         ("native", _results(_NATIVE_JOBS), True),
         ("python", _results(_PYTHON_JOBS), True),
         ("docs", _results(_DOCS_JOBS), True),
+        ("rust", _results(("changes", "lint", "rust", "perf-gate-rust")), True),
+        ("rust", _results(("changes", "lint", "rust")), False),
+        ("rust", _results(("changes", "lint")), False),
         ("none", _results(("changes", "lint")), True),
         # A job the change needs failed or was cancelled.
         ("python", _results(_PYTHON_JOBS, test="failure"), False),
@@ -763,7 +776,7 @@ def test_the_plan_is_the_condition_of_each_job():
     assert set(conditions) == set(_ALL)
     plan = _ok().plan
     for gpu_only, perf_baseline, pull_request, widest in itertools.product(
-        (False, True), (False, True), (False, True), ("none", "docs", "python", "native")
+        (False, True), (False, True), (False, True), ("none", "docs", "python", "rust", "native")
     ):
         answers = {name: value == "true" for name, value in _answers(widest).items()}
         context = {

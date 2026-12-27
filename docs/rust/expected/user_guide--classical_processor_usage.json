@@ -1,0 +1,10 @@
+{
+  "regions": {
+    "measured_t1_usage": {
+      "abridged": false,
+      "gpu": false,
+      "output": "50 calls, 65 request bytes and 48 answer bytes per call\nMost expensive of 50 observed paths: 86 operations, 182 cycles, 728 ns at 0.25 GHz\nPeak concurrent processor calls: 2\ncontroller link: 57 calls, 2 of 4 slots, 6244 bytes per shot"
+    }
+  },
+  "source": "user_guide/classical_processor_usage.rs"
+}

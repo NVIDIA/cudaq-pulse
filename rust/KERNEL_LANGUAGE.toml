@@ -1,0 +1,236 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Kernel-language constructs and P20 evidence.
+# The Rust frontend is ready to merge only when the kernel language covers
+# the supported pulse constructs and every kernel in the tutorials, examples,
+# and benchmarks uses it. Then remove the public KernelBuilder type, builder
+# constructors such as Kernel::new, and the builder-taking #[kernel] form.
+# Internal recording can support macro expansion. Verify that downstream
+# crates can use #[kernel] and cannot use the old builder authoring APIs.
+# Mark a row done with its verified P20 test path. Builder coverage alone
+# does not verify the same construct through the kernel language.
+
+[constructs.kernel_calls]
+python = "A decorated function is a kernel; calling it runs one shot"
+source = "kernel/decorator.py:25, kernel/_kernel.py:941"
+rust = "A bare #[pulse::kernel] with a typed return records its program. run_shot compiles, binds, and runs one shot, then resolves the return from that shot."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::kernel_returns_follow_authored_readouts_with_out_of_order_measurements"
+
+[constructs.qudit_registers]
+python = "Qudit arguments, registers, qs.qudits[0:4], qs.qudits[[0, 2]]"
+source = "kernels.rst:64-79"
+rust = "QuantumSystem::register takes ordered layout indices; Qudit handles are bound by physical carrier ID"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::fixed_and_runtime_registers_match_python_in_carrier_order"
+
+[constructs.variadic_arguments]
+python = "*qudits variadic parameter; keyword-only parameters after it"
+source = "kernels.rst:80-109"
+rust = "A carrier slice or runtime register supplies the qudits in caller order. An options struct carries the named pulse settings."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::fixed_and_runtime_registers_match_python_in_carrier_order"
+
+[constructs.runtime_carriers]
+python = "Annotated Qudit or Register parameters are runtime; unannotated qudits specialize"
+source = "kernels.rst:105-109, kernel/_placing.py"
+rust = "In a bare kernel, runtime_qudit records a placement slot and qudit records a fixed physical carrier. lower_placed binds the slots in register order."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::fixed_and_runtime_registers_match_python_in_carrier_order"
+
+[constructs.target_inference]
+python = "The quantum system comes from passed handles, captured handles, or compile(quantum_system=); mismatch errors"
+source = "kernels.rst:111-176, kernel/_captured.py"
+rust = "QuditHandle retains the owning quantum system for passed or captured handles, including keys and values in a host map. Register::from_qudits infers the shared target in carrier order. The bound_qudit operation checks captured handles against the inferred or explicitly supplied compile target."
+status = "done"
+test = "rust/cudaq-pulse/tests/register_target_inference.rs::captured_handles_infer_one_system_and_reject_mixed_targets; rust/cudaq-pulse/tests/register_target_inference.rs::register_infers_its_target_and_preserves_carrier_order"
+
+[constructs.capture_guards]
+python = "A changed global or closure cell is seen on the next call (guards re-specialize)"
+source = "kernels.rst, kernel/_guard.py, tests/kernel/test_frontend_regressions.py, tests/test_kernel_call.py, tests/test_kernel_captured_qudits.py"
+rust = "Kernel::rebuild records refreshed captures while preserving the previous recording. StaticKernelCache uses explicit owned keys for relevant host fields, nested entries, ordered containers, and signed zero. Each target has its own cache. Rebinding a captured QuditHandle selects its target, and a pinned cache refuses a foreign handle. Runtime parameters still bind separately. Python's generated guard tiers, object deepcopy and weak reference tracking, and NumPy storage layout are implementation-specific."
+status = "done"
+test = "rust/cudaq-pulse/tests/static_cache.rs::static_cache_distinguishes_python_capture_changes_and_keeps_totals; rust/cudaq-pulse/tests/static_cache.rs::explicit_static_keys_match_projected_and_whole_capture_changes; rust/cudaq-pulse/tests/static_cache.rs::explicit_static_keys_match_changed_methods_and_signed_zeros; rust/cudaq-pulse/tests/static_cache.rs::rebuilt_kernel_observes_rebound_closure_without_changing_previous_recordings; rust/cudaq-pulse/tests/static_cache.rs::rebound_captured_qudits_use_explicit_target_caches; rust/cudaq-pulse/src/kernel_macro_corpus.rs::rebuilding_uses_current_host_values_and_preserves_the_existing_kernel"
+
+[constructs.durations]
+python = "Durations in cycles (int) or Time; plain floats refused; unit warnings"
+source = "kernels.rst:183-268"
+rust = "Duration accepts i64 cycles and Time. Plain f64 fails type checking. Opt-in warnings are available through CompiledKernel::unit_warnings."
+status = "done"
+test = "rust/cudaq-pulse/tests/unit_warnings.rs::opt_in_diagnostics_survive_compilation_without_changing_the_program; rust/cudaq-pulse/src/lib.rs #[kernel] compile-fail doctest"
+
+[constructs.time_arithmetic]
+python = "Time arithmetic rules (time × time is an error; time + cycles is an error)"
+source = "kernels.rst:225-237"
+rust = "Time::checked_add, checked_sub, checked_scale and checked_div preserve exact times; multiplying times or adding cycles fails type checking"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::arithmetic_on_rust_times_matches_python_cycles"
+
+[constructs.numeric_parameters]
+python = "A runtime float parameter through + - * / and negation; any other use makes it static, with a PulseWarning"
+source = "kernels.rst:841-853, :924-928"
+rust = "Param<f64>::expr records runtime arithmetic. Param::<f64>::static_value explicitly specializes a host float and makes a typed warning available with its kernel source line. Both packed forms and the explicit warning text match Python."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::numeric_runtime_and_host_parameters_match_python; rust/cudaq-pulse/src/kernel_macro_corpus.rs::explicit_specialization_warning_matches_python_text_and_reports_its_rust_location"
+
+[constructs.runtime_lengths]
+python = "Runtime wait and waveform lengths, with bounds="
+source = "kernels.rst:857-986"
+rust = "k.variable_wait(&mut d, expr, lo, hi); waveform lengths from rounded Expr values"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::dynamic_wait_and_waveform_lengths_match_python"
+
+[constructs.counted_loops]
+python = "for i in range(n): rolled unless small; unrolled when the index or carried state is read"
+source = "kernels.rst:276-311, :487-526"
+rust = "k.repeat(lower, upper, step, body) records a loop; ordinary Rust for records each round. The macro rolls fixed-shape builder bodies above the default threshold."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::counted_loops_follow_the_python_trace_threshold"
+
+[constructs.iterator_loops]
+python = "for over Python values (lists, dicts, enumerate, zip, reversed, any finite iterable), unrolled, with break, continue, else"
+source = "kernels.rst:563-580"
+rust = "Plain Rust loops over iterators at build time, with a completion flag for for-else"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::host_iterators_and_collections_match_python"
+
+[constructs.rolled_helpers]
+python = "Python helper calls in a rolled body: rolled only if the helper is pure"
+source = "kernels.rst:432-486, kernel/_host_helpers.py"
+rust = "Move a fixed host calculation outside a retained loop. An ordinary Rust loop evaluates a stateful helper on every iteration. Both traces match Python word for word."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::host_helpers_preserve_recorded_and_expanded_loop_semantics"
+
+[constructs.static_conditions]
+python = "if on build-time values"
+source = "kernels.rst:582-593"
+rust = "Plain Rust if"
+status = "done"
+test = "rust/cudaq-pulse/src/builder_corpus.rs::rust_host_control_flow_matches_python_straight_line_trace"
+
+[constructs.kept_branches]
+python = "if result: / if not result: keeps a region; both arms traced; names joined after the if"
+source = "kernels.rst:595-669"
+rust = "k.if_ records runtime arms; the macro joins an inferred local assigned in both arms or a tuple returned by the arms"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::joins_a_local_assigned_in_both_recorded_arms"
+
+[constructs.boolean_conditions]
+python = "Conditions combined with and, or, not, &, |, ^, any(), all(); kept in a name and tested later"
+source = "kernels.rst:770-813, kernel/_conditions.py, _kept.py"
+rust = "Bare if supports negated measurements and answer bits. Nested if statements keep short-circuit evaluation order, and Cond supports &, |, ^, !, any and all."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::bare_measurement_boolean_conditions_match_python; rust/cudaq-pulse/src/kernel_macro_corpus.rs::bare_negated_classical_bit_matches_python"
+
+[constructs.settled_arms]
+python = "Tests settled inside arms; unreachable elif arms not traced"
+source = "kernels.rst:815-851, kernel/_settled.py"
+rust = "The builder tracks settled results per arm and skips dead arms"
+status = "done"
+test = "rust/cudaq-pulse/src/builder_corpus.rs::settled_measurement_arms_match_python_words"
+
+[constructs.chosen_numbers]
+python = "Numbers chosen by results; arithmetic per outcome combination; if on them; at most 64 combinations"
+source = "kernels.rst:854-900, kernel/_chosen_numbers.py"
+rust = "Chosen<T> with arithmetic operators, map and contains; convert Chosen<bool> to Cond for short-circuit branching; limit_exceeded past 64"
+status = "done"
+test = "rust/cudaq-pulse/src/builder_corpus.rs::chosen_numbers_match_python_packed_words"
+
+[constructs.match_patterns]
+python = "match with literal and | patterns"
+source = "kernels.rst:1019-1020"
+rust = "Rust match on build-time values; k.match_(&chosen, &[&[1, 2], &[3]], arm) on chosen numbers; the macro maps literal match statements with a final wildcard"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::literal_match_uses_first_arm_and_matches_python"
+
+[constructs.early_loop_exit]
+python = "Leaving a loop on a result or an answer (if flag: break); loop_exit= modes; records padded with -1"
+source = "kernels.rst:313-431"
+rust = "Use bare measured break or leave_if with LoopExit::Leave or LoopExit::RunOut. CPU simulation pads skipped readouts with -1 and prepares recorded loops so bounded classical replies can control the exit."
+status = "done"
+test = "rust/cudaq-pulse/tests/classical_callbacks.rs::bounded_replies_in_recorded_loops_keep_padding_and_per_round_calls"
+
+[constructs.comprehensions]
+python = "Comprehensions, generator expressions, starred and slice assignment"
+source = "kernels.rst:813-826"
+rust = "Iterators and collect, slice patterns, splice"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::host_iterators_and_collections_match_python"
+
+[constructs.tracing_assertions]
+python = "assert and raise while tracing give a CompilationError(\"assertion failed in kernel: …\")"
+source = "kernels.rst:827-828"
+rust = "assert!(cond, \"msg\") in a bare kernel reports a recording error with the message and source location"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::tracing_assertions_preserve_the_python_diagnostic_and_success_words"
+
+[constructs.nested_sync]
+python = "sync() over nested lists and tuples of lines; *args and **kwargs unpacking"
+source = "kernels.rst:829-834"
+rust = "k.sync(&mut lines!(...)) flattens nested line references; option structs handle keyword groups"
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::nested_lines_sync_in_python_order"
+
+[constructs.line_containers]
+python = "Lines and tones in containers; append, pop, del on lists of lines; an op uses the line as it is now"
+source = "kernels.rst:835-839"
+rust = "Move line handles between Rust containers. The builder holds the current line and tone state."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::branch_local_and_contained_lines_match_python"
+
+[constructs.arm_local_lines]
+python = "Lines first fetched in an arm are the arm's own"
+source = "kernel/_arm_lines.py"
+rust = "Acquire arm-only lines inside the arm. Acquire shared lines before the branch to carry their state through both arms."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::branch_local_and_contained_lines_match_python"
+
+[constructs.inline_helpers]
+python = "Helpers, methods, functools.partial and decorators are inlined; kernel calls kernel"
+source = "kernels.rst:1035-1044"
+rust = "#[kernel(helper)] records free functions and methods on the caller's lines through inline. A configured receiver can bind helper arguments and return measurements to the caller."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::bare_helper_methods_match_python"
+
+[constructs.returned_values]
+python = "Values a kernel returns (results, records)"
+source = "compilation.rst:79-147, kernel/_returned.py"
+rust = "BuildResult<T> describes the return. Rust resolves top-level measurements and measured choices in tuples, lists, arrays, and maps. simulate_returned preserves the Rust shape for each shot."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::kernel_returns_follow_authored_readouts_with_out_of_order_measurements; rust/cudaq-pulse/src/lib.rs compile-fail doctest"
+
+[constructs.waveform_area]
+python = "area= waveforms (gaussian(40*ns, area=pi, tone=d.tone))"
+source = "kernel/_area.py, kernel/_kept_waveforms.py, operations.rst"
+rust = "Rust solves fixed lengths, peak ceilings, and automatic limits for square, cosine, Gaussian, tanh ramps, and Gaussian-square pulses. Gaussian, tanh, DRAG, and Gaussian-square pulses accept explicit sigma for fixed or solved lengths. Fixed Gaussian squares can also specify the flat-top width. Custom callbacks and sample arrays scale to area at the drive's sample rate. QuantumSystem::set_rabi_response supplies a nonlinear model for literal rotations. Retargeting supports linear tones and named drives and retains each Rabi rate and physical carrier through waveform arithmetic and selection. Broadcast area uses the common rate or an explicitly selected physical qudit. An implicitly calibrated broadcast waveform requires a line that reaches every calibrated carrier. Python's scheduler requires a known waveform duration and its tracer expands loops that read a waveform carried from the previous round. Rust uses a host for loop for the same waveform feedback and records loops that reuse a waveform from outside."
+status = "done"
+test = "rust/cudaq-pulse/tests/waveform_area.rs::gaussian_square_explicit_sigma_solves_match_python; rust/cudaq-pulse/tests/waveform_area.rs::nonlinear_area_solves_and_refusals_match_python; rust/cudaq-pulse/tests/waveform_area_retargeting.rs::tone_and_same_carrier_named_line_retargeting_match_python; rust/cudaq-pulse/tests/waveform_area_retargeting.rs::invalid_area_retargeting_is_rejected_during_recording; rust/cudaq-pulse/tests/waveform_area_retargeting.rs::expanded_waveform_feedback_preserves_area_intent; rust/cudaq-pulse/tests/waveform_area_broadcast.rs::broadcast_area_calibration_uses_the_selected_member; rust/cudaq-pulse/tests/waveform_area_broadcast.rs::combined_broadcast_area_keeps_each_rate_through_loops_and_choices"
+
+[constructs.classical_calls]
+python = "Classical calls: list lengths, fixed lengths, dispatch keys, external, timeouts, random_index, between-shot loops"
+source = "classical_calls.rst:76-218, :735-759"
+rust = "ClassicalFunction declares each compiled version's wire lengths and dispatch route. Fixed and separately versioned lists match Python's manifests and mixed scalar and bit replies. Argument and reply size diagnostics name the compiled function, field, and expected and actual lengths. Bare submit_classical and wait_classical support external handlers, discarded replies, blocking waits and timeouts. ParameterStore drives compiled-once runs between updates. Rust-recorded random_index sources mark controller manifests and run in exact and sampled CPU simulation and virtual-time emulation. MLIR loading accepts typed classical overrides to restore range metadata through rebind."
+status = "done"
+test = "rust/cudaq-pulse/tests/classical_list_versions.rs::classical_list_and_fixed_external_signatures_match_python; rust/cudaq-pulse/tests/classical_list_versions.rs::external_list_versions_and_length_diagnostics_match_python; rust/cudaq-pulse/tests/emulation.rs::decoder_emulation_matches_two_hundred_python_shots; rust/cudaq-pulse/tests/emulation.rs::blocking_replies_and_discarded_answers_match_python; rust/cudaq-pulse/tests/random_index.rs::controller_random_index_manifest_and_cpu_paths_match_python; rust/cudaq-pulse/tests/random_index.rs::controller_random_index_emulates_send_only_and_timed_calls_locally; rust/cudaq-pulse/tests/random_index.rs::a_loaded_random_source_keeps_its_range_after_rebind; rust/cudaq-pulse/tests/random_index.rs::a_classical_override_loads_without_selecting_a_controller; rust/cudaq-pulse/tests/system_corpus.rs::controller_resources_match_python; docs/rust/user_guide/classical_calls.rs::main"
+
+[constructs.source_diagnostics]
+python = "Errors carry kernel source lines; misspelled ops get suggestions"
+source = "kernels.rst:1000-1006"
+rust = "Native packed-operation errors carry their Rust file and line. Rust name resolution checks misspelled operations at compile time."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::kernel_waveform_diagnostics_point_to_the_operation; rust/cudaq-pulse/src/lib.rs::kernel compile-fail doctest"
+
+[constructs.refused_patterns]
+python = "Unsupported: while, lambdas and inner def, generators, try/with, assignments to globals or attributes, async, eval/exec, ordering comparisons of results"
+source = "kernels.rst:1008-1032"
+rust = "The macro rejects while and loop expressions, async functions and blocks, and returns inside recorded arms. Rust rejects ordering comparisons on recorded results."
+status = "done"
+test = "rust/cudaq-pulse/src/lib.rs::kernel and rust/cudaq-pulse/src/builder/mod.rs compile-fail doctests"
+
+[constructs.interpreter]
+python = "Bytecode tracing itself; UnsupportedInterpreterError"
+source = "compiler.py:83, kernel/_bytecode_normalize.py"
+rust = "The pinned Rust toolchain expands the public #[kernel] macro at compile time. The full-parity plan approves the Python interpreter diagnostic waiver."
+status = "done"
+test = "rust/cudaq-pulse/src/kernel_macro_corpus.rs::bare_kernel_records_branches_and_nested_operations"

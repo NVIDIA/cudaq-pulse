@@ -1,0 +1,29 @@
+{
+  "branches": {
+    "ALL": "all",
+    "SAMPLED": "sampled"
+  },
+  "calibration and registers": {
+    "empty register": "Register([])",
+    "explicit measurement run": "<Calibration transmon_surface17 (2025-flux-tuning)>",
+    "inline calibration": "<Calibration inline (run-b)>",
+    "logical register": "Register([1, 0, 1])",
+    "shipped calibration": "<Calibration transmon_surface17 (2022-main)>"
+  },
+  "calibration searches": {
+    "initial golden section": "GoldenSection(lo=-0.0, hi=1.0, c=0.3819660112501051, d=0.6180339887498949, fc=nan, fd=nan, tolerance=0.01)",
+    "one-dimensional simplex": "NelderMead(simplex=((-0.0,), (1.0,)), costs=(nan, nan), stage=0, index=0, trial=(-0.0,), trial_cost=nan, tolerance=0.1)",
+    "restored golden section": "GoldenSection(lo=0.0, hi=4.0, c=1.25, d=2.75, fc=-0.0, fd=inf, tolerance=1e-06)",
+    "restored simplex": "NelderMead(simplex=((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)), costs=(2.0, 0.0, 1.0), stage=3, index=2, trial=(-1.0, 0.25), trial_cost=0.125, tolerance=0.05)"
+  },
+  "passes": {
+    "FOLD_CONSTANTS": "fold_constants",
+    "FOLD_PHASES": "fold_phases",
+    "FUSE_PULSES": "fuse_pulses",
+    "HOIST_LOOP_INVARIANTS": "hoist_loop_invariants",
+    "MERGE_WAITS": "merge_waits",
+    "REMOVE_UNUSED": "remove_unused",
+    "SIMPLIFY_CONTROL_FLOW": "simplify_control_flow",
+    "VERIFY": "verify"
+  }
+}

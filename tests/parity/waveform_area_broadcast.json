@@ -1,0 +1,572 @@
+[
+  {
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "broadcast_area",
+      "clock_ghz": 2.0,
+      "model": {
+        "kind": "transmon"
+      },
+      "qudits": [
+        {
+          "index": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.5
+          }
+        },
+        {
+          "index": 1,
+          "frequency_hz": 5100000000.0,
+          "anharmonicity_hz": -100000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.6
+          }
+        },
+        {
+          "index": 2,
+          "frequency_hz": 5200000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.7
+          }
+        }
+      ],
+      "control_system": {
+        "controllers": [
+          {
+            "drive_lines": [
+              {
+                "qudits": [
+                  0,
+                  1
+                ],
+                "name": "shared",
+                "broadcast": true,
+                "frequency_hz": 5100000000.0
+              },
+              {
+                "qudit": 0,
+                "name": "direct"
+              },
+              2
+            ],
+            "readout_lines": [
+              0,
+              1,
+              2
+            ],
+            "max_amplitude": 0.5
+          }
+        ]
+      }
+    },
+    "cases": [
+      {
+        "selected": 0,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.33436764018810766
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.27863970015675643
+      }
+    ],
+    "expanded": [
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": -0.27863970015675643
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.27863970015675643
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": -0.27863970015675643
+      }
+    ],
+    "rejected": "wrong_argument",
+    "implicit": [],
+    "implicit_rejected": "wrong_argument",
+    "subset_rejected": null,
+    "combined": {
+      "count": 10,
+      "drive": {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.22291176012540515
+      }
+    },
+    "selected": [
+      {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.13931985007837822
+      },
+      {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.08359191004702692
+      }
+    ]
+  },
+  {
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "broadcast_area",
+      "clock_ghz": 2.0,
+      "model": {
+        "kind": "transmon"
+      },
+      "qudits": [
+        {
+          "index": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.5
+          }
+        },
+        {
+          "index": 1,
+          "frequency_hz": 5100000000.0,
+          "anharmonicity_hz": -100000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.6
+          }
+        },
+        {
+          "index": 2,
+          "frequency_hz": 5200000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.7
+          }
+        }
+      ],
+      "control_system": {
+        "controllers": [
+          {
+            "drive_lines": [
+              {
+                "qudits": [
+                  0,
+                  1
+                ],
+                "name": "shared",
+                "broadcast": true,
+                "frequency_hz": 5100000000.0,
+                "amplitude_scale_rad_per_ns": 0.8
+              },
+              {
+                "qudit": 0,
+                "name": "direct"
+              },
+              2
+            ],
+            "readout_lines": [
+              0,
+              1,
+              2
+            ],
+            "max_amplitude": 0.5
+          }
+        ]
+      }
+    },
+    "cases": [
+      {
+        "selected": 0,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.2089797751175673
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.2089797751175673
+      }
+    ],
+    "expanded": [
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": -0.2089797751175673
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.2089797751175673
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": -0.2089797751175673
+      }
+    ],
+    "rejected": "wrong_argument",
+    "implicit": [
+      {
+        "area": 2.0,
+        "requested_duration": 40,
+        "drive": {
+          "members": [
+            0,
+            1
+          ],
+          "frequency_hz": 5100000000.0,
+          "duration": 40,
+          "center_amplitude": 0.2089797751175673
+        }
+      },
+      {
+        "area": 0.5,
+        "requested_duration": null,
+        "drive": {
+          "members": [
+            0,
+            1
+          ],
+          "frequency_hz": 5100000000.0,
+          "duration": 134,
+          "center_amplitude": 0.015595505605788602
+        }
+      },
+      {
+        "area": 25.0,
+        "requested_duration": null,
+        "drive": {
+          "members": [
+            0,
+            1
+          ],
+          "frequency_hz": 5100000000.0,
+          "duration": 209,
+          "center_amplitude": 0.499928724604433
+        }
+      }
+    ],
+    "implicit_rejected": null,
+    "subset_rejected": "wrong_argument",
+    "combined": {
+      "count": 10,
+      "drive": {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.15673483133817548
+      }
+    },
+    "selected": [
+      {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.10448988755878365
+      },
+      {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.052244943779391824
+      }
+    ]
+  },
+  {
+    "system": {
+      "format": "cudaq-pulse.system/1",
+      "name": "broadcast_area",
+      "clock_ghz": 2.0,
+      "model": {
+        "kind": "transmon"
+      },
+      "qudits": [
+        {
+          "index": 0,
+          "frequency_hz": 5000000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.5
+          }
+        },
+        {
+          "index": 1,
+          "frequency_hz": 5100000000.0,
+          "anharmonicity_hz": -100000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.5
+          }
+        },
+        {
+          "index": 2,
+          "frequency_hz": 5200000000.0,
+          "anharmonicity_hz": -200000000.0,
+          "t1_us": 0.0,
+          "t2_star_us": 0.0,
+          "drive": {
+            "kind": "microwave",
+            "amplitude_scale_rad_per_ns": 0.7
+          }
+        }
+      ],
+      "control_system": {
+        "controllers": [
+          {
+            "drive_lines": [
+              {
+                "qudits": [
+                  0,
+                  1
+                ],
+                "name": "shared",
+                "broadcast": true,
+                "frequency_hz": 5100000000.0
+              },
+              {
+                "qudit": 0,
+                "name": "direct"
+              },
+              2
+            ],
+            "readout_lines": [
+              0,
+              1,
+              2
+            ],
+            "max_amplitude": 0.5
+          }
+        ]
+      }
+    },
+    "cases": [
+      {
+        "selected": 0,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.33436764018810766
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.33436764018810766
+      }
+    ],
+    "expanded": [
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": -0.33436764018810766
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.33436764018810766
+      },
+      {
+        "selected": 1,
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": -0.33436764018810766
+      }
+    ],
+    "rejected": "wrong_argument",
+    "implicit": [
+      {
+        "area": 2.0,
+        "requested_duration": 40,
+        "drive": {
+          "members": [
+            0,
+            1
+          ],
+          "frequency_hz": 5100000000.0,
+          "duration": 40,
+          "center_amplitude": 0.33436764018810766
+        }
+      },
+      {
+        "area": 0.5,
+        "requested_duration": null,
+        "drive": {
+          "members": [
+            0,
+            1
+          ],
+          "frequency_hz": 5100000000.0,
+          "duration": 134,
+          "center_amplitude": 0.024952808969261768
+        }
+      },
+      {
+        "area": 25.0,
+        "requested_duration": null,
+        "drive": {
+          "members": [
+            0,
+            1
+          ],
+          "frequency_hz": 5100000000.0,
+          "duration": 335,
+          "center_amplitude": 0.4990472856141061
+        }
+      }
+    ],
+    "implicit_rejected": null,
+    "subset_rejected": "wrong_argument",
+    "combined": {
+      "count": 10,
+      "drive": {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.25077573014108073
+      }
+    },
+    "selected": [
+      {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.16718382009405383
+      },
+      {
+        "members": [
+          0,
+          1
+        ],
+        "frequency_hz": 5100000000.0,
+        "duration": 40,
+        "center_amplitude": 0.08359191004702692
+      }
+    ]
+  }
+]

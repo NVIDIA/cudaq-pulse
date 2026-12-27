@@ -16,6 +16,15 @@ its gates are calibrated for, and the pulse clock) together with a
 *layout*, which maps the qudit numbering a program uses to its carriers.
 It is read-only.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/user_guide/quantum_systems.rs>`
+   selects a custom layout for a built-in system and reads
+   :download:`an inline chip file <../rust/targets/quantum_system_chip.json>`.
+   Store the file in the snippet package's ``targets/`` directory.
+   ``layout()`` maps a logical index to its physical carrier, and ``register``
+   selects several logical indices in that order.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -31,6 +40,9 @@ It is read-only.
    chip.qudit_freq[0]                 # 0-1 frequency of qudit 0, in Hz
    chip.transition_freq[0, 1, 2]      # 1-2 frequency of qudit 0
    chip.qudit_freq[0] = 5.01e9        # ValueError: assignment destination is read-only
+
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: layout
 
 ``pulse.quantum_system`` takes a registered name, or builds a quantum system
 from ``name=`` and its ``qudits=``, ``couplings=``, ``residual_zz=``,
@@ -57,6 +69,9 @@ g (a^dagger b + a b^dagger):
        },
        couplings=[Coupling((0, 1), strength_hz=5.7e6, calibrations={pulse.gates.CZ: cz})],
    )
+
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: pair
 
 A ``PhysicalQudit`` takes its index, 0-1 frequency (Hz), T1 and T2* (us) in
 that order, and the rest by keyword. ``anharmonicity_hz`` is left out where
@@ -184,6 +199,14 @@ program reads it out; its entries lower nothing when the program does not.
 Values of a ``chi_hz`` tuple for levels a simulation does not keep are not
 used. A system file holds the entries under ``readout_crosstalk``.
 
+.. lang-only:: rust
+
+   Load the inline system with ``QuantumSystem::load`` and compile with its
+   ``target()``. The compiled program carries the readout model into
+   ``simulate``. Keep the system file to recover these simulation settings.
+   A standalone compile target carries the controller data, and
+   ``Scheduled::with_readout_crosstalk`` accepts explicit resonator parameters.
+
 ``qs.replace(...)`` makes a variant of a quantum system, as
 ``dataclasses.replace`` does: the same build keywords, each defaulting to
 the system's own value (``qudits`` to its ``physical_qudits``). Passing a
@@ -195,6 +218,14 @@ the system's own value (``qudits`` to its ``physical_qudits``). Passing a
    q0 = q0.replace(frequency_hz=q0.frequency_hz + 1e6)
    detuned = qs.replace(qudits={**qs.physical_qudits, 0: q0})
    first_two = qs.replace(layout=[0, 1])
+
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: change_description
+
+.. lang-only:: rust
+
+   Edit the data from ``as_dict`` and validate it with ``from_dict`` to
+   derive the compiler target for the new frequencies or layout.
 
 Arguments or a system file with problems raise ``QuantumSystemDefinitionError``, a
 ``ValueError``, which lists every problem rather than the first. Each is a
@@ -231,6 +262,9 @@ decay per transition instead, with both fields as mappings:
        t1_us={(1, 0): 50.0, (2, 1): 100.0},
        t2_star_us={(0, 1): 30.0, (1, 2): 20.0},
    )
+
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: transition_decay
 
 - ``t1_us`` gives each transition ``(from, to)`` its time in microseconds:
   population moves from ``from`` to ``to`` at 1 / T, the collapse operator
@@ -311,6 +345,9 @@ at. *Zones* are named sets of sites:
    qs.zones["entangling"]    # frozenset({16, ..., 31})
    qs.physical_qudits[3].site  # 3
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: sites
+
 - A site is a position ``(x, y)`` or ``(x, y, z)`` in micrometres, numbered
   from 0 in the order given. All sites have the same number of
   coordinates, and no two sites share a position.
@@ -379,6 +416,16 @@ and a coupling give the same values:
    a, d = qs.qudit("X1"), qs.qudit("D2")
    qs.coupling(a, d).get_calibration(pulse.gates.CZ).duration_ns   # 98.0
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: gates
+
+.. lang-only:: rust
+
+   The builder reads the drive and readout calibrations from the target.
+   The validated inline system also exposes the pair's ``cz`` calibration
+   through its coupling. Use ``transition_tone`` to drive a specified
+   transition at its carrier.
+
 What a quantum system does not publish is derived: an ``X`` without an amplitude
 gets the one that makes its area a pi rotation at the qudit's drive scale,
 ``X90`` is ``X`` at half the amplitude, and ``Y`` and ``Y90`` are ``X`` and
@@ -403,6 +450,9 @@ return a qubit from ``|2>`` to ``|1>`` before a herald or a reset:
        d = get_drive_line(q)
        drive(d, d.get_calibration(pulse.gates.X, transition=(1, 2)), tone=d.tones[(1, 2)])
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: transition_gate
+
 ``get_calibration`` is the one way to read a calibration of a
 ``PhysicalQudit`` or ``Coupling``: it gives what is published and derives
 the rest, so an ``X`` published without an amplitude reads with the pi
@@ -419,14 +469,21 @@ calibration step changes one and keeps the rest:
    tuned = q.replace(calibrations={pulse.gates.X: x.replace(amplitude=0.13)})
    qs = qs.replace(qudits={**qs.physical_qudits, 4: tuned})
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: retune
+
 Tuning and coupling controls
 ----------------------------
 
 A two-qudit gate made by a baseband control, such as a flux pulse that
 tunes a transmon into resonance with its neighbour, needs to know what the
-control does. A qudit says it with its ``tuning`` and a coupling with its
-``control``: each any callable of the amplitude of a pulse on its coupling
-line, an offset from the idle point.
+control does.
+
+.. lang-only:: python
+
+   A qudit says it with its ``tuning`` and a coupling with its
+   ``control``: each any callable of the amplitude of a pulse on its coupling
+   line, an offset from the idle point.
 
 .. code-block:: python
 
@@ -456,6 +513,17 @@ line, an offset from the idle point.
    assert control is not None
    control(0.1)                              # 1.4e7 Hz, linear between
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: tuning_tables
+
+.. lang-only:: rust
+
+   The Rust CPU simulator accepts measured frequency and anharmonicity
+   samples as a ``SampledFluxTuning``. Give samples in increasing amplitude
+   order that cover zero and every played amplitude. For a real exchange
+   control, interpolate the exchange in Hz between the measured amplitudes.
+   The example uses the same 4 MHz and 24 MHz endpoints as the Python table.
+
 A tuning gives the qudit's 0-1 frequency in Hz, or the frequency and the
 anharmonicity as a pair (a ``FluxTuning`` gives both); a control gives the
 pair's exchange in Hz. A callable that takes an array of amplitudes is
@@ -474,14 +542,28 @@ tabulated against the amplitude); each is checked when it is given, and
 ``FluxTuning.frequency_at``, ``anharmonicity_at``, ``amplitude_for`` and
 ``ExchangeControl.at`` read it point by point.
 
-By position, a qudit's tuning is its fifth argument and a coupling's
-control and charge coupling follow its operator; the arguments taken by
-position before keep their places:
+.. lang-only:: python
+
+   By position, a qudit's tuning is its fifth argument and a coupling's
+   control and charge coupling follow its operator; the arguments taken by
+   position before keep their places:
 
 .. code-block:: python
 
    PhysicalQudit(0, 5.0e9, 50.0, 30.0, flux)                             # tuning=flux
    Coupling((1, 2), 4.0e6, {}, None, Table((0.0, 0.2), (4.0e6, 2.4e7)))  # control=Table(...)
+
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: exchange_control
+
+.. lang-only:: rust
+
+   For an on-resonance pair, the exchange Hamiltonian swaps the two
+   single-excitation basis states. Evaluate the table for each interval of
+   the pulse, convert Hz to radians per nanosecond, and give those coefficients
+   to the CPU solver. The example includes the idle exchange and models
+   three constant-amplitude intervals. System-attached callable tuning and
+   exchange-control models are currently available through Python.
 
 A qudit or a coupling without them is built, compared, printed, pickled
 and written to a file as before, as is every program on its system.
@@ -554,11 +636,28 @@ however equal their other values are.
    assert math.isclose(d4.frequency_at(-0.3), d4.frequency_at(0.3))   # even about the sweet spot
    at = d4.amplitude_for(5.276e9)            # -0.3015 flux quanta to the CZ's frequency
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: flux_operating_point
+
+.. lang-only:: rust
+
+   The shipped measurement calibration gives the detuning relative to the
+   idle frequency and finds the absolute flux for a requested detuning.
+   Subtract the idle flux to get the pulse amplitude. The sampled tuning
+   supplies the frequency and anharmonicity at idle.
+
 The outputs that play on these controls are a controller's coupling lines;
 see :ref:`coupling-lines` in the controller backends guide.
 
 The process quantum system
 --------------------------
+
+.. lang-only:: rust
+
+   Set ``CUDAQ_PULSE_QUANTUM_SYSTEM`` to an embedded preset or a system file
+   before running your program. Call ``QuantumSystem::from_env()`` to resolve
+   it, then call ``target()`` when you need to compile a kernel for that system.
+   The function returns an error if the variable is empty or unset.
 
 A script can leave the choice of quantum system to the command line with a *process
 quantum system*:
@@ -596,6 +695,13 @@ topologies), ``cat_chain:N``, a line of cat qubits
 function in ``pulse.systems`` that builds the same system, with the
 argument after the colon as its argument:
 
+.. lang-only:: rust
+
+   Rust ships four embedded presets with compile targets and physical qudit
+   descriptions. Resolve any of these names with ``QuantumSystem::from_dict``
+   and optionally supply a layout. For another registered configuration,
+   export it from Python and open the resulting file with ``Target::from_file``.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -608,11 +714,21 @@ argument after the colon as its argument:
    assert pulse.systems.atom_array(16, grid=True) == pulse.quantum_system("atom_array:16:grid")
    print(pulse.systems.transmon_lattice(4).name)
 
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: embedded
+
 .. code-block:: text
    :class: output
 
    ['UnknownQuantumSystemError', 'atom_array', 'available_quantum_systems', 'cat_chain', 'register_quantum_system', 'transmon_lattice', 'transmon_surface17']
    transmon_lattice:4
+
+.. rust-output::
+
+   transmon_surface17 17
+   transmon_lattice:4 4
+   cat_chain:2 5
+   atom_array:4:grid 4
 
 A system's ``name`` is the name it is registered under, whichever way it was
 built. ``pulse.systems.register_quantum_system`` adds more names;
@@ -676,6 +792,25 @@ defect bands and feedline groups. Every value records its
    cal.idle_zz_hz("X2-D4")
    cal.flux_for_detuning("D4", 500e6)     # flux quanta for a +500 MHz detuning
    cal.detuning_for_flux("X2", 0.25)
+
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: measurement_calibration
+
+.. rust-output::
+
+   D4 charging energy: 165.184 MHz
+   X2-D4 exchange: 5.683 MHz at idle, 6.054 MHz with D4 at 4.4 GHz
+   X2-D4 idle ZZ: -5.888 kHz
+   D4 flux for +500 MHz: 0.363949
+   X2 detuning at 0.25 flux quanta: -665.203 MHz
+
+.. lang-only:: rust
+
+   The Rust system reader accepts a shipped calibration name, a local
+   calibration file, or embedded measurement data. Use
+   ``QuantumSystem::measurement_calibration`` to read applied measurement
+   data, including provenance, exchange, and flux detunings. A named
+   calibration of an embedded preset round-trips by name and measurement run.
 
 ``calibration=`` is a shipped name, the path of a calibration file or a
 ``cudaq_pulse.quantum_systems.Calibration``; the ``transmon_surface17`` quantum system uses the

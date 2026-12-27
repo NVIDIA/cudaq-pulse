@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Supported entries describe the inline Rust subset of the Python reader.
+# Each entry describes one Python system reader table from check-rust-parity.py.
+
+["system"]
+attribution = "supported"
+calibration = "supported"
+clock_ghz = "supported"
+control_system = "supported"
+couplings = "supported"
+format = "supported"
+frames = "supported"
+layout = "supported"
+measurement_run = "supported"
+model = "supported"
+name = "supported"
+qudits = "supported"
+readout_crosstalk = "supported"
+residual_zz = "supported"
+sites = "supported"
+written_by = "supported"
+zones = "supported"
+
+["qudit"]
+anharmonicity_hz = "supported"
+drive = "supported"
+frequency_hz = "supported"
+index = "supported"
+label = "supported"
+readout = "supported"
+t1_us = "supported"
+t2_echo_us = "supported"
+t2_star_us = "supported"
+thermal_population = "supported"
+
+["qudit_extras"]
+calibrations = "supported"
+metadata = "supported"
+site = "supported"
+
+["coupling"]
+calibrations = "supported"
+qudits = "supported"
+strength_hz = "supported"
+
+["residual_zz"]
+qudits = "supported"
+rate_hz = "supported"
+
+["control_system"]
+controllers = "supported"
+line_switch_penalty_cycles = "supported"
+links = "supported"
+max_concurrent_drives = "supported"
+max_concurrent_readouts = "supported"
+reference_clock_ghz = "supported"
+
+["link"]
+bytes_per_ns = "supported"
+controllers = "supported"
+feedback_ns = "supported"
+fixed_ns = "supported"
+per_controller = "supported"
+slot_bytes = "supported"
+slots = "supported"
+
+["controller"]
+acquisition_stop_dead_cycles = "supported"
+alignment_tolerance_cycles = "supported"
+backend = "supported"
+blocks_on_calls = "supported"
+clock_ghz = "supported"
+clock_skew_cycles = "supported"
+cycles_per_timestep = "supported"
+detector_recovery_cycles = "supported"
+detectors = "supported"
+drive_lines = "supported"
+feedback_latency_cycles = "supported"
+fine_delay_step_ns = "supported"
+instruction_cycles = "supported"
+max_amplitude = "supported"
+max_condition_readouts = "supported"
+max_fine_delay_ns = "supported"
+max_frequencies_per_line = "supported"
+max_frequency_offset_hz = "supported"
+max_instructions = "supported"
+max_line_instructions = "supported"
+max_program_duration = "supported"
+max_pulse_cycles = "supported"
+max_pulses = "supported"
+max_slew_per_ns = "supported"
+min_idle_cycles = "supported"
+min_pulse_cycles = "supported"
+model = "supported"
+move_lines = "supported"
+peer_latency_cycles = "supported"
+persistent_frames = "supported"
+processors = "supported"
+readout_lines = "supported"
+sample_rate_ghz = "supported"
+shot = "supported"
+space_updates = "supported"
+supports = "supported"
+supports_timeouts = "supported"
+update_buses = "supported"
+version = "supported"
+waveform_memory = "supported"
+waveform_memory_samples = "supported"
+
+["model_kinds"]
+cat = "supported"
+generic = "supported"
+neutral_atom = "supported"
+oscillator = "supported"
+transmon = "supported"
+
+["model.transmon"]
+levels = "supported"
+
+["model.generic"]
+levels = "supported"
+
+["model.neutral_atom"]
+c6_hz_um6 = "supported"
+
+["model.cat"]
+buffer = "supported"
+cats = "supported"
+dense_up_to = "supported"
+levels = "supported"
+photons = "supported"
+
+["model.oscillator"]
+levels = "supported"
+
+["components"]
+drive = "supported"
+readout = "supported"
+
+["component.drive"]
+drive = "supported"
+microwave = "supported"
+
+["component.readout"]
+dispersive = "supported"
+fluorescence = "supported"
+
+["qudit_gates"]
+readout = "supported"
+s = "supported"
+t = "supported"
+x = "supported"
+x90 = "supported"
+y = "supported"
+y90 = "supported"
+z = "supported"
+
+["coupling_gates"]
+cz = "supported"

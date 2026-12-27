@@ -1,0 +1,308 @@
+{
+  "asap": {
+    "duration_cycles": 160,
+    "clock_ghz": 2.0,
+    "exact": true,
+    "pulses": 4,
+    "min_feedback_cycles": null,
+    "lanes": {
+      "drive": {
+        "peak": 3,
+        "most": null
+      },
+      "readout": {
+        "peak": 0,
+        "most": null
+      }
+    },
+    "lines": [
+      {
+        "line": 0,
+        "role": "drive",
+        "qudit": 0,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 1,
+        "role": "drive",
+        "qudit": 1,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 2,
+        "role": "drive",
+        "qudit": 2,
+        "controller": null,
+        "pulses": 2,
+        "busy_cycles": 160,
+        "idle_cycles": 0,
+        "tones": 1,
+        "waveform_samples": 80
+      }
+    ],
+    "detectors": [],
+    "links": [],
+    "loops": [],
+    "exceeded": [],
+    "violation_count": 0
+  },
+  "alap": {
+    "duration_cycles": 160,
+    "clock_ghz": 2.0,
+    "exact": true,
+    "pulses": 4,
+    "min_feedback_cycles": null,
+    "lanes": {
+      "drive": {
+        "peak": 3,
+        "most": null
+      },
+      "readout": {
+        "peak": 0,
+        "most": null
+      }
+    },
+    "lines": [
+      {
+        "line": 0,
+        "role": "drive",
+        "qudit": 0,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 1,
+        "role": "drive",
+        "qudit": 1,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 2,
+        "role": "drive",
+        "qudit": 2,
+        "controller": null,
+        "pulses": 2,
+        "busy_cycles": 160,
+        "idle_cycles": 0,
+        "tones": 1,
+        "waveform_samples": 80
+      }
+    ],
+    "detectors": [],
+    "links": [],
+    "loops": [],
+    "exceeded": [],
+    "violation_count": 0
+  },
+  "rcp": {
+    "duration_cycles": 240,
+    "clock_ghz": 2.0,
+    "exact": true,
+    "pulses": 4,
+    "min_feedback_cycles": null,
+    "lanes": {
+      "drive": {
+        "peak": 2,
+        "most": 2
+      },
+      "readout": {
+        "peak": 0,
+        "most": null
+      }
+    },
+    "lines": [
+      {
+        "line": 0,
+        "role": "drive",
+        "qudit": 0,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 160,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 1,
+        "role": "drive",
+        "qudit": 1,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 160,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 2,
+        "role": "drive",
+        "qudit": 2,
+        "controller": null,
+        "pulses": 2,
+        "busy_cycles": 160,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      }
+    ],
+    "detectors": [],
+    "links": [],
+    "loops": [],
+    "exceeded": [],
+    "violation_count": 0
+  },
+  "alap_rcp": {
+    "duration_cycles": 240,
+    "clock_ghz": 2.0,
+    "exact": true,
+    "pulses": 4,
+    "min_feedback_cycles": null,
+    "lanes": {
+      "drive": {
+        "peak": 2,
+        "most": 2
+      },
+      "readout": {
+        "peak": 0,
+        "most": null
+      }
+    },
+    "lines": [
+      {
+        "line": 0,
+        "role": "drive",
+        "qudit": 0,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 160,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 1,
+        "role": "drive",
+        "qudit": 1,
+        "controller": null,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 160,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 2,
+        "role": "drive",
+        "qudit": 2,
+        "controller": null,
+        "pulses": 2,
+        "busy_cycles": 160,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      }
+    ],
+    "detectors": [],
+    "links": [],
+    "loops": [],
+    "exceeded": [],
+    "violation_count": 0
+  },
+  "refused": {
+    "duration_cycles": 160,
+    "clock_ghz": 2.0,
+    "exact": true,
+    "pulses": 4,
+    "min_feedback_cycles": null,
+    "lanes": {
+      "drive": {
+        "peak": 3,
+        "most": 2
+      },
+      "readout": {
+        "peak": 0,
+        "most": null
+      }
+    },
+    "lines": [
+      {
+        "line": 0,
+        "role": "drive",
+        "qudit": 0,
+        "controller": 0,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 1,
+        "role": "drive",
+        "qudit": 1,
+        "controller": 0,
+        "pulses": 1,
+        "busy_cycles": 80,
+        "idle_cycles": 80,
+        "tones": 1,
+        "waveform_samples": 80
+      },
+      {
+        "line": 2,
+        "role": "drive",
+        "qudit": 2,
+        "controller": 0,
+        "pulses": 2,
+        "busy_cycles": 160,
+        "idle_cycles": 0,
+        "tones": 1,
+        "waveform_samples": 80
+      }
+    ],
+    "detectors": [],
+    "links": [],
+    "loops": [],
+    "exceeded": [
+      {
+        "where": "controllers[0]",
+        "limit": "max_pulses",
+        "line": null,
+        "count": 1,
+        "value": 4,
+        "bound": 3,
+        "unit": "pulses",
+        "cycle": null
+      },
+      {
+        "where": "control system",
+        "limit": "max_concurrent_drives",
+        "line": null,
+        "count": 1,
+        "value": 3,
+        "bound": 2,
+        "unit": "drives",
+        "cycle": 0
+      }
+    ],
+    "violation_count": 2
+  }
+}

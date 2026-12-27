@@ -155,7 +155,14 @@ One kernel under each policy
 The kernel plays one calibrated π pulse on D1, two on D2 and one long
 Gaussian pulse on D3. A ``sync`` then lines the three up, D3 is read out,
 and a π pulse flips it back if it read 1. The long pulse's values are
-kernel arguments:
+kernel arguments in Python. The Rust kernel records the long pulse's width
+and sigma and binds the amplitude at lowering.
+
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/user_guide/scheduling.rs>`
+   uses the :download:`transmon target <../rust/targets/transmon_surface17.json>`.
+   Put the target in ``../targets/`` relative to the Rust source.
 
 .. code-block:: python
 
@@ -187,6 +194,9 @@ kernel arguments:
 
 
    arguments = (d1, d2, d3, 120 * pulse.ns, 0.1, 30 * pulse.ns)
+
+.. rust-code:: user_guide/scheduling.rs
+   :region: prepare
 
 Compile it under ``"asap"`` and ``"alap"`` for a control system that
 states no lanes, and print each program's length and the start cycle of
@@ -225,6 +235,9 @@ conditional pulse.
    no_lanes = pulse.ControlSystem()
    compare(no_lanes, ("asap", "alap"))
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: unlimited
+
 .. code-block:: text
    :class: output
 
@@ -232,13 +245,27 @@ conditional pulse.
    asap      asap       460 ns  0         0, 80     0, 840     240
    alap      alap       460 ns  160       80, 160   0, 840     240
 
+.. rust-output::
+
+   policy    length  D1 drive  D2 drive  D3 drive   D3 readout
+   asap      460 ns  0         0, 80     0, 840     240
+   alap      460 ns  160       80, 160   0, 840     240
+
 Both drive three lines at once. Compile it under each policy for a
 control system with two drive lanes:
+
+.. lang-only:: rust
+
+   Use ``Schedule::Rcp`` or ``Schedule::AlapRcp`` for the
+   :download:`two-lane target <../rust/targets/scheduling_transmons_two_lanes.json>`.
 
 .. code-block:: python
 
    two_lanes = pulse.ControlSystem(max_concurrent_drives=2)
    compare(two_lanes)
+
+.. rust-code:: user_guide/scheduling.rs
+   :region: lanes
 
 .. code-block:: text
    :class: output
@@ -248,6 +275,12 @@ control system with two drive lanes:
    alap      alap_rcp   500 ns  80        160, 240  80, 920    320
    rcp       rcp        500 ns  0         0, 80     80, 920    320
    alap_rcp  alap_rcp   500 ns  80        160, 240  80, 920    320
+
+.. rust-output::
+
+   policy    length  D1 drive  D2 drive  D3 drive   D3 readout
+   rcp       500 ns  0         0, 80     80, 920    320
+   alap_rcp  500 ns  80        160, 240  80, 920    320
 
 .. themed-figure:: figures/scheduling_policies.svg
    :alt: Four timelines of prepare_and_reset on the drive lines of D1, D2 and D3 and on D3's readout line: one pi pulse on D1, two on D2 and a Gaussian pulse of 120 ns on D3, then a sync, a readout of D3 and a pi pulse on D3 that plays only if the readout read 1. asap: D1 at 0 ns, D2 at 0 and 40 ns, D3 at 0 ns, readout at 120 ns, conditional pulse at 420 ns, done at 460 ns; alap: D1 at 80 ns, D2 at 40 and 80 ns, D3 at 0 ns, readout at 120 ns, conditional pulse at 420 ns, done at 460 ns; rcp: D1 at 0 ns, D2 at 0 and 40 ns, D3 at 40 ns, readout at 160 ns, conditional pulse at 460 ns, done at 500 ns; alap_rcp: D1 at 40 ns, D2 at 80 and 120 ns, D3 at 40 ns, readout at 160 ns, conditional pulse at 460 ns, done at 500 ns. asap and alap drive 3 lines at once; rcp and alap_rcp never more than 2.
@@ -282,11 +315,19 @@ A control system with controllers
 Give the control system a controller, here one with 200 cycles (100 ns) of
 feedback latency, and the conditional pulse moves:
 
+.. lang-only:: rust
+
+   Load the :download:`two-lane target with feedback latency <../rust/targets/scheduling_transmons_feedback.json>`
+   and use the same two policies.
+
 .. code-block:: python
 
    controller = pulse.Controller(feedback_latency_cycles=200)
    checked = pulse.ControlSystem(controllers=[controller], max_concurrent_drives=2)
    compare(checked)
+
+.. rust-code:: user_guide/scheduling.rs
+   :region: feedback
 
 .. code-block:: text
    :class: output
@@ -296,6 +337,12 @@ feedback latency, and the conditional pulse moves:
    alap      alap_rcp   600 ns  80        160, 240  80, 1120   320
    rcp       rcp        600 ns  0         0, 80     80, 1120   320
    alap_rcp  alap_rcp   600 ns  80        160, 240  80, 1120   320
+
+.. rust-output::
+
+   policy    length  D1 drive  D2 drive  D3 drive   D3 readout
+   rcp       600 ns  0         0, 80     80, 1120   320
+   alap_rcp  600 ns  80        160, 240  80, 1120   320
 
 What to notice:
 
@@ -340,6 +387,9 @@ two π pulses with a wait between them:
        sync(drive_busy, drive_held, readout_held)
        readout(readout_held, readout_held.get_calibration(pulse.gates.READOUT))
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: excite_and_hold
+
 Compile it with a wait of 1 µs under ``"asap"`` and ``"alap"``. From each
 schedule take the cycles between the end of D2's pulse and the start of
 its readout, and simulate the program for the probability that the readout
@@ -362,11 +412,19 @@ gives 1:
            f" cycles later, reads 1 with probability {reads_1:.3f}; idle {idle} cycles in all"
        )
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: excited_idle
+
 .. code-block:: text
    :class: output
 
    asap: D2 flipped at cycle 0, read out 2080 cycles later, reads 1 with probability 0.952; idle 2080 cycles in all
    alap: D2 flipped at cycle 2080, read out 0 cycles later, reads 1 with probability 0.983; idle 2080 cycles in all
+
+.. rust-output::
+
+   asap: D2 flipped at cycle 0, read out 2080 cycles later, reads 1 with probability 0.951
+   alap: D2 flipped at cycle 2080, read out 0 cycles later, reads 1 with probability 0.981
 
 .. themed-figure:: figures/scheduling_idle.svg
    :alt: Two timelines of excite_and_hold on the drive lines of D1 and D2 and on D2's readout line. In both, D1 plays two pi pulses with a wait of 1000 ns between them and D2 is read out from 1080 ns. As early as possible, D2's pi pulse plays from 0 ns and D2 waits 1040 ns excited, shaded, before its readout, which gives 1 with probability 0.952. As late as possible, the pulse plays from 1040 ns, right before the readout, which gives 1 with probability 0.983.
@@ -374,6 +432,12 @@ gives 1:
 
    ``excite_and_hold`` with a 1 µs wait, as early and as late as possible.
    The shaded stretch is the time D2 spends excited before its readout.
+
+.. lang-only:: rust
+
+   The figure reports probabilities from the Python simulation. The Rust
+   example simulates two levels per transmon on the CPU and uses the same
+   event times.
 
 What to notice:
 
@@ -408,11 +472,19 @@ qudit idles more. Flip six qudits, as ``"alap"`` places them with no lanes
        idle = [row.idle_cycles for row in program.exposure]
        print(f"{policy}: {program.duration}, starts {pulse_starts}, idle {idle}")
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: six_drives
+
 .. code-block:: text
    :class: output
 
    alap: 40 ns, starts [0, 0, 0, 0, 0, 0], idle [0, 0, 0, 0, 0, 0]
    rcp: 120 ns, starts [0, 0, 80, 80, 160, 160], idle [160, 160, 160, 160, 160, 160]
+
+.. rust-output::
+
+   alap: 40 ns, starts [0, 0, 0, 0, 0, 0]
+   rcp: 120 ns, starts [0, 0, 80, 80, 160, 160]
 
 Under ``"rcp"`` the six pulses play two at a time, the program is three
 times as long, and each qudit idles for two thirds of it.
@@ -499,6 +571,9 @@ cycles or a time:
        program = pulse.compile(held, quantum_system=system, schedule=policy).lower(d1, d2)
        print(policy, [(event.line, event.start_cycles) for event in program.schedule])
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: fixed_period
+
 .. code-block:: text
    :class: output
 
@@ -526,6 +601,9 @@ program clock:
    ]
    print(loop[0].split(" iter_args")[0])
    print(loop[1])
+
+.. rust-code:: user_guide/scheduling.rs
+   :region: period_mlir
 
 .. code-block:: text
    :class: output
@@ -584,6 +662,9 @@ states its period, the period and the kernel line that states it.
    loop = program.timing.loops[0]
    print(loop.trips, loop.period_cycles, loop.held_cycles)
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: period_view
+
 .. code-block:: text
    :class: output
 
@@ -636,6 +717,12 @@ dicts. Two schedules of a kernel then compare with ``==``, a comprehension
 or a loop; nothing else is needed. The function is in its own module,
 loaded when it is first imported:
 
+.. lang-only:: rust
+
+   ``Scheduled::flat_usage`` reports drive and readout usage for fixed,
+   straight-line schedules. It includes each declared lane limit and the
+   controller diagnostics for the placed program.
+
 .. code-block:: python
    :class: fragment
 
@@ -664,7 +751,11 @@ loaded when it is first imported:
    }
    pprint.pprint(rows["rcp"], sort_dicts=False, width=88)
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: schedule_usage
+
 .. code-block:: text
+   :class: output
 
    {'duration_cycles': 240,
     'clock_ghz': 2.0,
@@ -704,6 +795,15 @@ loaded when it is first imported:
     'loops': (),
     'exceeded': (),
     'violation_count': 0}
+
+.. rust-output::
+
+   240 cycles at 2 GHz, 4 pulses
+   drive peak 2 of 2, readout peak 0
+   line qudit pulses busy_cycles idle_cycles tones waveform_samples
+   0 0 1 80 160 1 80
+   1 1 1 80 160 1 80
+   2 2 2 160 80 1 80
 
 Times are clock cycles of the program (keys that end in ``_cycles``);
 ``clock_ghz`` is there once, so ``cycles / clock_ghz`` is nanoseconds.
@@ -762,13 +862,27 @@ The rows of the four policies, side by side, and the lines of two of them:
    x, y = rows["asap"], rows["rcp"]
    print([{k: (p[k], q[k]) for k in p if p[k] != q[k]} for p, q in zip(x["lines"], y["lines"])])
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: schedule_usage_compare
+
 .. code-block:: text
+   :class: output
 
    asap 160 3 []
    alap 160 3 []
    rcp 240 2 []
    alap_rcp 240 2 []
    [{'idle_cycles': (80, 160)}, {'idle_cycles': (80, 160)}, {'idle_cycles': (0, 80)}]
+
+.. rust-output::
+
+   asap 160 3 (0 violations)
+   alap 160 3 (0 violations)
+   rcp 240 2 (0 violations)
+   alap_rcp 240 2 (0 violations)
+   line 0 idle cycles 80 -> 160
+   line 1 idle cycles 80 -> 160
+   line 2 idle cycles 0 -> 80
 
 With no lanes to keep to, ``"asap"`` and ``"alap"`` end 80 cycles sooner
 and drive three lines at once, one more than the two lanes ``"rcp"`` and
@@ -809,6 +923,12 @@ arguments of the call and gives the summary of the schedule that was
 refused, with every limit it is past; for a schedule within its limits it
 is ``summary(compiled.lower(*args))``.
 
+.. lang-only:: rust
+
+   Lower with ``check_program_limits: false`` to inspect the placement.
+   ``flat_usage`` runs the controller checks and gives the first cycle
+   at which each lane limit is exceeded.
+
 .. code-block:: python
    :class: fragment
 
@@ -818,7 +938,11 @@ is ``summary(compiled.lower(*args))``.
    print(row["duration_cycles"], row["violation_count"])
    pprint.pprint(row["exceeded"], sort_dicts=False, width=88)
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: schedule_usage_refused
+
 .. code-block:: text
+   :class: output
 
    160 2
    ({'where': 'controllers[0]',
@@ -837,6 +961,12 @@ is ``summary(compiled.lower(*args))``.
      'bound': 2,
      'unit': 'drives',
      'cycle': 0})
+
+.. rust-output::
+
+   160 2
+   controllers[0]: 4 drives and readouts, a rolled loop's body counted once; the controller holds at most 3
+   control system: 3 drives at once, limit 2, first exceeded at cycle 0
 
 A violation inside a rolled loop is one in every round, and
 ``ControllerLimitError.violations`` lists each; its entry counts them, so
@@ -859,7 +989,11 @@ A violation inside a rolled loop is one in every round, and
        print(len(error.violations), error.violations[1])
        pprint.pprint(error.exceeded, sort_dicts=False, width=88)
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: short_pulse_rounds
+
 .. code-block:: text
+   :class: output
 
    100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
    ({'where': 'controllers[0]',
@@ -871,9 +1005,19 @@ A violation inside a rolled loop is one in every round, and
      'unit': 'cycles',
      'cycle': 0},)
 
-A program that asks for no summary pays nothing for it: the summary loads
-when first used, and the entries are read only when ``exceeded`` or a
-summary asks for them, so a ``lower()`` that refuses a program makes none.
+.. rust-output::
+
+   100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
+   line 0: 100000 violations, shortest 16 cycles, minimum 64 cycles, first at 0
+
+.. lang-only:: rust
+
+   A large minimum-pulse failure retains a summary and a bounded set of
+   individual diagnostics. The count includes all executions of the
+   retained loops in the native schedule.
+
+Python reads summary entries when ``exceeded`` or ``summary`` asks for them.
+A ``lower()`` that refuses a program makes none.
 
 Schedules inside schedules
 --------------------------
@@ -884,6 +1028,12 @@ with that policy, and then placed whole by its caller's policy. Its
 internal timing is the same wherever it is called.
 ``pulse.compile(..., flatten_schedules=True)`` ignores the policies of the
 called kernels and schedules the whole program with one:
+
+.. lang-only:: rust
+
+   Use ``block`` inside the kernel to give a group of operations its own
+   scheduling policy. The ASAP block keeps its internal timing. Operations
+   written directly in this caller use its ALAP policy.
 
 .. code-block:: python
 
@@ -908,11 +1058,19 @@ called kernels and schedules the whole program with one:
        program = compiled.lower(d1, d2)
        print(f"flatten_schedules={flatten}: D1's pulse starts at cycle {starts(program, 0)}")
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: schedule_block
+
 .. code-block:: text
    :class: output
 
    flatten_schedules=False: D1's pulse starts at cycle 0
    flatten_schedules=True: D1's pulse starts at cycle 80
+
+.. rust-output::
+
+   flatten=false: D1's pulse starts at cycle 0
+   flatten=true: D1's pulse starts at cycle 80
 
 ``caller`` is scheduled as late as possible. Inside ``start_together`` the
 two lines still start together; flattened, D1's pulse moves up to the
@@ -975,6 +1133,9 @@ and waits as ``ScheduledEvent`` objects with a ``kind``, a ``line``, the
    print("duration:", program.duration)
    print("segments:", len(program.segments()))
 
+.. rust-code:: user_guide/scheduling.rs
+   :region: read_schedule
+
 .. code-block:: text
    :class: output
 
@@ -989,6 +1150,18 @@ and waits as ``ScheduledEvent`` objects with a ``kind``, a ``line``, the
    duration: 460 ns
    segments: 1
 
+.. rust-output::
+
+   kind     line qudit start   end
+   drive       0     0   160   240
+   drive       1     1    80   160
+   drive       1     1   160   240
+   drive       2     2     0   240
+   readout     3     2   240   840
+   drive       2     2   840   920
+   duration: 460 ns
+   segments: 1
+
 ``program.duration`` is the latest end of the program's operations, as a
 time. ``program.segments()`` lists the stretches of the program between
 waits whose length is known only when it runs; a program without such
@@ -996,14 +1169,24 @@ waits has one segment, and all of its start cycles are fixed.
 
 .. _schedule-timeline:
 
-``program.timeline()`` draws the schedule with matplotlib (the ``[viz]``
-extra), one row per line:
+.. lang-only:: python
+
+   ``program.timeline()`` draws the schedule with matplotlib (the ``[viz]``
+   extra), one row per line.
+
+.. lang-only:: rust
+
+   ``Timeline::from_schedule`` lays out one row per line. The event limit
+   bounds how far it can expand repeated schedules before drawing the SVG.
 
 .. code-block:: python
    :class: viz
 
    figure = program.timeline(title="prepare_and_reset, as late as possible")
    figure.savefig("prepare_and_reset.svg")
+
+.. rust-code:: user_guide/scheduling.rs
+   :region: timeline
 
 What the control electronics receive
 ------------------------------------

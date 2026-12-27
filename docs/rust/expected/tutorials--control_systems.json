@@ -1,0 +1,79 @@
+{
+  "regions": {
+    "base": {
+      "gpu": false,
+      "print_comments": [
+        "controllers: 0"
+      ]
+    },
+    "clocked": {
+      "abridged": false,
+      "gpu": false,
+      "output": "580 ns, P(0) = 0.9872"
+    },
+    "comparison": {
+      "abridged": false,
+      "gpu": false,
+      "output": "                                  reset    P(0)    round   idle\none controller, 100 ns feedback  380 ns  0.9943  1324 ns  1.23%\none controller, 400 ns feedback  680 ns  0.9836  1624 ns  1.51%\na controller per feedline        380 ns  0.9943  1324 ns  1.23%\ndrive and readout modules        580 ns  0.9872  1524 ns  1.42%\nsix drive lanes                  380 ns  0.9943  1604 ns  1.50%"
+    },
+    "cycles": {
+      "gpu": false,
+      "print_comments": [
+        "200"
+      ]
+    },
+    "fast_slow": {
+      "abridged": false,
+      "gpu": false,
+      "output": "one controller, 100 ns feedback: 380 ns, P(0) = 0.9943\none controller, 400 ns feedback: 680 ns, P(0) = 0.9836"
+    },
+    "feedline_reset": {
+      "abridged": false,
+      "gpu": false,
+      "output": "380 ns, P(0) = 0.9943"
+    },
+    "feedlines": {
+      "abridged": false,
+      "gpu": false,
+      "output": "D7 D4 Z1 Z2\nD1 D2 D5 X1 X2\nD9 D8 X3 X4\nD3 D6 Z3 Z4"
+    },
+    "hold": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "idle": {
+      "gpu": false,
+      "print_comments": [
+        "0.10%"
+      ]
+    },
+    "limited": {
+      "abridged": false,
+      "gpu": false,
+      "output": "380 ns, P(0) = 0.9943"
+    },
+    "reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "reset_on": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "round": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "round_on": {
+      "abridged": false,
+      "gpu": false,
+      "output": "one controller, 100 ns feedback: 1324 ns\none controller, 400 ns feedback: 1624 ns\na controller per feedline: 1324 ns\ndrive and readout modules: 1524 ns\nsix drive lanes: 1604 ns"
+    },
+    "unclocked": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers[0]: the sync at 80 lines up the drive on line 0 with the pulses of controllers[1], but they land within 1 of its cycles of where they are meant to (1 without a shared reference_clock_ghz), more than its alignment_tolerance_cycles of 0; share a reference_clock_ghz between them, or raise its alignment_tolerance_cycles to 1"
+    }
+  },
+  "source": "tutorials/control_systems.rs"
+}

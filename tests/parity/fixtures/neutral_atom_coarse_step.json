@@ -1,0 +1,6 @@
+{
+  "positions_um": [[0.0, 0.0], [3.0, 0.0], [10.0, 0.0]],
+  "coarse_dt_ns": 0.045,
+  "fine_dt_ns": 0.04,
+  "message": "simulate(dt_ns=0.045): the pair terms (C6 / r^6) of the simulated atoms add to 1192 MHz, the frequency of every atom in its Rydberg level; the strongest, atoms 0 and 1, is 1183 MHz. So a step of 0.045 ns takes 18.6 steps per period of their sum. A fixed-step integrator damps and dephases what it resolves with fewer than 20 steps per period, so the result may be wrong. Pass dt_ns=0.0417 or less (24 steps per 1 ns clock cycle keep pulse edges on the step grid), or leave dt_ns out."
+}

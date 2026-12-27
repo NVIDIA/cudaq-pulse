@@ -1,0 +1,276 @@
+{
+  "exact": [
+    {
+      "name": "zero",
+      "nanoseconds": 0,
+      "clock_ghz": 2.4,
+      "cycles": "0"
+    },
+    {
+      "name": "integer_nanoseconds",
+      "nanoseconds": 2,
+      "clock_ghz": 2.0,
+      "cycles": "4"
+    },
+    {
+      "name": "positive_fractional_nanoseconds",
+      "nanoseconds": 0.25,
+      "clock_ghz": 4.0,
+      "cycles": "1"
+    },
+    {
+      "name": "decimal_clock",
+      "nanoseconds": 1.25,
+      "clock_ghz": 2.4,
+      "cycles": "3"
+    },
+    {
+      "name": "decimal_clock_rational_time",
+      "nanoseconds": [
+        "5",
+        "4"
+      ],
+      "clock_ghz": 2.4,
+      "cycles": "3"
+    },
+    {
+      "name": "third_clock_round_trip",
+      "nanoseconds": 3,
+      "clock_ghz": 0.3333333333333333,
+      "error": "fractional"
+    },
+    {
+      "name": "decimal_clock_just_before_one",
+      "nanoseconds": 0.41666666666666663,
+      "clock_ghz": 2.4,
+      "error": "fractional"
+    },
+    {
+      "name": "nonterminating_time_ratio",
+      "nanoseconds": [
+        "1",
+        "3"
+      ],
+      "clock_ghz": 3.0,
+      "cycles": "1"
+    },
+    {
+      "name": "fractional_cycles",
+      "nanoseconds": 0.3,
+      "clock_ghz": 2.0,
+      "error": "fractional"
+    },
+    {
+      "name": "negative_whole_cycles",
+      "nanoseconds": -0.5,
+      "clock_ghz": 2.0,
+      "error": "negative"
+    },
+    {
+      "name": "negative_fractional_cycles",
+      "nanoseconds": -0.3,
+      "clock_ghz": 2.0,
+      "error": "fractional"
+    },
+    {
+      "name": "max_duration_cycles",
+      "nanoseconds": 9007199254740992,
+      "clock_ghz": 1.0,
+      "cycles": "9007199254740992"
+    },
+    {
+      "name": "above_max_duration_cycles",
+      "nanoseconds": 9007199254740993,
+      "clock_ghz": 1.0,
+      "error": "overflow"
+    },
+    {
+      "name": "large_finite_time",
+      "nanoseconds": 1e+300,
+      "clock_ghz": 2.0,
+      "error": "overflow"
+    },
+    {
+      "name": "smallest_float",
+      "nanoseconds": 5e-324,
+      "clock_ghz": 1.0,
+      "error": "fractional"
+    }
+  ],
+  "rounded": [
+    {
+      "name": "whole_grid",
+      "nanoseconds": 8,
+      "clock_ghz": 1.0,
+      "grid": 4,
+      "direction": "nearest",
+      "cycles": "8"
+    },
+    {
+      "name": "up_line_grid",
+      "nanoseconds": 10.3,
+      "clock_ghz": 2.0,
+      "grid": 4,
+      "direction": "up",
+      "cycles": "24"
+    },
+    {
+      "name": "down_line_grid",
+      "nanoseconds": 10.3,
+      "clock_ghz": 2.0,
+      "grid": 4,
+      "direction": "down",
+      "cycles": "20"
+    },
+    {
+      "name": "nearest_line_grid",
+      "nanoseconds": 10.3,
+      "clock_ghz": 2.0,
+      "grid": 4,
+      "direction": "nearest",
+      "cycles": "20"
+    },
+    {
+      "name": "nearest_midpoint",
+      "nanoseconds": 2,
+      "clock_ghz": 2.0,
+      "grid": 8,
+      "direction": "nearest",
+      "cycles": "8"
+    },
+    {
+      "name": "nearest_below_midpoint",
+      "nanoseconds": 1.99,
+      "clock_ghz": 2.0,
+      "grid": 8,
+      "direction": "nearest",
+      "cycles": "0"
+    },
+    {
+      "name": "nearest_above_midpoint",
+      "nanoseconds": 2.01,
+      "clock_ghz": 2.0,
+      "grid": 8,
+      "direction": "nearest",
+      "cycles": "8"
+    },
+    {
+      "name": "nearest_float_halfway",
+      "nanoseconds": 0.49999999999999994,
+      "clock_ghz": 1.0,
+      "grid": 1,
+      "direction": "nearest",
+      "cycles": "1"
+    },
+    {
+      "name": "negative_zero",
+      "nanoseconds": -0.0,
+      "clock_ghz": 1.0,
+      "grid": 1,
+      "direction": "up",
+      "cycles": "0"
+    },
+    {
+      "name": "negative_duration",
+      "nanoseconds": -0.1,
+      "clock_ghz": 2.0,
+      "grid": 2,
+      "direction": "up",
+      "error": "negative"
+    },
+    {
+      "name": "tiny_negative_underflows",
+      "nanoseconds": [
+        "-1",
+        "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "clock_ghz": 1.0,
+      "grid": 1,
+      "direction": "up",
+      "cycles": "0"
+    },
+    {
+      "name": "round_up_tolerates_above_grid",
+      "nanoseconds": 4.0000000005,
+      "clock_ghz": 1.0,
+      "grid": 4,
+      "direction": "up",
+      "cycles": "4"
+    },
+    {
+      "name": "round_up_outside_tolerance",
+      "nanoseconds": 4.000000002,
+      "clock_ghz": 1.0,
+      "grid": 4,
+      "direction": "up",
+      "cycles": "8"
+    },
+    {
+      "name": "round_down_tolerates_below_grid",
+      "nanoseconds": 3.9999999995,
+      "clock_ghz": 1.0,
+      "grid": 4,
+      "direction": "down",
+      "cycles": "4"
+    },
+    {
+      "name": "round_down_outside_tolerance",
+      "nanoseconds": 3.999999998,
+      "clock_ghz": 1.0,
+      "grid": 4,
+      "direction": "down",
+      "cycles": "0"
+    },
+    {
+      "name": "fractional_clock_with_exact_ratio",
+      "nanoseconds": [
+        "10",
+        "3"
+      ],
+      "clock_ghz": 2.4,
+      "grid": 8,
+      "direction": "up",
+      "cycles": "8"
+    },
+    {
+      "name": "fractional_clock_just_above_grid",
+      "nanoseconds": 3.333333334167,
+      "clock_ghz": 2.4,
+      "grid": 8,
+      "direction": "up",
+      "cycles": "16"
+    },
+    {
+      "name": "integer_duration_rounding_uses_float",
+      "nanoseconds": 9007199254740993,
+      "clock_ghz": 1.0,
+      "grid": 1,
+      "direction": "up",
+      "cycles": "9007199254740992"
+    },
+    {
+      "name": "inside_packed_word_limit",
+      "nanoseconds": 9223372036854773760,
+      "clock_ghz": 1.0,
+      "grid": 1,
+      "direction": "down",
+      "cycles": "9223372036854773760"
+    },
+    {
+      "name": "outside_packed_word_limit",
+      "nanoseconds": 9223372036854775807,
+      "clock_ghz": 1.0,
+      "grid": 1,
+      "direction": "up",
+      "cycles": "9223372036854775808"
+    },
+    {
+      "name": "product_overflows_float",
+      "nanoseconds": 1.6e+308,
+      "clock_ghz": 2.0,
+      "grid": 1,
+      "direction": "up",
+      "error": "overflow"
+    }
+  ]
+}

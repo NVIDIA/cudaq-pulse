@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check the files a run of wheels.yml would upload, as one bundle.
 
-Usage: python tools/check-dist.py --version VERSION [--release]
+Usage: python tools/check-dist.py --version VERSION [--release] [--capi]
                                   [--write-sums | --verify-sums]
                                   [--max-mib N] [--skip-twine] BUNDLE
 
@@ -21,9 +21,12 @@ most --max-mib MiB (default 90; PyPI's limit is 100), pass
 tools/check-wheel-contents.py (license files, notices, layout and the
 cudaq-pulse-tools pin) and `twine check --strict`.
 
+With --capi, BUNDLE/capi/ also holds the three standalone stable C ABI
+archives for the same release version.
+
 --write-sums then writes BUNDLE/SHA256SUMS (`sha256sum --check` reads it in
 BUNDLE) and BUNDLE/MANIFEST.json, one entry per file. --verify-sums instead
-requires that SHA256SUMS lists exactly the files of dist/ with their digests.
+requires that SHA256SUMS lists exactly the checked files with their digests.
 Exits 1 listing every problem.
 """
 
@@ -58,6 +61,13 @@ _WHEELS = [
     ("cudaq-pulse-tools", "py3", "none"),
 ]
 _SDIST = "cudaq-pulse"
+_CAPI_LIBRARIES = {
+    "linux-x86_64": "libcudaq_pulse_c.so",
+    "linux-aarch64": "libcudaq_pulse_c.so",
+    "macos-aarch64": "libcudaq_pulse_c.dylib",
+}
+_CAPI_HEADER = "include/cudaq-pulse-c/cudaq_pulse.h"
+_CAPI_LICENSES = "share/licenses/cudaq-pulse-c"
 SUMS = "SHA256SUMS"
 MANIFEST = "MANIFEST.json"
 
@@ -186,6 +196,40 @@ def _label(key: tuple[str, ...]) -> str:
     return f"{name} {python}-{abi} wheel for {platform}"
 
 
+def check_capi_files(files: list[Path], version: str) -> list[str]:
+    expected = {
+        f"cudaq-pulse-c-{version}-{platform}.tar.gz": library
+        for platform, library in _CAPI_LIBRARIES.items()
+    }
+    found = {path.name for path in files}
+    problems = [f"missing C API archive {name}" for name in sorted(expected.keys() - found)]
+    for path in files:
+        if path.name not in expected:
+            problems.append(f"unexpected C API archive {path.name}")
+            continue
+        required = {
+            f"lib/{expected[path.name]}",
+            f"{_CAPI_LICENSES}/LICENSE",
+            f"{_CAPI_LICENSES}/NOTICE",
+            f"{_CAPI_LICENSES}/THIRD_PARTY_NOTICES",
+        }
+        try:
+            with tarfile.open(path, "r:gz") as archive:
+                if missing := required - set(archive.getnames()):
+                    raise ValueError("missing " + ", ".join(sorted(missing)))
+                header = archive.getmember(_CAPI_HEADER)
+                if not header.isfile() or header.size > 65536:
+                    raise ValueError("invalid public header")
+                content = archive.extractfile(header)
+                assert content is not None
+                version_line = re.search(rb"^#define CQP_ABI_MAJOR ([0-9]+)$", content.read(), re.M)
+                if version_line is None or int(version_line[1]) < 1:
+                    raise ValueError("the public header must name a stable C ABI")
+        except (OSError, EOFError, KeyError, ValueError, tarfile.TarError) as error:
+            problems.append(f"{path.name}: {error}")
+    return problems
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as file:
@@ -194,8 +238,12 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _bundle_name(path: Path) -> str:
+    return f"{path.parent.name}/{path.name}"
+
+
 def render_sums(files: list[Path]) -> str:
-    return "".join(f"{_sha256(path)}  dist/{path.name}\n" for path in sorted(files))
+    return "".join(f"{_sha256(path)}  {_bundle_name(path)}\n" for path in sorted(files))
 
 
 def verify_sums(bundle: Path, files: list[Path]) -> list[str]:
@@ -204,18 +252,23 @@ def verify_sums(bundle: Path, files: list[Path]) -> list[str]:
         return [f"missing {SUMS}"]
     listed = {}
     for line in sums.read_text().splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})  dist/([^/]+)", line)
+        match = re.fullmatch(r"([0-9a-f]{64})  ((?:dist|capi)/[^/]+)", line)
         if match is None:
             return [f"{SUMS}: malformed line {line!r}"]
+        if match[2] in listed:
+            return [f"{SUMS} lists {match[2]} more than once"]
         listed[match.group(2)] = match.group(1)
-    names = {path.name: path for path in files}
+    names = {_bundle_name(path): path for path in files}
     problems = [
-        f"{SUMS} lists {name}, which is not in dist/"
+        f"{SUMS} lists {name.removeprefix('dist/')}, which is not in the bundle"
         for name in sorted(listed.keys() - names.keys())
     ]
-    problems += [f"{SUMS} does not list {name}" for name in sorted(names.keys() - listed.keys())]
     problems += [
-        f"{name}: SHA-256 differs from {SUMS}"
+        f"{SUMS} does not list {name.removeprefix('dist/')}"
+        for name in sorted(names.keys() - listed.keys())
+    ]
+    problems += [
+        f"{name.removeprefix('dist/')}: SHA-256 differs from {SUMS}"
         for name in sorted(listed.keys() & names.keys())
         if _sha256(names[name]) != listed[name]
     ]
@@ -225,6 +278,21 @@ def verify_sums(bundle: Path, files: list[Path]) -> list[str]:
 def manifest(files: list[Path], version: str) -> str:
     entries = []
     for path in sorted(files):
+        if path.parent.name == "capi":
+            entries.append(
+                {
+                    "file": _bundle_name(path),
+                    "distribution": "cudaq-pulse-c",
+                    "version": version,
+                    "kind": "c-api",
+                    "platform": path.name.removeprefix(f"cudaq-pulse-c-{version}-").removesuffix(
+                        ".tar.gz"
+                    ),
+                    "size": path.stat().st_size,
+                    "sha256": _sha256(path),
+                }
+            )
+            continue
         parts = describe(path) or {}
         meta = _metadata(path)
         entry = {
@@ -245,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--version", required=True)
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--capi", action="store_true", help="also check standalone C API archives")
     sums = parser.add_mutually_exclusive_group()
     sums.add_argument("--write-sums", action="store_true")
     sums.add_argument("--verify-sums", action="store_true")
@@ -269,6 +338,17 @@ def main(argv: list[str] | None = None) -> int:
             )
             if twine.returncode != 0:
                 problems.append(f"twine check --strict failed:\n{twine.stdout}{twine.stderr}")
+    capi = args.bundle / "capi"
+    if args.capi:
+        if not args.release:
+            problems.append("C API archives are only expected in a release bundle")
+        archives = (
+            sorted(path for path in capi.iterdir() if path.is_file()) if capi.is_dir() else []
+        )
+        problems += check_capi_files(archives, args.version)
+        files += archives
+    elif capi.exists():
+        problems.append("unexpected capi/ directory without --capi")
     if args.verify_sums:
         problems += verify_sums(args.bundle, files)
     for problem in problems:

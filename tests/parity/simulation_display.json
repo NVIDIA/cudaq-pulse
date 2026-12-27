@@ -1,0 +1,136 @@
+{
+  "display": {
+    "Acceptance at notation boundary": "<SimulationResult qudits (7,), dims (2,), 1 measurement, 1 branch, no records, -0.0 to 4.0 ns, acceptance 0.0001>",
+    "Acceptance rounded to one": "<SimulationResult qudits (7,), dims (2,), 1 measurement, 1 branch, no records, -0.0 to 4.0 ns, acceptance 1>",
+    "Exact result": "<SimulationResult qudits (7,), dims (2,), 1 measurement, 1 branch, no records, -0.0 to 4.0 ns>",
+    "Measurement at root": "Measurement(readout=0, iteration=(), qudit=7, start_ns=1.0, end_ns=4.0)",
+    "Measurement in a retained loop": "Measurement(readout=1, iteration=(2,), qudit=7, start_ns=4.0, end_ns=5.0)",
+    "Measurement in nested loops": "Measurement(readout=2, iteration=(3, 4), qudit=7, start_ns=5.0, end_ns=9.0)",
+    "Sampled result": "<SimulationResult qudits (7,), dims (2,), 3 measurements, 2 branches, 1 record, 1.0 to 9.0 ns, acceptance 0.333333>",
+    "Scalar sweep": "<SweepResult of 1 member, shape (), qudits (7,), dims (2,)>",
+    "Sweep with multiple axes": "<SweepResult of 2 members, shape (1, 2), qudits (7,), dims (2,)>",
+    "Sweep with one member": "<SweepResult of 1 member, shape (1,), qudits (7,), dims (2,)>",
+    "Tiny acceptance": "<SimulationResult qudits (7,), dims (2,), 1 measurement, 1 branch, 2 records, -0.0 to 4.0 ns, acceptance 1.23e-08>"
+  },
+  "sweep accessors": {
+    "empty": {
+      "dims": null,
+      "level_population": [],
+      "level_populations": [],
+      "matrices": [],
+      "ndim": 2,
+      "qudits": null,
+      "shape": [
+        0,
+        2
+      ],
+      "size": 0
+    },
+    "grid": {
+      "dims": [
+        2
+      ],
+      "level_population": [
+        0.0,
+        0.25
+      ],
+      "level_populations": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.75,
+          0.25
+        ]
+      ],
+      "matrices": [
+        [
+          [
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        [
+          [
+            0.75,
+            0.0
+          ],
+          [
+            0.0,
+            0.25
+          ],
+          [
+            -0.0,
+            -0.25
+          ],
+          [
+            0.25,
+            0.0
+          ]
+        ]
+      ],
+      "ndim": 2,
+      "qudits": [
+        7
+      ],
+      "shape": [
+        1,
+        2
+      ],
+      "size": 2
+    },
+    "scalar": {
+      "dims": [
+        2
+      ],
+      "level_population": [
+        0.0
+      ],
+      "level_populations": [
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      "matrices": [
+        [
+          [
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ]
+      ],
+      "ndim": 0,
+      "qudits": [
+        7
+      ],
+      "shape": [],
+      "size": 1
+    }
+  }
+}

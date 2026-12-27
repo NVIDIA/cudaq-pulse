@@ -49,6 +49,14 @@ implementation: simulation and emulation run it in place of the service.
    def decode(syndrome: pulse.Bits) -> bool:
        return bool(syndrome[0])
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: declare
+
+.. lang-only:: rust
+
+   The Rust example declares the wire types and link index directly. A
+   declaration gives the scheduler the service's latency and result shape.
+
 A parameter is one of:
 
 - ``pulse.Bits``: measurement results read as bits, as in ``decode.submit([m])``;
@@ -81,6 +89,9 @@ the body, for each version:
    def flip(outcomes: pulse.Bits) -> pulse.Bits:
        return [b ^ 1 for b in outcomes]  # flip__3 answers with 3 bits
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: variable_signature
+
 Lengths are read from the function's bytecode, not its source: from
 slices, concatenation, comprehensions, ``for`` loops, ``while`` loops the
 lengths end, branches the lengths decide, a table of equal-length lists, and
@@ -109,6 +120,9 @@ it); the function then has one version, named as declared:
    ) -> pulse.Length[pulse.Bits, 4]:
        return [syndromes[i] ^ syndromes[i + 1] for i in range(4)]
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: fixed_signature
+
 ``pulse.Length[pulse.Bits, 24]`` takes 24 bits, and a call with another
 length is a compile error that names the size: ``frozen.submit():
 'syndromes' takes 24 bits (pulse.Length[pulse.Bits, 24]), got 23``. In a
@@ -116,6 +130,13 @@ fixed-size signature ``pulse.Bits`` takes measurement outcomes and
 ``list[int]`` plain numbers. A length is a positive whole number; a list
 result without one takes its length from the body, per version. Functions
 whose lengths come from their calls need none of this.
+
+.. lang-only:: rust
+
+   Declare a ``ClassicalFunction`` for each compiled signature. A
+   mismatched argument length reports the function, argument position,
+   declared wire type, and supplied count. A callback list with the wrong
+   length identifies the compiled function and result field.
 
 **Dispatch keys.** Each request carries the key its service is registered
 under: the 32-bit FNV-1a hash of the compiled name
@@ -154,6 +175,9 @@ that gives the result's shape:
    def echo(outcomes: pulse.Bits) -> pulse.Bits:
        return outcomes
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: external
+
 A placeholder is a value of the result's type: ``float()``, ``int()``,
 ``pulse.Bits()`` (an empty list, for a result whose length the signature
 states), an input or a slice of one. A ``None`` result needs no return.
@@ -190,6 +214,9 @@ with the iteration, the slack and what to change.
    def correct(syndrome: pulse.Length[pulse.Bits, 8]) -> pulse.Length[pulse.Bits, 8]:
        ...
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: deadline
+
 A call that carries no readout reacts from its submission. Waits between the
 readouts and the submission whose length is known only when the program runs
 count at their highest length.
@@ -218,6 +245,9 @@ takes. They belong to the control system, by name:
        }
    )
    scheduled = pulse.compile(kernel, quantum_system=qs, control_system=control_system).lower(q)
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: links
 
 A function's ``link=`` names a link of the control system, or gives a link
 id: the link's position, so the first is link 0, the default. A link id the
@@ -253,6 +283,9 @@ In a kernel, ``fn.submit(...)`` sends the request and returns a future, and
            if m:
                drive(d, square(pi_time, pi_amplitude))
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: feed_forward
+
 With ``timeout`` the result starts with a flag that is true when the
 answer came in time; the other values are zero when it did not, and the
 program takes its fallback. ``timeout`` is a time such as ``4 * pulse.us``,
@@ -275,6 +308,9 @@ nanoseconds:
    longest_wait = 20 * pulse.us
    alpha, beta, tau = update_t1.submit([m], alpha, beta, tau).result()
    wait(d, tau * pulse.ns, bounds=(shortest_wait, longest_wait))
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: variable_wait
 
 Such a variable wait is a barrier for the lines that depend on it, and it
 opens a new *segment* for them. The static schedule places it at its lower
@@ -383,6 +419,16 @@ it.
    for branch in result.branches:
        print(branch.levels, branch.probability, branch.answers("decode"))
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: simulate_timeout
+
+.. rust-output::
+
+   [0] 0.416667 Some(false)
+   [0] 0.083333 None
+   [1] 0.416667 Some(true)
+   [1] 0.083333 None
+
 - ``handlers={"decode": fn}`` replaces a function's body in every version
   of it, or provides one for a function declared with
   ``pulse.classical.external``; a handler named by a version, such as
@@ -446,6 +492,21 @@ it.
   the branches whose last answer is true, with the fraction it kept in
   ``acceptance``.
 
+.. lang-only:: rust
+
+   For an IQ-valued argument, set ``SimOptions::iq_callbacks`` to the
+   resonator and receiver models for the source carriers, choose
+   ``BranchCoverage::Sampled``, and supply a positive shot count. The handler
+   receives the interleaved I and Q components as ``Value::F32``.
+
+   Set ``SimOptions::retain_callback_iq`` to keep the pairs supplied to the
+   handler. ``result.callback_iq()`` returns one row per reported and true
+   shot record. Each row identifies its branch and each pair identifies its
+   source measurement, call, and input offset. Repeated readings and late
+   calls retain their arguments. Postselection keeps the rows for the
+   selected branches, including when different replies share the same
+   reported and true levels.
+
 A whole program with unanswered calls does not lower to LLVM:
 ``ScheduledKernel.mlir("llvm")`` points to ``pulse.simulate``, which lowers the
 program one interval between answers at a time, with the answers bound, on the
@@ -496,6 +557,9 @@ the requests are the messages of CUDA-Q QEC's decoding server.
        enqueue_syndromes.submit(0, [s0, s1], 0)       # decoder 0, round 0
        in_time, fix = get_corrections.submit(0, 3, False).result(timeout=deadline_ns * pulse.ns)
        ...
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: qec_messages
 
 The calls take CUDA-Q QEC's arguments:
 ``enqueue_syndromes(decoder_id, syndromes, tag)`` sends one round's
@@ -555,10 +619,12 @@ installs alone, without ``cudaq_qec``.
 Emulation
 ---------
 
-``ScheduledKernel.export_to_emulator()`` writes what a controller or an emulator runs
-the program from, as JSON-ready data: the static schedule, each event's
-segment, the segments, the calls, the links and the call manifest (every
-function's dispatch key, link, payload sizes, latency and slots).
+Use ``ScheduledKernel.export_to_emulator()`` in Python or
+``Scheduled::export_emulator()`` in Rust to export the static schedule,
+each event's segment, the segment table, the calls, the links and the
+call manifest. The manifest records each function's dispatch key, link,
+payload sizes, latency and slots. Python returns JSON-ready data and
+Rust returns canonical JSON bytes.
 
 ``cudaq_pulse.classical.emulation.emulate`` runs the program shot by shot in
 virtual time without physics. Outcomes come from a source you give; each
@@ -588,6 +654,9 @@ or id; a name the control system has no link for is an ``InvalidValueError``.
        seed=1,
    )
    print(run.late_fraction, run.calls_per_second)
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: emulate_decoder
 
 Calibrating while the QPU runs
 ------------------------------
@@ -629,6 +698,13 @@ function's arguments are numbers, so in its body they are taken as they are.
        alpha, beta = cal.t1_update(alpha, beta, bool(survived[0]), wait_ns)
        return alpha, beta, min(max(cal.t1_wait(alpha, beta), 100), 10000)
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: t1_estimator
+
+.. rust-output::
+
+   2.0 6000.0 3000.0
+
 **The converged pattern.** A kernel's trip counts are fixed when it
 compiles. To stop early, the estimator carries a converged flag in its state,
 keeps answering with its final point once converged, and the kernel gates its
@@ -646,17 +722,48 @@ call stays outside it:
        m = readout(r, ro)
        state, x, done = golden_step.submit([m], state).result()
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: converged_search
+
+.. lang-only:: rust
+
+   The Rust example records each of the four rounds separately. Its CPU
+   handler passes the seven search values through a fixed-size wire field.
+   It uses ``-1`` for an unmeasured cost on the wire, since the probe's
+   measured costs are zero or one.
+   The convergence flag gates the probe while the handler keeps returning
+   the final point.
+
 **Choosing among settings.** An integer answer selects among arms with
 ``if i == 0: ... elif i == 1: ...``, or a balanced split, ``if i < 2:`` with
 nested tests, which needs fewer comparisons for many arms. Every arm is
 scheduled to end together, after the longest.
 
-**Randomness.** ``cudaq_pulse.classical.random_index(n)`` is an on-device
-random source: an answer drawn uniformly from ``0 .. n - 1`` by the
-controller (the manifest marks it ``"random"``). Simulation without shots
-follows every value with probability 1/n; with shots each shot draws one.
-Answers can be passed to later calls, for example to compute a
-randomized-benchmarking sequence's recovery gate.
+**Randomness.** The controller can answer ``random_index(n)`` by drawing
+uniformly from ``0 .. n - 1``. The manifest records the range size in
+``"random"``. Simulation without shots follows every value with probability
+1/n. With shots, each shot draws one value. A later call can use that answer
+to compute a randomized-benchmarking sequence's recovery gate.
+
+.. code-block:: python
+
+   import cudaq_pulse as pulse
+   from cudaq_pulse.classical import random_index
+
+   coin = random_index(2)
+
+   @pulse.kernel
+   def maybe_flip(q):
+       if coin.submit().result() == 1:
+           drive(get_drive_line(q), square(20, 0.1))
+
+   q = pulse.quantum_system("transmon_surface17").qudits[0]
+   ensemble = pulse.simulate(maybe_flip, q, levels=2)
+   assert len(ensemble.branches) == 2
+   assert all(abs(branch.probability - 0.5) < 1e-12 for branch in ensemble.branches)
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: random_index
 
 **Between shots.** A loop compiles once and runs with the current parameters
 each iteration. Amplitudes, phases and frequencies can be float parameters of
@@ -684,6 +791,14 @@ when it is known.
        scheduled = compiled.lower(q, amplitude)  # no compiling after the first
        ...
        store.set("wait_ns", next_wait, iteration=i)
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: parameter_store
+
+.. rust-output::
+
+   wait: 2000 ns
+   wait: 3000 ns
 
 **A drifting quantum system.** A ``Drift``
 (``cudaq_pulse.quantum_systems.drift``) is a function from time to quantum
@@ -720,6 +835,16 @@ the age as a name of its own:
        result = pulse.simulate(scheduled, shots_count=400, quantum_system=qpu)
        offset_hz = qpu.true_qudits[0].frequency_hz - qs.physical_qudits[0].frequency_hz
        age += 20 * pulse.ms                                  # the batch's shots and resets
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: nested_drift
+
+.. lang-only:: rust
+
+   ``DriftParameter`` identifies an independent history. ``Drift::at``
+   returns the true qudit and coupling values for the batch. The Rust example
+   passes the drifted frequency of qudit 0 to the same compiled Ramsey program
+   each time. Its snapshot also exposes the readout and coupling values.
 
 Laws are keyed as ``replace`` names the values: a qudit by its index, then
 its fields (``"frequency_hz"``, ``"t1_us"``, ``"t2_star_us"``,
@@ -821,14 +946,16 @@ grows with the rounds before it.
 What it costs the controller
 ----------------------------
 
-``scheduled.controller_usage`` reads the body of each classical function a
-processor runs once and reports how many operations it holds, its state in
-bytes, its compute time against its ``max_latency_ns`` and its calls per
-shot, with each link's calls, slots and bytes per shot. An expression of
-constants costs nothing, as it folds when the program compiles, and
-dividing by a constant counts as a multiply. The costs and limits come
-from the ``Processor`` of a controller that runs the functions on its
-``links``:
+.. lang-only:: python
+
+   ``scheduled.controller_usage`` reads the body of each classical function a
+   processor runs once and reports how many operations it holds, its state in
+   bytes, its compute time against its ``max_latency_ns`` and its calls per
+   shot, with each link's calls, slots and bytes per shot. An expression of
+   constants costs nothing, as it folds when the program compiles, and
+   dividing by a constant counts as a multiply. The costs and limits come
+   from the ``Processor`` of a controller that runs the functions on its
+   ``links``:
 
 .. :spellcheck-disable:
 
@@ -850,18 +977,40 @@ from the ``Processor`` of a controller that runs the functions on its
    scheduled = pulse.compile(chain, quantum_system=qs, control_system=system).lower(q)
    print(scheduled.controller_usage)
 
+.. rust-code:: user_guide/classical_processor_usage.rs
+   :example-source: 21_calibration_protocol.rs
+   :region: measured_t1_usage
+
+.. rust-output::
+
+   50 calls, 65 request bytes and 48 answer bytes per call
+   Most expensive of 50 observed paths: 86 operations, 182 cycles, 728 ns at 0.25 GHz
+   Peak concurrent processor calls: 2
+   controller link: 57 calls, 2 of 4 slots, 6244 bytes per shot
+
+.. lang-only:: rust
+
+   ``AdaptiveT1Step::measure`` counts operations on one input to the Rust
+   callback. Here the calibration example replays its 50 adaptive T1 inputs.
+   ``Scheduled::controller_usage`` applies the target processor's clock and
+   operation costs and reads the calls and wire sizes from the placed program.
+   The compute figure describes the most expensive observed path. Static
+   worst-case analysis and state-byte estimates remain Python features.
+
 .. :spellcheck-enable:
 
-The report is a table: for the chain's adaptive T1 update, 96 operations,
-of which its longest path runs 91 (one ``exp``, two ``log``, nine divisions)
-in 0.7 us at these costs, called 50 times per shot. ``processor.usage(fn)`` is one function's cost on a
-processor on its own: its cycles always, its time only when the processor
-has a ``clock_ghz``, and no calls per shot, which come from a compiled
-program. A function that computes past its budget, holds too many
-operations or bytes, or (with ``fixed_cost_only=True``) uses a ``while``
-loop, a list or an exception fails to compile with ``ControllerLimitError``
-naming it, the limit and the line. Without processors, compiling does not
-read function bodies.
+.. lang-only:: python
+
+   The report is a table: for the chain's adaptive T1 update, 96 operations,
+   of which its longest path runs 91 (one ``exp``, two ``log``, nine divisions)
+   in 0.7 us at these costs, called 50 times per shot. ``processor.usage(fn)`` is one function's cost on a
+   processor on its own: its cycles always, its time only when the processor
+   has a ``clock_ghz``, and no calls per shot, which come from a compiled
+   program. A function that computes past its budget, holds too many
+   operations or bytes, or (with ``fixed_cost_only=True``) uses a ``while``
+   loop, a list or an exception fails to compile with ``ControllerLimitError``
+   naming it, the limit and the line. Without processors, compiling does not
+   read function bodies.
 
 Running on hardware
 -------------------

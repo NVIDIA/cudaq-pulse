@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Fail if the docs, the examples or the README name a public name that was removed.
+"""Fail if documentation, examples, or Rust sources use a removed public name.
 
 The API was renamed before the first release, with no aliases: a removed name
 in a guide or an example is an error a reader would copy. This lists them (the
@@ -111,7 +111,7 @@ _PATTERNS = [
         "DispersiveReadout(confusion=[[1 - e01, e01], [e10, 1 - e10]])",
     ),
 ]
-_SUFFIXES = {".py", ".pyi", ".md", ".rst", ".txt", ".ipynb", ".svg"}
+_SUFFIXES = {".py", ".pyi", ".md", ".rst", ".txt", ".ipynb", ".svg", ".rs"}
 
 
 def _text(path: Path) -> str:
@@ -130,7 +130,9 @@ def covered(path: Path) -> bool:
     # docs/_redirects records the addresses the site has had, old names among them.
     if parts[:2] == ("docs", "_redirects"):
         return False
-    return path.as_posix() == "README.md" or (bool(parts) and parts[0] in ("docs", "examples"))
+    return path.as_posix() == "README.md" or (
+        bool(parts) and parts[0] in ("docs", "examples", "rust")
+    )
 
 
 def check(path: Path) -> list[str]:
@@ -174,7 +176,7 @@ def main() -> int:
         paths = [Path(p) for p in args]
     else:
         listed = subprocess.run(
-            ["git", "ls-files", "-z", "README.md", "docs", "examples"],
+            ["git", "ls-files", "-z", "README.md", "docs", "examples", "rust"],
             capture_output=True,
             check=True,
             text=True,
@@ -185,8 +187,8 @@ def main() -> int:
         print(error)
     if errors:
         print(
-            f"{len(errors)} removed public names in the docs or examples: use the name"
-            " given, or mark a line that must name one with rename-ok"
+            f"{len(errors)} removed public names in docs, examples or Rust sources. "
+            "Use the listed name or mark a required reference with rename-ok."
         )
     return 1 if errors else 0
 

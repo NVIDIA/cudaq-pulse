@@ -57,6 +57,12 @@ One transmon is one qudit of the quantum system:
 ``pulse.quantum_system`` loads the shipped system, and its model says how
 each qudit is simulated:
 
+.. lang-only:: rust
+
+   The Rust examples load the inline Surface-17 description for the physical
+   model and labels, and the exported Surface-17 target for the calibrated
+   drive and readout pulses.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -71,10 +77,18 @@ each qudit is simulated:
    print(model)
    print(model.levels_of(d5.index), "levels simulated")
 
+.. rust-code:: targets/transmons/target.rs
+   :region: model
+
 .. code-block:: text
    :class: output
 
    TransmonModel()
+   3 levels simulated
+
+.. rust-output::
+
+   Transmon
    3 levels simulated
 
 Its levels
@@ -100,6 +114,9 @@ The model gives each qudit its energies:
    energies = model.energies_hz(qudit, 4)
    for n in range(3):
        print(f"{n}-{n + 1}: {(energies[n + 1] - energies[n]) / 1e9:.3f} GHz")
+
+.. rust-code:: targets/transmons/target.rs
+   :region: transitions
 
 .. code-block:: text
    :class: output
@@ -184,6 +201,9 @@ an argument:
        print(event.kind, event.start_cycles, event.duration_cycles)
    print(pair_schedule.duration)
 
+.. rust-code:: targets/transmons/target.rs
+   :region: gate_set
+
 .. code-block:: text
    :class: output
 
@@ -246,10 +266,17 @@ and phase correction of it is a named value of the pair:
    with_cz = system.replace(mlir_definitions={"cz": transmon_surface17_flux_cz()})
    print(sorted(with_cz.mlir_definitions))
 
+.. rust-code:: targets/transmons/target.rs
+   :region: definition
+
 .. code-block:: text
    :class: output
 
    ['cz']
+
+.. rust-output::
+
+   ["cz"]
 
 :doc:`tutorials/flux_cz` loads it on X2 and D4, sets its phase
 corrections, and reads its error as a ``CZ`` from the simulation's ``gate_error``,
@@ -297,10 +324,18 @@ the chip's steps:
    check_schedule = z_check.lower(z2, d_a, d_b, d_c, d_d, cz.duration_ns)
    print(check_schedule.duration)
 
+.. rust-code:: targets/transmons/target.rs
+   :region: z_check
+
 .. code-block:: text
    :class: output
 
    ['D5', 'D8', 'D4', 'D7']
+   672 ns
+
+.. rust-output::
+
+   ["D5", "D8", "D4", "D7"]
    672 ns
 
 .. themed-figure:: figures/transmon_check.svg

@@ -1,0 +1,30 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "controller_fields",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0
+    }
+  ],
+  "control_system": {
+    "controllers": [
+      {
+        "clock_ghz": 1.0,
+        "drive_lines": [
+          0
+        ],
+        "readout_lines": [
+          0
+        ],
+        "model": "example-controller",
+        "version": "v2",
+        "move_lines": [],
+        "acquisition_stop_dead_cycles": 6.0
+      }
+    ]
+  }
+}

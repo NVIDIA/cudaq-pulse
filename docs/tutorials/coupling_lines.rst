@@ -99,12 +99,20 @@ is a parametric pump. The amplitude comes in as a kernel argument:
              print(line.index, line.role, line.qudits)
          print(type(program.lines[0].component).__name__)
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: transmon_line
+
       .. code-block:: text
          :class: output
 
          0 coupling (14,)
          1 drive (14,)
          FluxTuning
+
+      .. rust-output::
+
+         0 coupling [14]
+         1 drive [14]
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -136,6 +144,9 @@ is a parametric pump. The amplitude comes in as a kernel argument:
              print(line.index, line.role, line.qudits)
          print(type(program.lines[0].component).__name__)
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: cat_line
+
       .. code-block:: text
          :class: output
 
@@ -143,9 +154,16 @@ is a parametric pump. The amplitude comes in as a kernel argument:
          1 drive (1,)
          Table
 
-``program.lines`` lists every line the program uses, in the order the
-schedule's ``event.line`` numbers them; a coupling line also names the
-component of the quantum system it reaches.
+      .. rust-output::
+
+         0 coupling [0, 1]
+         1 drive [1]
+
+The program lists its lines in the order the schedule numbers them.
+
+.. lang-only:: python
+
+   The coupling line also names the component of the quantum system it reaches.
 
 The output that drives it
 -------------------------
@@ -178,10 +196,20 @@ bind it:
    line = program.lines[0]
    print(line.role, line.controller, line.amplitude_per_volt, line.max_volts)
 
+.. rust-code:: tutorials/coupling_lines.rs
+   :region: output
+
 .. code-block:: text
    :class: output
 
    coupling 0 0.2 0.4
+
+.. lang-only:: rust
+
+   The Rust example reads the controller wiring from Python-exported targets
+   and passes the resolved output placement to the kernel. The compiler
+   checks each coupling output's peak voltage and slew when the pulse
+   values are bound, including the transitions to and from idle.
 
 At 0.2 per volt, an amplitude of 0.05 is 0.25 V at the output, inside its
 0.4 V; the pulse's Gaussian edges keep it inside 0.05 V per ns.
@@ -190,8 +218,10 @@ Past its limits
 ---------------
 
 Twice the amplitude is 0.5 V, past the output's peak, and its edges are
-twice as steep. The program is refused, naming the line, the pulse's start
-in program cycles and each limit it goes past:
+twice as steep.
+
+The compiler refuses the program and names the line, the pulse's start
+cycle, and each limit it exceeds.
 
 .. tab-set::
    :sync-group: target
@@ -207,6 +237,9 @@ in program cycles and each limit it goes past:
              lowered(wired, 0.1)
          except ControllerLimitError as error:
              print(error)
+
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: transmon_limits
 
       .. code-block:: text
          :class: output abridged
@@ -230,6 +263,9 @@ in program cycles and each limit it goes past:
              lowered(wired, 0.1)
          except ControllerLimitError as error:
              print(error)
+
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: cat_limits
 
       .. code-block:: text
          :class: output abridged
@@ -255,6 +291,9 @@ line, so ``export_to_controller()`` refuses such a program:
        program.export_to_controller()
    except pulse.UnsupportedError as error:
        print(str(error).split(":")[0])
+
+.. rust-code:: tutorials/coupling_lines.rs
+   :region: export_refusal
 
 .. code-block:: text
    :class: output
@@ -288,11 +327,19 @@ lines, sampled, and the program without them, which exports as any other:
          rest = backends._without_coupling_lines(program).export_to_controller(version=2)
          print([(event["kind"], event["start_cycles"]) for event in rest["events"]])
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: transmon_backend
+
       .. code-block:: text
          :class: output
 
          [(0, 80, 160)]
          [('play', 0), ('play', 240)]
+
+      .. rust-output::
+
+         [(0, 80, 160)]
+         [(Drive, 0), (Drive, 240)]
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -314,12 +361,22 @@ lines, sampled, and the program without them, which exports as any other:
          rest = backends._without_coupling_lines(program).export_to_controller(version=2)
          print([(event["kind"], event["start_cycles"]) for event in rest["events"]])
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: cat_backend
+
       .. code-block:: text
          :class: output
 
          [(0, 0, 200)]
          complex128 (0.05+0j) (1000000000.0, 0.0, [])
          [('play', 0)]
+
+      .. rust-output::
+
+         [(0, 0, 200)]
+         I/Q at cycle 100: (0.05, 0)
+         tone: 1000000000.0 Hz, 0.0 rad
+         [(Drive, 0)]
 
 On the transmon chip the flux pulse starts at cycle 80, after the first
 quarter turn, and holds 160 samples, one per program cycle; the export of
@@ -328,6 +385,11 @@ is at the line's tone: its samples are its complex envelope, and its last
 field, ``tone``, gives the tone's frequency and phase at its start (and how
 each round of a loop around it changes them; it is in no loop here). The
 export of the rest holds the buffer's drive alone.
+
+.. lang-only:: rust
+
+   The Rust cat example reads the pump envelope and its starting frequency
+   and phase from ``Scheduled::detail()``. The pump occurs outside any loop.
 
 What is not done yet
 --------------------

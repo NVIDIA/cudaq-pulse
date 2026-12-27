@@ -1,0 +1,167 @@
+{
+  "log": {
+    "entries": [
+      {
+        "iteration": -1,
+        "name": "phase Ω",
+        "time_s": 0.0,
+        "truth": -0.5,
+        "uncertainty": null,
+        "value": -0.0
+      },
+      {
+        "iteration": 0,
+        "name": "wait",
+        "time_s": null,
+        "truth": null,
+        "uncertainty": 0.25,
+        "value": 64.0
+      },
+      {
+        "iteration": 1,
+        "name": "phase Ω",
+        "time_s": 2.0,
+        "truth": 0.75,
+        "uncertainty": 0.125,
+        "value": 1.0
+      },
+      {
+        "iteration": 2,
+        "name": "phase Ω",
+        "time_s": null,
+        "truth": null,
+        "uncertainty": null,
+        "value": 200.0
+      }
+    ],
+    "extended": [
+      {
+        "iteration": 1,
+        "name": "phase Ω",
+        "time_s": 2.0,
+        "truth": 0.75,
+        "uncertainty": 0.125,
+        "value": 1.0
+      },
+      {
+        "iteration": 2,
+        "name": "phase Ω",
+        "time_s": null,
+        "truth": null,
+        "uncertainty": null,
+        "value": 200.0
+      }
+    ],
+    "json": "[{\"iteration\": -1, \"name\": \"phase \\u03a9\", \"value\": -0.0, \"uncertainty\": null, \"truth\": -0.5, \"time_s\": 0.0}, {\"iteration\": 0, \"name\": \"wait\", \"value\": 64.0, \"uncertainty\": 0.25, \"truth\": null, \"time_s\": null}, {\"iteration\": 1, \"name\": \"phase \\u03a9\", \"value\": 1.0, \"uncertainty\": 0.125, \"truth\": 0.75, \"time_s\": 2.0}, {\"iteration\": 2, \"name\": \"phase \\u03a9\", \"value\": 200.0, \"uncertainty\": null, \"truth\": null, \"time_s\": null}]",
+    "recorded": [
+      {
+        "iteration": -1,
+        "name": "phase Ω",
+        "time_s": 0.0,
+        "truth": -0.5,
+        "uncertainty": null,
+        "value": -0.0
+      },
+      {
+        "iteration": 0,
+        "name": "wait",
+        "time_s": null,
+        "truth": null,
+        "uncertainty": 0.25,
+        "value": 64.0
+      }
+    ],
+    "series": {
+      "phase Ω": [
+        {
+          "iteration": -1,
+          "name": "phase Ω",
+          "time_s": 0.0,
+          "truth": -0.5,
+          "uncertainty": null,
+          "value": -0.0
+        },
+        {
+          "iteration": 1,
+          "name": "phase Ω",
+          "time_s": 2.0,
+          "truth": 0.75,
+          "uncertainty": 0.125,
+          "value": 1.0
+        },
+        {
+          "iteration": 2,
+          "name": "phase Ω",
+          "time_s": null,
+          "truth": null,
+          "uncertainty": null,
+          "value": 200.0
+        }
+      ],
+      "unknown": [],
+      "wait": [
+        {
+          "iteration": 0,
+          "name": "wait",
+          "time_s": null,
+          "truth": null,
+          "uncertainty": 0.25,
+          "value": 64.0
+        }
+      ]
+    },
+    "text": "<EstimateLog of 4 estimates of phase Ω, wait>",
+    "tracking_error": 0.39528470752104744,
+    "tracking_errors": {
+      "unknown'\"Ω": "no estimates of 'unknown\\'\"Ω' with a truth",
+      "wait": "no estimates of 'wait' with a truth"
+    }
+  },
+  "store": {
+    "failed_update": "wait must be finite, got nan",
+    "history": [
+      {
+        "iteration": null,
+        "name": "phase",
+        "value": 0.25,
+        "version": 1
+      },
+      {
+        "iteration": null,
+        "name": "wait",
+        "value": 20.0,
+        "version": 2
+      },
+      {
+        "iteration": 1,
+        "name": "gain",
+        "value": 3.0,
+        "version": 3
+      },
+      {
+        "iteration": 2,
+        "name": "phase",
+        "value": 0.75,
+        "version": 4
+      },
+      {
+        "iteration": 2,
+        "name": "wait",
+        "value": 64.0,
+        "version": 5
+      },
+      {
+        "iteration": 3,
+        "name": "phase",
+        "value": 1.25,
+        "version": 6
+      }
+    ],
+    "snapshot": {
+      "gain": 3.0,
+      "phase": 1.25,
+      "wait": 64.0
+    },
+    "version": 6
+  }
+}

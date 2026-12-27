@@ -1,0 +1,44 @@
+{
+  "regions": {
+    "grid": {
+      "abridged": false,
+      "gpu": false,
+      "output": "members: 153, shape: [17, 9]"
+    },
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "member": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudits: [0], levels: [3]\nthe member is the simulation alone: true"
+    },
+    "peak": {
+      "abridged": false,
+      "gpu": false,
+      "output": "\u03c0 amplitude 0.16: P(1) 0.973\n  -20 MHz: P(1) 0.335\n  -15 MHz: P(1) 0.532\n  -10 MHz: P(1) 0.734\n   -5 MHz: P(1) 0.896\n   +0 MHz: P(1) 0.973\n   +5 MHz: P(1) 0.945\n  +10 MHz: P(1) 0.821\n  +15 MHz: P(1) 0.634\n  +20 MHz: P(1) 0.432"
+    },
+    "populations": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[17, 9]\n0.02 0.02 0.02 0.02 0.02 0.02 0.02 0.02 0.02\n0.21 0.30 0.39 0.45 0.48 0.46 0.40 0.31 0.22\n0.34 0.53 0.73 0.90 0.97 0.95 0.82 0.63 0.43\n0.09 0.20 0.34 0.47 0.56 0.56 0.49 0.37 0.23\n0.08 0.05 0.02 0.02 0.03 0.03 0.03 0.02 0.02"
+    },
+    "row": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[17, 9] [9]"
+    },
+    "shape_error": {
+      "abridged": false,
+      "gpu": false,
+      "output": "simulation: sweep shape requires 153 argument rows"
+    },
+    "symmetry": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[0.389 0.588 0.782 0.925 0.977 0.925 0.782 0.588 0.389]"
+    }
+  },
+  "source": "tutorials/rabi_chevron-transmons.rs"
+}

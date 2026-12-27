@@ -1,0 +1,61 @@
+{
+  "regions": {
+    "amplitudes": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "cycle_offsets": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 20 20\n30 20 50"
+    },
+    "drive_axis": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "export_phase": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "frame_phase": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "frequencies": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "frequency_excursion": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "qudit_frame": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "setup": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "target_clocks": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0\n1.0"
+    },
+    "unit_warnings": {
+      "abridged": false,
+      "gpu": false,
+      "output": "UnitWarning: square(): duration 20 has no units, so it is 20 clock cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns"
+    },
+    "units": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0\n20\n40"
+    },
+    "virtual_detuning": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/conventions.rs"
+}

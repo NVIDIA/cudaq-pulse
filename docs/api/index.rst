@@ -6,7 +6,7 @@ API Reference
 =============
 
 .. meta::
-   :description: CUDA-Q Pulse Python API reference: kernels, pulse operations, compilation, quantum systems, control electronics, controller backends and simulation.
+   :description: CUDA-Q Pulse API reference: kernels, pulse operations, compilation, quantum systems, control electronics, controller backends and simulation.
 
 .. toctree::
    :maxdepth: 2
@@ -23,3 +23,4 @@ API Reference
    ops
    viz
    errors
+   rust

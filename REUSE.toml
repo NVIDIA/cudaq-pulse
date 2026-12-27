@@ -15,3 +15,46 @@ path = ["docs/_extra/*.html", "docs/_extra/*.xml", "docs/_extra/llms.txt", "docs
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["docs/rust/expected/*.json", "docs/rust/targets/*.json", "docs/rust/targets/*.mlir", "examples/rust/targets/*.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["tests/parity/controller_v1/*.json", "tests/parity/controller_v1/*.json.gz", "tests/parity/controller_v1_abi.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+  "tests/parity/calibration_loop_behavior.json",
+  "tests/parity/calibration_record_display.json",
+  "tests/parity/classical_calls_example_*.json",
+  "tests/parity/controller_display.json",
+  "tests/parity/controller_function_cost.json",
+  "tests/parity/controller_link_limits.json",
+  "tests/parity/coupling_calibration_display.json",
+  "tests/parity/drive_readout_display.json",
+  "tests/parity/electronics_display.json",
+  "tests/parity/electronics_system_display.json",
+  "tests/parity/fixtures/frontend_error_classes.json",
+  "tests/parity/operation_cost.json",
+  "tests/parity/simulation_display.json",
+  "tests/parity/specialization_warning.json",
+  "tests/parity/system_model_display.json",
+  "tests/parity/timing_display.json",
+  "tests/parity/tuning_curves.json",
+  "tests/parity/waveform_memory_scope.json",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["rust/cudaq-pulse-bench/fixtures/*.json", "rust/cudaq-pulse-bench/fixtures/load_bytecode.mlirbc"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "Apache-2.0"

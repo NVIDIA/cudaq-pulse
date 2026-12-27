@@ -28,6 +28,14 @@ What it is
 after the colon. ``pulse.systems.atom_array(4)`` builds the
 same system. Each atom is a qudit with a label and the site it starts at:
 
+.. lang-only:: rust
+
+   The row example loads an inline quantum-system definition with site
+   positions, the van der Waals coefficient, and fluorescence readout.
+   The grid and shared-laser examples read Python-exported targets.
+   The CPU simulator takes the coherence times, imaging probabilities
+   and pair interaction as explicit inputs.
+
 .. code-block:: python
 
    import math
@@ -40,10 +48,21 @@ same system. Each atom is a qudit with a label and the site it starts at:
    for qudit, (x, y) in zip(atoms, system.sites, strict=True):
        print(f"{qudit.label}: site {qudit.site} at ({x:g}, {y:g}) um")
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: row
+
 .. code-block:: text
    :class: output
 
    atom_array:4 1 GHz clock
+   A0: site 0 at (0, 0) um
+   A1: site 1 at (5, 0) um
+   A2: site 2 at (10, 0) um
+   A3: site 3 at (15, 0) um
+
+.. rust-output::
+
+   inline_atom_array 1 GHz clock
    A0: site 0 at (0, 0) um
    A1: site 1 at (5, 0) um
    A2: site 2 at (10, 0) um
@@ -56,10 +75,17 @@ On a grid the sites fill rows of the grid's side, one after the other:
    grid = pulse.quantum_system("atom_array:5:grid")
    print(grid.sites)
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: grid
+
 .. code-block:: text
    :class: output
 
    ((0.0, 0.0), (5.0, 0.0), (10.0, 0.0), (0.0, 5.0), (5.0, 5.0))
+
+.. rust-output::
+
+   [[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [0.0, 5.0], [5.0, 5.0]]
 
 How two atoms interact
 ----------------------
@@ -86,6 +112,9 @@ both, and neighbours in the array are that close:
        interaction = model.interaction_hz(distance) / 1e6
        print(f"{distance:.3g} um apart: {interaction:.3f} MHz")
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: interaction
+
 .. code-block:: text
    :class: output
 
@@ -95,6 +124,15 @@ both, and neighbours in the array are that close:
    5 um apart: 55.212 MHz
    7.07 um apart: 6.902 MHz
    10 um apart: 0.863 MHz
+
+.. rust-output::
+
+   NeutralAtomModel(c6_hz_um6=862690000000.0)
+   Rabi rate at amplitude 1: 2 MHz
+   blockade radius: 8.69 um
+   5.00 um apart: 55.212 MHz
+   7.07 um apart: 6.902 MHz
+   10.00 um apart: 0.863 MHz
 
 Neighbours are blockaded. On a grid, diagonal neighbours, 7.07 um apart,
 are inside the 8.69 um blockade radius too, so each atom inside a grid
@@ -114,12 +152,21 @@ Every atom has the same coherence and the same imaging errors:
    print(f"ground-Rydberg T2*: {atom.t2_star_us:g} us")
    print(atom.readout)
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: coherence
+
 .. code-block:: text
    :class: output
 
    Rydberg lifetime T1: 150 us
    ground-Rydberg T2*: 4 us
    FluorescenceReadout(error_1to0=0.02, error_0to1=0.01)
+
+.. rust-output::
+
+   Rydberg lifetime T1: 150 us
+   ground-Rydberg T2*: 4 us
+   imaging errors P(0|1) = 0.02, P(1|0) = 0.01
 
 A simulation relaxes the Rydberg level with T1 and dephases the two levels
 with T2*. Under ``simulate(..., readout="model")`` an image reports an atom
@@ -163,6 +210,9 @@ its Rydberg level with a pi pulse and images it:
    print(f"P(1) after the image: {after_image:.3f}")
    print(f"{after_pulse:.3f} x exp(-10 us / T1) = {decayed:.3f}")
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: flip_and_image
+
 .. code-block:: text
    :class: output
 
@@ -195,11 +245,23 @@ ground level as 1 with ``error_0to1``:
        read_1 = np.asarray(shots.records).mean()
        print(f'readout="{mode}": {read_1:.3f} of the shots read 1')
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: shots
+
 .. code-block:: text
    :class: output
 
    readout="ideal": 0.920 of the shots read 1
    readout="model": 0.903 of the shots read 1
+
+.. rust-output::
+
+   readout="ideal": 0.924 of the shots read 1
+   readout="model": 0.906 of the shots read 1
+
+.. lang-only:: rust
+
+   Rust uses its own seeded random stream for the shot counts.
 
 A control system for it
 -----------------------
@@ -237,6 +299,9 @@ neighbours leaves one excitation shared by the two, as the blockade says:
    one, both = rho[1, 1].real + rho[2, 2].real, rho[3, 3].real
    print(f"{collective_pi_ns} ns: one excited {one:.3f}, both {both:.4f}")
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: global_laser
+
 .. code-block:: text
    :class: output
 
@@ -260,8 +325,19 @@ The system carries its source:
 
    print(textwrap.fill(system.attribution, width=64))
 
+.. rust-code:: targets/neutral_atoms/atom_array.rs
+   :region: attribution
+
 .. code-block:: text
    :class: output
+
+   Illustrative values of the order the public literature reports
+   for arrays of 87Rb atoms in optical tweezers: the van der Waals
+   C6 of the 70S Rydberg level, sites 5 um apart, a 2 MHz Rabi rate
+   at amplitude 1, a Rydberg lifetime of 150 us, a ground-Rydberg
+   T2* of 4 us and imaging errors of 2 % and 1 %. Not a device.
+.. rust-output::
+   :class: abridged
 
    Illustrative values of the order the public literature reports
    for arrays of 87Rb atoms in optical tweezers: the van der Waals

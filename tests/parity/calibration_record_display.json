@@ -1,0 +1,14 @@
+{
+  "empty store": "ParameterStore({}, version=0)",
+  "estimate with absent extras": "Estimate(iteration=0, name='t1_us', value=21.3, uncertainty=None, truth=None, time_s=None)",
+  "estimate with all extras": "Estimate(iteration=2, name=\"line'Ω\", value=-0.0, uncertainty=2e-07, truth=20.0, time_s=3.5)",
+  "initial store": "ParameterStore({'zed': 1.0, 'alpha': -0.0, \"echo'Ω\": 8e-07}, version=3)",
+  "initial update": "Update(name='alpha', value=-0.0, version=2, iteration=None)",
+  "later update": "Update(name='zed', value=12.5, version=4, iteration=7)",
+  "problem with empty fix": "name: unknown program",
+  "problem with fix only": "bad declaration; remove the extra field",
+  "problem with neither path nor fix": "bad declaration",
+  "problem with path and fix": "controllers[0].duration: duration must be positive; choose a positive duration",
+  "quoted update": "Update(name='echo\\'\"Ω\\n', value=5e+19, version=9, iteration=-1)",
+  "updated store": "ParameterStore({'zed': 12.5, 'alpha': -0.0, \"echo'Ω\": 8e-07}, version=4)"
+}

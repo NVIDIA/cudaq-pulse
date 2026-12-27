@@ -12,7 +12,18 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
-        exclude: ^(LICENSES/|tests/export_v2/golden/)  # byte-exact data
+        # Leave vendored licenses and canonical byte fixtures as generated.
+        exclude: |
+          (?x)^(
+            LICENSES/
+            | tests/export_v2/golden/
+            | tests/parity/controller_v1/[^/]+\.json$
+            | tests/parity/controller_v1_abi\.json$
+            | (docs|examples)/rust/targets/[^/]+\.json$
+            | rust/cudaq-pulse-bench/fixtures/[^/]+\.json$
+            | tests/parity/targets/[^/]+\.json$
+            | tests/parity/systems/[^/]+\.(system|target)\.json$
+          )
       - id: trailing-whitespace
         exclude: ^LICENSES/  # third-party license texts stay verbatim
 
@@ -52,7 +63,7 @@ repos:
         name: license headers
         entry: python3 tools/check-license-headers.py
         language: system
-        files: \.(py|pyi|c|cpp|h|td|mlir|cmake|sh|in|txt|yml|yaml|rst|map|js|css)$|(^|/)(\.gitignore|\.clang-format|CODEOWNERS)$
+        files: \.(py|pyi|c|cpp|h|td|mlir|cmake|sh|in|txt|yml|yaml|rst|map|js|css|rs)$|(^|/)(\.gitignore|\.clang-format|CODEOWNERS)$
         # Third-party license texts stay verbatim; the files the docs serve
         # as they are (llms.txt) have a format of their own (REUSE.toml).
         exclude: (^|/)LICENSES/|^docs/_extra/

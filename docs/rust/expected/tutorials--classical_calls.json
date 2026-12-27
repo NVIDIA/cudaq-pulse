@@ -1,0 +1,27 @@
+{
+  "regions": {
+    "deadline": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "declare": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "link_and_compile": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "simulate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "answers in time:    0.777\nground state after: 0.933"
+    },
+    "timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "function:      decode on gpu\nrequest sent:  300.0 ns\nanswer due:    4350.5 ns\nslack:         0 cycles"
+    }
+  },
+  "source": "tutorials/classical_calls.rs"
+}

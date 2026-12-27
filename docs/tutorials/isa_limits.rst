@@ -23,15 +23,33 @@ What you'll learn:
 - how loops, decoder deadlines and waveform memory reach your ISA
 - which limits are checked when a program compiles, not on the hardware
 
-All the code on this page is also one Python script,
-:download:`isa_limits.py <scripts/isa_limits.py>`.
+.. lang-only:: python
+
+   All the code on this page is also one Python script.
+   :download:`isa_limits.py <scripts/isa_limits.py>`
+
+.. lang-only:: rust
+
+   Run the compiled tutorial from the repository root with
+   ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets
+   --example tutorials--isa_limits``.
+   :download:`Rust tutorial source <../rust/tutorials/isa_limits.rs>`
 
 Set up
 ------
 
-This page uses the toy controllers and the lowering pass of
-:doc:`isa_lowering`. The full code is in
-:example:`isa_lowering/toy_isa.py`. Save it beside your own code.
+This page uses the toy controllers of :doc:`isa_lowering`.
+
+.. lang-only:: python
+
+   Save the toy ISA implementation beside your code to lower its listings.
+   :example:`isa_lowering/toy_isa.py`
+
+.. lang-only:: rust
+
+   The compiled tutorial loads a target exported from the same Python toy
+   system. It checks multi-controller timing in the shared schedule and
+   reads structured ``/2`` for its single-controller exports.
 
 .. code-block:: python
 
@@ -47,6 +65,9 @@ This page uses the toy controllers and the lowering pass of
    q0, q1, q2 = qpu.qudits
    print("model:           ", first.model)
    print("feedback latency:", first.feedback_latency_cycles, "cycles")
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: setup
 
 .. code-block:: text
    :class: output
@@ -72,6 +93,9 @@ wrapped to the page:
        message = str(error.violations[0])
        for line in textwrap.wrap(message, width=64):
            print(line)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: show
 
 Feedback latency
 ----------------
@@ -102,6 +126,9 @@ it reads 1:
        if outcome:
            drive(drive_line, flip)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: flip_other
+
 .. _isa-limits-default-wait:
 
 The default schedule waits for it
@@ -121,6 +148,9 @@ starts it at cycle 320. Each controller's part then lowers on its own:
    for line in str(lower(part)).splitlines():
        print(line)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: feedback_acquire
+
 .. code-block:: text
    :class: output
 
@@ -137,6 +167,9 @@ branches on it:
    part = split.export_to_controller(controller=1)
    for line in str(lower(part)).splitlines():
        print(line)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: feedback_branch
 
 .. code-block:: text
    :class: output
@@ -187,6 +220,9 @@ A controller without it is refused this program:
        control_system=system,
    )
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: local_only
+
 The refusal names the readout that needs it:
 
 .. code-block:: python
@@ -195,6 +231,9 @@ The refusal names the readout that needs it:
        compiled.lower(q0, q2)
    except ControllerLimitError as error:
        show(error)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: forwarding_refused
 
 .. code-block:: text
    :class: output
@@ -239,6 +278,9 @@ This kernel syncs a pulse on each controller:
        drive(first_line, flat)
        drive(second_line, flat)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: joint
+
 Without a shared clock
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -258,6 +300,9 @@ to within one of its cycles. The sync is refused, with both ways out:
    except ControllerLimitError as error:
        show(error)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: unclocked
+
 .. code-block:: text
    :class: output
 
@@ -267,6 +312,15 @@ to within one of its cycles. The sync is refused, with both ways out:
    they are meant to (1 without a shared reference_clock_ghz), more
    than its alignment_tolerance_cycles of 0; share a
    reference_clock_ghz between them, or raise its
+   alignment_tolerance_cycles to 1
+
+.. rust-output::
+
+   controllers[0]: the sync at 40 lines up the drive on line 0 with
+   the pulses of controllers[1], but they land within 1 of its
+   cycles of where they are meant to (1 without a shared
+   reference_clock_ghz), more than its alignment_tolerance_cycles
+   of 0; share a reference_clock_ghz between them, or raise its
    alignment_tolerance_cycles to 1
 
 With the QPU's clock
@@ -285,6 +339,9 @@ index, at one cycle:
        for event in part["events"]:
            print(f"  {event['index']}  {event['kind']:<5} "
                  f"at {event['start_cycles']}")
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: aligned
 
 .. code-block:: text
    :class: output
@@ -329,6 +386,9 @@ Here is a train of 1,000 pulses:
            drive(drive_line, x90)
            wait(drive_line, 8)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train
+
 On a controller without loops
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -341,6 +401,9 @@ the train is refused, with the reason:
        pulse.compile(train, quantum_system=qpu).lower(q0)
    except ControllerLimitError as error:
        show(error)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train_refused
 
 .. code-block:: text
    :class: output
@@ -372,6 +435,9 @@ Give the controller the ``loop`` capability, and the train compiles:
    flat = rolled.export_to_controller()
    print(len(flat["events"]), "events")
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train_kept
+
 .. code-block:: text
    :class: output
 
@@ -390,6 +456,9 @@ format keeps the train as one loop:
 
    for event in loop["body"]:
        print(" ", event["kind"])
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train_structured
 
 .. code-block:: text
    :class: output
@@ -440,6 +509,14 @@ The decoder here is a parity check. Its budget is 100 ns:
        max_latency_ns=100,
    )
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: decoder
+
+.. lang-only:: rust
+
+   The Rust kernel declares the external service by name, link and wire
+   types. The parity implementation runs on the decoder host.
+
 A round with a deadline
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -463,6 +540,9 @@ answer is late:
            drive(get_drive_line(data), flip)
        if not in_time:
            drive(get_drive_line(ancilla), flip)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: deadline_round
 
 The result starts with a flag, ``in_time``. It is true when the answer
 came by the deadline.
@@ -489,6 +569,9 @@ feedline:
 
    for line in listing.code:
        print(line)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: deadline_listing
 
 .. code-block:: text
    :class: output
@@ -541,6 +624,9 @@ condition says which one:
            result = condition["result"]
            print(f"line {line}: answer {answer}, result {result}")
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: answer_results
+
 .. code-block:: text
    :class: output
 
@@ -577,6 +663,9 @@ it corrects is on the second controller:
        if not in_time:
            drive(get_drive_line(ancilla_1), flip)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: across
+
 Lower it with qudits 0 and 1 as the ancillas and qudit 2 as the data,
 then print each controller's listing:
 
@@ -593,6 +682,9 @@ then print each controller's listing:
        print(f"; controller {number}")
        for line in lower(part).code:
            print(line)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: across_listing
 
 .. code-block:: text
    :class: output
@@ -667,13 +759,21 @@ An amplitude sweep compiles once, with a ``float`` argument:
        program = sweep.lower(q0, amplitude).export_to_controller()
        print(lower(program).code[-1])
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: sweep
+
 .. code-block:: text
    :class: output
 
    play ch0 w0 0.2
    play ch0 w0 0.4
 
-Every value plays the same entry, ``w0``, at its own gain.
+.. rust-output::
+
+   shape 0, amplitude 0.2
+   shape 0, amplitude 0.4
+
+Every value uses the same envelope shape and its own gain.
 
 .. _isa-limits-new-shapes:
 
@@ -693,6 +793,9 @@ oscillator frequencies:
            shape = gaussian(duration=40, amplitude=0.25, sigma=sigma)
            drive(drive_line, shape)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: widths
+
 And three frequencies on one line:
 
 .. code-block:: python
@@ -705,6 +808,9 @@ And three frequencies on one line:
            drive(drive_line, x90)
            shift_frequency(drive_line.tone, 1.0e6)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: hops
+
 Both are checked against the description when they compile:
 
 .. code-block:: python
@@ -715,6 +821,9 @@ Both are checked against the description when they compile:
        except ControllerLimitError as error:
            show(error)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: memory_checks
+
 .. code-block:: text
    :class: output
 
@@ -723,11 +832,16 @@ Both are checked against the description when they compile:
    controllers[0] (toy.sequencer): line 0: 3 tone frequencies; the
    controller holds 2 per line
 
+.. lang-only:: rust
+
+   Both programs use the first controller's drive line. The native check
+   applies that controller's limits to the concrete schedule during lowering.
+
 What to notice:
 
 - Thirty widths overflow the channel's 1,024 samples.
 - Three frequencies overflow its two oscillator settings.
-- Both are compile errors, not a failed upload.
+- Both checks run before the program reaches the controller.
 
 Here are the three programs against the channel's memories:
 

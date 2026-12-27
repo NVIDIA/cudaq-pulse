@@ -1,0 +1,92 @@
+{
+  "bare": [
+    {
+      "file": "test_unit_warnings.py",
+      "line": 33,
+      "message": "square(): duration 20 has no units, so it is 20 clock cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns"
+    },
+    {
+      "file": "test_unit_warnings.py",
+      "line": 34,
+      "message": "wait(): duration 100 has no units, so it is 100 clock cycles (50 ns at the 2 GHz clock); write it with units, as 100 * pulse.ns"
+    },
+    {
+      "file": "test_unit_warnings.py",
+      "line": 35,
+      "message": "drag(): beta 0.3 has no units, so it is 0.3 clock cycles (0.15 ns at the 2 GHz clock); write it with units, as 0.3 * pulse.ns"
+    },
+    {
+      "file": "test_unit_warnings.py",
+      "line": 36,
+      "message": "gaussian(): sigma 10.0 has no units, so it is 10.0 clock cycles (5 ns at the 2 GHz clock); write it with units, as 10.0 * pulse.ns"
+    },
+    {
+      "file": "test_unit_warnings.py",
+      "line": 37,
+      "message": "gaussian_square(): width 20 has no units, so it is 20 clock cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns"
+    },
+    {
+      "file": "test_unit_warnings.py",
+      "line": 38,
+      "message": "shift_frequency(): 5 is a shift of 5 Hz, far below the quantum system's carriers (the lowest is 5 GHz), so it is probably not in Hz; frequencies are in Hz, as 5e6 for 5 MHz"
+    },
+    {
+      "file": "test_unit_warnings.py",
+      "line": 39,
+      "message": "set_frequency(): 5000.1 is a frequency of 5.0001 kHz, far below the quantum system's carriers (the lowest is 5 GHz), so it is probably not in Hz; frequencies are in Hz, as 5000.1e6 for 5000.1 MHz"
+    }
+  ],
+  "carrier": [
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 41,
+      "message": "shift_frequency(): 5 is a shift of 5 Hz, far below the quantum system's carriers (the lowest is 3.74 GHz), so it is probably not in Hz; frequencies are in Hz, as 5e6 for 5 MHz"
+    }
+  ],
+  "helper": [
+    {
+      "file": "test_unit_warnings.py",
+      "line": 101,
+      "message": "wait(): duration 40 has no units, so it is 40 clock cycles (20 ns at the 2 GHz clock); write it with units, as 40 * pulse.ns"
+    }
+  ],
+  "metric": [
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 33,
+      "message": "wait(): duration 13 has no units, so it is 13 clock cycles (26 ns at the 500 MHz clock); write it with units, as 13 * pulse.ns"
+    },
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 34,
+      "message": "shift_frequency(): -1e-05 is a shift of -1e-05 Hz, far below the quantum system's carriers (the lowest is 5 GHz), so it is probably not in Hz; frequencies are in Hz, as -1e-05e6 for -1e-05 MHz"
+    },
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 35,
+      "message": "wait(): duration 1500000 has no units, so it is 1500000 clock cycles (3e+06 ns at the 500 MHz clock); write it with units, as 1500000 * pulse.ns"
+    }
+  ],
+  "shapes": [
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 25,
+      "message": "cosine(): duration 16 has no units, so it is 16 clock cycles (8 ns at the 2 GHz clock); write it with units, as 16 * pulse.ns"
+    },
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 26,
+      "message": "tanh_ramp(): duration 40 has no units, so it is 40 clock cycles (20 ns at the 2 GHz clock); write it with units, as 40 * pulse.ns"
+    },
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 26,
+      "message": "tanh_ramp(): sigma 4 has no units, so it is 4 clock cycles (2 ns at the 2 GHz clock); write it with units, as 4 * pulse.ns"
+    },
+    {
+      "file": "make_unit_warning_golden.py",
+      "line": 27,
+      "message": "custom(): duration 12 has no units, so it is 12 clock cycles (6 ns at the 2 GHz clock); write it with units, as 12 * pulse.ns"
+    }
+  ]
+}

@@ -15,7 +15,7 @@
    5000000000.0
   ],
   "schema_major": 1,
-  "schema_minor": 0,
+  "schema_minor": 1,
   "slot_count": 0
  },
  "lowering_attributes": "{pulse.path = [array<i64: 0, 0, 0>, array<i64: 0, 1, 0>, array<i64: 0, 2, 0>, array<i64: 0, 3, 0>, array<i64: 1, 0>]}",

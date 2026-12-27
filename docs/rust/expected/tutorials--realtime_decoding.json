@@ -1,0 +1,91 @@
+{
+  "regions": {
+    "chain": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "compile": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "cpu_decoder": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "cpu_fast": {
+      "abridged": false,
+      "gpu": false,
+      "output": "decoder's answer used: 1.0\ndata back in 000:      0.943"
+    },
+    "cpu_late": {
+      "abridged": false,
+      "gpu": false,
+      "output": "decoder's answer used: 0.0\ndata back in 000:      0.943"
+    },
+    "deadline": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "declare": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "enqueue_syndrome": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "extract": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "fallback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "flipped  syndrome  share of shots  data back in 000\nnone     (0, 0)    0.995           0.995\ndata 0   (1, 0)    0.980           0.927\ndata 1   (1, 1)    0.960           0.920\ndata 2   (0, 1)    0.978           0.927"
+    },
+    "fast": {
+      "abridged": false,
+      "gpu": false,
+      "output": "decoder's answer used: 1.0\ndata back in 000:      0.92"
+    },
+    "lookup": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "qec_decoder_config": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "qec_udp_client": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "server_emulation": {
+      "abridged": false,
+      "gpu": false,
+      "output": "syndrome: [1, 1]\nanswer:   U8([0, 1, 0])"
+    },
+    "server_requests": {
+      "gpu": false
+    },
+    "simulate": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "summary": {
+      "abridged": false,
+      "gpu": false,
+      "output": "decoder's answer used: 0.0\ndata back in 000:      0.942"
+    },
+    "timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "syndrome sent at 780.0 ns, for 0.5 ns\nanswer due at 80830.5 ns"
+    },
+    "wait_for_corrections": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/realtime_decoding.rs"
+}

@@ -1,0 +1,110 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "inline_measurement",
+  "model": {
+    "kind": "transmon"
+  },
+  "qudits": [
+    {
+      "index": 0,
+      "label": "Q0",
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 50.0,
+      "t2_star_us": 35.0,
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7000000000.0
+      },
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": 0.25
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "label": "Q1",
+      "frequency_hz": 6000000000.0,
+      "anharmonicity_hz": -250000000.0,
+      "t1_us": 50.0,
+      "t2_star_us": 35.0
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "strength_hz": 1000000.0
+    }
+  ],
+  "calibration": {
+    "_schema": {
+      "default_measurement_run": "run-a"
+    },
+    "measurement_runs": {
+      "run-a": "First acquisition",
+      "run-b": "Subsequent acquisition"
+    },
+    "qudits": {
+      "Q0": {},
+      "Q1": {}
+    },
+    "coupling": {
+      "charge_coupling_g_c": {
+        "idle_exchange": {
+          "Q0-Q1": {
+            "value": 1400000.0,
+            "idle_frequencies_hz": [
+              5000000000.0,
+              6000000000.0
+            ]
+          }
+        }
+      }
+    },
+    "single_qubit_gates": {
+      "x": {
+        "Q0": {
+          "beta": {
+            "value": 6.5e-10
+          }
+        }
+      },
+      "x12": {
+        "duration": {
+          "value": 2e-08
+        },
+        "sigma": {
+          "value": 5e-09
+        },
+        "Q0": {
+          "amplitude": {
+            "value": 123000000.0
+          },
+          "beta": {
+            "value": 1.8e-10
+          }
+        }
+      }
+    },
+    "readout": {
+      "assignment": {
+        "Q0": {
+          "error_0to1": {
+            "value": 0.02
+          },
+          "error_1to0": {
+            "value": 0.03
+          }
+        }
+      }
+    }
+  },
+  "measurement_run": "run-b"
+}
