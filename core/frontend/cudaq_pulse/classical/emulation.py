@@ -794,7 +794,10 @@ def emulate(
                         traces.append(
                             CallTrace(callee, start, fn.nominal_latency_ns, budget, True, (), value)
                         )
-                        module = module.bind_call(index, [float(value)], *schedule_args, entries)
+                        values = [float(value)]
+                        if answered and (timeout >= 0 or fn.timeout_ns is not None):
+                            values.insert(0, 1.0)
+                        module = module.bind_call(index, values, *schedule_args, entries)
                         continue
                     request = wire.encode_request(fn, inputs, request_id, dispatch_key=keys[callee])
                     answer_bytes, service_ns = call_service(fn, request)
