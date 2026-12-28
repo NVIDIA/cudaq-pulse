@@ -1506,6 +1506,7 @@ def _declare(fn: Callable[..., Any], options: dict[str, Any]) -> ClassicalFuncti
 
 
 def external[**Q, T](
+    *args: typing.Never,
     **options: Unpack[_Options],
 ) -> Callable[[Callable[Q, T]], ClassicalFunction[Q, T]]:
     """Declare a classical function served elsewhere: a declaration whose
@@ -1532,6 +1533,16 @@ def external[**Q, T](
     that calls it needs a handler for it.
     """
 
+    # Bare @external passes the function positionally. Never keeps that call
+    # invalid for type checkers while we explain the mistake at runtime.
+    if args:
+        if len(args) == 1 and not options and isinstance(args[0], types.FunctionType):
+            raise InvalidTypeError(
+                "@pulse.classical.external needs its options: write"
+                ' @pulse.classical.external(max_latency_ns=500, link="feedback")'
+                f" above {args[0].__name__}"
+            )
+        raise InvalidTypeError("@pulse.classical.external takes only keyword options")
     _check_options("@pulse.classical.external", options)
 
     def decorate(stub: Callable[Q, T]) -> ClassicalFunction[Q, T]:
