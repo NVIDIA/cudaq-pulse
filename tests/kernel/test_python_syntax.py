@@ -165,6 +165,25 @@ def test_helpers_take_star_args_keyword_only_and_double_star_parameters():
     _compiles(k, Q[0], Q[1])
 
 
+def test_a_traced_helper_with_defaults_can_be_collected():
+    import gc
+    import weakref
+
+    @pulse.kernel
+    def k(q, helper):
+        helper(get_drive_line(q))
+
+    def gate(line, width=16):
+        drive(line, square(width, 0.1))
+
+    ref = weakref.ref(gate)
+    k.lower(Q[0], gate)
+    del gate
+    k.cache_clear()
+    gc.collect()
+    assert ref() is None
+
+
 def test_helper_binding_errors_name_the_helper():
     @pulse.kernel
     def k(q):

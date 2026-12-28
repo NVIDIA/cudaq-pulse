@@ -33,6 +33,7 @@ import numbers
 import operator
 import sys
 import types
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import compress, count
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -102,7 +103,7 @@ if TYPE_CHECKING:
     _OPERAND_TYPES: dict[str, tuple[tuple[str, ...], ...]]
     _identity_keys: Callable[[dict[str, Any], Any, Any], tuple[str | None, str | None]] | None
     _journal_lines: type[_Lines] | None
-    _SIGNATURES: dict[int, tuple[Any, inspect.Signature]]
+    _SIGNATURES: weakref.WeakKeyDictionary[types.FunctionType, inspect.Signature]
 
 _WAVEFORMS = frozenset(
     {"gaussian", "square", "drag", "cosine", "tanh_ramp", "gaussian_square", "custom"}
@@ -4796,25 +4797,26 @@ def _container_unchanged(obj: Any, copy: Any) -> bool:
     )
 
 
-_SIGNATURES = {}
+# A helper can close over large objects that should die with the helper.
+_SIGNATURES = weakref.WeakKeyDictionary()
 
 
 def _bound(fn: Any, args: list[StackVal], kwargs: dict[str, StackVal]) -> inspect.BoundArguments:
-    hit = _SIGNATURES.get(id(fn))
-    if hit is None or hit[0] is not fn:
+    signature = _SIGNATURES.get(fn)
+    if signature is None:
         try:
-            hit = (fn, inspect.signature(fn, follow_wrapped=False))
+            signature = inspect.signature(fn, follow_wrapped=False)
         except (TypeError, ValueError) as e:
             raise CompilationError(
                 f"cannot bind keyword arguments for {fn!r}", code="wrong_argument"
             ) from e
-        _SIGNATURES[id(fn)] = hit
+        _SIGNATURES[fn] = signature
     try:
-        bound = hit[1].bind(*args, **kwargs)
+        bound = signature.bind(*args, **kwargs)
     except TypeError as e:
         from ._emit_errors import bind_error
 
-        raise bind_error(hit, args, kwargs, e) from e
+        raise bind_error((fn, signature), args, kwargs, e) from e
     bound.apply_defaults()
     return bound
 
