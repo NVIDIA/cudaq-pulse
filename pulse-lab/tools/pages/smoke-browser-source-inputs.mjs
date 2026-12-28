@@ -387,7 +387,89 @@ export async function smokeSourceInputs({ url, navigate, rpc, evaluate, until, p
   console.log("Chrome reopened and restored recorded source inputs as drafts, replayed the capture, and kept source text out of portable downloads.");
 }
 
-export async function smokeBrowserWorkspaceEntry({ url, openWorkspace, rpc, evaluate, until, clickButton, downloadDirectory }) {
+async function smokeWorkspaceSwitches({ url, navigate, rpc, evaluate, until }, imported, saved) {
+  const active = `document.querySelector('nav[aria-label="Main navigation"] a[aria-current="page"]')?.textContent.trim()`;
+  const selectedSource = "document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title";
+  const switcher = 'dialog[aria-labelledby="workspace-dialog-title"][open]';
+  const commands = 'dialog[aria-label="Command palette"][open]';
+  const pageQuery = 'new URL(location.hash.slice(1), location.origin).searchParams';
+  const waitView = (id, tab, ready = "true") => until(() => evaluate(`
+    new URLSearchParams(location.search).get("workspace") === ${JSON.stringify(id)} &&
+    ${active} === ${JSON.stringify(tab)} && (${ready})`), `${tab} in the selected workspace ${id}`);
+  const go = async (id, route, tab, ready) => {
+    const target = new URL(url);
+    target.searchParams.set("workspace", id);
+    target.hash = route;
+    await navigate(target.href);
+    await waitView(id, tab, ready);
+  };
+  const click = (selector, label) => until(() => evaluate(`(() => {
+    const option = document.querySelector(${JSON.stringify(selector)});
+    if (!option || option.disabled || !option.getClientRects().length) return false;
+    option.click();
+    return true;
+  })()`), label);
+  const openSwitcher = () => click('button[aria-label^="Switch workspace (current:"]', "open the workspace switcher");
+  const selectStarter = name => click(`${switcher} button[aria-label="Open ${name}"]`, `switch to ${name} from the picker`);
+  const hasNoPriorSelection = `["recipe", "source", "point", "share"].every(key => !${pageQuery}.has(key))`;
+
+  await go(imported, "/?source=routines%2Fexample.mlir", "Compiler", `${selectedSource} === "routines/example.mlir"`);
+  await openSwitcher();
+  await selectStarter("Neutral Atoms");
+  await waitView("neutral-atoms", "Compiler", `${selectedSource} === "routines/rydberg-chevron.mlir" && ${hasNoPriorSelection}`);
+
+  const atomRecipe = "experiments/rydberg-chevron.lab.json";
+  const catRecipe = "experiments/cat-displacement-interference.lab.json";
+  const device = new URLSearchParams({ recipe: atomRecipe, category: "control-system" });
+  await go("neutral-atoms", `/device?${device}#resources`, "Device",
+    `document.querySelector('nav[aria-label="Device categories"] a[aria-current="page"]')?.textContent.trim() === "Control System"`);
+  await openSwitcher();
+  await selectStarter("Cat Qubits");
+  await waitView("cat-qubits", "Device", `${hasNoPriorSelection} && ${pageQuery}.get("category") === "control-system" &&
+    [...document.querySelectorAll("main a")].some(link => link.textContent.trim() === "Open in Run" &&
+      new URLSearchParams(link.hash.split("?")[1]).get("recipe") === ${JSON.stringify(catRecipe)})`);
+
+  await go("cat-qubits", "/calibration?" + new URLSearchParams({ recipe: catRecipe }), "Calibration",
+    `document.querySelector("#builder")?.dataset.recipe === ${JSON.stringify(catRecipe)}`);
+  await click('button[aria-label="Search or run a command"]', "open workspace search on Calibration");
+  await until(() => evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(commands + " input")});
+    if (!input) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Open Transmons");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`), "search for the Transmons workspace");
+  await until(() => evaluate(`document.querySelector(${JSON.stringify(commands + ' [role="option"] .pl-palette__label')})
+    ?.firstChild?.textContent === "Open Transmons"`), "the Transmons workspace command");
+  await evaluate(`document.querySelector(${JSON.stringify(commands + " input")})
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+  await waitView("transmon-rabi", "Calibration",
+    `${hasNoPriorSelection} && document.querySelector("#builder")?.dataset.recipe === "experiments/surface17-rabi.lab.json"`);
+
+  const transmonRecipe = "experiments/surface17-chevron.lab.json";
+  const recorded = (await rpc("list_runs")).find(run => run.recipe_path === transmonRecipe && run.action === "run");
+  assert(recorded, "The Transmons showcase is available as a recorded run");
+  await go("transmon-rabi", "/run?" + new URLSearchParams({ recipe: transmonRecipe, run: recorded.id, point: "0" }), "Run",
+    `document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(transmonRecipe)}`);
+  await openSwitcher();
+  await selectStarter("Neutral Atoms");
+  await waitView("neutral-atoms", "Run", `${hasNoPriorSelection} && ${pageQuery}.get("run") !== ${JSON.stringify(recorded.id)} &&
+    document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(atomRecipe)}`);
+
+  await go("neutral-atoms", "/device?" + new URLSearchParams({ recipe: atomRecipe }), "Device");
+  await openSwitcher();
+  await until(() => evaluate(`(() => {
+    const option = [...document.querySelectorAll(${JSON.stringify(switcher + " a")})]
+      .find(link => new URL(link.href).searchParams.get("workspace") === ${JSON.stringify(saved)});
+    if (!option?.getClientRects().length) return false;
+    option.click();
+    return true;
+  })()`), "switch to the saved browser project from Device");
+  await waitView(saved, "Device", hasNoPriorSelection);
+  console.log("Chrome retained Compiler, Device, Calibration, and Run across workspace switches and loaded the selected workspace's own defaults.");
+}
+
+export async function smokeBrowserWorkspaceEntry({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, downloadDirectory }) {
   const name = "Workspace roundtrip";
   const file = { path: "routines/example.mlir", text: "module {}\n" };
   const project = await rpc("create_browser_workspace", { mode: "folder", name, files: [file] });
@@ -407,6 +489,7 @@ export async function smokeBrowserWorkspaceEntry({ url, openWorkspace, rpc, eval
   const savedLink = `[...document.querySelectorAll("a")].find(link => link.textContent === ${JSON.stringify(name)})`;
   const href = await evaluate(`${savedLink}?.href`);
   assert.equal(new URL(href).searchParams.get("workspace"), project.id);
+  assert.equal(new URL(href).hash, "#/", "The launcher opens a saved workspace in Compiler");
   await openWorkspace(href);
   await until(async () => (await rpc("workspace")).name === name, "the saved browser project");
   assert.equal((await rpc("read_file", { path: file.path })).text, file.text);
@@ -444,5 +527,6 @@ export async function smokeBrowserWorkspaceEntry({ url, openWorkspace, rpc, eval
   })()`), "the imported browser project");
   assert.notEqual(imported, project.id);
   assert.equal((await rpc("read_file", { path: file.path })).text, file.text);
+  await smokeWorkspaceSwitches({ url, navigate, rpc, evaluate, until }, imported, project.id);
   console.log("Chrome verified the browser project construction notice, starter access, and saved project open, download, and import.");
 }

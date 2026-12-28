@@ -300,8 +300,7 @@ const AppShell = () => {
     for (const entry of entries) if (entry.root !== workspace?.root) items.push({
       id: `workspace:${entry.id}`, group: "Workspaces", label: `Open ${entry.name}`, hint: entry.starter ? "Simulated" : entry.root,
       keywords: [entry.id, entry.starter, "switch workspace"].filter(Boolean).join(" "), icon: "folder",
-      run: () => window.location.assign(workspaceUrl(entry.id, entry.starter
-        ? browserRuntime ? "/run?preview=starter" : "/run" : "/")),
+      run: () => window.location.assign(workspaceUrl(entry, workspace ? { pathname, search, hash } : undefined)),
     });
     for (const [topic, term] of learnTerms) items.push({
       id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant", run: () => setLearnTopic(topic),

@@ -1232,9 +1232,18 @@ try {
         starter.click();
         return true;
       })()`), "open the Transmons card in the hosted workspace chooser");
+      await until(() => evaluate(`location.search === ${JSON.stringify(defaultRun.search)} && location.hash === "#/" &&
+        document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title === ${JSON.stringify(program)}`),
+      "the workspace card opens its default program in Compiler");
+      assert(!(await rpc("list_runs")).some(item => item.action === "run" && item.recipe_path === recipePath),
+        "Opening the workspace card leaves the showcase available for Run");
+
+      const showcase = new URL(defaultRun);
+      showcase.hash = "/run?preview=starter";
+      await navigate(showcase.href);
       await until(() => evaluate(`location.search === ${JSON.stringify(defaultRun.search)} &&
         location.hash.endsWith("#results") && typeof ${browserDeviceQuery}.get("run") === "string"`),
-      "the workspace card automatically opens the starter run results");
+      "the explicit showcase link opens the starter run results");
     } else {
       await navigate(defaultRun.href);
       await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`),
@@ -1999,7 +2008,7 @@ def independent_register(
   assert(served.has(base + "engine/pulse_engine.wasm"), "Chrome did not fetch the packaged WebAssembly engine");
   await smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, page, python });
   await cdp("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: profile });
-  await smokeBrowserWorkspaceEntry({ url, openWorkspace, rpc, evaluate, until, clickButton, downloadDirectory: profile });
+  await smokeBrowserWorkspaceEntry({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, downloadDirectory: profile });
   assert(!requests.some(({ method, path }) => method !== "GET" || /(?:^|\/)api(?:\/|$)/.test(path)), "The static runtime attempted a host API request");
   assert.deepEqual([...exceptions.values()], []);
   console.log(`Chrome ran ${job.points} WebAssembly sweep points at ${base}, verified calibrated graph preview, device setup, checkpoints, seeded feedback, adaptive waits, compile-only transport inspection, and starter workspaces.`);

@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+import { beforeEach, expect, it, vi } from "vitest";
+import { workspaceUrl } from "./Workspace";
+
+const runtime = vi.hoisted(() => ({ browser: true }));
+vi.mock("./runtimeMode", () => ({
+  get browserRuntime() { return runtime.browser; },
+  labRoot: () => runtime.browser ? "/cudaq-pulse/pulse-lab/" : "/",
+}));
+
+const starter = { id: "neutral-atoms", starter: "neutral-atoms" };
+const project = { id: "saved project" };
+const hosted = "/cudaq-pulse/pulse-lab/";
+
+beforeEach(() => { runtime.browser = true; });
+
+it("opens either kind of workspace in Compiler from the launcher", () => {
+  expect(workspaceUrl(starter)).toBe(hosted + "?workspace=neutral-atoms#/");
+  expect(workspaceUrl(project)).toBe(hosted + "?workspace=saved+project#/");
+});
+
+it.each(["/", "/device", "/calibration", "/run"])("retains the %s page on switching and uses the destination workspace context", pathname => {
+  const from = { pathname, search: "?recipe=old.lab.json&source=old.py&run=old&share=old", hash: "#old" };
+  expect(workspaceUrl(project, from)).toBe(hosted + "?workspace=saved+project#" + pathname);
+});
+
+it("retains a selected Device category across workspaces", () => {
+  const from = { pathname: "/device", search: "?category=control-system&recipe=old.lab.json", hash: "#control-composition" };
+  expect(workspaceUrl(starter, from)).toBe(hosted + "?workspace=neutral-atoms#/device?category=control-system");
+});
+
+it("can preview a new browser starter from Run and keeps native Run separate", () => {
+  const from = { pathname: "/run", search: "?run=old&point=4", hash: "#iq" };
+  expect(workspaceUrl(starter, from)).toBe(hosted + "?workspace=neutral-atoms#/run?preview=starter");
+  runtime.browser = false;
+  expect(workspaceUrl(starter, from)).toBe("/?workspace=neutral-atoms#/run");
+});
+
+it("falls back to Compiler from a workspace-specific artifact page", () => {
+  const from = { pathname: "/artifact", search: "?id=old", hash: "" };
+  expect(workspaceUrl(starter, from)).toBe(hosted + "?workspace=neutral-atoms#/");
+});

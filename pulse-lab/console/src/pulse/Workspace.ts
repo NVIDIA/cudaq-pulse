@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Location } from "react-router-dom";
+import { NAV_TABS, resolveDeviceCategory } from "../config/navigation";
 import { PulseRpcError, rpc, workspaceId } from "./rpc";
 import { browserRuntime, labRoot } from "./runtimeMode";
 
@@ -34,8 +36,18 @@ export interface WorkspaceIndex {
   workspaces: WorkspaceEntry[];
 }
 
-export function workspaceUrl(id: string, route: "/" | "/run" | "/run?preview=starter" = "/") {
-  return `${labRoot()}?${new URLSearchParams({ workspace: id })}#${route}`;
+export type WorkspacePage = Pick<Location, "pathname" | "search" | "hash">;
+
+export function workspaceUrl(project: Pick<WorkspaceEntry, "id" | "starter">, from?: WorkspacePage) {
+  const route = NAV_TABS.find(tab => tab.to === from?.pathname)?.to ?? "/";
+  const params = new URLSearchParams();
+  if (route === "/device" && from) {
+    const category = resolveDeviceCategory(from.search, from.hash);
+    if (category !== "all") params.set("category", category);
+  }
+  if (route === "/run" && browserRuntime && project.starter) params.set("preview", "starter");
+  const query = params.size ? `?${params}` : "";
+  return `${labRoot()}?${new URLSearchParams({ workspace: project.id })}#${route}${query}`;
 }
 
 export function usePulseWorkspace(sharedLink?: string) {

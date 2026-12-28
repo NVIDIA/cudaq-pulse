@@ -3,16 +3,17 @@
 
 import { useState, type FormEvent } from "react";
 import { rpc } from "./rpc";
-import { type WorkspaceEntry, workspaceUrl } from "./Workspace";
+import { type WorkspaceEntry, type WorkspacePage, workspaceUrl } from "./Workspace";
 import { nativeWorkspaceTransferLimit, workspaceBundleFromFile, type WorkspaceBundle } from "./workspaceTransfer";
 
 const input = "w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-xs text-[var(--text)]";
 const action = "w-fit rounded-md bg-[var(--accent)] px-3 py-2 text-xs font-bold text-black disabled:opacity-50";
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export default function LocalWorkspaceImport({ entries, currentRoot, disabled }: {
+export default function LocalWorkspaceImport({ entries, currentRoot, currentPage, disabled }: {
   entries: WorkspaceEntry[];
   currentRoot?: string;
+  currentPage?: WorkspacePage;
   disabled: boolean;
 }) {
   const [bundle, setBundle] = useState<WorkspaceBundle>();
@@ -48,7 +49,7 @@ export default function LocalWorkspaceImport({ entries, currentRoot, disabled }:
         ...(parent.trim() ? { parent: parent.trim() } : {}),
         ...(toolchain ? { toolchain_workspace: toolchain } : {}),
       });
-      window.location.assign(workspaceUrl(project.id));
+      window.location.assign(workspaceUrl(project, currentPage));
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }

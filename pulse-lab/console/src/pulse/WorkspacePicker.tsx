@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import Panel from "../components/common/Panel";
 import { rpc } from "./rpc";
 import { type WorkspaceEntry, workspaceUrl } from "./Workspace";
@@ -33,6 +34,8 @@ interface Starter {
 }
 
 export default function WorkspacePicker({ entries, currentRoot, onChanged }: WorkspacePickerProps) {
+  const location = useLocation();
+  const currentPage = currentRoot ? location : undefined;
   const starterHeading = useId();
   const mounted = useRef(false);
   const requestPending = useRef(false);
@@ -70,10 +73,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
     setError(undefined);
     try {
       const project = await rpc<WorkspaceEntry>(method, params);
-      if (mounted.current) {
-        const route = starter ? browserRuntime ? "/run?preview=starter" : "/run" : "/";
-        window.location.assign(workspaceUrl(project.id, route));
-      }
+      if (mounted.current) window.location.assign(workspaceUrl(project, currentPage));
     } catch (cause) {
       if (mounted.current) setError({ starter, message: cause instanceof Error ? cause.message : "Unable to open the project." });
     } finally {
@@ -107,7 +107,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {starters.map(starter => {
-              const active = current?.starter === starter.id;
+              const active = current?.id === starter.id || current?.starter === starter.id;
               return <li key={starter.id} aria-current={active || undefined} className="pl-starter">
                 <StarterArt id={starter.id} />
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -117,10 +117,10 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
                 <p className="break-words text-sm leading-relaxed text-[var(--muted)]">{starter.description}</p>
                 {starter.experiment && <p className="pl-starter__experiment">{starter.experiment}</p>}
                 <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
-                  <button type="button" disabled={busy} className={primary}
-                    aria-label={active ? `Open experiment in ${starter.name}` : `${starter.opened ? "Resume" : "Open"} ${starter.name}`}
+                  <button type="button" disabled={busy || active} className={primary}
+                    aria-label={active ? `Current workspace: ${starter.name}` : `${starter.opened ? "Resume" : "Open"} ${starter.name}`}
                     onClick={() => void open("open_starter", { id: starter.id }, starter.id)}>
-                    {opening?.starter === starter.id ? "Opening…" : active ? "Open experiment" : starter.opened ? "Resume workspace" : "Open workspace"}
+                    {opening?.starter === starter.id ? "Opening…" : active ? "Open here" : starter.opened ? "Resume workspace" : "Open workspace"}
                   </button>
                   {active && <WorkspaceDownload project={current} className={action} disabled={busy} />}
                 </div>
@@ -133,7 +133,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
       </section>
       {browserRuntime && current?.starter && !starters?.some(starter => starter.id === current.starter) &&
         <WorkspaceDownload project={current} className={action} disabled={busy} />}
-      {browserRuntime ? <BrowserWorkspaceManager entries={entries} currentRoot={currentRoot} onChanged={onChanged} disabled={busy} /> :
+      {browserRuntime ? <BrowserWorkspaceManager entries={entries} currentRoot={currentRoot} currentPage={currentPage} onChanged={onChanged} disabled={busy} /> :
       <div className={recent.length ? "grid items-start gap-4 lg:grid-cols-2" : "grid max-w-2xl"}>
         <div className="grid min-w-0 gap-3">
         <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4">
@@ -176,7 +176,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
             </button>
           </form>
         </details>
-          <LocalWorkspaceImport entries={entries} currentRoot={currentRoot} disabled={busy} />
+          <LocalWorkspaceImport entries={entries} currentRoot={currentRoot} currentPage={currentPage} disabled={busy} />
         </div>
         {recent.length > 0 && (
           <Panel title="Recent local workspaces">
@@ -199,7 +199,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
                         <span className="text-xs text-[var(--accent)]">Open here</span>
                       </div>
                     ) : (
-                      <a href={workspaceUrl(project.id)} aria-disabled={busy || undefined}
+                      <a href={workspaceUrl(project, currentPage)} aria-disabled={busy || undefined}
                         onClick={event => { if (busy) event.preventDefault(); }}
                         className={`${style} hover:bg-[var(--bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]`}>
                         {details}

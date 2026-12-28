@@ -12,9 +12,10 @@ Extract the artifact and run this command from the extracted directory:
   python3 -m http.server 8850 --bind 127.0.0.1
 
 Open http://127.0.0.1:8850/cudaq-pulse/pulse-lab/ in a browser. Choose a simulated
-workspace to preview its bundled sweep in Run. Results shows the plot and the
-recorded outputs for each point. The Transmons workspace includes an archived
-Simulated I/Q recording under Compiler > Examples.
+workspace to open its bundled experiment in Compiler. Switch workspaces from any
+tab to stay on that tab. Run shows the plot and recorded outputs for each point.
+The Transmons workspace includes an archived Simulated I/Q recording under
+Compiler > Examples.
 
 Device opens with Quantum profile and qudit topology above Control System wiring
 and resources. Select a category to focus it. Each simulated starter opens with

@@ -5,7 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import Panel from "../../components/common/Panel";
 import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
-import { type WorkspaceEntry, workspaceUrl } from "../Workspace";
+import { type WorkspaceEntry, type WorkspacePage, workspaceUrl } from "../Workspace";
 import WorkspaceDownload from "../WorkspaceDownload";
 import { workspaceBundleFromFile, type WorkspaceBundle } from "../workspaceTransfer";
 
@@ -35,8 +35,8 @@ async function projectFiles(picked: File[]) {
   return files;
 }
 
-export default function BrowserWorkspaceManager({ entries, currentRoot, onChanged, disabled }: {
-  entries: WorkspaceEntry[]; currentRoot?: string; onChanged?: () => void; disabled: boolean;
+export default function BrowserWorkspaceManager({ entries, currentRoot, currentPage, onChanged, disabled }: {
+  entries: WorkspaceEntry[]; currentRoot?: string; currentPage?: WorkspacePage; onChanged?: () => void; disabled: boolean;
 }) {
   const constructionId = useId();
   const [showConstruction, setShowConstruction] = useState(false);
@@ -88,12 +88,12 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, onChange
     setBusy(true);
     setImportError("");
     try {
-      const entry = await rpc<WorkspaceEntry & { default_recipe?: string }>("create_browser_workspace", {
+      const entry = await rpc<WorkspaceEntry>("create_browser_workspace", {
         mode, name, files: source?.kind === "folder" ? source.files : undefined,
         payload: source?.kind === "bundle" ? source.payload : undefined,
         bundle: source?.kind === "workspace" ? source.bundle : undefined,
       });
-      window.location.assign(workspaceUrl(entry.id, entry.default_recipe ? "/run" : "/"));
+      window.location.assign(workspaceUrl(entry, currentPage));
     } catch (cause) { setImportError(messageOf(cause)); }
     finally { setBusy(false); }
   }
@@ -171,7 +171,7 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, onChange
             <div className="flex flex-wrap items-center justify-between gap-2">
               {project.root === currentRoot ? <div aria-current="true" className="break-words text-sm font-semibold">
                 {project.name} <span className="text-xs font-normal text-[var(--accent)]">Open here</span>
-              </div> : <a href={workspaceUrl(project.id)} className="break-words text-sm font-semibold hover:text-[var(--accent)]"
+              </div> : <a href={workspaceUrl(project, currentPage)} className="break-words text-sm font-semibold hover:text-[var(--accent)]"
                 aria-disabled={blocked || undefined} onClick={event => { if (blocked) event.preventDefault(); }}>{project.name}</a>}
               <div className="flex flex-wrap gap-2">
                 <WorkspaceDownload project={project} className={action} disabled={blocked} />
