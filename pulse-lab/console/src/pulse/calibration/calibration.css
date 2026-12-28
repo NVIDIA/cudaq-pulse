@@ -1,0 +1,150 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* ------------------------------------------------------------------ Calibration revisions */
+.calibration-record {
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  padding: var(--pl-space-3);
+  scroll-margin: 6rem;
+  transition: border-color var(--pl-dur-base) var(--pl-ease-standard), background var(--pl-dur-base) var(--pl-ease-standard);
+}
+.calibration-record.is-highlighted {
+  border-color: var(--pl-accent);
+  background: var(--pl-accent-soft);
+}
+
+.calibration-record__hashes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pl-space-1-5) var(--pl-space-3); color: var(--pl-fg-muted); }
+
+/* ------------------------------------------------------------------ Revision hash badge */
+.sha-badge { display: inline-flex; align-items: center; gap: var(--pl-space-1); max-width: 100%; vertical-align: middle; }
+.sha-badge__value {
+  padding: 0.0625rem var(--pl-space-1-5);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-0);
+  color: var(--pl-fg);
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sha-badge__copy {
+  min-height: 1.25rem;
+  padding: 0 var(--pl-space-1-5);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-1);
+  color: var(--pl-fg-muted);
+  font-size: var(--pl-text-2xs);
+  cursor: pointer;
+}
+.sha-badge__copy:hover { border-color: var(--pl-accent); color: var(--pl-fg); }
+.sha-badge__copy:focus-visible { outline: none; box-shadow: var(--pl-focus); }
+
+.revisions-chart {
+  display: grid;
+  gap: var(--pl-space-2);
+  padding: var(--pl-space-3);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-2);
+}
+.revisions-lane { display: grid; gap: var(--pl-space-0-5); }
+.revisions-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pl-space-1-5); font-size: var(--pl-text-2xs); }
+.revisions-lane__swatch { width: 0.5rem; height: 0.5rem; border-radius: 50%; align-self: center; }
+.revisions-lane__name { color: var(--pl-fg); font-weight: var(--pl-weight-semibold); word-break: break-all; }
+.revisions-lane__range { color: var(--pl-fg-subtle); font-family: var(--pl-font-mono); }
+.revisions-lane__plot {
+  position: relative;
+  height: 3.25rem;
+  border-bottom: 1px solid var(--pl-line);
+  background-image: linear-gradient(var(--pl-grid-line) 1px, transparent 1px);
+  background-size: 100% 50%;
+}
+.revisions-lane__plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.revisions-point {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: -0.375rem 0 0 -0.375rem;
+  padding: 0;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: currentColor;
+  cursor: pointer;
+  transition: transform var(--pl-dur-fast) var(--pl-ease-standard);
+}
+.revisions-point.is-proposed { background: var(--pl-surface-2); }
+.revisions-point:hover, .revisions-point:focus-visible { transform: scale(1.35); }
+.revisions-point::before { content: ""; position: absolute; inset: -0.5rem; }
+.revisions-chart__axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--pl-space-2);
+  color: var(--pl-fg-subtle);
+  font-size: 0.5625rem;
+  font-family: var(--pl-font-mono);
+}
+
+/* ------------------------------------------------------------------ Per-qubit values */
+.qubit-chart {
+  display: grid;
+  gap: var(--pl-space-2);
+  padding: var(--pl-space-3);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-2);
+}
+.qubit-chart__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pl-space-2); }
+.qubit-chart__select {
+  min-height: 1.75rem;
+  max-width: 100%;
+  padding: 0 var(--pl-space-2);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-1);
+  color: var(--pl-fg);
+  font-size: var(--pl-text-xs);
+}
+.qubit-chart__body { display: flex; gap: var(--pl-space-2); min-width: 0; }
+.qubit-chart__scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 5.5rem;
+  color: var(--pl-fg-subtle);
+  font-family: var(--pl-font-mono);
+  font-size: 0.5625rem;
+  text-align: right;
+  white-space: nowrap;
+}
+.qubit-chart__plot { display: flex; flex: 1; gap: var(--pl-space-1); min-width: 0; overflow-x: auto; padding-top: 0.375rem; }
+.qubit-chart__column { display: grid; justify-items: center; gap: var(--pl-space-1); flex: 1 0 1.75rem; }
+.qubit-chart__lane {
+  position: relative;
+  width: 100%;
+  height: 5.5rem;
+  border-bottom: 1px solid var(--pl-line-strong);
+  background-image: linear-gradient(var(--pl-grid-line) 1px, transparent 1px);
+  background-size: 100% 50%;
+}
+.qubit-chart__stem { position: absolute; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--pl-accent-line); }
+.qubit-chart__dot {
+  position: absolute;
+  left: 50%;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0 0 -0.375rem -0.375rem;
+  padding: 0;
+  border: 2px solid var(--pl-sig-probe);
+  border-radius: 50%;
+  background: var(--pl-surface-1);
+  cursor: pointer;
+}
+.qubit-chart__dot::before { content: ""; position: absolute; inset: -0.5rem; }
+.qubit-chart__dot:hover { background: var(--pl-sig-probe); }
+.qubit-chart__dot.is-active { border-color: var(--pl-accent); background: var(--pl-accent); box-shadow: 0 0 0 3px var(--pl-accent-soft); }
+.qubit-chart__label { color: var(--pl-fg-muted); font-family: var(--pl-font-mono); font-size: var(--pl-text-2xs); }

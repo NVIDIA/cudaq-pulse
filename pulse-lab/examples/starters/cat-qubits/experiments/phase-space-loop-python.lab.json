@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Storage phase-space loop · Python",
+  "target": "cat_chain:5",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "examples/phase-space-loop.py",
+    "entry": "phase_space_loop",
+    "options": {
+      "qudits": [
+        0
+      ],
+      "simulation": {
+        "levels": 20,
+        "dt_ns": 0.025
+      },
+      "metric_level": 0,
+      "system_file": "devices/cat-chain5-system.json",
+      "target_profile": "devices/cat-chain5-target.json",
+      "device_profile": "devices/cat-chain5-system.json",
+      "metric_qudit": 0
+    }
+  },
+  "axes": [
+    {
+      "name": "closing_phase",
+      "label": "Final displacement turn",
+      "start": 0,
+      "stop": 3.141592653589793,
+      "count": 9,
+      "unit": "rad"
+    }
+  ]
+}

@@ -50,6 +50,14 @@ jobs:
       - id: kind
         uses: ./.github/actions/changes
 
+  lab:
+    name: Pulse Lab browser build
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false') }}
+    needs: changes
+    uses: ./.github/workflows/pulse-lab-preview.yml
+    with:
+      browser_only: true
+
   # Skipped only when the classifier succeeded and answered that the change
   # cannot reach the pages. When it failed or did not answer, the job runs
   # and its first step fails (tools/ci-ok.py), so that a skipped run of this
@@ -64,7 +72,7 @@ jobs:
       queue: max
     name: docs (build)
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false') }}
-    needs: changes
+    needs: [changes, lab]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -84,6 +92,10 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/ci-ok.py classifier docs
+      - name: Verify the Lab build succeeded
+        env:
+          LAB_RESULT: ${{ needs.lab.result }}
+        run: test "$LAB_RESULT" = success
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
@@ -118,6 +130,18 @@ jobs:
           tests/test_api_docs.py tests/test_code_highlighting.py tests/test_calibrations_page.py
           tests/test_docs_ir_examples.py
           -q -p no:cacheprovider
+
+      - name: Download the tested browser Lab
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pulse-lab-preview
+          path: ${{ runner.temp }}/pulse-lab-pages
+      - name: Include Pulse Lab in the docs site
+        run: |
+          site="$RUNNER_TEMP/pulse-lab-pages/cudaq-pulse/pulse-lab"
+          test -s "$site/index.html"
+          test ! -e build/docs/docs/html/pulse-lab
+          mv -- "$site" build/docs/docs/html/pulse-lab
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

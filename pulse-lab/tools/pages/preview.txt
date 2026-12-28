@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+CUDA-Q Pulse Lab branch preview
+Lab-only build artifact
+
+This ZIP contains the browser Lab and its licenses.
+The download follows the repository's GitHub Actions artifact retention period.
+
+Extract the artifact and run this command from the extracted directory:
+
+  python3 -m http.server 8850 --bind 127.0.0.1
+
+Open http://127.0.0.1:8850/cudaq-pulse/pulse-lab/ in a browser. Choose a simulated
+workspace to edit and run Pulse MLIR or Pulse Builder graphs, derive and attach
+control electronics, or inspect QEC detector rounds. The Pulse C ABI runs locally in
+WebAssembly, and the bundled Python SDK derives control wiring. Experiments are stored in the browser.
+
+In Compiler Explorer, use the bundled Python runtime to capture a kernel or run a
+workspace script against the browser compiler. Use the native Lab for local
+Python environments and hardware adapters. The workspace picker imports compatible
+workspaces, runs, and compiled points. Notices are under cudaq-pulse/pulse-lab/licenses/.

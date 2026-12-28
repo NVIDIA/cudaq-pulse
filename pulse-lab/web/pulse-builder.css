@@ -1,0 +1,94 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+html, body { min-height: 0; }
+body { display: block; font-size: .8125rem; }
+#visual-view { min-width: 0; }
+#pulse-builder-context {
+  margin: 0;
+  padding: .35rem .6rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--dim);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.visual-embedded :is(
+  .visual-quick-mark, .visual-region-empty, .visual-operation-group h4,
+  .visual-operation-title small, .visual-definition h4 small, .visual-expression-toggle,
+  .visual-expression-term legend, .visual-expression-term > .link-button, .visual-envelope figcaption,
+  .visual-code-marker, .visual-outline-index, .visual-op-name small, .visual-sample-meter,
+  .visual-port-summary > span, .visual-quick
+),
+.visual-embedded .visual-board-footer .quiet,
+.visual-embedded .visual-outline > summary,
+.visual-embedded .visual-output-disclosure > summary,
+.visual-embedded .visual-board-actions .button,
+.visual-embedded .visual-toolbar :is(.view-actions, .visual-history-actions) :is(button, select),
+.visual-embedded .visual-grid-corner,
+.visual-embedded .visual-grid-step,
+.visual-embedded .visual-lane-name {
+  font-size: .625rem;
+}
+
+.visual-embedded :is(.visual-crumb, .visual-crumb-divider, .visual-op-name, .visual-equation,
+  .visual-port-heading, .visual-code, .visual-diff),
+.visual-embedded .visual-output-tabs button,
+.visual-embedded .visual-field > :is(input, textarea, select),
+:where(.visual-embedded) .button.small {
+  font-size: .6875rem;
+}
+
+.visual-embedded :is(.visual-grid-hint, .visual-region-header, .visual-field, .visual-mini-actions),
+.visual-embedded .visual-inspector-tabs button,
+.visual-embedded .visual-toolbar p {
+  font-size: .65625rem;
+}
+
+.visual-embedded .visual-tool-label { font-size: .59375rem; }
+.visual-embedded .visual-lane-name small { font-size: .5625rem; }
+.visual-embedded :is(.visual-operation-title, .visual-definition h4, .quiet) { font-size: .75rem; }
+.visual-embedded .panel-header h3 { font-size: .8125rem; }
+.visual-embedded .visual-dialog > h3 { font-size: 1rem; }
+
+.visual-embedded .visual-channel-strip {
+  --visual-lane-label: 4.75rem;
+  --visual-step: 4.4375rem;
+  --visual-wire-height: 2.5rem;
+  min-height: 6.5rem;
+  max-height: min(42vh, 19.375rem);
+}
+.visual-embedded .visual-wire-grid {
+  grid-template-rows: 1.25rem repeat(var(--visual-rows), var(--visual-wire-height));
+}
+.visual-embedded .visual-lane-tile {
+  width: min(4.625rem, calc(100% - .3125rem));
+  height: 1.75rem;
+  padding-block: .125rem;
+  font-size: .625rem;
+}
+.visual-embedded .visual-tile-label { overflow-wrap: anywhere; }
+.visual-embedded .visual-quick-mark { width: .9375rem; height: .9375rem; }
+.visual-embedded :is(
+  .visual-board-footer, .visual-quickbar, .visual-board-actions, .visual-region-header,
+  .visual-inspector-tabs, .visual-output-tabs
+) { flex-wrap: wrap; }
+.visual-embedded .visual-inspector-body { max-height: min(42vh, 20.625rem); }
+.visual-embedded .visual-code-line { grid-template-columns: 2.125rem max-content; }
+.visual-embedded :is(.visual-port-summary, .visual-region-header, .visual-grid-hint) { overflow-wrap: anywhere; }
+
+:root[data-appearance="nvidia-retro"] {
+  --background: #c0c0c0;
+  --surface: #c0c0c0;
+  --panel: #d4d0c8;
+  --rail: #d4d0c8;
+  --input: #f2f1ed;
+  --border: #8b8b8b;
+  --ink: #000;
+  --dim: #4d4d4d;
+  --active: #dce7bb;
+  --sans: Arial, Helvetica, sans-serif;
+}
+:root[data-appearance="nvidia-retro"] :is(button, input, select, .panel) { border-radius: 0; }

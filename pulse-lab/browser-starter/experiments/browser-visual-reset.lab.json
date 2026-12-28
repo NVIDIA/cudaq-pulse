@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "name": "Calibrated active reset \u00b7 Pulse Builder",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/visual_active_reset.pulse.json",
+    "entry": "visual_active_reset",
+    "options": {
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        3
+      ],
+      "drive_frequencies_hz": [
+        3884968867.2938495
+      ],
+      "readout_frequencies_hz": [
+        6769000000.0
+      ],
+      "anharmonicity_hz": [
+        -183995398.73549747
+      ],
+      "t1_ns": [
+        29100
+      ],
+      "t2_ns": [
+        35000
+      ],
+      "thermal_populations": [
+        0.021
+      ],
+      "dt_ns": 0.025,
+      "population_level": 0,
+      "seed": 7,
+      "target_profile": "devices/chevron-target.json",
+      "language": "mlir",
+      "schedule": "alap"
+    }
+  },
+  "axes": [],
+  "shots": 64
+}

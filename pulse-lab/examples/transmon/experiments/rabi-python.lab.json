@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Rabi chevron · Python",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "routines/rabi.py",
+    "entry": "chevron",
+    "options": {
+      "qudits": [0],
+      "sample_rate_ghz": 2,
+      "simulation": {"levels": 3, "dt_ns": 0.025},
+      "controller": {"version": 1}
+    }
+  },
+  "axes": [
+    {
+      "name": "amplitude",
+      "label": "Amplitude",
+      "unit": "",
+      "start": 0,
+      "stop": 0.32,
+      "count": 17
+    },
+    {
+      "name": "detuning_hz",
+      "label": "Detuning",
+      "unit": "MHz",
+      "start": -20,
+      "stop": 20,
+      "count": 9
+    }
+  ]
+}

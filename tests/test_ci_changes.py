@@ -149,7 +149,7 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     }
     assert {name for name, c in classes.items() if c == NATIVE} == {
         *(".clang-format", ".github", "CMakeLists.txt", "CMakePresets.json", "cmake", "core"),
-        *("packaging", "pyproject.toml", "test", "uv.lock"),
+        *("packaging", "pulse-lab", "pyproject.toml", "test", "uv.lock"),
     }
     assert _classify(["core/frontend/cudaq_pulse/compiler.py"]) == PYTHON
     assert _classify([".github/ISSUE_TEMPLATE/bug.yml"]) == META

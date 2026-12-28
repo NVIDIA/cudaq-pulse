@@ -1,0 +1,114 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.0.0+unknown",
+  "name": "Flux-tuned transmon pair",
+  "model": {
+    "kind": "transmon"
+  },
+  "attribution": "",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -210000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "label": "",
+      "drive": {
+        "kind": "drive",
+        "amplitude_scale_rad_per_ns": 1
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 1,
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -210000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "label": "",
+      "drive": {
+        "kind": "drive",
+        "amplitude_scale_rad_per_ns": 1
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "strength_hz": 5000000.0
+    }
+  ],
+  "residual_zz": [],
+  "layout": [
+    1,
+    0
+  ],
+  "clock_ghz": 2.0,
+  "control_system": {
+    "controllers": [
+      {
+        "clock_ghz": 2,
+        "cycles_per_timestep": 1,
+        "instruction_cycles": 1,
+        "min_idle_cycles": 0,
+        "sample_rate_ghz": null,
+        "waveform_memory_samples": null,
+        "max_frequencies_per_line": null,
+        "detectors": {},
+        "detector_recovery_cycles": 0,
+        "feedback_latency_cycles": 0,
+        "max_pulses": null,
+        "max_fine_delay_ns": 0.0,
+        "alignment_tolerance_cycles": 0,
+        "supports_timeouts": true,
+        "drive_lines": [
+          0,
+          1
+        ],
+        "readout_lines": [],
+        "clock_skew_cycles": 0,
+        "supports": null,
+        "backend": null,
+        "model": null,
+        "version": null,
+        "coupling_lines": [
+          {
+            "qudits": [
+              1
+            ],
+            "delay_ns": 2.0,
+            "cycles_per_timestep": 2
+          }
+        ]
+      }
+    ],
+    "links": {},
+    "max_concurrent_drives": null,
+    "max_concurrent_readouts": null,
+    "line_switch_penalty_cycles": 0
+  },
+  "tunings": [
+    {
+      "qudit": 1,
+      "kind": "table",
+      "amplitudes": [
+        0,
+        0.25
+      ],
+      "values": [
+        5000000000.0,
+        5020000000.0
+      ],
+      "source": "Example flux calibration"
+    }
+  ]
+}

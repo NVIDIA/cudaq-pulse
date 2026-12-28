@@ -1,0 +1,73 @@
+{
+  "title": "Photonic Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Experiment control",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 8200, "avgLatencyUs": 140, "packetSizeBytes": 1024, "lastCall": "5ms ago" }
+    },
+    {
+      "id": "laser",
+      "name": "Pump Laser",
+      "type": "laser",
+      "description": "Photon source pump",
+      "status": "online",
+      "row": 1,
+      "col": 0,
+      "metrics": { "calls": 120000, "avgLatencyUs": 1.2, "packetSizeBytes": 256, "lastCall": "400μs ago" }
+    },
+    {
+      "id": "source",
+      "name": "Photon Source",
+      "type": "source",
+      "description": "SPDC/SPS source",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (optical)" }
+    },
+    {
+      "id": "waveguide",
+      "name": "Photonic Chip",
+      "type": "waveguide",
+      "description": "Interferometer network",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (optical)" }
+    },
+    {
+      "id": "detector",
+      "name": "SNSPD Array",
+      "type": "detector",
+      "description": "Single-photon detectors",
+      "status": "online",
+      "row": 3,
+      "col": 2,
+      "metrics": { "calls": 260000, "avgLatencyUs": 3.5, "packetSizeBytes": 1024, "lastCall": "220μs ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Photonic QPU",
+      "type": "qpu",
+      "description": "Linear optical processor",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "laser", "direction": "down", "protocol": "DAC", "active": true },
+    { "from": "laser", "to": "source", "direction": "down", "protocol": "Optical", "active": true },
+    { "from": "source", "to": "waveguide", "direction": "down", "protocol": "Fiber", "active": true },
+    { "from": "waveguide", "to": "detector", "direction": "up", "protocol": "Fiber", "active": true },
+    { "from": "detector", "to": "host", "direction": "up", "protocol": "10GbE", "active": true },
+    { "from": "waveguide", "to": "qpu", "direction": "bidirectional", "protocol": "Photonic", "active": true }
+  ]
+}

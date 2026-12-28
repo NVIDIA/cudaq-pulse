@@ -1,0 +1,200 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.sweep-workspace {
+  container: sweep-workspace / inline-size;
+}
+
+.sweep-columns {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container sweep-workspace (min-width: 60rem) {
+  .sweep-columns {
+    grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr);
+  }
+}
+
+.sweep-form {
+  container: sweep-form / inline-size;
+}
+
+.sweep-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container sweep-form (min-width: 16rem) {
+  .sweep-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ------------------------------------------------------------------ Toggles */
+.sweep-toggle { color: var(--pl-fg-muted); }
+.sweep-toggle[aria-pressed="true"] {
+  color: var(--pl-accent-fg);
+  border-color: var(--pl-accent-line);
+  background: var(--pl-accent-soft);
+}
+
+/* ------------------------------------------------------------------ Heatmap */
+.heatmap-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 0.1rem;
+  min-width: 9rem;
+  max-width: 11.25rem;
+  padding: var(--pl-space-1-5) var(--pl-space-2);
+  border: 1px solid var(--pl-line-strong);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-1);
+  box-shadow: var(--pl-shadow-2);
+  color: var(--pl-fg);
+  font-family: var(--pl-font-mono);
+  font-size: var(--pl-text-2xs);
+  pointer-events: none;
+}
+.heatmap-tooltip > div { display: flex; justify-content: space-between; gap: var(--pl-space-2); white-space: nowrap; }
+.heatmap-tooltip span { overflow: hidden; text-overflow: ellipsis; color: var(--pl-fg-subtle); font-family: var(--pl-font-ui); }
+.heatmap-tooltip strong { font-weight: var(--pl-weight-semibold); }
+
+.heatmap-colorbar {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: var(--pl-space-1);
+  max-width: 25%;
+}
+.heatmap-colorbar__tick {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  color: var(--pl-fg-muted);
+  font-family: var(--pl-font-mono);
+  font-size: 0.5625rem;
+  white-space: nowrap;
+}
+.heatmap-colorbar__tick::before { content: "– "; color: var(--pl-fg-subtle); }
+.heatmap-colorbar__title {
+  grid-column: 1 / -1;
+  max-width: 6rem;
+  margin-top: var(--pl-space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pl-fg-muted);
+  font-size: var(--pl-text-2xs);
+}
+
+/* ------------------------------------------------------------------ Sweep builder */
+.sweep-axis {
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-2);
+  padding: var(--pl-space-3);
+}
+.sweep-axis > legend { color: var(--pl-fg); }
+.sweep-axis__meta { color: var(--pl-fg-muted); }
+.sweep-summary {
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  padding: var(--pl-space-3);
+  color: var(--pl-fg-muted);
+}
+.sweep-run {
+  width: 100%;
+  height: 2.25rem;
+  font-size: var(--pl-text-sm);
+}
+.sweep-cancel {
+  width: 100%;
+  height: 2.25rem;
+  border-color: transparent;
+  background: var(--pl-danger-fill);
+  color: #fff;
+  font-weight: var(--pl-weight-semibold);
+}
+.sweep-cancel:not(:disabled):hover { background: var(--pl-danger-fill); filter: brightness(1.08); border-color: transparent; }
+.sweep-review {
+  border: 1px solid var(--pl-warning-fg);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-warning-soft);
+  padding: var(--pl-space-3);
+}
+.sweep-confirm { background: var(--pl-warning-fill); border-color: transparent; color: #10161a; font-weight: var(--pl-weight-semibold); }
+.sweep-confirm:not(:disabled):hover { background: var(--pl-warning-fill); filter: brightness(1.06); border-color: transparent; }
+
+/* ------------------------------------------------------------------ Axis ruler */
+.axis-ruler {
+  position: relative;
+  height: 2.5rem;
+  margin: var(--pl-space-1) var(--pl-space-2) 0;
+  touch-action: none;
+  user-select: none;
+}
+.axis-ruler__track { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.axis-ruler__base { stroke: var(--pl-line-strong); }
+.axis-ruler__span { stroke: var(--pl-accent-line); }
+.axis-ruler__sample { stroke: var(--pl-sig-drive); }
+.axis-ruler__band { fill: var(--pl-accent-soft); }
+.axis-ruler__handle {
+  position: absolute;
+  top: 0.5rem;
+  width: 0.875rem;
+  height: 1.25rem;
+  margin-left: -0.4375rem;
+  border: 1px solid var(--pl-accent);
+  border-radius: var(--pl-radius-xs);
+  background: var(--pl-surface-1);
+  box-shadow: var(--pl-shadow-1);
+  cursor: ew-resize;
+  transition: background var(--pl-dur-fast) var(--pl-ease-standard);
+}
+.axis-ruler__handle::after {
+  content: "";
+  position: absolute;
+  inset: 0.25rem 0.3rem;
+  border-inline: 1px solid var(--pl-accent-fg);
+}
+.axis-ruler__handle:hover, .axis-ruler__handle.is-dragging { background: var(--pl-accent-soft); }
+.axis-ruler__handle[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.axis-ruler__scale {
+  position: absolute;
+  bottom: -0.25rem;
+  display: flex;
+  justify-content: space-between;
+  inset-inline: 0;
+  color: var(--pl-fg-subtle);
+  font-family: var(--pl-font-mono);
+  font-size: 0.5625rem;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ Charts */
+.sweep-chart-tooltip {
+  padding: var(--pl-space-1-5) var(--pl-space-2);
+  border: 1px solid var(--pl-line-strong);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-1);
+  box-shadow: var(--pl-shadow-2);
+  color: var(--pl-fg);
+  font-size: var(--pl-text-2xs);
+}
+.sweep-chart-tooltip dt { color: var(--pl-fg-subtle); }
+.sweep-chart-tooltip dd { margin: 0 0 0.15rem; font-family: var(--pl-font-mono); }
+.sweep-line-chart .recharts-surface { cursor: pointer; }
+.sweep-line-dot {
+  fill: var(--pl-sig-probe);
+  stroke: var(--pl-surface-1);
+  stroke-width: 1.5;
+  cursor: pointer;
+  outline: none;
+}
+.sweep-line-dot:hover { stroke: var(--pl-fg); }
+.sweep-line-dot:focus-visible { stroke: var(--pl-accent); stroke-width: 3; }
+.sweep-line-dot.is-selected { fill: var(--pl-accent); stroke: var(--pl-accent-fg); stroke-width: 2; }

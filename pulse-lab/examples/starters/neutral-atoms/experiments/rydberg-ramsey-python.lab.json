@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Rydberg Ramsey \u00b7 Python",
+  "target": "atom_array:16",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "routines/rydberg-ramsey.py",
+    "entry": "rydberg_ramsey",
+    "options": {
+      "qudits": [
+        0
+      ],
+      "simulation": {
+        "levels": 2,
+        "dt_ns": 0.1
+      },
+      "system_file": "devices/rydberg-array16-system.json",
+      "target_profile": "devices/rydberg-array16-target.json",
+      "device_profile": "devices/rydberg-array16-system.json",
+      "metric_qudit": 0,
+      "metric_level": 1
+    }
+  },
+  "axes": [
+    {
+      "name": "phase_rad",
+      "label": "Relative phase",
+      "unit": "rad",
+      "start": 0,
+      "stop": 6.283185307179586,
+      "count": 9
+    }
+  ]
+}

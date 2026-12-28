@@ -1,0 +1,85 @@
+{
+  "title": "Electrons-on-Helium Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Linux workstation with trap sequencer",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 10400, "avgLatencyUs": 105, "packetSizeBytes": 2048, "lastCall": "4ms ago" }
+    },
+    {
+      "id": "fpga",
+      "name": "FPGA Controller",
+      "type": "fpga",
+      "description": "FPGA for trap voltage waveforms and cavity readout",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 520600, "avgLatencyUs": 0.7, "packetSizeBytes": 512, "lastCall": "20μs ago" }
+    },
+    {
+      "id": "dac-array",
+      "name": "DAC Array",
+      "type": "dac",
+      "description": "Multi-channel DAC for micro-electrode trap voltages",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 520600, "avgLatencyUs": 0.05, "packetSizeBytes": 192, "lastCall": "20μs ago" }
+    },
+    {
+      "id": "mw-rydberg",
+      "name": "MW Source (Rydberg)",
+      "type": "source",
+      "description": "Microwave source for Rydberg state transitions",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 260300, "avgLatencyUs": 0.5, "packetSizeBytes": 256, "lastCall": "40μs ago" }
+    },
+    {
+      "id": "cavity",
+      "name": "MW Cavity",
+      "type": "rf",
+      "description": "Superconducting cavity for cQED readout",
+      "status": "online",
+      "row": 3,
+      "col": 1,
+      "metrics": { "calls": 260300, "avgLatencyUs": 0.3, "packetSizeBytes": 4096, "lastCall": "40μs ago" }
+    },
+    {
+      "id": "cryo",
+      "name": "Cryostat (1.5 K)",
+      "type": "fridge",
+      "description": "Helium-4 bath cryostat at 1.5 K",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 15, "avgLatencyUs": 5500, "packetSizeBytes": 64, "lastCall": "3s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Electrode Chip",
+      "type": "qpu",
+      "description": "Micro-electrode array with electrons on superfluid helium",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "fpga", "direction": "bidirectional", "protocol": "PCIe 3.0", "active": true },
+    { "from": "fpga", "to": "dac-array", "direction": "down", "protocol": "SPI Bus", "active": true },
+    { "from": "fpga", "to": "mw-rydberg", "direction": "bidirectional", "protocol": "GPIB / Ethernet", "active": true },
+    { "from": "fpga", "to": "cavity", "direction": "bidirectional", "protocol": "Probe Tone (IQ)", "active": true },
+    { "from": "dac-array", "to": "cryo", "direction": "down", "protocol": "Filtered DC Lines", "active": true },
+    { "from": "mw-rydberg", "to": "cryo", "direction": "down", "protocol": "Coax (MW)", "active": true },
+    { "from": "cavity", "to": "cryo", "direction": "bidirectional", "protocol": "Coax (Cavity)", "active": true },
+    { "from": "cryo", "to": "qpu", "direction": "bidirectional", "protocol": "Helium Bath + Electrodes", "active": true }
+  ]
+}
