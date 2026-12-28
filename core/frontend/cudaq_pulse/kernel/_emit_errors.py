@@ -15,12 +15,13 @@ from typing import Any
 
 from .._errors import Problem, PulseError, _closest, _hide
 from . import _bytecode_normalize as bc
-from ._bytecode_normalize import CALL, POP_TOP
+from ._bytecode_normalize import CALL, CALL_KW, POP_TOP
 from ._emitter import (
     _LINE_TYPES,
     _OPERAND_TYPES,
     _PULSE_FUNCTIONS,
     _QUDIT,
+    _RECOVERABLE_CODES,
     _TONE,
     _TYPE_WORDS,
     _UNRESOLVED,
@@ -28,12 +29,12 @@ from ._emitter import (
     _WAVEFORMS,
     PulseIREmitter,
     _Choice,
-    _describe,
     _find_choice,
     _Loop,
     _note_source,
     _NotMeasurement,
     _parameter_names,
+    _UndefinedLocalError,
     tracing_frames,
 )
 from ._unrolled_loops import unrolled_loops, widest
@@ -42,6 +43,7 @@ from .ir_builder import (
     CompilationError,
     IRValue,
     SymbolicValueError,
+    UndecidableComparison,
     is_symbolic,
 )
 from .packed_ir_builder import MAX_CUSTOM_SAMPLES, PackedIRBuilder
@@ -53,6 +55,11 @@ __tracebackhide__ = _hide
 # error raised between them came before the wait was recorded.
 _EMIT = PackedIRBuilder.emit.__code__
 _TIMES = PackedIRBuilder._times.__code__
+# The tracer's main function, the kernel's trace that runs it first, and
+# the calls of an op's handler a mistake's error comes out of.
+_LOOP = PulseIREmitter._loop.__code__
+_TRACE = PulseIREmitter.trace.__code__
+_OP_CALLS = ("_push_pulse_results", "_dispatch_call")
 
 _RECOVERABLE_WAVEFORMS = frozenset(
     {"square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"}
@@ -60,11 +67,7 @@ _RECOVERABLE_WAVEFORMS = frozenset(
 
 _RECOVERABLE_OPERATIONS = frozenset(
     {("invalid_duration", "wait"), ("wrong_argument", "drive")}
-    | {
-        (code, name)
-        for code in ("wrong_argument", "invalid_duration")
-        for name in _RECOVERABLE_WAVEFORMS
-    }
+    | {(code, name) for code in _RECOVERABLE_CODES for name in _RECOVERABLE_WAVEFORMS}
 )
 
 # Names of operations in other pulse-programming tools, and the kernel
@@ -78,18 +81,75 @@ _OTHER_TOOLS_OPS = {
 }
 
 
-def _raise_collected_errors(emitter: PulseIREmitter, kernel_name: str) -> None:
-    """Raise collected errors together, preserving the original exception
-    when only one error was collected."""
-    if not emitter._errors:
-        return
+def resume(
+    emitter: PulseIREmitter, error: CompilationError, frame: tuple[Any, ...]
+) -> tuple[Any, ...]:
+    """Where ``PulseIREmitter._traced`` goes on after *error* stopped
+    ``_loop`` run from *frame* (its prog, pc, lo, hi and header): from the
+    statement after the call that raised it, when it is a kernel mistake
+    tracing can go on past, recorded to be raised with the others where the
+    trace ends. Any other error is raised: at the top of the kernel's trace,
+    once mistakes are recorded, together with them, as the last."""
+    prog, _, lo, hi, header = frame
+    lines: Any = emitter._lines
+    recorded = getattr(lines, "errors", None)
+    pc = _go_on_from(emitter, error, prog)
+    if pc is not None:
+        if recorded is None:
+            recorded = lines.errors = []
+        recorded.append(error)
+        return (prog, pc, lo, hi, header)
+    caller = sys._getframe(1).f_back
+    if recorded and caller is not None and caller.f_code is _TRACE:
+        recorded.append(unassigned(error) if isinstance(error, _UndefinedLocalError) else error)
+        raise_recorded(emitter, prog)
+    raise error
 
-    if len(emitter._errors) == 1:
-        raise emitter._errors[0]
+
+def _go_on_from(
+    emitter: PulseIREmitter, error: CompilationError, prog: bc.DecodedCode
+) -> int | None:
+    """The instruction to go on from when *error* came out of an op's call
+    (``CALL`` or ``CALL_KW``) in ``_loop`` tracing *prog*, and is a kernel
+    mistake tracing can go on past; else None. The call is read from the
+    stopped ``_loop``'s frame, kept by the error's traceback."""
+    tb = error.__traceback__
+    while tb is not None and tb.tb_frame.f_code is not _LOOP:
+        tb = tb.tb_next
+    if tb is None or tb.tb_next is None or tb.tb_next.tb_frame.f_code.co_name not in _OP_CALLS:
+        return None
+    stopped = tb.tb_frame.f_locals
+    pc = stopped["pc"]
+    if stopped["prog"] is not prog:
+        return None
+    op = prog.instrs[pc - 1][0]
+    if op == CALL:
+        fname = _recovery_op_name(stopped["fn"])
+    elif op == CALL_KW:
+        fname = stopped["play"]
+        if fname is None:
+            called = tb.tb_next.tb_frame.f_locals
+            fname = _recovery_op_name(called.get("callable_val"))
+    else:
+        return None
+    if fname is None:
+        return None
+    return _try_recover(emitter, fname, error, prog, pc)
+
+
+def raise_recorded(emitter: PulseIREmitter, prog: bc.DecodedCode) -> None:
+    """Raise the kernel mistakes the trace of *prog* went on past together,
+    each once; one alone is raised as it was."""
+    lines: Any = emitter._lines
+    recorded = lines.errors
+    del lines.errors
+
+    if len(recorded) == 1:
+        raise recorded[0]
 
     seen = set()
     unique_errors = []
-    for error in emitter._errors:
+    for error in recorded:
         source = getattr(error, "pulse_source", None)
         if source is not None:
             prog, index = source
@@ -115,7 +175,7 @@ def _raise_collected_errors(emitter: PulseIREmitter, kernel_name: str) -> None:
     aggregated_error = CompilationError(
         first_error.args[0], code=first_error.code, problems=problems
     )
-    aggregated_error._trace_kernel_name = kernel_name
+    aggregated_error._trace_kernel_name = prog.code.co_name
     raise aggregated_error
 
 
@@ -161,9 +221,10 @@ def _try_recover(
     if not skip_drive and not (pc < len(instrs) and instrs[pc][0] == POP_TOP):
         return None
 
+    # The stopped _loop named its instruction (pulse_source); the ones
+    # still running name the calls that led to it.
     for frame_prog, frame_index in tracing_frames():
         _note_source(error, frame_prog, frame_index)
-    emitter._errors.append(error)
 
     if skip_drive:
         emitter.stack.pop()
@@ -206,6 +267,25 @@ def _roll_back_wait(error: CompilationError) -> bool:
             return True
         tb = tb.tb_next
     return False
+
+
+def describe(value: Any) -> str:
+    """How an operand error names what the kernel passed
+    (``_emitter._describe``)."""
+    if value.__class__ is IRValue:
+        word = _TYPE_WORDS.get(value.vtype, value.vtype)
+        return f"an {word}" if word[0] in "aeiou" else f"a {word}"
+    if isinstance(value, (list, tuple)):
+        return f"a {type(value).__name__} of {len(value)}"
+    if value.__class__ is _Choice:
+        return str(value.origin)
+    if value.__class__ is _NotMeasurement:
+        return f"`not` of {describe(value.value)}"
+    if value.__class__ is UndecidableComparison:
+        from ._conditions import quoted
+
+        return f"the comparison {quoted(value)}"
+    return f"{type(value).__name__} {value!r}"
 
 
 def unknown(
@@ -336,7 +416,7 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
     if "coupling_line" in want or "move_line" in want:
         want = _LINE_TYPES
     wanted = " or ".join(_TYPE_WORDS[t] for t in want)
-    message = f"{fname}(): argument {index + 1} must be a {wanted}, got {_describe(value)}"
+    message = f"{fname}(): argument {index + 1} must be a {wanted}, got {describe(value)}"
     vtype = value.vtype if value.__class__ is IRValue else None
     line_op = fname in ("drive", "readout", "probe")
     fix = ""
@@ -525,7 +605,7 @@ def envelope_number(value: Any, t: float) -> complex:
         except (TypeError, ValueError):
             pass
     raise CompilationError(
-        f"custom(): the envelope returned {_describe(value)} at t={t}, not a number",
+        f"custom(): the envelope returned {describe(value)} at t={t}, not a number",
         code="invalid_waveform",
     )
 
@@ -539,7 +619,7 @@ def envelope_refused(envelope: Any) -> CompilationError:
             code="wrong_argument",
         )
     return CompilationError(
-        f"custom(): argument 2 must be a callable f(t), got {_describe(envelope)}",
+        f"custom(): argument 2 must be a callable f(t), got {describe(envelope)}",
         code="wrong_argument",
     )
 
@@ -613,7 +693,7 @@ def compiled_kernel_call(compiled: Any) -> CompilationError:
 def not_callable(value: Any) -> CompilationError:
     """The error for calling *value*, which Python does not call either."""
     if value.__class__ is IRValue or value.__class__ is _NotMeasurement:
-        called = _describe(value)
+        called = describe(value)
     else:
         called = f"an object of type {type(value).__name__!r}"
     return CompilationError(
@@ -788,7 +868,7 @@ def call_error(
                 fix=_BRANCH_ON_IT,
             )
         return CompilationError(
-            f"cannot trace {fname}() of {_describe(args[0])}: {_describe(args[0])} is not a number",
+            f"cannot trace {fname}() of {describe(args[0])}: {describe(args[0])} is not a number",
             code="python_error",
         )
     # Python's message, with an argument it prints named as above.
@@ -866,7 +946,7 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
         text = quoted(obj)
         if not text.startswith("("):
             text = f"({text})"
-        reason = f"{_describe(obj)} is not indexed"
+        reason = f"{describe(obj)} is not indexed"
         if obj.__class__ is IRValue and obj.vtype == "waveform":
             reason += "; read its samples with pulse.controller.sample_waveform after compiling"
         return CompilationError(
@@ -885,7 +965,7 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
                 fix=_BRANCH_ON_IT,
             )
         return CompilationError(
-            f"cannot trace {written}: {_describe(found)} is not an index", code="python_error"
+            f"cannot trace {written}: {describe(found)} is not an index", code="python_error"
         )
     form = str(error).partition(":")[0]
     assigned = " = ..." if form.startswith("assignment") else ""
@@ -1034,7 +1114,7 @@ def sync_error(fname: str, value: Any, where: str = "") -> CompilationError:
     an argument *where* that is not a line, or no lines, or one line twice
     in the list *value* (_emitter._sync_lines)."""
     if where:
-        message = f"{fname}(): {where} must be a line, got {_describe(value)}"
+        message = f"{fname}(): {where} must be a line, got {describe(value)}"
         if value.__class__ is IRValue and value.vtype == "tone":
             message += f"; pass the lines, not their tones, as in {fname}(d, r)"
         return CompilationError(message, code="wrong_argument")

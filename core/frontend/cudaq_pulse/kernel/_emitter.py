@@ -935,6 +935,11 @@ def take_timed_line(kind: str, word: str) -> None:
     _TIMED_LINES = timed
 
 
+# The codes of the errors of a kernel mistake tracing may go on past
+# (_emit_errors._RECOVERABLE_OPERATIONS names the ops).
+_RECOVERABLE_CODES = ("invalid_duration", "wrong_argument")
+
+
 # Record where tracing failed: ``pulse_source`` is the innermost
 # instruction, ``pulse_callers`` the calls that led to it, innermost
 # first.
@@ -993,22 +998,12 @@ def _kept_attribute(obj: Any, attr: str, kept: dict[Any, Any] | None) -> Any:
     return value
 
 
-# How an operand error names what the kernel passed.
+# How an operand error names what the kernel passed: worded in
+# kernel/_emit_errors.py, loaded there.
 def _describe(value: Any) -> str:
-    if value.__class__ is IRValue:
-        word = _TYPE_WORDS.get(value.vtype, value.vtype)
-        return f"an {word}" if word[0] in "aeiou" else f"a {word}"
-    if isinstance(value, (list, tuple)):
-        return f"a {type(value).__name__} of {len(value)}"
-    if value.__class__ is _Choice:
-        return str(value.origin)
-    if value.__class__ is _NotMeasurement:
-        return f"`not` of {_describe(value.value)}"
-    if value.__class__ is UndecidableComparison:
-        from ._conditions import quoted
+    from ._emit_errors import describe
 
-        return f"the comparison {quoted(value)}"
-    return f"{type(value).__name__} {value!r}"
+    return describe(value)
 
 
 # The current values of the lines passed to *fname*, with lists and
@@ -1238,7 +1233,9 @@ class _Lines:
     # its rounds (``_round_joins``). ``written``: None until a loop the
     # default threshold writes out is written out as its rounds differ; then
     # (code, index, rounds) of each such loop, which is not traced as one
-    # body again with those rounds.
+    # body again with those rounds. ``errors``: from the first kernel
+    # mistake the trace goes on past (``_emit_errors.resume``) on, each such
+    # mistake, raised together where the trace ends; read with getattr.
     __slots__ = (
         "held",
         "shared",
@@ -1256,6 +1253,7 @@ class _Lines:
         "sites",
         "differ",
         "written",
+        "errors",
     )
 
     if TYPE_CHECKING:
@@ -1275,6 +1273,7 @@ class _Lines:
         sites: Any
         differ: bool
         written: set[tuple[Any, int, int]] | None
+        errors: list[CompilationError]
 
     def __init__(self) -> None:
         self.held: dict[tuple[Any, ...], _Held] = {}
@@ -1676,7 +1675,6 @@ class PulseIREmitter:
         "_fn_closures",
         "_can_roll",
         "_slots",
-        "_errors",
         "_durations",
         "_mutated",
         "_depth",
@@ -1709,7 +1707,6 @@ class PulseIREmitter:
         # Names a measurement-conditioned if bound in one arm only, with the
         # branch instruction; set by the first such if.
         _one_arm: dict[str, tuple[bc.DecodedCode, int]]
-        _errors: list[CompilationError]
 
     def __init__(
         self,
@@ -1728,7 +1725,6 @@ class PulseIREmitter:
             self._dict_items = caller._dict_items
             self._can_roll = caller._can_roll
             self._slots = caller._slots
-            self._errors = caller._errors
             self._durations = caller._durations
             self._mutated = caller._mutated
             self._depth = caller._depth + 1
@@ -1744,7 +1740,6 @@ class PulseIREmitter:
         # id(line or tone) -> (list, index, value) for values read out of a
         # list, so the op that consumes one can rebind the list slot.
         self._slots = {}
-        self._errors = []
         # Waveform vid -> duration in clock cycles, when known at trace time.
         self._durations = {}
         # While a rolled loop body or a branch arm is traced: id -> (container,
@@ -1773,35 +1768,40 @@ class PulseIREmitter:
         resolves it to a source span.
         """
         prog = decode(code)
-        return self._loop(prog, 0, -1, len(prog.instrs), -1)
+        return self._traced(prog, 0, -1, len(prog.instrs), -1)
 
     def trace(self, prog: bc.DecodedCode) -> StackVal:
         """Trace a whole kernel, as ``run`` traces a helper. A name read
         before it is bound raises a plain ``CompilationError``: the private
-        error is how a loop being rolled learns that, and stops here."""
+        error is how a loop being rolled learns that, and stops here. The
+        kernel mistakes the trace went on past are raised here, together."""
         try:
-            result = self._loop(prog, 0, -1, len(prog.instrs), -1)
-
+            result = self._traced(prog, 0, -1, len(prog.instrs), -1)
         except _UndefinedLocalError as e:
             from ._emit_errors import unassigned
 
-            error = unassigned(e)
-            if not self._errors:
-                raise error from None
-            else:
-                self._errors.append(error)
+            raise unassigned(e) from None
+        if getattr(self._lines, "errors", None):
+            from ._emit_errors import raise_recorded
 
-        except CompilationError as fatal:
-            if not self._errors:
-                raise
-            else:
-                self._errors.append(fatal)
-        if self._errors:
-            from ._emit_errors import _raise_collected_errors
-
-            _raise_collected_errors(self, prog.code.co_name)
-
+            raise_recorded(self, prog)
         return result
+
+    # _loop from *frame* (its prog, pc, lo, hi and header), on past the
+    # kernel mistakes tracing can go on past: an error with one of their
+    # codes, or any error once one is recorded, goes to
+    # _emit_errors.resume (loaded there), which records it and gives the
+    # frame to go on from, or raises. _loop itself raises as before.
+    def _traced(self, *frame: Any) -> Any:
+        while True:
+            try:
+                return self._loop(*frame)
+            except CompilationError as e:
+                if e._code not in _RECOVERABLE_CODES and not getattr(self._lines, "errors", None):
+                    raise
+                from ._emit_errors import resume
+
+                frame = resume(self, e, frame)
 
     # ── Interpreter loop ─────────────────────────────────────────────
 
@@ -1894,30 +1894,9 @@ class PulseIREmitter:
                         and not (fn[1] in _PLAYS and arg > 2)
                         and fn[1] in KERNEL_OPS
                     ):
-                        try:
-                            self._push_pulse_results(fn[1], call_args)
-                        except CompilationError as call_error:
-                            from ._emit_errors import _try_recover
-
-                            next_pc = _try_recover(self, fn[1], call_error, prog, pc)
-                            if next_pc is None:
-                                raise
-
-                            pc = next_pc
+                        self._push_pulse_results(fn[1], call_args)
                     else:
-                        try:
-                            self._dispatch_call(fn, call_args, None)
-                        except CompilationError as call_error:
-                            from ._emit_errors import _recovery_op_name, _try_recover
-
-                            fname = _recovery_op_name(fn)
-                            if fname is None:
-                                raise
-
-                            next_pc = _try_recover(self, fname, call_error, prog, pc)
-                            if next_pc is None:
-                                raise
-                            pc = next_pc
+                        self._dispatch_call(fn, call_args, None)
 
                 elif op is _load_const:
                     push(arg)
@@ -2000,36 +1979,13 @@ class PulseIREmitter:
                     if play is not None:
                         values = stack[-3:]
                         del stack[-4:]
-                        try:
-                            self._push_pulse_results(play, values)
-                        except CompilationError as call_error:
-                            from ._emit_errors import _try_recover
-
-                            next_pc = _try_recover(self, play, call_error, prog, pc)
-                            if next_pc is None:
-                                raise
-
-                            pc = next_pc
+                        self._push_pulse_results(play, values)
                     else:
                         values = stack[-arg:]
                         del stack[-arg:]
                         positional_count = arg - len(names)
                         kwargs = dict(zip(names, values[positional_count:], strict=False))
-                        fn = pop()
-
-                        try:
-                            self._dispatch_call(fn, values[:positional_count], kwargs)
-                        except CompilationError as call_error:
-                            from ._emit_errors import _recovery_op_name, _try_recover
-
-                            fname = _recovery_op_name(fn)
-                            if fname is None:
-                                raise
-
-                            next_pc = _try_recover(self, fname, call_error, prog, pc)
-                            if next_pc is None:
-                                raise
-                            pc = next_pc
+                        self._dispatch_call(pop(), values[:positional_count], kwargs)
 
                 elif op is _jif or op is _jit:
                     cond = pop()
@@ -3110,7 +3066,7 @@ class PulseIREmitter:
                 # (_branch_journal.Logged).
                 lazy.begin(lines, mutated, around)
         try:
-            outcome = self._loop(view, start, branch, end, header)
+            outcome = self._traced(view, start, branch, end, header)
         except _NotRollableError as e:
             if e.__class__ is not _NotRollableError:
                 # A rolled body's trace stopped before a change of state
@@ -3260,7 +3216,6 @@ class PulseIREmitter:
         log = lines.log
         mark = len(log)
         checkpoint = self.b.checkpoint()
-        error_count = len(self._errors)
 
         snap = self._ir_snapshot()
         var = prog.instrs[for_idx + 1][1]
@@ -3277,7 +3232,7 @@ class PulseIREmitter:
         # ``delta`` is.
         crossing: list[str] = []
         try:
-            self._loop(prog, for_idx + 1, for_idx, exit_idx, for_idx)
+            self._traced(prog, for_idx + 1, for_idx, exit_idx, for_idx)
             if mutated or entered:
                 # A list place left on another channel? (_kept_slots)
                 from ._kept_slots import left_places
@@ -3367,7 +3322,6 @@ class PulseIREmitter:
                 if copy is not None:
                     self._restore_container(obj, copy)
             self.b.rollback(checkpoint)
-            del self._errors[error_count:]
             stack[:] = saved_stack
             self.locals.clear()
             self.locals.update(saved_locals)

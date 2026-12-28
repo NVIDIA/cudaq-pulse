@@ -376,6 +376,9 @@ class CompilationError(PulseError, RuntimeError):
     raised it.
     """
 
+    # The code as raised (``code`` reads it as an ``ErrorCode``); the tracer
+    # reads it as is, with no import (``PulseIREmitter._traced``).
+    _code: str | None = None
     _invalid_drive_waveform: bool = False
     _pulse_rolled_back: bool = False
     _trace_kernel_name: str | None = None
