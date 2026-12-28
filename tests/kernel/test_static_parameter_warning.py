@@ -99,6 +99,9 @@ def test_a_wait_length_through_floor_division_still_warns():
         ("min(amp, 0.5)", "min()"),
         ("math.sin(amp)", "sin()"),
         ("0.1 if amp < 0.5 else 0.2", "the comparison <"),
+        ("amp // 0.03 * 0.01", "the operator //"),
+        ("amp % 0.03", "the operator %"),
+        ("amp ** 2", "the operator **"),
     ],
 )
 def test_nonlinear_uses_name_the_operation_and_line(expression, operation):
@@ -111,6 +114,32 @@ def test_nonlinear_uses_name_the_operation_and_line(expression, operation):
     assert compiled == 3
     (w,) = caught
     assert f"float argument 'amp' is used in {operation} at line 3," in str(w.message)
+
+
+@pytest.mark.parametrize("theta", [3.7, -9.2, 6.0])
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "theta % (2 * math.pi)",
+        "7.5 % theta",
+        "(theta + 0.3) % 2",
+        "theta // 0.5 * 0.5",
+        "theta ** 2",
+        "2 ** theta",
+    ],
+)
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_floor_division_remainder_and_power_give_pythons_value(expression, theta):
+    source = (
+        "def k(q{}):\n"
+        "    d = get_drive_line(q)\n"
+        "    shift_phase(d.tone, {})\n"
+        "    drive(d, square(40, 0.1))\n"
+    )
+    value = eval(expression, {"math": math, "theta": theta})
+    computed = _exec_kernel(source.format(", theta: float", expression))
+    expected = _exec_kernel(source.format("", repr(value)))
+    assert computed.lower(Q[0], theta).mlir() == expected.lower(Q[0]).mlir()
 
 
 def test_a_structural_use_names_the_line_and_suggests_int_or_a_fixed_value():
