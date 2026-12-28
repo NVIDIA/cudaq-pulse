@@ -1,9 +1,9 @@
 import type { IconName } from "../design/icons";
 
 export const NAV_TABS: Array<{ label: string; to: string; icon: IconName; hint: string; keywords: string }> = [
-  { label: "Compiler", to: "/", icon: "compiler", hint: "Edit and compile pulse programs", keywords: "compiler explorer source code builder mlir timeline" },
   { label: "Device", to: "/device", icon: "device", hint: "Inspect the QPU and wire controllers", keywords: "hardware topology instruments control composition device setup" },
   { label: "Calibration", to: "/calibration", icon: "calibration", hint: "Sweep, fit, and save calibrations", keywords: "scan rabi ramsey parameter fit sweep calibration" },
+  { label: "Compiler", to: "/", icon: "compiler", hint: "Edit and compile pulse programs", keywords: "compiler explorer source code builder mlir timeline" },
   { label: "Run", to: "/run", icon: "run", hint: "Run an experiment and inspect its output", keywords: "execute simulator hardware readout measurements results" },
 ];
 
@@ -27,8 +27,8 @@ export const DEVICE_CATEGORIES: ReadonlyArray<{
   { id: "control-system", label: "Control System", icon: "controlSystem",
     keywords: "control electronics wiring channels controllers adapters",
     sections: [
-      { id: "resources", label: "Channels", keywords: "control resources carriers drive readout" },
       { id: "control-composition", label: "Control wiring", keywords: "electronics controller composition rack DAC ADC feedback" },
+      { id: "resources", label: "Channels", keywords: "control resources carriers drive readout" },
       { id: "adapters", label: "Hardware adapters", keywords: "instrument control partner" },
     ] },
 ];

@@ -242,9 +242,9 @@ class Service:
         recipe = (
             self.workspace.read_recipe(recipe_path)["recipe"] if recipe_path is not None else None
         )
-        return self._control_composition(document, recipe)
+        return self._control_composition(document, recipe, preview_inventory=True)
 
-    def _control_composition(self, document, recipe):
+    def _control_composition(self, document, recipe, *, preview_inventory=False):
         request = {
             "document": mapping(document, "Electronics composition"),
             "root": str(self.workspace.root),
@@ -257,6 +257,14 @@ class Service:
                 if routine["kind"] == "visual":
                     graph = self.workspace.read_file(routine["source"])["text"].encode("utf-8")
                     options = lower_visual(routine, graph).routine["options"]
+                inventory = options.get("device_profile")
+                if (
+                    preview_inventory
+                    and options.get("system_file")
+                    and inventory
+                    and inventory != options["system_file"]
+                ):
+                    request["preview_system_file"] = inventory
                 request.update(target=recipe["target"], options=options)
         try:
             payload = json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8")

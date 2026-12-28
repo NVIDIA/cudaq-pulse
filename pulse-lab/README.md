@@ -61,7 +61,9 @@ To get started with a simulator, choose **Transmons**, **Neutral Atoms**, or **C
 Python kernels use the project's Python extension. Direct Pulse MLIR uses the project’s C ABI library. Compiler, Calibration, and Run check the selected recipe’s interpreter or library and link to its Project environment field.
 
 - **Compiler** edits workspace source, binds routines to experiments, and displays compiled MLIR and controller output. Set **System file** in the experiment dialog to attach a saved device profile.
-- **Device** opens an overview with **Quantum** above **Control System**. Quantum contains device profiles, topology, and calibration links. Control System contains channels, controllers, wiring, and local hardware adapters. Select a category to focus it, or use its section menu to jump within the overview. **Show both** restores the full view.
+The left rail is ordered **Device → Calibration → Compiler → Run**.
+
+- **Device** opens an overview with **Quantum** above **Control System**. Quantum contains device profiles, topology, and calibration links. Control System contains wiring, channels, controllers, and local hardware adapters. Select a category to focus it, or use its section menu to jump within the overview. **Show both** restores the full view.
 - **Calibration** combines sweep setup, results, fits, and revision history with a qubit-by-qubit view of MLIR calibration definitions.
 - **Run** executes the selected recipe and displays the recorded schedule, readouts, and artifacts. Local Python CPU runs can retain simulated readout IQ for plotting and download. **Analyze in Calibration** opens a completed run's results.
 
@@ -177,7 +179,7 @@ From **Device → Control System → Hardware adapters**, enter an adapter name 
 
 ## Compose control electronics
 
-Open **Device → Control System**. Use **+ Add control unit** to select a Pulse constructor and set its fields. A DAC has a sample rate, sample grid and minimum pulse size. Assign converters, tone banks, memories and a reference clock to endpoints by selecting existing parts. A reference to the same part preserves sharing. Route drive, probe and return paths through ordered stages, add feedback wires and enter measured delays in nanoseconds. The one-carrier example is an editable starting point.
+Open **Device → Control System**. The simulated Transmons, Neutral Atoms, and Cat Qubits workspaces each open with a saved, editable signal diagram. Use **+ Add control unit** to select a Pulse constructor and set its fields. A DAC has a sample rate, sample grid and minimum pulse size. Assign converters, tone banks, memories and a reference clock to endpoints by connecting compatible ports or selecting existing parts. A reference to the same part preserves sharing. Route drive, probe and return paths through ordered stages, add feedback wires and enter measured delays in nanoseconds.
 
 **Derive control system** shows signal paths, clock and sample grids, pulse bounds, memory and tone constraints, and the timing calculations behind line and feedback latency. The local Lab uses the workspace's CUDA-Q Pulse Python package and compiles an empty kernel to display the selected device's **Pulse MLIR**. Compile the experiment to inspect its full schedule, waveforms and controller export.
 

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "parts": [
+    { "id": "10-MHz-reference", "kind": "Reference", "fields": { "ghz": 0.01 } },
+    { "id": "microwave-sequencer", "kind": "Sequencer", "fields": { "clock_ghz": 2, "reference": "10-MHz-reference" } },
+    { "id": "readout-sequencer", "kind": "Sequencer", "fields": { "clock_ghz": 2, "reference": "10-MHz-reference" } },
+    { "id": "data-I", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 2, "min_samples": 16 } },
+    { "id": "data-Q", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 2, "min_samples": 16 } },
+    { "id": "check-DAC", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 2 } },
+    { "id": "probe-DAC", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 2 } },
+    { "id": "return-ADC", "kind": "ADC", "fields": { "rate_ghz": 4, "pipeline_ns": 8 } },
+    { "id": "data-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "check-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "readout-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "drive-memory", "kind": "Memory", "fields": { "samples": 65536 } },
+    { "id": "check-memory", "kind": "Memory", "fields": { "samples": 65536 } },
+    { "id": "probe-memory", "kind": "Memory", "fields": { "samples": 65536 } },
+    { "id": "readout-threshold", "kind": "Discriminator", "fields": { "latency_ns": 12 } },
+    { "id": "feedback-link", "kind": "DigitalLink", "fields": { "latency_ns": 4 } },
+    { "id": "drive-deskew", "kind": "FineDelay", "fields": { "step_ns": 0.125, "range_ns": 0.5 } },
+    { "id": "data-IQ-out", "kind": "Output", "fields": { "sequencer": "microwave-sequencer", "dacs": ["data-I", "data-Q"], "tones": "data-tones", "memory": "drive-memory", "fine_delay": "drive-deskew" } },
+    { "id": "check-drive-out", "kind": "Output", "fields": { "sequencer": "microwave-sequencer", "dacs": ["check-DAC"], "tones": "check-tones", "memory": "check-memory" } },
+    { "id": "multiplexed-probe-out", "kind": "Output", "fields": { "sequencer": "readout-sequencer", "dacs": ["probe-DAC"], "tones": "readout-tones", "memory": "probe-memory" } },
+    { "id": "multiplexed-return-in", "kind": "Input", "fields": { "sequencer": "readout-sequencer", "adc": "return-ADC", "discriminator": "readout-threshold", "tones": "readout-tones" } },
+    { "id": "data-coax", "kind": "Cable", "fields": { "delay_ns": 3.25, "loss_db": 1 } },
+    { "id": "check-coax", "kind": "Cable", "fields": { "delay_ns": 4.5, "loss_db": 1.5 } },
+    { "id": "cryo-attenuator", "kind": "Attenuator", "fields": { "db": 20 } },
+    { "id": "probe-coax", "kind": "Cable", "fields": { "delay_ns": 4.5, "loss_db": 2, "band_hz": [6500000000, 7200000000] } },
+    { "id": "D1-return-coax", "kind": "Cable", "fields": { "delay_ns": 7.5, "loss_db": 2 } },
+    { "id": "D2-return-coax", "kind": "Cable", "fields": { "delay_ns": 9, "loss_db": 2.5 } },
+    { "id": "cryo-readout-amp", "kind": "Amplifier", "fields": { "delay_ns": 0.5, "gain_db": 20, "band_hz": [6500000000, 7200000000] } }
+  ],
+  "lines": [
+    { "id": "D1-drive", "kind": "drive", "carrier": 0, "terminal": "data-IQ-out", "stages": ["data-coax", "cryo-attenuator"] },
+    { "id": "D2-drive", "kind": "drive", "carrier": 1, "terminal": "data-IQ-out", "stages": ["data-coax", "cryo-attenuator"] },
+    { "id": "X1-drive", "kind": "drive", "carrier": 9, "terminal": "check-drive-out", "stages": ["check-coax", "cryo-attenuator"] },
+    { "id": "D1-probe", "kind": "probe", "carrier": 0, "terminal": "multiplexed-probe-out", "stages": ["probe-coax"] },
+    { "id": "D2-probe", "kind": "probe", "carrier": 1, "terminal": "multiplexed-probe-out", "stages": ["probe-coax"] },
+    { "id": "D1-return", "kind": "return", "carrier": 0, "terminal": "multiplexed-return-in", "stages": ["D1-return-coax", "cryo-readout-amp"] },
+    { "id": "D2-return", "kind": "return", "carrier": 1, "terminal": "multiplexed-return-in", "stages": ["D2-return-coax", "cryo-readout-amp"] }
+  ],
+  "wires": [
+    { "id": "readout-to-microwave", "source": "multiplexed-return-in", "target": "microwave-sequencer", "via": "feedback-link" }
+  ],
+  "measurements": [
+    { "kind": "probe", "carrier": 0, "ns": 5 },
+    { "kind": "probe", "carrier": 1, "ns": 5 },
+    { "kind": "round_trip", "carrier": 0, "ns": 15 },
+    { "kind": "round_trip", "carrier": 1, "ns": 16.5 },
+    { "kind": "wire", "wire": "readout-to-microwave", "ns": 44 }
+  ]
+}

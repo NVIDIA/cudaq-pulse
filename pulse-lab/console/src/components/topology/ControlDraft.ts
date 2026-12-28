@@ -7,6 +7,7 @@ import { blankComposition, defaultCompositionPath, type Composition } from "./co
 export type ControlDraft = {
   document: Composition;
   path: string;
+  starterDismissed?: boolean;
   preset?: { path: string; contents: string };
   saved?: { path: string; revision: string; contents: string };
 };

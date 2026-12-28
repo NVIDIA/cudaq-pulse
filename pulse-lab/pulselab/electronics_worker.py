@@ -31,7 +31,19 @@ def describe(request):
         sys.path.insert(0, str(root))
         options = {**request["options"]}
         options.pop("control_composition", None)
-        base = resolve_quantum_system(root, pulse, options, request["target"])
+        target = request["target"]
+        base = None
+        if inventory := request.get("preview_system_file"):
+            try:
+                base = resolve_quantum_system(
+                    root, pulse, {**options, "system_file": inventory}, target
+                )
+            except (OSError, TypeError, ValueError, RuntimeError):
+                # The physical profile is optional in a preview. Validate the wiring only
+                # after selecting a readable system so a real rack error remains visible.
+                pass
+        if base is None:
+            base = resolve_quantum_system(root, pulse, options, target)
         device = apply_control_composition(base, composition)
         result["device"] = {
             "name": device.name,

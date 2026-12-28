@@ -76,6 +76,8 @@ export interface CompositionPreview {
 }
 
 export const compositionExtension = ".electronics.json";
+export const starterCompositionFile = `starter${compositionExtension}`;
+export const starterCompositionPath = `devices/${starterCompositionFile}`;
 export const defaultCompositionPath = "devices/control.electronics.json";
 export const lineLabels: Record<LineKind, string> = { drive: "Drive", probe: "Probe", return: "Return" };
 export const measurementLabels = { wire: "Wire latency", round_trip: "Readout round trip", probe: "Probe delay" };

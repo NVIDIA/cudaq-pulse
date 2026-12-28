@@ -20,7 +20,7 @@ import {
 } from "./ControlCompositionFields";
 import {
   blankComposition, compositionExtension, createPart, defaultCompositionPath, disconnectPart, exampleComposition,
-  lineLabels, nextId, parseComposition, renamePart, sharedReadoutExample,
+  lineLabels, nextId, parseComposition, renamePart, sharedReadoutExample, starterCompositionPath,
   type Composition, type CompositionPreview, type PartKind,
 } from "./controlComposition";
 
@@ -33,6 +33,7 @@ const sheets: [Sheet, string][] = [
   ["parts", "Parts"], ["lines", "Analog lines"], ["wires", "Feedback wires"], ["measurements", "Measured delays"],
 ];
 const blankContents = JSON.stringify(blankComposition());
+const simulatedStarters = new Set(["transmons", "neutral-atoms", "cat-qubits"]);
 
 let historySerial = 0;
 
@@ -46,6 +47,14 @@ function errorText(error: unknown) {
 
 function recipeScope(experiment: RecipeFile | null) {
   return experiment ? JSON.stringify([experiment.path, experiment.revision]) : "";
+}
+
+async function readComposition(path: string): Promise<ControlDraft> {
+  const opened = await rpc<TextFile>("read_file", { path });
+  const document = parseComposition(opened.text);
+  return { document, path: opened.path, saved: {
+    path: opened.path, revision: opened.revision, contents: JSON.stringify(document),
+  } };
 }
 
 function ConnectionRow({ label, chain }: { label: string; chain: string[] }) {
@@ -209,23 +218,26 @@ function DerivedSystem({ preview, document, experiment }: {
   </div>;
 }
 
-export default function ControlComposer({ workspace, experiment, experimentPending = false, onAttached, deviceCarriers }: {
-  workspace: Workspace; experiment: RecipeFile | null; experimentPending?: boolean; onAttached?: () => void; deviceCarriers?: number[];
+export default function ControlComposer({ workspace, experiment, experimentPending = false, onAttached, deviceCarriers, starter }: {
+  workspace: Workspace; experiment: RecipeFile | null; experimentPending?: boolean; onAttached?: () => void;
+  deviceCarriers?: number[]; starter?: string;
 }) {
-  const [{ document, path, preset, saved }, setDraft] = useControlDraft();
+  const [{ document, path, preset, saved, starterDismissed }, setDraft] = useControlDraft();
   const historyPrefix = `electronics:${JSON.stringify(workspace.root)}:`;
   const [sheet, setSheet] = useState<Sheet>("parts");
   const [selection, setSelection] = useState<WiringSelection>();
   const [focusToken, setFocusToken] = useState(0);
   const editors = useRef<HTMLDivElement>(null);
-  const [files, setFiles] = useState<string[]>([]);
-  const [chosen, setChosen] = useState("");
+  const [files, setFiles] = useState<string[]>();
+  const [chosen, setChosen] = useState(saved?.path ?? "");
   const [pending, setPending] = useState<"load" | "import" | "save" | "preview" | "attach">();
   const working = useRef(false);
   const mounted = useRef(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [filesError, setFilesError] = useState("");
+  const [starterError, setStarterError] = useState("");
+  const starterInteracted = useRef(false);
   const [preview, setPreview] = useState<PreviewState>();
   const [documentVersion, setDocumentVersion] = useState(0);
   const [discard, setDiscard] = useState<DiscardPrompt>();
@@ -246,6 +258,10 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   const isSaved = saved?.path === destination && saved.contents === contents;
   const dirty = saved ? !isSaved :
     path !== (preset?.path ?? defaultCompositionPath) || contents !== (preset?.contents ?? blankContents);
+  const canPreload = Boolean(starter && simulatedStarters.has(starter)) &&
+    !dirty && !starterDismissed && !saved && !preset && !chosen && !attached;
+  const hasStarterFile = files?.includes(starterCompositionPath);
+  const preloadReady = canPreload && !experimentPending && hasStarterFile;
   const scope = recipeScope(eligible ? experiment : null);
   const previewForDevice = preview?.scope === scope || preview?.attachedScope === scope ? preview : undefined;
   const result = previewForDevice?.contents === contents ? previewForDevice.value : undefined;
@@ -266,6 +282,20 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }, [workspace.root]);
 
   useEffect(() => {
+    if (!preloadReady || starterInteracted.current) return;
+    let active = true;
+    void readComposition(starterCompositionPath).then(next => {
+      if (!active || starterInteracted.current || working.current) return;
+      setDraft(next);
+      setChosen(next.path);
+      setDocumentVersion(version => version + 1);
+    }).catch(cause => {
+      if (active && !starterInteracted.current) setStarterError(errorText(cause));
+    });
+    return () => { active = false; };
+  }, [preloadReady, setDraft]);
+
+  useEffect(() => {
     if (focusToken) editors.current?.focus({ preventScroll: true });
   }, [focusToken]);
 
@@ -280,15 +310,17 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }
 
   function change(label: string, next: Composition, key = `${historyPrefix}${++historySerial}`) {
+    starterInteracted.current = true;
     recordChange(label, document, next, value => {
-      setDraft(current => ({ ...current, document: value }));
+      setDraft(current => ({ ...current, document: value, starterDismissed: true }));
       clearFeedback();
     }, key);
   }
 
   function replaceDraft(next: ControlDraft) {
+    starterInteracted.current = true;
     history.clear(historyPrefix);
-    setDraft(next);
+    setDraft({ ...next, starterDismissed: true });
     clearFeedback();
   }
 
@@ -339,20 +371,23 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }
 
   function load(file: string) {
+    dismissStarter();
     void work("load", async () => {
-      const opened = await rpc<TextFile>("read_file", { path: file });
-      const next = parseComposition(opened.text);
+      const next = await readComposition(file);
       if (!mounted.current) return;
-      replaceDraft({ document: next, path: opened.path, saved: {
-        path: opened.path, revision: opened.revision, contents: JSON.stringify(next),
-      } });
-      setChosen(opened.path);
+      replaceDraft(next);
+      setChosen(next.path);
       setPreview(undefined);
       setSheet("parts");
       setSelection(undefined);
       setDocumentVersion(version => version + 1);
-      setNotice(`Opened ${opened.path}.`);
+      setNotice(`Opened ${next.path}.`);
     });
+  }
+
+  function dismissStarter() {
+    starterInteracted.current = true;
+    setDraft(current => current.starterDismissed ? current : { ...current, starterDismissed: true });
   }
 
   function importComposition(file: File) {
@@ -360,6 +395,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }
 
   function readImport(file: File) {
+    dismissStarter();
     void work("import", async () => {
       if (file.size > 2 * 1024 * 1024) throw new Error("Choose an electronics file of at most 2 MiB.");
       const next = parseComposition(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
@@ -411,6 +447,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }
 
   function save() {
+    dismissStarter();
     void work("save", async () => {
       if (!isCompositionPath(destination)) throw new Error("Save to a project-relative path ending in .electronics.json.");
       const text = JSON.stringify(document, null, 2) + "\n";
@@ -422,7 +459,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
         ...current, path: written.path, preset: undefined, saved: { path: written.path, revision: written.revision, contents },
       } : current);
       setChosen(written.path);
-      setFiles(current => [...new Set([...current, written.path])].sort());
+      setFiles(current => [...new Set([...(current ?? []), written.path])].sort());
       setNotice(`Saved ${written.path}.`);
     });
   }
@@ -476,7 +513,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
 
   function connected(next: Composition, selected: WiringSelection) {
     const line = selected.kind === "lines" ? next.lines.find(item => item.id === selected.id) : undefined;
-    change(line ? `connect ${line.kind} line` : "connect feedback wire", next);
+    change(line ? `connect ${line.kind} line` : selected.kind === "parts" ? "connect component reference" : "connect feedback wire", next);
     choose(selected);
   }
 
@@ -486,12 +523,25 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
     if (focus) setFocusToken(token => token + 1);
   }
 
-  const listed = [...new Set([...files, ...(attached ? [attached] : [])])].sort();
+  const listed = [...new Set([...(files ?? []), ...(attached ? [attached] : [])])].sort();
   return <Panel title="Control electronics">
     <fieldset className="min-w-0 space-y-4" disabled={Boolean(pending)}>
+      {canPreload && !filesError && (starterError
+        ? <p role="alert" className={controlMuted}>Could not load starter wiring. {starterError}</p>
+        : hasStarterFile === false
+          ? <p className={controlMuted}>No saved starter wiring is available in this workspace.</p>
+          : <p role="status" className={controlMuted}>Loading starter wiring…</p>)}
+      <ControlWiringCanvas key={documentVersion} document={document} knownCarriers={carriers} busy={Boolean(pending)}
+        selection={selection} onAddPart={addPart} onRemovePart={removePart} onSelect={next => choose(next, true)}
+        onCarrier={carrier => choose({ kind: "lines", id: document.lines.find(line => line.carrier === carrier)?.id ?? "" }, true)}
+        onConnect={connected} />
+
       <div className="grid min-w-0 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field label="Saved composition">
-          <select className={controlInput} value={chosen} onChange={event => setChosen(event.target.value)}>
+          <select className={controlInput} value={chosen} onChange={event => {
+            dismissStarter();
+            setChosen(event.target.value);
+          }}>
             <option value="">Choose an electronics file</option>
             {listed.map(file => <option value={file} key={file}>{file}{attached === file ? " (attached)" : ""}</option>)}
           </select>
@@ -525,11 +575,6 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
           <button type="button" className={`${controlButton} control-confirm__discard`} onClick={() => closeDiscard(true)}>Discard draft</button>
         </div>
       </div>}
-
-      <ControlWiringCanvas key={documentVersion} document={document} knownCarriers={carriers} busy={Boolean(pending)}
-        selection={selection} onAddPart={addPart} onRemovePart={removePart} onSelect={next => choose(next, true)}
-        onCarrier={carrier => choose({ kind: "lines", id: document.lines.find(line => line.carrier === carrier)?.id ?? "" }, true)}
-        onConnect={connected} />
 
       <div className="pl-segmented flex-wrap" role="group" aria-label="Electronics editors">
         {sheets.map(([name, title]) => <button type="button" key={name} aria-pressed={sheet === name} onClick={() => {
@@ -601,7 +646,8 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
           <input className={`${controlInput} font-mono`} value={path} placeholder={defaultCompositionPath}
             spellCheck={false} onChange={event => {
               const next = event.target.value;
-              setDraft(current => ({ ...current, path: next }));
+              starterInteracted.current = true;
+              setDraft(current => ({ ...current, path: next, starterDismissed: true }));
               setNotice("");
             }} />
         </Field>

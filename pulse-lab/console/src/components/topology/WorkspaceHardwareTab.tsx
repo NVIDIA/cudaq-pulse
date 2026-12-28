@@ -147,9 +147,12 @@ function Channels({ title, channels }: { title: string; channels: HardwareChanne
 const ghz = (value?: number) => value === undefined ? undefined : `${Number(value.toPrecision(8))} GHz`;
 const hz = (value?: number) => value === undefined ? undefined : ghz(value / 1e9);
 
-export default function WorkspaceHardwareTab({ view, workspace, experiment, run, recorded, experimentPending, targetEditor, rackNotice, onAttached, onAdaptersChanged }: {
+export default function WorkspaceHardwareTab({
+  view, workspace, experiment, run, recorded, experimentPending, targetEditor, rackNotice, onAttached, onAdaptersChanged, starter,
+}: {
   view: DeviceView;
   workspace: Workspace;
+  starter?: string;
   experiment: RecipeFile | null;
   run: SweepRun | null;
   recorded: boolean;
@@ -287,6 +290,13 @@ export default function WorkspaceHardwareTab({ view, workspace, experiment, run,
       {(controlVisible || controlOpened) && <div id="device-control-system" role="region" aria-label="Control System"
         hidden={!controlVisible} className="min-w-0 space-y-4 scroll-mt-24">
         {overview && <h2 className="text-base font-semibold text-[var(--pl-fg)]">Control System</h2>}
+        {!recorded && <section id="control-composition" className="space-y-2 scroll-mt-24">
+          {rackNotice}
+          <ControlComposer key={workspace.root} workspace={workspace} starter={starter} experiment={experiment}
+            experimentPending={experimentPending} onAttached={onAttached}
+            deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])} />
+        </section>}
+
         <section id="resources" className="scroll-mt-24">
           <Panel title="Control resources" actions={recordedComposition &&
             <Link className={cardLink} to={recordedComposition}>View recorded composition</Link>}>
@@ -305,13 +315,6 @@ export default function WorkspaceHardwareTab({ view, workspace, experiment, run,
             </div>
           </Panel>
         </section>
-
-        {!recorded && <section id="control-composition" className="space-y-2 scroll-mt-24">
-          {rackNotice}
-          <ControlComposer key={workspace.root} workspace={workspace} experiment={experiment}
-            experimentPending={experimentPending} onAttached={onAttached}
-            deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])} />
-        </section>}
 
         {!recorded && !browserRuntime && <section id="adapters" className="scroll-mt-24">
           <HardwareAdapterPanel key={workspace.root} workspace={workspace} experiment={experiment}

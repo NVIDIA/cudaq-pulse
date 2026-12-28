@@ -301,34 +301,37 @@
 .control-wiring__port-label--return { top: 68%; right: 10px; }
 
 .control-wiring .react-flow__handle.control-wiring__port {
-  width: 11px;
-  height: 11px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+.control-wiring .react-flow__handle.control-wiring__port::before {
+  position: absolute;
+  inset: 6px;
   border: 2px solid var(--pl-surface-1);
+  border-radius: 50%;
   background: var(--port-color);
   box-shadow: 0 0 0 1px var(--port-color);
-  transition: box-shadow var(--pl-dur-fast) var(--pl-ease-standard), opacity var(--pl-dur-fast) var(--pl-ease-standard);
+  content: "";
+  pointer-events: none;
 }
-.control-wiring .react-flow__handle.control-wiring__port--reference {
-  width: 5px;
-  height: 5px;
-  border: 0;
-  box-shadow: none;
-  opacity: 0.65;
+.control-wiring .react-flow__handle.control-wiring__port--reference::before {
+  border-radius: 3px;
 }
-.control-wiring .react-flow__handle.connectingend.valid,
-.control-wiring .react-flow__handle.control-wiring__port:hover {
+.control-wiring .react-flow__handle.control-wiring__port:focus-visible {
+  outline: 2px solid var(--pl-accent);
+  outline-offset: 1px;
+}
+.control-wiring .react-flow__handle.control-wiring__port:is(.valid, :hover, .is-start)::before {
   box-shadow: 0 0 0 3px var(--port-color);
 }
-.control-wiring .react-flow__handle.control-wiring__port.is-compatible {
-  box-shadow: 0 0 0 3px var(--pl-surface-1), 0 0 0 5px var(--port-color), 0 0 14px 4px var(--port-color);
-  animation: control-wiring-glow 1.1s var(--pl-ease-standard) infinite alternate;
+.control-wiring .react-flow__handle.control-wiring__port.is-compatible::before {
+  box-shadow: 0 0 0 3px var(--pl-surface-1), 0 0 0 5px var(--port-color);
 }
 .control-wiring .react-flow__handle.control-wiring__port.is-dimmed { opacity: 0.25; }
 .control-wiring__node.is-unreachable { opacity: 0.6; }
-@keyframes control-wiring-glow {
-  from { box-shadow: 0 0 0 3px var(--pl-surface-1), 0 0 0 5px var(--port-color), 0 0 6px 1px var(--port-color); }
-  to { box-shadow: 0 0 0 3px var(--pl-surface-1), 0 0 0 5px var(--port-color), 0 0 16px 5px var(--port-color); }
-}
 
 .control-wiring .react-flow__edge.selected .react-flow__edge-path,
 .control-wiring .react-flow__edge:focus-visible .react-flow__edge-path {
@@ -343,4 +346,5 @@
 .control-wiring__key--drive { --key-color: var(--pl-sig-drive); }
 .control-wiring__key--readout { --key-color: var(--pl-sig-probe); }
 .control-wiring__key--feedback { --key-color: var(--pl-sig-feedback); }
+.control-wiring__key--reference { --key-color: var(--pl-fg-subtle); }
 .control-wiring__key--feedback::before { border-top-style: dashed; }

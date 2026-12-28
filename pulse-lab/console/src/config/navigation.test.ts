@@ -4,8 +4,8 @@
 import { expect, it } from "vitest";
 import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory, SECTION_NAV } from "./navigation";
 
-it("keeps Calibration before Run and excludes QEC from navigation and section search", () => {
-  expect(NAV_TABS.map(tab => tab.to)).toEqual(["/", "/device", "/calibration", "/run"]);
+it("orders Device, Calibration, Compiler and Run and excludes QEC from section search", () => {
+  expect(NAV_TABS.map(tab => tab.to)).toEqual(["/device", "/calibration", "/", "/run"]);
   expect(SECTION_NAV).not.toHaveProperty("/qec");
 });
 

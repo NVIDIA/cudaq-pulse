@@ -21,8 +21,8 @@ function canAttachRack(routine?: Pick<ListedRecipe, "kind" | "options">, backend
       routine.options?.language === "mlir" && routine.options?.place_qudits !== false));
 }
 
-export default function DeviceWorkspace({ workspace, recipeRevision, refreshWorkspace }: {
-  workspace: Workspace; recipeRevision?: number; refreshWorkspace: () => void;
+export default function DeviceWorkspace({ workspace, recipeRevision, refreshWorkspace, starter }: {
+  workspace: Workspace; recipeRevision?: number; refreshWorkspace: () => void; starter?: string;
 }) {
   const { search, hash } = useLocation();
   const query = new URLSearchParams(search);
@@ -130,7 +130,8 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
       <span className="sr-only">Loading device…</span>
       {!current && <div aria-hidden="true" className="pl-skeleton h-24" />}
     </div>}
-    <WorkspaceHardwareTab view={view} workspace={workspace} experiment={experiment ?? null} run={run ?? null} recorded={Boolean(requestedRun)}
+    <WorkspaceHardwareTab view={view} workspace={workspace} starter={starter}
+      experiment={experiment ?? null} run={run ?? null} recorded={Boolean(requestedRun)}
       experimentPending={loading || (!current && !error)}
       targetEditor={!requestedRun && browserRuntime && browserDeviceEditable && experiment && experiment.path === (requested ?? path) &&
         <BrowserDeviceSetup key={experiment.path} experiment={experiment} onSaved={reload} />}

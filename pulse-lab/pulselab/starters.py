@@ -34,6 +34,8 @@ PYTHON_EXAMPLES_MARKER = ".pulse-lab-starter-python-examples-v1"
 DEVICE_PROFILES_MARKER = ".pulse-lab-starter-devices-v1"
 DEVICE_MODELS_MARKER = ".pulse-lab-starter-devices-v2"
 TRANSPORT_MARKER = ".pulse-lab-starter-transport-v1"
+CONTROL_LAYOUT_MARKER = ".pulse-lab-starter-control-layout-v1"
+STARTER_CONTROL_LAYOUT = "devices/starter.electronics.json"
 DEVICE_PROFILE_FIELDS = ("system_file", "target_profile", "device_profile")
 
 # Only migrate byte-for-byte originals from before the bundled device profiles.
@@ -286,6 +288,17 @@ def _install_transport_example(root: Path, bundle: Path) -> None:
         pass
 
 
+def _install_starter_control_layout(root: Path, bundle: Path) -> None:
+    marker = root / CONTROL_LAYOUT_MARKER
+    if marker.exists() or marker.is_symlink():
+        return
+    _install_example(root, bundle, STARTER_CONTROL_LAYOUT)
+    try:
+        marker.open("xb").close()
+    except FileExistsError:
+        pass
+
+
 def install_starter_updates(root: Path, parent: Path) -> None:
     if managed_starter(root, parent) is not None:
         bundle = STARTER_ROOT / root.name
@@ -298,6 +311,7 @@ def install_starter_updates(root: Path, parent: Path) -> None:
             root, bundle, DEVICE_MODELS_MARKER, PREVIOUS_DEVICE_RECIPE_REVISIONS
         )
         _install_transport_example(root, bundle)
+        _install_starter_control_layout(root, bundle)
 
 
 def starter_workspace(parent: Path, starter: Starter, environment: dict) -> Path:
@@ -331,6 +345,7 @@ def starter_workspace(parent: Path, starter: Starter, environment: dict) -> Path
         (prepared / PYTHON_EXAMPLES_MARKER).touch()
         (prepared / DEVICE_PROFILES_MARKER).touch()
         (prepared / DEVICE_MODELS_MARKER).touch()
+        (prepared / CONTROL_LAYOUT_MARKER).touch()
         if starter.id == "neutral-atoms":
             (prepared / TRANSPORT_MARKER).touch()
         prepared.rename(destination)

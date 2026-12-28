@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Connection } from "reactflow";
-import { nextId, type Composition, type Line, type LineKind, type Part, type Wire } from "./controlComposition";
+import { nextId, partFields, type Composition, type Line, type LineKind, type Part, type Wire } from "./controlComposition";
 
 export type WiringSelection = { kind: "parts" | "lines" | "wires"; id: string };
 
@@ -34,7 +34,20 @@ function matchCarrier(node: string | null, carriers: number[]) {
   return carriers.find(carrier => carrierNode(carrier) === node);
 }
 
-type ConnectionIntent = { kind: "lines"; line: Line } | { kind: "wires"; wire: Wire };
+type ConnectionIntent = { kind: "lines"; line: Line } | { kind: "wires"; wire: Wire } | { kind: "parts"; part: Part };
+
+function referenceConnection(provided: Part, consumer: Part): ConnectionIntent | undefined {
+  if (provided.id === consumer.id) return undefined;
+  const field = partFields[consumer.kind].find(field =>
+    (field.type === "ref" || field.type === "refs") && field.kinds.includes(provided.kind));
+  if (!field || (field.type !== "ref" && field.type !== "refs")) return undefined;
+
+  const current = consumer.fields[field.name];
+  if (field.type === "ref" && typeof current === "string" && current && current !== provided.id) return undefined;
+  const entries = Array.isArray(current) ? current : [];
+  const next = field.type === "refs" ? [...new Set([...entries, provided.id])] : provided.id;
+  return { kind: "parts", part: { ...consumer, fields: { ...consumer.fields, [field.name]: next } } };
+}
 
 function linkLine(document: Composition, kind: LineKind, terminal: Part, carrier: number): ConnectionIntent | undefined {
   const current = document.lines.find(line => line.kind === kind && line.carrier === carrier);
@@ -52,6 +65,9 @@ export function connectionIntent(document: Composition, carriers: number[], conn
   const { source, target, sourceHandle, targetHandle } = connection;
   const sourcePart = document.parts.find(part => partNode(part.id) === source);
   const targetPart = document.parts.find(part => partNode(part.id) === target);
+  if (sourceHandle === wiringPort.referenceOut && targetHandle === wiringPort.referenceIn && sourcePart && targetPart) {
+    return referenceConnection(sourcePart, targetPart);
+  }
   if (sourceHandle === wiringPort.analogOut && sourcePart?.kind === "Output") {
     const carrier = matchCarrier(target, carriers);
     if (carrier !== undefined && (targetHandle === wiringPort.drive || targetHandle === wiringPort.probe)) {
@@ -74,6 +90,13 @@ export function connectionIntent(document: Composition, carriers: number[], conn
 }
 
 export function applyConnection(document: Composition, intent: ConnectionIntent): { document: Composition; selection: WiringSelection } {
+  if (intent.kind === "parts") {
+    const { part } = intent;
+    return {
+      document: { ...document, parts: document.parts.map(existing => existing.id === part.id ? part : existing) },
+      selection: { kind: "parts", id: part.id },
+    };
+  }
   if (intent.kind === "lines") {
     const { line } = intent;
     const lines = document.lines.some(item => item.id === line.id)

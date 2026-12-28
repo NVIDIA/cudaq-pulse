@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../pulse/rpc";
 import type { RecipeFile } from "../sweeps/sweepData";
 import ControlComposer from "./ControlComposer";
-import { exampleComposition } from "./controlComposition";
+import { ControlDraftProvider } from "./ControlDraft";
+import { exampleComposition, starterCompositionPath } from "./controlComposition";
 
 vi.mock("../../pulse/rpc", () => ({ rpc: vi.fn() }));
 const runtime = vi.hoisted(() => ({ browser: false }));
@@ -31,6 +32,93 @@ beforeAll(() => {
   });
 });
 afterAll(() => { vi.unstubAllGlobals(); });
+
+const starterFile = () => ({ path: starterCompositionPath, revision: "starter-revision", text: JSON.stringify(exampleComposition()) });
+
+it.each(["transmons", "neutral-atoms", "cat-qubits"])("opens the %s starter wiring without writing or attaching", async starter => {
+  vi.mocked(rpc).mockImplementation(async method => {
+    if (method === "list_files") return [{ path: starterCompositionPath }] as never;
+    if (method === "read_file") return starterFile() as never;
+    throw new Error(method);
+  });
+  const renderComposer = (experimentPending: boolean) =>
+    <ControlComposer workspace={workspace} experiment={experiment} starter={starter} experimentPending={experimentPending} />;
+  const { rerender } = render(renderComposer(true));
+  await within(screen.getByLabelText("Saved composition")).findByRole("option", { name: starterCompositionPath });
+  expect(rpc).not.toHaveBeenCalledWith("read_file", expect.anything());
+
+  rerender(renderComposer(false));
+  expect(await screen.findByRole("button", { name: "Analog lines (3)" })).toBeVisible();
+  expect(screen.getByLabelText("Saved composition")).toHaveValue(starterCompositionPath);
+  expect(screen.getByLabelText("Composition path")).toHaveValue(starterCompositionPath);
+  expect(screen.getByRole("button", { name: "Save composition" })).toBeDisabled();
+  expect(vi.mocked(rpc).mock.calls.map(([method]) => method)).toEqual(["list_files", "read_file"]);
+});
+
+it.each([
+  ["working edit", "Composition path"],
+  ["saved file selection", "Saved composition"],
+])("keeps a %s made while the default composition is loading", async (_kind, label) => {
+  const path = "devices/hand-wired.electronics.json";
+  let finishRead: (value: ReturnType<typeof starterFile>) => void = () => {};
+  const pending = new Promise<ReturnType<typeof starterFile>>(resolve => { finishRead = resolve; });
+  vi.mocked(rpc).mockImplementation(async method => {
+    if (method === "list_files") return [{ path: starterCompositionPath }, { path }] as never;
+    if (method === "read_file") return pending as never;
+    throw new Error(method);
+  });
+  render(<ControlComposer workspace={workspace} experiment={experiment} starter="transmons" />);
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("read_file", { path: starterCompositionPath }));
+  fireEvent.change(screen.getByLabelText(label), { target: { value: path } });
+  await act(async () => finishRead(starterFile()));
+  expect(screen.getByLabelText(label)).toHaveValue(path);
+  expect(screen.getByRole("button", { name: "Analog lines (0)" })).toBeVisible();
+});
+
+it("reopens the intentionally blank draft after leaving the Device view", async () => {
+  vi.mocked(rpc).mockImplementation(async method => {
+    if (method === "list_files") return [{ path: starterCompositionPath }] as never;
+    if (method === "read_file") return starterFile() as never;
+    throw new Error(method);
+  });
+  const renderComposer = (open: boolean) => <ControlDraftProvider>{open &&
+    <ControlComposer workspace={workspace} experiment={experiment} starter="cat-qubits" />}
+  </ControlDraftProvider>;
+  const { rerender } = render(renderComposer(true));
+  await screen.findByRole("button", { name: "Analog lines (3)" });
+  fireEvent.click(screen.getByRole("button", { name: "New blank composition" }));
+  rerender(renderComposer(false));
+  rerender(renderComposer(true));
+  await within(screen.getByLabelText("Saved composition")).findByRole("option", { name: starterCompositionPath });
+  expect(screen.getByRole("button", { name: "Analog lines (0)" })).toBeVisible();
+  expect(vi.mocked(rpc).mock.calls.filter(([method]) => method === "read_file")).toHaveLength(1);
+});
+
+it.each([
+  { name: "a custom workspace", starter: undefined, attached: undefined },
+  { name: "an experiment with attached wiring", starter: "transmons", attached: "devices/attached.electronics.json" },
+])("leaves the default composition unopened for $name", async ({ starter, attached }) => {
+  const selected = { ...experiment, recipe: { ...experiment.recipe,
+    routine: { ...experiment.recipe.routine, options: { control_composition: attached } },
+  } };
+  vi.mocked(rpc).mockResolvedValue([{ path: starterCompositionPath }]);
+  render(<ControlComposer workspace={workspace} experiment={selected} starter={starter} />);
+  await within(screen.getByLabelText("Saved composition")).findByRole("option", { name: starterCompositionPath });
+  expect(screen.getByRole("button", { name: "Analog lines (0)" })).toBeVisible();
+  expect(vi.mocked(rpc).mock.calls.map(([method]) => method)).toEqual(["list_files"]);
+});
+
+it("keeps the editor usable if loading the starter composition fails", async () => {
+  vi.mocked(rpc).mockImplementation(async method => {
+    if (method === "list_files") return [{ path: starterCompositionPath }] as never;
+    if (method === "read_file") throw new Error("Saved file is unavailable.");
+    throw new Error(method);
+  });
+  render(<ControlComposer workspace={workspace} experiment={experiment} starter="neutral-atoms" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load starter wiring. Saved file is unavailable.");
+  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  expect(screen.getByRole("button", { name: "Analog lines (3)" })).toBeVisible();
+});
 
 it("waits for the selected experiment before deriving a rack", async () => {
   vi.mocked(rpc).mockImplementation(async method => {

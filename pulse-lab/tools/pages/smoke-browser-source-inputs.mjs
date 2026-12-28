@@ -8,13 +8,66 @@ import { join } from "node:path";
 
 const digest = text => createHash("sha256").update(text).digest("hex");
 
-export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, python }) {
+async function smokeWiringDrag({ clickButton, evaluate, page, until }) {
+  await clickButton("New blank composition");
+  const canvas = '[aria-label="Wiring canvas"]';
+  for (const kind of ["DAC", "Output"]) {
+    await until(() => evaluate(`(() => {
+      const field = document.querySelector(".control-inventory select");
+      if (!field) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(field, ${JSON.stringify(kind)});
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`), `the ${kind} constructor`);
+    await until(() => evaluate(`(() => {
+      const button = [...document.querySelectorAll(".control-inventory button")]
+        .find(item => item.textContent.includes("Add control unit") && !item.disabled);
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`), `adding the ${kind} to the canvas`);
+  }
+
+  const source = `${canvas} [data-id="part:dac"] [data-handleid="reference-out"]`;
+  const target = `${canvas} [data-id="part:output"] [data-handleid="reference-in"]`;
+  await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(source)}) &&
+    document.querySelector(${JSON.stringify(target)}))`), "both drawable component ports");
+  await evaluate(`document.querySelector(${JSON.stringify(canvas)}).scrollIntoView({ block: "center" })`);
+  const positions = await until(() => evaluate(`(() => {
+    const points = ${JSON.stringify([source, target])}.map(selector => {
+      const handle = document.querySelector(selector);
+      const box = handle?.getBoundingClientRect();
+      if (!box?.width || !box.height) return;
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      if (document.elementFromPoint(x, y)?.closest(".react-flow__handle") === handle) return { x, y };
+    });
+    return points.every(Boolean) && points;
+  })()`), "the fitted ports are reachable by the pointer");
+  const [from, to] = positions;
+  await page("Input.dispatchMouseEvent", { type: "mouseMoved", ...from });
+  await page("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...from });
+  for (let step = 1; step <= 12; step++) {
+    const fraction = step / 12;
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", button: "left", buttons: 1,
+      x: from.x + fraction * (to.x - from.x), y: from.y + fraction * (to.y - from.y) });
+  }
+  await page("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...to });
+  const edge = `${canvas} [data-testid="rf__edge-reference:output:dacs:0"]`;
+  await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(edge)}))`),
+    "the real pointer drag created the DAC reference");
+  console.log("Chrome dragged a DAC to a compatible output port on the fitted wiring canvas.");
+}
+
+export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, page, python }) {
   const starters = [
     ["transmon-rabi", "experiments/surface17-rabi.lab.json"],
     ["neutral-atoms", "experiments/rydberg-chain-rabi.lab.json"],
     ["cat-qubits", "experiments/cat-register-displacement.lab.json"],
   ];
   const selectedSource = "document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title";
+  const starterCompositionPath = "devices/starter.electronics.json";
+  const starterWiringRevisions = new Set();
   const clickTab = name => until(() => evaluate(`(() => {
     const link = [...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
       .find(item => item.textContent.trim() === ${JSON.stringify(name)});
@@ -30,7 +83,7 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     await until(() => evaluate(`[...document.querySelectorAll('#run select')]
       .some(select => !select.disabled && select.value === ${JSON.stringify(recipe)})`), `the selected Run experiment in ${id}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
-      .map(link => link.textContent.trim())`), ["Compiler", "Device", "Calibration", "Run"],
+      .map(link => link.textContent.trim())`), ["Device", "Calibration", "Compiler", "Run"],
     "Workspace navigation follows the four primary tabs in order");
     await clickTab("Compiler");
     await until(() => evaluate(`[".py", ".mlir"].some(ext => (${selectedSource})?.endsWith(ext))`),
@@ -56,6 +109,27 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
         `${label} in ${id}`);
       assert.equal(await evaluate('new URLSearchParams(location.hash.split("?")[1]).get("recipe")'), recipe,
         `Compiler must preserve the selected experiment in ${label}`);
+      if (pathname === "/device") {
+        const saved = await rpc("read_file", { path: starterCompositionPath });
+        const wiring = JSON.parse(saved.text);
+        assert(wiring.parts.length >= 8 && wiring.lines.length >= 3 &&
+          new Set(wiring.lines.map(line => line.carrier)).size >= 2, `${id} ships a multi-carrier rack`);
+        starterWiringRevisions.add(digest(saved.text));
+        await until(() => evaluate(`[...document.querySelectorAll("#control-composition label")]
+          .find(label => label.firstElementChild?.textContent === "Saved composition")
+          ?.querySelector("select")?.value === ${JSON.stringify(starterCompositionPath)} &&
+          document.querySelectorAll('#control-composition [aria-label="Wiring canvas"] .react-flow__edge').length >= 3`),
+        `${id} opens with its saved signal paths visible`);
+        if (python) {
+          await clickButton("Derive control system");
+          await until(async () => {
+            const error = await evaluate('document.querySelector("#control-composition [role=alert]")?.textContent');
+            if (error) throw new Error(error);
+            return evaluate('document.querySelector(\'#control-composition pre[aria-label="Pulse MLIR"]\')?.textContent.includes("pulse.control_system")');
+          }, `the default ${id} rack derives against its physical inventory`, 45_000);
+        }
+        if (id === starters[0][0]) await smokeWiringDrag({ clickButton, evaluate, page, until });
+      }
     }
     await clickTab("Compiler");
     await until(() => evaluate(`[".py", ".mlir"].some(ext => (${selectedSource})?.endsWith(ext))`),
@@ -116,7 +190,7 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       'dialog[aria-label="Command palette"][open] [role="option"] .pl-palette__label')]
       .map(label => label.firstChild?.textContent)`);
     const sectionName = label => label.split(" › ").at(-1);
-    assert(["Compiler", "Device", "Calibration", "Run"].every(label => paletteLabels.includes(label)),
+    assert(["Device", "Calibration", "Compiler", "Run"].every(label => paletteLabels.includes(label)),
       "Workspace search includes all four primary views");
     assert(!paletteLabels.some(label => /^QEC\b/i.test(label) ||
       ["Decoder health", "Memory simulation", "Detector examples", "Telemetry"].includes(sectionName(label))),
@@ -175,7 +249,8 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     await until(() => evaluate(`Boolean(${jsonOutput}?.getClientRects().length)`), "recipe JSON routed straight to Output");
     assert.equal(await evaluate(`Boolean(${leftPane}.querySelector('[aria-label="Pulse source editor"], [aria-label="JSON content"]'))`), false);
   }
-  console.log("Chrome verified four-tab navigation, editable program source in all three Compiler workspaces, and Builder on the left with Timeline and JSON in Output on the right.");
+  assert.equal(starterWiringRevisions.size, 3, "The starter families ship distinct wiring racks");
+  console.log("Chrome verified four-tab navigation, distinct preloaded racks and editable Compiler workspaces for all three families, with the Builder on the left and Timeline and JSON in Output.");
 }
 
 export async function smokeSourceInputs({ url, navigate, rpc, evaluate, until, page, clickButton }) {

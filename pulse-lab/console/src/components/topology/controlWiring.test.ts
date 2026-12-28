@@ -42,3 +42,41 @@ it("routes feedback from an input or discriminator into a sequencer or output", 
   expect(connectionIntent(document, [0], { ...ports, target: partNode("readout-in") })).toBeUndefined();
   expect(connectionIntent(document, [0], { ...ports, targetHandle: wiringPort.drive })).toBeUndefined();
 });
+
+it("assigns component references of the right kind without overwriting an occupied single input", () => {
+  const document = exampleComposition();
+  const output = document.parts.find(part => part.id === "drive-out");
+  if (!output) throw new Error("output required");
+  delete output.fields.memory;
+  const ports = {
+    source: partNode("memory"), sourceHandle: wiringPort.referenceOut,
+    target: partNode(output.id), targetHandle: wiringPort.referenceIn,
+  };
+  expect(connectionIntent(document, [0], { ...ports, source: partNode("adc") })).toBeUndefined();
+  const intent = connectionIntent(document, [0], ports);
+  if (!intent) throw new Error("memory reference required");
+  const next = applyConnection(document, intent);
+  expect(next.selection).toEqual({ kind: "parts", id: output.id });
+  expect(next.document.parts.find(part => part.id === output.id)?.fields.memory).toBe("memory");
+  expect(next.document.lines).toBe(document.lines);
+  expect(next.document.wires).toBe(document.wires);
+  expect(output.fields.memory).toBeUndefined();
+
+  next.document.parts.push({ id: "other-memory", kind: "Memory", fields: {} });
+  expect(connectionIntent(next.document, [0], { ...ports, source: partNode("other-memory") })).toBeUndefined();
+});
+
+it("appends DACs to the output in wiring order without duplicating a reference", () => {
+  const document = exampleComposition();
+  const ports = {
+    source: partNode("probe-dac"), sourceHandle: wiringPort.referenceOut,
+    target: partNode("drive-out"), targetHandle: wiringPort.referenceIn,
+  };
+  const intent = connectionIntent(document, [0], ports);
+  if (!intent) throw new Error("DAC reference required");
+  const next = applyConnection(document, intent).document;
+  const duplicate = connectionIntent(next, [0], ports);
+  if (!duplicate) throw new Error("existing DAC reference required");
+  const final = applyConnection(next, duplicate).document;
+  expect(final.parts.find(part => part.id === "drive-out")?.fields.dacs).toEqual(["drive-dac", "probe-dac"]);
+});

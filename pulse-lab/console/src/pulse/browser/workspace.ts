@@ -14,7 +14,7 @@ import { browserPythonExampleAssets } from "./pythonExamples";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
 import { decodeShare, portableExperiment } from "./portable";
-import { compositionExtension } from "../../components/topology/controlComposition";
+import { compositionExtension, starterCompositionFile, starterCompositionPath } from "../../components/topology/controlComposition";
 import { parseTargetProfile, parseVisualChannels } from "../../components/topology/workspaceHardware";
 import type { WorkspaceEntry } from "../Workspace";
 import { isWorkspacePath, readWorkspaceBundle, workspaceFormat, type WorkspaceRecord } from "../workspaceTransfer";
@@ -218,6 +218,7 @@ function seed() {
       ...starter.files.map(path => ({ path, asset: starter.directory + path })),
       ...(starter.starter === "transmons" ? browserPythonExampleAssets : []),
       ...starter.deviceFiles.map(name => ({ path: `devices/${name}`, asset: `sdk-devices/${starter.starter}/${name}` })),
+      { path: starterCompositionPath, asset: `sdk-devices/${starter.starter}/${starterCompositionFile}` },
       ...starter.pythonRoutines.map(name => ({
         path: `routines/${name}.py`,
         asset: `sdk-sources/${starter.starter}/${name}.py`,

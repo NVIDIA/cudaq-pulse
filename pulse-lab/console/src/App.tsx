@@ -435,7 +435,8 @@ const AppShell = () => {
           <ControlDraftProvider key={workspace.root}>
             <Routes>
               <Route path="/" element={null} />
-              <Route path="/device" element={<DeviceWorkspace workspace={workspace} recipeRevision={recipeRevision} refreshWorkspace={refresh} />} />
+              <Route path="/device" element={<DeviceWorkspace workspace={workspace} starter={starter}
+                recipeRevision={recipeRevision} refreshWorkspace={refresh} />} />
               <Route path="/calibration" element={<CalibrationWorkspace workspace={workspace} toolchain={toolchain}
                 recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />} />
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />

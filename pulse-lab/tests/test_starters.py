@@ -5,17 +5,23 @@
 
 import json
 import shutil
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import call, patch
 
+from pulselab import electronics_worker
 from pulselab.service import ApiError
 from pulselab.starters import (
+    CONTROL_LAYOUT_MARKER,
     DEVICE_MODELS_MARKER,
     DEVICE_PROFILES_MARKER,
     MARKER,
     PYTHON_EXAMPLES_MARKER,
     SOURCE_EXAMPLES_MARKER,
+    STARTER_CONTROL_LAYOUT,
     STARTER_ROOT,
     TRANSPORT_MARKER,
     read_toolchain,
@@ -65,6 +71,124 @@ PREVIOUS_SURFACE_RABI = (
 
 
 class StarterTests(unittest.TestCase):
+    def test_rack_preview_uses_the_full_device_while_attachment_uses_the_recipe_target(self):
+        with TemporaryDirectory() as temp:
+            registry = WorkspaceRegistry(Path(temp))
+            try:
+                opened = registry.call("open_starter", {"id": "transmons"}, None)
+                project = registry.service(opened["id"])
+                path = project.call("workspace")["default_recipe"]
+                recipe = project.call("read_recipe", {"path": path})
+                document = json.loads(
+                    (Path(opened["root"]) / STARTER_CONTROL_LAYOUT).read_text(encoding="utf-8")
+                )
+                completed = SimpleNamespace(stdout=b'{"result": {}}')
+                with patch("pulselab.service.subprocess.run", return_value=completed) as worker:
+                    project.call(
+                        "preview_control_composition", {"document": document, "recipe_path": path}
+                    )
+                    preview = json.loads(worker.call_args.kwargs["input"])
+                    self.assertEqual(
+                        preview["preview_system_file"], "devices/surface17-system.json"
+                    )
+                    self.assertEqual(
+                        preview["options"]["system_file"], "devices/surface17-d1-system.json"
+                    )
+                    self.assertEqual(project.call("read_recipe", {"path": path}), recipe)
+                    project.call(
+                        "attach_control_composition",
+                        {
+                            "path": path,
+                            "revision": recipe["revision"],
+                            "composition": STARTER_CONTROL_LAYOUT,
+                        },
+                    )
+                    attach = json.loads(worker.call_args.kwargs["input"])
+                    self.assertEqual(
+                        attach["options"]["system_file"], "devices/surface17-d1-system.json"
+                    )
+                    self.assertNotIn("preview_system_file", attach)
+            finally:
+                registry.close()
+
+    def test_rack_preview_falls_back_only_if_the_physical_profile_cannot_load(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            pulse = SimpleNamespace()
+            device = SimpleNamespace(name="projected", clock_ghz=2, layout=(0,))
+            options = {"system_file": "devices/projected.json"}
+            inventory = "devices/physical.json"
+            request = {
+                "root": str(root),
+                "document": {},
+                "target": "transmons",
+                "options": options,
+                "preview_system_file": inventory,
+            }
+            inventory_call = call(root, pulse, {**options, "system_file": inventory}, "transmons")
+            execution_call = call(root, pulse, options, "transmons")
+
+            with (
+                patch.dict(sys.modules, {"cudaq_pulse": pulse}),
+                patch.object(sys, "path", sys.path.copy()),
+                patch.object(electronics_worker, "build_system"),
+                patch.object(electronics_worker, "describe_system", return_value={}),
+                patch.object(electronics_worker, "preview_mlir", return_value="module {}"),
+                patch.object(electronics_worker, "resolve_quantum_system") as resolve,
+                patch.object(electronics_worker, "apply_control_composition") as apply,
+            ):
+                resolve.side_effect = [ValueError("Invalid physical profile"), device]
+                apply.return_value = device
+                self.assertEqual(electronics_worker.describe(request)["device"]["carriers"], [0])
+                self.assertEqual(resolve.call_args_list, [inventory_call, execution_call])
+
+                resolve.reset_mock(side_effect=True)
+                resolve.return_value = device
+                apply.side_effect = ValueError("Rack references an absent carrier")
+                with self.assertRaisesRegex(ValueError, "Rack references an absent carrier"):
+                    electronics_worker.describe(request)
+                self.assertEqual(resolve.call_args_list, [inventory_call])
+
+    def test_control_layout_upgrade_preserves_existing_wiring_and_recipes(self):
+        with TemporaryDirectory() as temp:
+            registry = WorkspaceRegistry(Path(temp))
+            try:
+                for family, edited in (("transmons", False), ("neutral-atoms", True)):
+                    with self.subTest(family=family):
+                        opened = registry.call("open_starter", {"id": family}, None)
+                        root = Path(opened["root"])
+                        project = registry.service(opened["id"])
+                        path = root / STARTER_CONTROL_LAYOUT
+                        bundled = (STARTER_ROOT / family / STARTER_CONTROL_LAYOUT).read_text(
+                            encoding="utf-8"
+                        )
+                        default_path = project.call("workspace")["default_recipe"]
+                        default_revision = project.call("read_recipe", {"path": default_path})[
+                            "revision"
+                        ]
+                        self.assertEqual(path.read_text(encoding="utf-8"), bundled)
+                        (root / CONTROL_LAYOUT_MARKER).unlink()
+                        if edited:
+                            path.write_text(bundled.rstrip() + "\n\n", encoding="utf-8")
+                        else:
+                            path.unlink()
+
+                        registry.call("open_starter", {"id": family}, None)
+                        self.assertEqual(
+                            path.read_text(encoding="utf-8"),
+                            bundled.rstrip() + "\n\n" if edited else bundled,
+                        )
+                        self.assertEqual(
+                            project.call("read_recipe", {"path": default_path})["revision"],
+                            default_revision,
+                        )
+                        self.assertTrue((root / CONTROL_LAYOUT_MARKER).is_file())
+                        path.unlink()
+                        registry.call("open_starter", {"id": family}, None)
+                        self.assertFalse(path.exists())
+            finally:
+                registry.close()
+
     def test_python_examples_upgrade_once_without_replacing_local_edits(self):
         with TemporaryDirectory() as temp:
             registry = WorkspaceRegistry(Path(temp))
@@ -153,6 +277,7 @@ class StarterTests(unittest.TestCase):
                     self.assertEqual(recipe["recipe"]["name"], card["experiment"])
                     self.assertEqual(recipe["recipe"]["routine"]["kind"], "python")
                     options = recipe["recipe"]["routine"]["options"]
+                    self.assertNotIn("control_composition", options)
                     system = json.loads(project.workspace.read_file(options["system_file"])["text"])
                     target = json.loads(
                         project.workspace.read_file(options["target_profile"])["text"]
@@ -162,6 +287,14 @@ class StarterTests(unittest.TestCase):
                     )
                     counts = {"transmons": 17, "neutral-atoms": 16, "cat-qubits": 14}
                     self.assertEqual(len(physical["qudits"]), counts[card["id"]])
+                    wiring = json.loads(project.workspace.read_file(STARTER_CONTROL_LAYOUT)["text"])
+                    carriers = {item["index"]: item["label"] for item in physical["qudits"]}
+                    self.assertGreater(len({line["carrier"] for line in wiring["lines"]}), 2)
+                    self.assertEqual(
+                        {line["kind"] for line in wiring["lines"]}, {"drive", "probe", "return"}
+                    )
+                    for line in wiring["lines"]:
+                        self.assertTrue(line["id"].startswith(carriers[line["carrier"]] + "-"))
                     self.assertEqual(options["qudits"], [0])
                     self.assertEqual(physical["name"], recipe["recipe"]["target"])
                     self.assertEqual(system["layout"], target["layout"])

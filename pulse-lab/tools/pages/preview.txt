@@ -15,7 +15,8 @@ Open http://127.0.0.1:8850/cudaq-pulse/pulse-lab/ in a browser. Choose a simulat
 workspace to edit and run Pulse MLIR or Pulse Builder graphs, then inspect the
 calibration results. In Device, the Quantum profile and topology appear above
 Control System wiring and resources. Use the category buttons to focus the view
-or their section menus to jump to a panel.
+or their section menus to jump to a panel. Each simulated starter shows its
+saved wiring immediately in Control System.
 
 The Pulse C ABI compiles and simulates locally in WebAssembly. The bundled Python
 SDK derives control wiring. The browser stores experiments.

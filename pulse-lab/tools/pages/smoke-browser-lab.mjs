@@ -741,7 +741,7 @@ try {
 
   for (const [category, id, sectionIds] of [
     ["Quantum", "topology", ["target", "topology"]],
-    ["Control System", "control-composition", ["resources", "control-composition"]],
+    ["Control System", "control-composition", ["control-composition", "resources"]],
   ]) {
     const trigger = `${categoryNav} button[aria-label="${category} sections"]`;
     const button = `document.querySelector(${JSON.stringify(trigger)})`;
@@ -1936,7 +1936,7 @@ def independent_register(
   }
 
   assert(served.has(base + "engine/pulse_engine.wasm"), "Chrome did not fetch the packaged WebAssembly engine");
-  await smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, python });
+  await smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, page, python });
   await cdp("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: profile });
   await smokeBrowserWorkspaceEntry({ url, openWorkspace, rpc, evaluate, until, clickButton, downloadDirectory: profile });
   assert(!requests.some(({ method, path }) => method !== "GET" || /(?:^|\/)api(?:\/|$)/.test(path)), "The static runtime attempted a host API request");
