@@ -287,7 +287,10 @@ def _supports(value: Any) -> Any:
 
 
 def _backend(value: Any) -> Any:
-    if value is not None and not isinstance(value, str):
+    if isinstance(value, str):
+        # Backend lookup distinguishes names from objects by exact type.
+        return str.__str__(value)
+    if value is not None:
         _backend_checked(value)
     return value
 
