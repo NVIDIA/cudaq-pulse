@@ -68,6 +68,27 @@ def _fraction_text(value: Fraction) -> str:
     return str(value.numerator) if value.denominator == 1 else f"{value}"
 
 
+def _objects(name: str, value: Any, kind: type) -> tuple[Any, ...]:
+    """*value* as a tuple of *kind* objects, from the list or tuple given.
+
+    A single object without the list around it, or ``None``, is refused
+    here, naming the argument: left to ``tuple(value)`` it would fail as
+    Python's bare "object is not iterable", which says neither which
+    argument was wrong nor what to give instead.
+    """
+    if isinstance(value, (list, tuple)):
+        return tuple(value)
+    if isinstance(value, kind):
+        raise InvalidTypeError(
+            f"System.{name} holds {kind.__name__} objects in a list, got a "
+            f"single {kind.__name__}: give {name}=[{name[:-1]}]"
+        )
+    raise InvalidTypeError(
+        f"System.{name} holds {kind.__name__} objects in a list, "
+        f"got {short(value)}"
+    )
+
+
 class System:
     """Control hardware composed of parts, and the control system it derives.
 
@@ -165,7 +186,7 @@ class System:
         self._parts = MappingProxyType(
             {name: tuple(p) if isinstance(p, list) else p for name, p in parts.items()}
         )
-        self._lines = tuple(lines)
+        self._lines = _objects("lines", lines, Line)
         if not self._lines:
             raise InvalidValueError(
                 "a System needs lines, got none: give a Line from an output of its parts to "
@@ -179,7 +200,7 @@ class System:
         for name, part in walk(dict(self._parts)):
             self._names[id(part)] = name
             everything.append(part)
-        given = tuple(wires)
+        given = _objects("wires", wires, Wire)
         for wire in given:
             if not isinstance(wire, Wire):
                 raise InvalidTypeError(f"System.wires holds Wire objects, got {short(wire)}")

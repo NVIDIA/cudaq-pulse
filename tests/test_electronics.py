@@ -315,6 +315,27 @@ def test_a_line_from_hardware_outside_the_parts_is_refused():
         System(parts={}, lines=[Line(core.out, QuantumElement(0).drive)])
 
 
+def test_lines_and_wires_are_lists_not_a_single_object_or_none():
+    sequencer, tones = Sequencer(1.0), Tones(2)
+    out = Output(sequencer, DAC(2.0), tones, Memory(1024))
+    read = Input(sequencer, ADC(2.0), Discriminator(100.0), tones)
+    drive = Line(out, QuantumElement(0).drive)
+    wire = Wire(read, sequencer)
+    parts = {"out": out, "read": read}
+    with pytest.raises(
+        pulse.InvalidTypeError, match=r"System\.lines .*give lines=\[line\]"
+    ):
+        System(parts=parts, lines=drive)
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.lines .*None"):
+        System(parts=parts, lines=None)
+    with pytest.raises(
+        pulse.InvalidTypeError, match=r"System\.wires .*give wires=\[wire\]"
+    ):
+        System(parts=parts, lines=[drive], wires=wire)
+    # A tuple works as a list does.
+    assert System(parts=parts, lines=(drive,)).lines == (drive,)
+
+
 def test_an_element_has_one_line_of_each_kind():
     core = AWGCore()
     with pytest.raises(pulse.InvalidValueError, match="element 0 has two drive lines"):
