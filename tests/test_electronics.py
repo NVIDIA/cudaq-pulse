@@ -282,9 +282,16 @@ def test_parts_take_numpy_numbers_and_store_plain_ones():
     assert type(Tones(8)[n].index) is int and type(QuantumElement(n).index) is int
 
 
-def test_parts_refuse_numpy_bools_and_bands_that_are_not_two_numbers():
+def test_parts_refuse_numpy_values_of_the_wrong_kind():
     yes: Any = np.bool_(True)
-    for make in (lambda: Tones(yes), lambda: Tones(4)[yes], lambda: DAC(yes)):
+    x: Any = np.float32(4)
+    for make in (
+        lambda: Tones(yes),
+        lambda: Tones(4)[yes],
+        lambda: DAC(yes),
+        lambda: Tones(x),
+        lambda: Tones(8)[x],
+    ):
         with pytest.raises(pulse.InvalidTypeError):
             make()
     bands: Any = (np.array([4e9]), np.array([True, True]), np.zeros((2, 2)), np.float64(4e9))
