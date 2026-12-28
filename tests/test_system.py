@@ -3839,12 +3839,13 @@ def test_a_description_notes_a_model_that_is_no_string_once(tmp_path):
     ]
 
 
-def test_each_unknown_capability_of_a_description_is_at_its_own_line(tmp_path):
+@pytest.mark.parametrize("key", ["supports", '"supports"', "'supports'"])
+def test_each_unknown_capability_of_a_description_is_at_its_own_line(tmp_path, key):
     path = tmp_path / "box.toml"
     path.write_text(
         'model = "lab.box"\n'
         'version = "2"\n'
-        "supports = [\n"
+        f"{key} = [\n"
         '    "play",\n'
         '    # not "loop" here\n'
         '    "loops",\n'

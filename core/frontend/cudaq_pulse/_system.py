@@ -3790,7 +3790,9 @@ def _toml_path_line(text: str, path: str, given: Mapping[str, Any]) -> int | Non
     items = given.get(key)
     index = rest.partition("]")[0]
     if index.isdigit() and isinstance(items, list) and all(isinstance(i, str) for i in items):
-        start = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*\[", text, re.MULTILINE)
+        start = re.search(
+            rf"""^[ \t]*["']?{re.escape(key)}["']?[ \t]*=[ \t]*\[""", text, re.MULTILINE
+        )
         if start is not None:
             count = int(index)
             for token in _TOML_ITEM.finditer(text, start.end()):
