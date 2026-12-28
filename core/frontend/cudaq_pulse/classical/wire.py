@@ -129,7 +129,7 @@ def schema(function: ClassicalFunction[..., Any]) -> dict[str, Any]:
     }
 
 
-def _one_schema(function: ClassicalFunction[..., Any], what: str) -> None:
+def _one_schema(function: ClassicalFunction[..., Any], what: str, rest: str = "") -> None:
     _resolve(function)
     if function._shape is not None:
         names = _unsized_names(function)
@@ -137,7 +137,7 @@ def _one_schema(function: ClassicalFunction[..., Any], what: str) -> None:
         raise InvalidTypeError(
             f"{function.name}'s list lengths come from its calls ({', '.join(names)}), so it has"
             f" a schema per version; for one version use {what}("
-            f"{function.name}.specialize({example}))"
+            f"{function.name}.specialize({example}){rest})"
         )
 
 
@@ -150,14 +150,17 @@ def _pack(
     if len(values) != len(specs):
         raise InvalidValueError(f"{len(specs)} {what} expected, got {len(values)}")
     out = bytearray()
-    for spec, value in zip(specs, values, strict=False):
+    for position, (spec, value) in enumerate(zip(specs, values, strict=False)):
         _, size, _, fmt = _layout(spec)
         if spec.is_scalar:
             items = [value]
         else:
             items = list(value)
-            if answering is not None and len(items) != spec.count:
-                position = [s is spec for s in specs].index(True)
+            if len(items) != spec.count:
+                if answering is None:
+                    raise InvalidValueError(
+                        f"argument {position} requires length {spec.count}, got {len(items)}"
+                    )
                 raise InvalidValueError(_wrong_length(answering, position, len(items)))
         if spec.descriptor.startswith("bits:"):
             packed = bytearray(size)
@@ -166,7 +169,7 @@ def _pack(
                     packed[i // 8] |= 1 << (i % 8)
             out += packed
         else:
-            if spec.descriptor.startswith("iq:") and len(items) == spec.count:
+            if spec.descriptor.startswith("iq:"):
                 items = [c for point in items for c in _iq_pair(point)]
             if answering is not None and spec.answer == "i64":
                 items = [
@@ -229,6 +232,7 @@ def encode_request(
         request = wire.encode_request(scale, [0.5, 3], request_id=7)
         print(len(request), request[:4])  # 40 b'RQUC'
     """
+    _one_schema(function, "wire.encode_request", ", ...")
     payload = _pack(function.args, args, "arguments")
     key = function._dispatch_key if dispatch_key is None else dispatch_key
     header = _REQUEST.pack(REQUEST_MAGIC, key, len(payload), request_id, timestamp)
@@ -255,6 +259,7 @@ def decode_request(
         request = wire.encode_request(scale, [0.5, 3], request_id=7)
         print(wire.decode_request(scale, request))  # (7, 0, [0.5, 3])
     """
+    _one_schema(function, "wire.decode_request", ", ...")
     magic, key, length, request_id, timestamp = _REQUEST.unpack_from(data)
     if magic != REQUEST_MAGIC:
         raise ExecutionError(f"not a request: magic {magic:#x}")
@@ -289,6 +294,7 @@ def encode_answer(
         answer = wire.encode_answer(scale, 1.5, request_id=7)
         print(len(answer), answer[:4])  # 32 b'SQUC'
     """
+    _one_schema(function, "wire.encode_answer", ", ...")
     results = function.results
     values = list(answer) if len(results) > 1 else ([answer] if results else [])
     payload = _pack(results, values, "results", function)
@@ -326,6 +332,7 @@ def decode_answer(function: ClassicalFunction[..., Any], data: bytes) -> tuple[i
         answer = wire.encode_answer(scale, 1.5, request_id=7)
         print(wire.decode_answer(scale, answer))  # (0, 7, 1.5)
     """
+    _one_schema(function, "wire.decode_answer", ", ...")
     magic, status, length, request_id, _ = _RESPONSE.unpack_from(data)
     if magic != RESPONSE_MAGIC:
         raise ExecutionError(f"not an answer: magic {magic:#x}")
