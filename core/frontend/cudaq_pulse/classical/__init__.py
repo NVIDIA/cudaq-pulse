@@ -1295,6 +1295,14 @@ def _enter_slow(builder: Any, template: ClassicalFunction[..., Any], key: Any) -
     return version
 
 
+def _handler_for(
+    function: ClassicalFunction[..., Any], handlers: Mapping[str, Callable[..., Any]]
+) -> Callable[..., Any] | None:
+    """Prefer the compiled name even when its handler tests false."""
+    handler = handlers.get(function.name)
+    return handlers.get(function.base_name) if handler is None else handler
+
+
 # What answers each function of a program, by name: a handler given
 # for its name, else one given for its template's name (serving every
 # version), else its body.
@@ -1306,9 +1314,7 @@ def _handlers_for(
         f.name: f.implementation for f in functions if f.implementation is not None
     }
     for f in functions:
-        handler = None
-        if handlers:
-            handler = handlers.get(f.name) or handlers.get(f.base_name)
+        handler = _handler_for(f, handlers) if handlers else None
         if handler is not None:
             chosen[f.name] = handler
     if handlers and functions:

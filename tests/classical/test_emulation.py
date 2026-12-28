@@ -59,6 +59,42 @@ def test_a_handler_naming_no_function_of_the_program_is_an_error():
         emulation.emulate(low, handlers={"dcod": lambda bits: bits})
 
 
+@pytest.mark.parametrize("takes_history", [False, True])
+def test_an_empty_handler_for_a_version_takes_precedence_over_the_template(takes_history):
+    class Service(list):
+        def __call__(self, bits, **kwargs):
+            self.append(bits)
+            return 25.0
+
+    low = pulse.compile(adaptive).lower(Q[0])
+    (fn,) = low.classical
+    handler = Service()
+    handler.takes_history = takes_history
+    result = emulation.emulate(
+        low, handlers={fn.name: handler, fn.base_name: lambda bits: 50.0}, service_time="none"
+    )
+    assert result.calls[0][0].answer == 25.0
+
+
+def test_udp_calls_a_handler_that_tests_false_instead_of_the_body():
+    class Service:
+        def __bool__(self):
+            return False
+
+        def __call__(self, bits):
+            return 25.0
+
+    fn = next_wait.specialize(bits=1)
+    _, address, stop = emulation.serve_udp([fn], {fn.base_name: Service()})
+    channel = emulation.UdpChannel(address)
+    try:
+        answer, _ = channel.call(fn, wire.encode_request(fn, [[1]]))
+        assert wire.decode_answer(fn, answer)[2] == 25.0
+    finally:
+        channel.close()
+        stop()
+
+
 def test_export_and_manifest_are_json():
     machine = ControlSystem(links={"host": Link(slot_bytes=256, slots=8)})
     low = pulse.compile(adaptive, control_system=machine).lower(Q[0])
