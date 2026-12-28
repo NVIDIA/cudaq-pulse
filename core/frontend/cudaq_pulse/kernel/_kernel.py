@@ -838,7 +838,7 @@ class Kernel[**P]:
         )
         for attr in ("__module__", "__name__", "__qualname__", "__doc__"):
             setattr(self, attr, getattr(fn, attr))
-        signature = inspect.signature(fn)
+        signature = inspect.signature(fn, follow_wrapped=False)
         self.__signature__ = signature
         if code.co_flags & (inspect.CO_VARARGS | inspect.CO_VARKEYWORDS):
             # A * parameter is a register of the call's qudits. The kernel is
