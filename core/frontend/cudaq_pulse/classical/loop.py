@@ -296,7 +296,9 @@ class EstimateLog:
     def from_json(cls, text: str) -> EstimateLog:
         """A log of the estimates in *text*, a JSON array as ``to_json`` writes.
         Text that is not such an array, or an estimate with a field missing or
-        one an ``Estimate`` does not have, raises ``InvalidValueError``."""
+        one an ``Estimate`` does not have, raises ``InvalidValueError``.
+        Each entry goes through the same checks and conversions as ``record``.
+        An invalid value raises ``InvalidValueError`` naming the entry."""
         data = json.loads(text)
         if not isinstance(data, list):
             raise InvalidValueError(
@@ -317,7 +319,10 @@ class EstimateLog:
                     f"estimate {index} has fields an Estimate does not have: "
                     + ", ".join(f'"{field}"' for field in extra)
                 )
-            log.entries.append(Estimate(**entry))
+            try:
+                log.record(**entry)
+            except InvalidTypeError as error:
+                raise InvalidValueError(f"estimate {index}: {error}") from None
         return log
 
     def extend(self, entries: Iterable[Estimate]) -> None:
