@@ -64,6 +64,19 @@ def test_a_time_prints_its_exact_value(time, text):
     assert repr(t) == str(t) == f"{t}" == text
 
 
+def test_formatting_a_time_keeps_its_unit_without_a_numeric_spec():
+    t, u = 20 * ns, 1.5 * us
+    # Width/alignment-only specs and the s type format the text, unit
+    # included, as !s does; numeric specs format the nanoseconds.
+    assert f"[{t}] [{u}]" == "[20 ns] [1.5 us]"
+    assert f"[{t:>10}] [{u:>10}]" == "[     20 ns] [    1.5 us]"
+    assert f"[{t:<10}] [{u:^10}]" == "[20 ns     ] [  1.5 us  ]"
+    assert f"[{t:*^12}] [{u:s}]" == "[***20 ns****] [1.5 us]"
+    assert f"[{t!s:>10}] [{u!s:>10}]" == "[     20 ns] [    1.5 us]"
+    assert f"[{t:.1f}] [{u:.1f}]" == "[20.0] [1500.0]"
+    assert f"[{t:10.2f}] [{u:e}]" == "[     20.00] [1.500000e+03]"
+
+
 def test_times_that_differ_print_differently():
     pairs = [
         (1234567 * ns, 1234568 * ns),
