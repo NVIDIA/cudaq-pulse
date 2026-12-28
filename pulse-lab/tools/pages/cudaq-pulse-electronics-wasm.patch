@@ -1,0 +1,118 @@
+diff --git a/rust/cudaq-pulse/src/builder/mod.rs b/rust/cudaq-pulse/src/builder/mod.rs
+index 9203d21..5f143e6 100644
+--- a/rust/cudaq-pulse/src/builder/mod.rs
++++ b/rust/cudaq-pulse/src/builder/mod.rs
+@@ -1363,11 +1363,15 @@ impl<'a> Kernel<'a> {
+         target: &'a Target,
+         record: impl FnOnce(&mut KernelBuilder<'a>) -> BuildResult<()>,
+     ) -> BuildResult<Self> {
++        #[cfg(not(target_arch = "wasm32"))]
+         let recorded_at = std::time::Instant::now();
+         let mut builder = KernelBuilder::for_target(target);
+         record(&mut builder)?;
+         builder.words()?;
++        #[cfg(not(target_arch = "wasm32"))]
+         let trace_duration = recorded_at.elapsed();
++        #[cfg(target_arch = "wasm32")]
++        let trace_duration = std::time::Duration::ZERO;
+         let used_links = builder
+             .classical_functions
+             .iter()
+diff --git a/rust/cudaq-pulse/src/export.rs b/rust/cudaq-pulse/src/export.rs
+index bc90839..012b0dc 100644
+--- a/rust/cudaq-pulse/src/export.rs
++++ b/rust/cudaq-pulse/src/export.rs
+@@ -15,6 +15,9 @@ pub(crate) mod metadata;
+ mod unroll;
+ mod waveform;
+
++#[cfg(target_arch = "wasm32")]
++pub use metadata::decorate_flat_shared_outputs;
++
+ pub use expression::{
+     Expression, ExpressionError, ExpressionOp, ExpressionTerm, Scalar, ScalarKind,
+     evaluate_expression,
+diff --git a/rust/cudaq-pulse/src/export/metadata.rs b/rust/cudaq-pulse/src/export/metadata.rs
+index ca9bc6c..ba77dd4 100644
+--- a/rust/cudaq-pulse/src/export/metadata.rs
++++ b/rust/cudaq-pulse/src/export/metadata.rs
+@@ -12,6 +12,18 @@ mod sharing;
+
+ const ON_LINE: &[&str] = &["play", "drive", "readout", "wait", "frame_update"];
+
++/// Attach shared line metadata and tone slots to a validated flat export.
++#[cfg(target_arch = "wasm32")]
++#[doc(hidden)]
++pub fn decorate_flat_shared_outputs(
++    program: &mut Value,
++    drive_lines: Value,
++    readout_lines: Value,
++) -> Result<(), Error> {
++    let own = json!({"limits": {"drive_lines": drive_lines, "readout_lines": readout_lines}});
++    sharing::decorate_flat(program, &own)
++}
++
+ fn controller(target: &Target) -> Result<Option<&Value>, Error> {
+     let controllers = items(&target.export_control_system()["controllers"]);
+     match controllers {
+diff --git a/rust/cudaq-pulse/src/gpu.rs b/rust/cudaq-pulse/src/gpu.rs
+index 7ba6923..04368ac 100644
+--- a/rust/cudaq-pulse/src/gpu.rs
++++ b/rust/cudaq-pulse/src/gpu.rs
+@@ -5,14 +5,15 @@
+
+ use std::{
+     env,
+-    ffi::{CStr, CString, OsStr, c_void},
++    ffi::{CStr, CString, c_void},
+     fmt,
+     marker::PhantomData,
+     mem,
+-    os::unix::ffi::OsStrExt,
+     path::{Path, PathBuf},
+     ptr::{self, NonNull},
+ };
++#[cfg(unix)]
++use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+ use cudaq_pulse_sys as sys;
+
+@@ -208,7 +209,7 @@ unsafe impl Send for GpuRuntime {}
+ unsafe impl Sync for GpuRuntime {}
+
+ fn path_string(path: &Path) -> Result<CString, GpuRuntimeError> {
+-    CString::new(path.as_os_str().as_bytes()).map_err(|error| {
++    CString::new(path.as_os_str().as_encoded_bytes()).map_err(|error| {
+         GpuRuntimeError::Load(Error::InteriorNul {
+             argument: "GPU library path",
+             position: error.nul_position(),
+@@ -318,9 +319,13 @@ impl GpuRuntime {
+         // SAFETY: The native runtime owns this NUL-terminated path until raw
+         // is dropped. Copy the bytes to an owned path before returning.
+         let path = unsafe { CStr::from_ptr(info.path) };
++        #[cfg(unix)]
++        let path = PathBuf::from(OsStr::from_bytes(path.to_bytes()));
++        #[cfg(not(unix))]
++        let path = PathBuf::from(path.to_string_lossy().into_owned());
+         Ok(Self {
+             raw,
+-            path: PathBuf::from(OsStr::from_bytes(path.to_bytes())),
++            path,
+             device_count: info.device_count,
+             cudensitymat_version: info.cudensitymat_version,
+             cuda_major: (info.cuda_major != 0).then_some(info.cuda_major),
+diff --git a/rust/cudaq-pulse/src/wire.rs b/rust/cudaq-pulse/src/wire.rs
+index ddf4012..f971550 100644
+--- a/rust/cudaq-pulse/src/wire.rs
++++ b/rust/cudaq-pulse/src/wire.rs
+@@ -13,8 +13,10 @@ use crate::{
+ };
+
+ pub(crate) mod display;
++#[cfg(not(target_arch = "wasm32"))]
+ mod native;
+
++#[cfg(not(target_arch = "wasm32"))]
+ pub use native::{NativeHandler, native};
+
+ /// Size of either wire packet header, in bytes.

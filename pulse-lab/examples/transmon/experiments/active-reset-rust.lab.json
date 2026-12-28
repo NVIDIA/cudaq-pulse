@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "Measurement-conditioned active reset · Rust",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "shots": 64,
+  "routine": {
+    "kind": "rust",
+    "source": "routines/active_reset.rs",
+    "entry": "lab_kernel",
+    "options": {
+      "target_json": "routines/transmon-target.json",
+      "modes": [0],
+      "level_counts": [3],
+      "anharmonicity_hz": [-183995398.73549747],
+      "t1_ns": [29100],
+      "t2_ns": [35000],
+      "thermal_populations": [0.021],
+      "dt_ns": 0.025,
+      "population_level": 0,
+      "seed": 7
+    }
+  },
+  "axes": []
+}

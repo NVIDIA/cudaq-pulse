@@ -1,0 +1,86 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.0.0+unknown",
+  "name": "cat_chain:1",
+  "model": {
+    "kind": "cat",
+    "cats": {
+      "0": 1
+    },
+    "photons": 4.0,
+    "levels": {
+      "0": 20,
+      "1": 4
+    },
+    "dense_up_to": 512,
+    "buffer": "modeled"
+  },
+  "attribution": "Illustrative values of the order the public literature reports for cat qubits stabilized by a two-photon exchange: g2 of 1 MHz at pump amplitude 1, a buffer kappa_b of 10 MHz, a storage T1 of 100 us and Kerr of -10 kHz, cats of 4 photons, and transmon ancillas shifted by 1 MHz per photon of each neighbour. Not a device.",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 4000000000.0,
+      "anharmonicity_hz": -10000.0,
+      "t1_us": 100.0,
+      "t2_star_us": 150.0,
+      "label": "C0",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 1,
+      "frequency_hz": 7000000000.0,
+      "anharmonicity_hz": null,
+      "t1_us": 0.016,
+      "t2_star_us": 0.032,
+      "label": "B0",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "strength_hz": 0.0
+    }
+  ],
+  "residual_zz": [],
+  "layout": [
+    0,
+    1
+  ],
+  "clock_ghz": 1.0,
+  "controls": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "kind": "table",
+      "amplitudes": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "values": [
+        -1000000.0,
+        0.0,
+        1000000.0
+      ],
+      "source": "g2 / 2 pi against the pump amplitude"
+    }
+  ]
+}

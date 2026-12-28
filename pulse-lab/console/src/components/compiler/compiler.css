@@ -1,0 +1,110 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pulse-compiler-panes {
+  min-height: 420px;
+}
+
+.pulse-compiler-timeline .pl-tl {
+  min-height: 0;
+  height: 100%;
+}
+
+.pulse-compiler-timeline .pl-tl__body {
+  min-height: 0;
+  max-height: none;
+}
+
+.pulse-compiler-timeline :is(.pl-tl__bar, .pl-tl__foot) {
+  flex-shrink: 0;
+}
+
+.compiler-files {
+  width: var(--compiler-files-width, 232px);
+  flex-shrink: 0;
+}
+
+@media (pointer: fine), (pointer: none) {
+  .compiler-files :is(button, summary) { min-height: 24px; }
+}
+
+@media (min-width: 64rem) {
+  .compiler-workbench .compiler-files-separator {
+    display: flex;
+  }
+}
+
+@media (max-width: 63.99rem) {
+  .compiler-workbench {
+    flex-direction: column;
+  }
+
+  .compiler-files {
+    width: 100%;
+    max-height: min(16rem, 35dvh);
+  }
+}
+
+.pulse-compiler-builder[hidden] {
+  display: none;
+}
+
+.pulse-compiler-separator {
+  touch-action: none;
+}
+
+.pulse-compiler-separator:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.pulse-compiler.is-dragging iframe {
+  pointer-events: none;
+}
+
+.pulse-compiler.is-dragging {
+  user-select: none;
+}
+
+.pulse-compiler.is-stacked .pulse-compiler-panes {
+  flex-direction: column;
+}
+
+.pulse-compiler.is-stacked .pulse-compiler-left {
+  width: 100%;
+}
+
+.pulse-compiler.is-stacked .pulse-compiler-builder {
+  height: clamp(220px, 43dvh, 380px);
+}
+
+.pulse-compiler.is-stacked .pulse-compiler-source,
+.pulse-compiler.is-stacked .pulse-compiler-output {
+  flex: none;
+  height: clamp(260px, 46dvh, 460px);
+}
+
+.pulse-compiler.is-stacked .pulse-compiler-source.is-builder-only {
+  height: auto;
+}
+
+.pulse-compiler.is-stacked .pulse-compiler-output {
+  border-top: 1px solid var(--border);
+}
+
+.pulse-source-mapped-line {
+  background: color-mix(in srgb, var(--accent) 3%, transparent);
+}
+
+.pulse-code-link {
+  background: color-mix(in srgb, var(--pl-accent) 5%, transparent);
+  box-shadow: inset 0 -1px var(--pl-accent);
+}
+
+.pulse-code-link-gutter {
+  background: var(--pl-accent);
+  width: 3px !important;
+  margin-left: 3px;
+}

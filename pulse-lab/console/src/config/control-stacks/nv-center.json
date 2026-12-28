@@ -1,0 +1,96 @@
+{
+  "title": "NV Center Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Linux workstation with pulse sequencer",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 9820, "avgLatencyUs": 110, "packetSizeBytes": 2048, "lastCall": "5ms ago" }
+    },
+    {
+      "id": "awg",
+      "name": "AWG",
+      "type": "dac",
+      "description": "Arbitrary waveform generator for MW & RF pulses",
+      "status": "online",
+      "row": 1,
+      "col": 0,
+      "metrics": { "calls": 490200, "avgLatencyUs": 0.8, "packetSizeBytes": 1024, "lastCall": "15μs ago" }
+    },
+    {
+      "id": "mw-source",
+      "name": "MW Source",
+      "type": "source",
+      "description": "Microwave source for qubit drive (~2.87 GHz)",
+      "status": "online",
+      "row": 1,
+      "col": 2,
+      "metrics": { "calls": 245100, "avgLatencyUs": 0.5, "packetSizeBytes": 256, "lastCall": "30μs ago" }
+    },
+    {
+      "id": "aom",
+      "name": "AOM Switch",
+      "type": "aom",
+      "description": "Acousto-optic modulators for laser gating",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 490200, "avgLatencyUs": 0.1, "packetSizeBytes": 64, "lastCall": "15μs ago" }
+    },
+    {
+      "id": "confocal",
+      "name": "Confocal Microscope",
+      "type": "optics",
+      "description": "Scanning confocal with 532 nm excitation + 637 nm readout",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 245100, "avgLatencyUs": 2, "packetSizeBytes": 8192, "lastCall": "40μs ago" }
+    },
+    {
+      "id": "spad",
+      "name": "SPAD / APD",
+      "type": "detector",
+      "description": "Single-photon avalanche detector for PL readout",
+      "status": "online",
+      "row": 3,
+      "col": 1,
+      "metrics": { "calls": 245100, "avgLatencyUs": 0.02, "packetSizeBytes": 32, "lastCall": "40μs ago" }
+    },
+    {
+      "id": "cryo",
+      "name": "Cryostat (Optional)",
+      "type": "fridge",
+      "description": "4 K cryostat for improved coherence (room-temp compatible)",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 12, "avgLatencyUs": 5000, "packetSizeBytes": 64, "lastCall": "5s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Diamond Sample",
+      "type": "qpu",
+      "description": "Diamond with NV centers and coupled 13C nuclei",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "awg", "direction": "bidirectional", "protocol": "USB 3.0 / PCIe", "active": true },
+    { "from": "host", "to": "mw-source", "direction": "bidirectional", "protocol": "GPIB / Ethernet", "active": true },
+    { "from": "awg", "to": "aom", "direction": "down", "protocol": "TTL / Analog", "active": true },
+    { "from": "mw-source", "to": "confocal", "direction": "down", "protocol": "Coax (MW)", "active": true },
+    { "from": "aom", "to": "confocal", "direction": "down", "protocol": "Fiber (532 / 637 nm)", "active": true },
+    { "from": "confocal", "to": "spad", "direction": "down", "protocol": "PL Photons", "active": true },
+    { "from": "spad", "to": "host", "direction": "up", "protocol": "Photon Counts (TTL)", "active": true },
+    { "from": "cryo", "to": "qpu", "direction": "bidirectional", "protocol": "Thermal Contact", "active": true },
+    { "from": "confocal", "to": "cryo", "direction": "down", "protocol": "Optical Window", "active": true }
+  ]
+}

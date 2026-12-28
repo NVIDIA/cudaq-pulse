@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "name": "transmon_drive",
+  "label": "Gaussian transmon drive",
+  "channels": [
+    { "id": "drive_q0", "kind": "drive", "carrier": 0 }
+  ],
+  "parameters": [
+    { "name": "amplitude", "type": "float", "unit": "", "default": 0.12 }
+  ],
+  "operations": [
+    { "id": "gaussian_drive", "kind": "gaussian", "channel": "drive_q0", "duration_ns": 24, "sigma_ns": 6, "amplitude": "amplitude" }
+  ]
+}

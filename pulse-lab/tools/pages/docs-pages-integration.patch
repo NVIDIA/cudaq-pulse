@@ -1,0 +1,263 @@
+diff --git a/.github/workflows/docs.yml b/.github/workflows/docs.yml
+--- a/.github/workflows/docs.yml
++++ b/.github/workflows/docs.yml
+@@ -60,6 +60,9 @@
+     needs: changes
+     runs-on: ubuntu-24.04
+     timeout-minutes: 60
++    permissions:
++      actions: read
++      contents: read
+     steps:
+       - id: checkout
+         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+@@ -112,6 +115,17 @@
+           tests/test_docs_ir_examples.py
+           -q -p no:cacheprovider
+ 
++      - name: Include an approved Pulse Lab preview
++        if: >-
++          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
++          github.ref == 'refs/heads/main' &&
++          github.event.repository.visibility == 'public' &&
++          vars.PULSE_LAB_PREVIEW_RUN_ID != ''
++        env:
++          GH_TOKEN: ${{ github.token }}
++          PULSE_LAB_PREVIEW_RUN_ID: ${{ vars.PULSE_LAB_PREVIEW_RUN_ID }}
++        run: python3 tools/include-pulse-lab-preview.py build/docs/docs/html
++
+       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+         with:
+           path: build/docs/docs/html
+diff --git a/tools/include-pulse-lab-preview.py b/tools/include-pulse-lab-preview.py
+new file mode 100644
+--- /dev/null
++++ b/tools/include-pulse-lab-preview.py
+@@ -0,0 +1,227 @@
++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++# SPDX-License-Identifier: Apache-2.0
++
++"""Include an explicitly approved branch artifact in the Sphinx Pages site."""
++
++from datetime import datetime, timezone
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import stat
++import subprocess
++import sys
++from tempfile import TemporaryDirectory
++from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
++import zlib
++
++
++PREVIEW_BRANCH = "pulse-lab-preview"
++PREVIEW_WORKFLOW = ".github/workflows/pulse-lab-preview.yml"
++PREVIEW_DIRECTORY = ("cudaq-pulse", "pulse-lab")
++ENGINE_FILES = ("pulse_engine.mjs", "pulse_engine.wasm")
++RUST_SDK_REVISION = "e7914ef0f00f59905473a3ab37752ac662b3abff"
++SHA256 = r"[0-9a-f]{64}"
++MAX_ARCHIVE = 384 * 1024 ** 2
++MAX_SITE = 512 * 1024 ** 2
++
++
++class InvalidPreview(ValueError):
++    """An optional artifact that should be omitted from the Pages site."""
++
++
++def api(endpoint, *, timeout=60, **kwargs):
++    return subprocess.run(["gh", "api", endpoint], check=True, timeout=timeout,
++                          stderr=subprocess.DEVNULL, **kwargs)
++
++
++def sha256(path):
++    with path.open("rb") as stream:
++        return hashlib.file_digest(stream, "sha256").hexdigest()
++
++
++def select_preview(repository, run_id):
++    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
++        raise InvalidPreview("Choose a numeric Pulse Lab preview workflow run ID.")
++    run_endpoint = f"repos/{repository}/actions/runs/{run_id}"
++    run = json.loads(api(run_endpoint, stdout=subprocess.PIPE).stdout)
++    if (run.get("status") != "completed" or run.get("conclusion") != "success"
++            or run.get("event") != "push" or run.get("head_branch") != PREVIEW_BRANCH
++            or run.get("path") != PREVIEW_WORKFLOW
++            or (run.get("head_repository") or {}).get("full_name") != repository):
++        raise InvalidPreview("Choose a successful Pulse Lab preview push run in this repository.")
++    endpoint = f"{run_endpoint}/artifacts?name={PREVIEW_BRANCH}"
++    artifacts = json.loads(api(endpoint, stdout=subprocess.PIPE).stdout)["artifacts"]
++    matches = [item for item in artifacts if item["name"] == PREVIEW_BRANCH]
++    if len(matches) != 1:
++        raise InvalidPreview("The selected run has no unique Pulse Lab preview artifact.")
++    artifact = matches[0]
++    if artifact["expired"] or datetime.fromisoformat(artifact["expires_at"]) <= datetime.now(timezone.utc):
++        raise InvalidPreview("The selected Pulse Lab artifact has expired. Choose a newer successful run.")
++    digest = artifact.get("digest") or ""
++    artifact_id = artifact["id"]
++    if (type(artifact_id) is not int or artifact_id <= 0
++            or not re.fullmatch(f"sha256:{SHA256}", digest)
++            or not 0 < artifact["size_in_bytes"] <= MAX_ARCHIVE):
++        raise InvalidPreview("The selected Pulse Lab artifact has invalid ZIP metadata.")
++    return f"repos/{repository}/actions/artifacts/{artifact_id}/zip", digest.removeprefix("sha256:")
++
++
++def extract_preview(archive, staging):
++    with ZipFile(archive) as preview:
++        entries = preview.infolist()
++        if len(entries) > 10_000 or sum(info.file_size for info in entries) > MAX_SITE:
++            raise InvalidPreview("The Pulse Lab artifact exceeds the extraction limits.")
++        seen = set()
++        for info in entries:
++            parts = tuple(info.filename.rstrip("/").split("/"))
++            kind = stat.S_IFMT(info.external_attr >> 16)
++            if (parts in seen or info.orig_filename != info.filename
++                    or any(part in ("", ".", "..") for part in parts)
++                    or "\\" in info.filename or any(ord(char) < 32 for char in info.filename)
++                    or info.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
++                    or kind not in (0, stat.S_IFREG, stat.S_IFDIR)):
++                raise InvalidPreview("The Pulse Lab ZIP contains an unsafe or duplicate entry.")
++            seen.add(parts)
++            if parts == ("README.txt",) and not info.is_dir():
++                continue
++            if info.is_dir() and parts in (PREVIEW_DIRECTORY[:1], PREVIEW_DIRECTORY):
++                continue
++            if parts[:2] != PREVIEW_DIRECTORY or len(parts) <= 2:
++                raise InvalidPreview("Expected a Lab-only ZIP rooted at cudaq-pulse/pulse-lab/.")
++            path = staging.joinpath(*parts[2:])
++            if info.is_dir():
++                path.mkdir(parents=True, exist_ok=True)
++            else:
++                path.parent.mkdir(parents=True, exist_ok=True)
++                with preview.open(info) as source, path.open("xb") as target:
++                    shutil.copyfileobj(source, target)
++
++
++
++def verify_assets(directory, assets):
++    for name, record in assets.items():
++        parts = tuple(name.split("/"))
++        if any(part in ("", ".", "..") or "\\" in part for part in parts):
++            raise InvalidPreview("The runtime manifest contains an invalid asset path.")
++        path = directory.joinpath(*parts)
++        if (("bytes" in record and path.stat().st_size != record["bytes"])
++                or not re.fullmatch(SHA256, record["sha256"])
++                or sha256(path) != record["sha256"]):
++            raise InvalidPreview("A language runtime asset differs from its manifest.")
++
++
++def verify_language_runtimes(staging, release, revision, rust_revision):
++    python = release.get("python")
++    python_dir = staging / "engine/python"
++    if python or python_dir.exists():
++        if (not python or python["format"] != "cudaq-pulse.lab.browser-python/1"
++                or python["core_revision"] != revision
++                or set(python["assets"]) != {"pulse-frontend.tar.gz", "pyodide-lock.json", "pyodide.asm.js",
++                                             "pyodide.asm.wasm", "pyodide.mjs", "python_stdlib.zip"}):
++            raise InvalidPreview("The Python runtime does not match the preview compiler.")
++        for name, digest in python["assets"].items():
++            if not re.fullmatch(SHA256, digest) or sha256(python_dir / name) != digest:
++                raise InvalidPreview("A Python runtime asset differs from its manifest.")
++        verify_assets(staging / "licenses/browser-python", python["notices"])
++
++    rust = release.get("rust_source_compiler")
++    rust_dir = staging / "rust-runtime"
++    if rust or rust_dir.exists():
++        manifest = json.loads((rust_dir / "manifest.json").read_bytes())
++        notices = manifest.pop("notices")
++        if (manifest != rust or rust["format"] != "cudaq-pulse.lab.rust-source-runtime/1"
++                or rust["core_revision"] != rust_revision
++                or set(rust["files"]) != {"v86.mjs", "v86.wasm", "seabios.bin", "vgabios.bin", "bzimage.bin",
++                                          "toolchain.tar.gz", "example.rs", "example-target.json"}
++                or not notices or any(not name.startswith("licenses/") for name in notices)):
++            raise InvalidPreview("The Rust compiler does not match the preview compiler.")
++        verify_assets(rust_dir, rust["files"])
++        verify_assets(rust_dir, notices)
++
++
++def verify_preview(staging):
++    release = json.loads((staging / "release.json").read_bytes())
++    if (release["format"] != "cudaq-pulse.lab.browser/1"
++            or release["base"] != "/cudaq-pulse/pulse-lab/"
++            or not (staging / "index.html").is_file()):
++        raise InvalidPreview("The artifact does not contain a Pages-compatible Pulse Lab build.")
++    engine = staging / "engine"
++    checksums = {name: sha256(engine / name) for name in ENGINE_FILES}
++    manifest = json.loads((engine / "engine-source.json").read_bytes())
++    legacy_engine = manifest["format"] == "cudaq-pulse.lab.browser-engine/1"
++    if legacy_engine:
++        valid_source = re.fullmatch(SHA256, manifest["runtime_patch_sha256"])
++    else:
++        valid_source = (
++            manifest["format"] == "cudaq-pulse.lab.browser-engine/2"
++            and type(manifest["abi"]) is int
++            and manifest["abi"] >= 58
++            and re.fullmatch(SHA256, manifest["sdk_build_sha256"])
++        )
++    if (manifest.pop("engine") != checksums or release["engine"] != checksums
++            or release["engine_source"] != manifest
++            or not re.fullmatch(r"[0-9a-f]{40}", manifest["core_revision"])
++            or not valid_source):
++        raise InvalidPreview("The Pulse Lab engine or its source provenance does not match the manifest.")
++    with (engine / "pulse_engine.wasm").open("rb") as stream:
++        if stream.read(8) != b"\0asm\x01\0\0\0":
++            raise InvalidPreview("The Pulse Lab engine is missing the WebAssembly header.")
++    rust_revision = manifest["core_revision"] if legacy_engine else RUST_SDK_REVISION
++    electronics_path = engine / "electronics-source.json"
++    addon = engine / "pulse_electronics.wasm"
++    if release.get("electronics") is not None or electronics_path.exists() or addon.exists():
++        if not isinstance(release.get("electronics"), dict):
++            raise InvalidPreview("The control electronics engine is missing preview provenance.")
++        electronics = json.loads(electronics_path.read_bytes())
++        if (electronics != release["electronics"]
++                or electronics["format"] != "cudaq-pulse.lab.electronics-engine/1"
++                or electronics["core_revision"] != rust_revision
++                or electronics["target"] != "wasm32-unknown-unknown"
++                or not re.fullmatch(SHA256, electronics["sdk_patch_sha256"])
++                or electronics["wasm_sha256"] != sha256(addon)):
++            raise InvalidPreview("The control electronics engine does not match the preview manifest.")
++        with addon.open("rb") as stream:
++            if stream.read(8) != b"\0asm\x01\0\0\0":
++                raise InvalidPreview("The control electronics engine is missing the WebAssembly header.")
++
++    verify_language_runtimes(staging, release, manifest["core_revision"], rust_revision)
++
++
++def include_preview(html, repository, run_id):
++    if not html.is_dir() or os.path.lexists(html / "pulse-lab"):
++        raise InvalidPreview("The docs site is unavailable or already contains a pulse-lab directory.")
++    endpoint, expected = select_preview(repository, run_id)
++    with TemporaryDirectory(prefix=".pulse-lab-preview-", dir=html.parent) as temp:
++        scratch = Path(temp)
++        archive = scratch / "preview.zip"
++        with archive.open("xb") as stream:
++            api(endpoint, stdout=stream, timeout=300)
++        if archive.stat().st_size > MAX_ARCHIVE or sha256(archive) != expected:
++            raise InvalidPreview("The Pulse Lab ZIP does not match GitHub's artifact digest.")
++        staging = scratch / "pulse-lab"
++        staging.mkdir()
++        extract_preview(archive, staging)
++        verify_preview(staging)
++        staging.rename(html / "pulse-lab")
++
++
++def main():
++    run_id = os.environ.get("PULSE_LAB_PREVIEW_RUN_ID")
++    if not run_id:
++        return
++    try:
++        include_preview(Path(sys.argv[1]), os.environ["GITHUB_REPOSITORY"], run_id)
++    except InvalidPreview as error:
++        print(f"::warning::Pulse Lab preview omitted. {error}")
++    except (BadZipFile, EOFError, IndexError, KeyError, OSError, RuntimeError, TypeError,
++            ValueError, subprocess.SubprocessError, zlib.error):
++        print("::warning::Pulse Lab preview omitted. The selected artifact is unavailable or invalid.")
++    else:
++        print(f"Included verified Pulse Lab preview from run {run_id}.")
++
++
++if __name__ == "__main__":
++    main()

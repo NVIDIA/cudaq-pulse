@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "Rydberg Ramsey \u00b7 Rust",
+  "target": "atom_array:16",
+  "backend": "simulator",
+  "routine": {
+    "kind": "rust",
+    "source": "routines/rydberg-ramsey.rs",
+    "entry": "lab_kernel",
+    "options": {
+      "target_json": "devices/rydberg-array16-target.json",
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        2
+      ],
+      "anharmonicity_hz": [
+        0
+      ],
+      "t1_ns": [
+        150000.0
+      ],
+      "t2_ns": [
+        4000.0
+      ],
+      "drive_scale_rad_per_ns": [
+        0.012566370614359173
+      ],
+      "qudit_frequency_hz": [
+        0.0
+      ],
+      "dt_ns": 0.1,
+      "device_profile": "devices/rydberg-array16-system.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "phase_rad",
+      "label": "Relative phase",
+      "unit": "rad",
+      "start": 0,
+      "stop": 6.283185307179586,
+      "count": 9
+    }
+  ]
+}

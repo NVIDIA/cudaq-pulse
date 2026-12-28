@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "name": "Surface-17 D1 Ramsey · Rust",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "rust",
+    "source": "routines/transmon-ramsey.rs",
+    "entry": "lab_kernel",
+    "options": {
+      "target_json": "devices/surface17-d1-target.json",
+      "modes": [
+        0
+      ],
+      "population_qudit": 0,
+      "level_counts": [
+        3
+      ],
+      "anharmonicity_hz": [
+        -184000000.0
+      ],
+      "t1_ns": [
+        29100.0
+      ],
+      "t2_ns": [
+        35000.0
+      ],
+      "thermal_populations": [
+        0.021
+      ],
+      "drive_scale_rad_per_ns": [
+        1.0
+      ],
+      "qudit_frequency_hz": [
+        3885000000.0
+      ],
+      "dt_ns": 0.025,
+      "sample_rate_ghz": 2.0,
+      "target_profile": "devices/surface17-d1-target.json",
+      "device_profile": "devices/surface17-system.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "phase_rad",
+      "label": "Relative phase",
+      "unit": "rad",
+      "start": 0,
+      "stop": 6.283185307179586,
+      "count": 9
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "Storage-mode displacement \u00b7 Rust",
+  "target": "cat_chain:5",
+  "backend": "simulator",
+  "routine": {
+    "kind": "rust",
+    "source": "routines/storage-displacement.rs",
+    "entry": "lab_kernel",
+    "options": {
+      "target_json": "devices/cat-chain5-target.json",
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        20
+      ],
+      "anharmonicity_hz": [
+        -10000.0
+      ],
+      "t1_ns": [
+        100000.0
+      ],
+      "t2_ns": [
+        150000.0
+      ],
+      "drive_scale_rad_per_ns": [
+        0.12566370614359174
+      ],
+      "qudit_frequency_hz": [
+        4000000000.0
+      ],
+      "dt_ns": 0.025,
+      "population_level": 0,
+      "device_profile": "devices/cat-chain5-system.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "drive_amplitude",
+      "label": "Storage drive amplitude",
+      "start": 0,
+      "stop": 0.7,
+      "count": 7
+    }
+  ]
+}
