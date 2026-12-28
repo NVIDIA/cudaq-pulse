@@ -157,6 +157,12 @@ def _swept_array(value: Any, kind: str | None, name: str) -> npt.NDArray[np.floa
         held = np.empty(0)
     if held.dtype.kind in "bO":
         for v in held.ravel():
+            # Converting a NumPy complex scalar to float drops its imaginary part.
+            if isinstance(v, (complex, np.complexfloating)):
+                raise InvalidTypeError(
+                    f"a sweep of {name!r} takes real numbers; got {_shown(value)}, which "
+                    "holds a complex number"
+                )
             if v is None or isinstance(v, (bool, np.bool_)):
                 raise InvalidTypeError(
                     f"a sweep of {name!r} takes real numbers; got {_shown(value)}, which "

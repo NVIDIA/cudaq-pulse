@@ -591,6 +591,15 @@ def test_shapes_that_do_not_broadcast_are_refused():
         pulse.simulate(chevron, q, np.zeros((2, 3)), np.zeros(2))
 
 
+def test_a_sweep_refuses_numpy_complex_numbers_in_an_object_array():
+    q = _qubit()
+    values = np.array([0.1, np.complex128(0.2 + 1j)], dtype=object)
+    with pytest.raises(pulse.InvalidTypeError, match="'amplitude'.*takes real numbers"):
+        pulse.simulate(rabi, q, values)
+    with pytest.raises(pulse.InvalidTypeError, match="'amplitudes'.*takes real numbers"):
+        pulse.simulate(train, q, values[None, :])
+
+
 def test_values_a_float_argument_refuses_are_refused_in_a_sweep():
     q = _qubit()
     # A bool, as a bool argument is, and None, by name, not as nan.
