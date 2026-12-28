@@ -18,6 +18,7 @@ in them.
 from __future__ import annotations
 
 import dataclasses
+import operator
 import os
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from operator import attrgetter
@@ -1384,13 +1385,15 @@ def _layout(
     known = target.qudits if target is not None else None
     for k, entry in enumerate(layout):
         path = f"layout[{k}]"
-        index = getattr(type(entry), "__index__", None)
-        if index is None or isinstance(entry, bool):
+        try:
+            carrier = None if isinstance(entry, bool) else operator.index(entry)
+        except TypeError:
+            carrier = None
+        if carrier is None:
             problems.append(
                 Problem(f"must be a carrier index, got {entry!r}", path=path, value=entry)
             )
             continue
-        carrier: int = index(entry)
         if known is not None and carrier not in known and carrier not in rejected_qudit_indices:
             problems.append(
                 Problem(

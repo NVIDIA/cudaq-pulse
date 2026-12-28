@@ -171,6 +171,17 @@ def test_each_check_names_its_path(config, path, text):
     assert text in str(problem)
 
 
+def test_a_layout_reports_an_array_that_cannot_give_a_carrier_index():
+    import numpy as np
+
+    with pytest.raises(pulse.QuantumSystemDefinitionError) as info:
+        pulse.quantum_system("transmon_lattice:2", layout=[np.array([0]), 99])
+    invalid, unknown = info.value.problems
+    assert invalid.path == "layout[0]" and "must be a carrier index" in invalid.message
+    assert unknown.path == "layout[1]" and unknown.value == 99
+    assert _pair(layout=[np.int64(1), np.array(0)]).layout == (1, 0)
+
+
 def test_a_calibration_loaded_for_another_measurement_run():
     calibration = Calibration.load("transmon_surface17", measurement_run="2025-flux-tuning")
     (problem,) = _problems(
