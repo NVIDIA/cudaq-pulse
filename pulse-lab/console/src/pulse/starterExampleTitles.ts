@@ -44,7 +44,6 @@ const titles: Record<string, string> = {
   "browser-python-inverted-reply": "Reset from an inverted readout reply",
   "browser-python-retained-reset": "Reset from a retained measurement",
   "browser-python-retained-probe": "Reset from a retained probe",
-  "browser-python-mlir": "Run Pulse MLIR from Python",
 };
 
 export function starterExampleTitle(path: string, starter?: string) {

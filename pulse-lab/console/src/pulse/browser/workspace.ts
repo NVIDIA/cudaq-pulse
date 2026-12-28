@@ -1415,7 +1415,11 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       if (!response.ok) fail("The simulated transmon I/Q recording is unavailable.", "starter_unavailable");
       return importIqRecording(await response.json());
     }
-    case "list_files": return (await store.list<SourceFile>("file/")).map(({ path, text }) => ({ path, size: bytes(text).byteLength }));
+    case "list_files": return (await store.list<SourceFile>("file/")).filter(file =>
+      // Keep prior edits visible in workspaces that had the original bundled script.
+      !(starter?.starter === "transmons" && file.path === "routines/browser-python-mlir.py" &&
+        file.revision === "921d3bbdda5eb735d67eae358cc2e9bdc0438c00fe07062ba67044683845cdf4"))
+      .map(({ path, text }) => ({ path, size: bytes(text).byteLength }));
     case "read_file": return read(params.path);
     case "write_file": return write(params.path, params.text, params.revision);
     case "create_file": return write(params.path, params.text, null);

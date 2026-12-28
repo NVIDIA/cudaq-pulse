@@ -78,7 +78,7 @@ def ramsey(
     drive(port, gaussian(16, amplitude, 4))
 ```
 
-In the Transmons workspace, **Run Pulse MLIR from Python** under **Examples** opens a script that reads `routines/chevron.mlir`, compiles one point, and runs a three-point amplitude sweep. **Run Python script** executes the current editor draft with top-level `await`. Import `read_text`, `compile_mlir`, `simulate_mlir`, and `read_artifact` from `pulse_lab` to work with saved workspace files and the existing browser compiler and CPU simulator. The script receives the regular run record and can read its artifacts by name. **Inspect Python compile** and **Inspect Python simulation** open those same records in Run. Each record captures the exact Python draft and its Pulse MLIR input. Run scripts you trust.
+**Run Python script** executes the current editor draft with top-level `await`. Import `read_text`, `compile_mlir`, `simulate_mlir`, and `read_artifact` from `pulse_lab` to work with saved workspace files and the existing browser compiler and CPU simulator. The script receives the regular run record and can read its artifacts by name. **Inspect Python compile** and **Inspect Python simulation** open those same records in Run. Each record captures the exact Python draft and its Pulse MLIR input. Run scripts you trust.
 
 Use `await compile_experiment(path, point=1)` or `await simulate_experiment(path)` to use a saved `.lab.json` experiment directly. The saved visual graph or Pulse MLIR, device, and sweep settings drive the normal Lab run. Pass `revision=` to require a specific saved recipe revision. Use `await read_point(run["id"], point=1)` to analyze a result from the script's run. The run captures the Python script alongside those experiment inputs.
 

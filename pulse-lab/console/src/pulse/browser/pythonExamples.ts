@@ -5,7 +5,6 @@ const pair = "devices/browser-python-independent-pair.json";
 const flux = "devices/browser-python-flux-pair.json";
 const readout = "devices/browser-python-readout.json";
 const joint = "devices/browser-python-joint-readout.json";
-const mlirScript = "routines/browser-python-mlir.py";
 const sources: Array<{ asset: string; path: string; device?: string }> = [
   { asset: "repeated-drive.py", path: "routines/browser-python-drive.py" },
   { asset: "waveform-suite.py", path: "routines/browser-python-waveform-suite.py" },
@@ -27,7 +26,6 @@ export const browserPythonExampleDevices = new Map(sources.flatMap(({ path, devi
 
 export const browserPythonExampleAssets = [
   ...sources,
-  { asset: "mlir-script.py", path: mlirScript },
   { asset: "independent-pair-system.json", path: pair },
   { asset: "flux-pair-system.json", path: flux },
   { asset: "terminal-readout-system.json", path: readout },

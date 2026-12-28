@@ -144,10 +144,13 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       `Compiler source remains selected after a tab round trip in ${id}`);
     if (id !== starters[0][0]) continue;
 
+    const transmonFiles = await rpc("list_files");
+    assert(!transmonFiles.some(({ path }) => path === "routines/browser-python-mlir.py"),
+      "Transmons omits the retired Python MLIR example");
     const examples = [
       "routines/browser-python-drive.py", "routines/browser-python-independent-pair.py",
       "routines/browser-python-waveform-suite.py", "routines/browser-python-flux-pair.py",
-      "routines/browser-python-readout.py", "routines/browser-python-mlir.py",
+      "routines/browser-python-readout.py",
     ];
     const exampleSelector = path => `#compiler-workspace-files [data-import-folder="examples"] button[title="${path}"]`;
     for (const path of examples) {

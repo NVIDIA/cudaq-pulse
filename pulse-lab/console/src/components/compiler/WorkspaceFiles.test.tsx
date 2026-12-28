@@ -37,7 +37,6 @@ it("opens the browser tutorials by name from the Examples folder", () => {
     ["Waveform envelopes .py", "routines/browser-python-waveform-suite.py"],
     ["Flux tuning on a transmon pair .py", "routines/browser-python-flux-pair.py"],
     ["Terminal readout .py", "routines/browser-python-readout.py"],
-    ["Run Pulse MLIR from Python .py", "routines/browser-python-mlir.py"],
   ];
   for (const [name, path] of tutorials) {
     const entry = screen.getByRole("button", { name });
@@ -45,6 +44,7 @@ it("opens the browser tutorials by name from the Examples folder", () => {
     fireEvent.click(entry);
     expect(onOpen).toHaveBeenLastCalledWith(path);
   }
+  expect(screen.queryByRole("button", { name: /Run Pulse MLIR from Python/ })).not.toBeInTheDocument();
   fireEvent.click(examples);
   expect(screen.queryByRole("button", { name: "Repeated transmon drive .py" })).not.toBeInTheDocument();
 });
