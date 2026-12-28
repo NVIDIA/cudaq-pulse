@@ -33,7 +33,11 @@ __tracebackhide__ = _hide
 
 __all__: list[str] = []
 
-_NUMBERS = (bool, int, float, complex)
+# The classes of a number: Python's, and NumPy's, such as what np.cos() gives.
+_NUMBERS: tuple[type, ...] = (
+    *(bool, int, float, complex, np.bool_),
+    *(t for t in np.ScalarType if issubclass(t, np.number)),
+)
 
 
 def first_read(result: SimulationResult, name: str) -> Any:

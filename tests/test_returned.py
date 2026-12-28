@@ -194,6 +194,23 @@ def test_a_returned_number_is_an_array_of_it():
     assert large.tolist() == [2**70] * 5
 
 
+def test_a_returned_numpy_number_is_an_array_of_it():
+    @pulse.kernel
+    def k(qudit):
+        m = readout(get_readout_line(qudit), square(64, 0.05))
+        x = np.linspace(0, 1, 3)
+        return np.cos(0.0), np.int64(3), np.exp(0j), x[1] > 0, [m, x[1]]
+
+    program = pulse.compile(k, control_system=CS).lower(Q0)
+    result = pulse.simulate(program, levels=2, shots_count=5, seed=7)
+    one, three, phase, larger, row = result.returned
+    assert one.tolist() == [1.0] * 5 and one.dtype == np.float64
+    assert three.tolist() == [3] * 5 and three.dtype == np.int64
+    assert phase.tolist() == [1 + 0j] * 5 and phase.dtype == np.complex128
+    assert larger.tolist() == [True] * 5 and larger.dtype == np.bool_
+    assert row.tolist() == [[a, 0.5] for a in result.records[:, 0]]
+
+
 @pytest.mark.level0
 def test_a_dict_of_measurements_is_returned_as_levels():
     # A call used to hand back the trace's values under the keys.
