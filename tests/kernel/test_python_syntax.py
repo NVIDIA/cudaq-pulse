@@ -24,7 +24,6 @@ def _compiles(kernel, *args) -> None:
     pulse.compile(kernel).lower(*args)
 
 
-@pytest.mark.level0
 def test_f_string_converts_the_value_before_formatting_it():
     def label(q):
         x = 3.14159
