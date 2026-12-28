@@ -122,6 +122,10 @@ class UnitError(PulseError, TypeError):
     something other than a time."""
 
 
+def _complex_error(text: str) -> UnitError:
+    return UnitError(f"{text} is not a time: a time has no imaginary part")
+
+
 class Time(float):
     """A wall-clock time: a float of nanoseconds holding its exact value.
 
@@ -224,6 +228,8 @@ class Time(float):
             a, b = self._n, self._d
             g, h = math.gcd(a, d), math.gcd(n, b)
             return _make((a // g) * (n // h), (b // h) * (d // g))
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} * {other!r}")
         numpy = sys.modules.get("numpy")
         if numpy is not None and isinstance(other, numpy.ndarray):
             raise UnitError(
@@ -252,6 +258,8 @@ class Time(float):
             if n == 0:
                 raise ZeroDivisionError(f"{self} / {other!r} divides a time by zero")
             return _make(*_reduced(self._n * d, self._d * n))
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} / {other!r}")
         if _is_array(other):
             raise UnitError(
                 f"{self} / a NumPy array would hold bare numbers, not times; divide by "
@@ -277,6 +285,8 @@ class Time(float):
             return self
         if _is_number(other):
             raise _mixed(self, "+", other)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} + {other!r}")
         if _is_array(other):
             raise _with_array(f"{self} + a NumPy array", "add to its elements", "t + x * pulse.ns")
         return NotImplemented
@@ -286,6 +296,8 @@ class Time(float):
             return self
         if _is_number(other):
             raise _mixed(other, "+", self)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{other!r} + {self}")
         if _is_array(other):
             raise _with_array(f"a NumPy array + {self}", "add to its elements", "x * pulse.ns + t")
         return NotImplemented
@@ -296,6 +308,8 @@ class Time(float):
             return _make(*_reduced(self._n * d - other._n * b, b * d))
         if _is_number(other):
             raise _mixed(self, "-", other)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} - {other!r}")
         if _is_array(other):
             raise _with_array(
                 f"{self} - a NumPy array", "subtract its elements", "t - x * pulse.ns"
@@ -305,6 +319,8 @@ class Time(float):
     def __rsub__(self, other: Any) -> Any:
         if _is_number(other):
             raise _mixed(other, "-", self)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{other!r} - {self}")
         if _is_array(other):
             raise _with_array(
                 f"a NumPy array - {self}", "subtract from its elements", "x * pulse.ns - t"

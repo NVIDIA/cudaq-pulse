@@ -100,6 +100,29 @@ def test_arithmetic_keeps_the_unit_where_it_means_a_time():
 
 
 @pytest.mark.parametrize(
+    ("operation", "message"),
+    [
+        (lambda t: t * 1j, r"20 ns \* 1j is not a time"),
+        (lambda t: t / 1j, r"20 ns / 1j is not a time"),
+        (lambda t: t + 1j, r"20 ns \+ 1j is not a time"),
+        (lambda t: t - 1j, r"20 ns - 1j is not a time"),
+    ],
+    ids=["mul", "div", "add", "sub"],
+)
+def test_a_time_and_a_complex_number_refuse_to_drop_the_unit(operation, message):
+    with pytest.raises(TypeError, match=message) as error:
+        operation(20 * ns)
+    assert error.type.__name__ == "UnitError"
+
+
+def test_a_bool_is_refused_without_an_imaginary_part():
+    # bool is a numbers.Complex, but it has no imaginary part to name.
+    with pytest.raises(TypeError) as error:
+        (20 * ns) * True
+    assert "imaginary" not in str(error.value)
+
+
+@pytest.mark.parametrize(
     ("operation", "name"),
     [
         (round, "round"),
