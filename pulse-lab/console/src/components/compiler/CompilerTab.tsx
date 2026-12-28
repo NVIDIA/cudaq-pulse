@@ -92,12 +92,13 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     { type: "experiment"; source: string; editing?: boolean; generated?: GeneratedRoutine }
   >();
   const [mappedLines, setMappedLines] = useState<number[]>([]);
-  const [codeFocus, setCodeFocus] = useState<CodeFocus>();
-  const focusCode = useCallback((pane: CodeFocus["pane"], focus?: LineFocus) => {
+  const [codeFocus, setCodeFocus] = useState<{ hover?: CodeFocus; selected?: CodeFocus }>({});
+  const focusCode = useCallback((pane: CodeFocus["pane"], focus?: LineFocus, select = focus?.follow ?? false) => {
     setCodeFocus(current => {
-      if (!focus) return current?.pane === pane ? undefined : current;
-      return current?.pane === pane && current.focus.line === focus.line && current.focus.follow === focus.follow
-        ? current : { pane, focus };
+      if (select) return { selected: focus && { pane, focus } };
+      if (!focus) return current.hover?.pane === pane ? { ...current, hover: undefined } : current;
+      return current.hover?.pane === pane && current.hover.focus.line === focus.line
+        ? current : { ...current, hover: { pane, focus } };
     });
   }, []);
   const [localJump, setLocalJump] = useState<SourceJump>();
@@ -114,11 +115,10 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const view = projectJson
     ? !hasTimeline ? "json" : selectedView?.view ?? (directJson ? "json" : "output")
     : "output";
-  const sourceHighlight = codeFocus && view === "output"
-    ? { ...codeFocus.focus, follow: codeFocus.pane === "output" && codeFocus.focus.follow } : undefined;
-  const outputHighlight = codeFocus && view === "output"
-    ? { ...codeFocus.focus, follow: codeFocus.pane === "source" && codeFocus.focus.follow } : undefined;
-  useEffect(() => setCodeFocus(undefined), [active, paneKey, view]);
+  const focus = codeFocus.hover ?? codeFocus.selected;
+  const sourceHighlight = focus && view === "output" ? { line: focus.focus.line, follow: focus.pane === "output" } : undefined;
+  const outputHighlight = focus && view === "output" ? { line: focus.focus.line, follow: focus.pane === "source" } : undefined;
+  useEffect(() => setCodeFocus({}), [active, paneKey, view, compiler.text]);
   const timelineMounted = hasTimeline && !compiler.loading && selectedView?.timelineOpened;
   const hasSourceTab = !compiler.snapshot && compiler.path && !projectJson;
   const tabs = [...new Set([...openFiles, ...(hasSourceTab ? [compiler.path] : [])])];
@@ -221,11 +221,17 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   }, [canCompile, compileKey, compileSource, python]);
   const { explicitRecipe } = compiler;
   const experimentPath = compiler.recipe?.path ?? "";
+  const compiledCapture = !experimentPath && python && compiler.result?.run.status === "succeeded" &&
+    compiler.result.draftSource === compiler.path && compiler.result.draftText === sourceText &&
+    compiler.result.captureKey === python.key ? compiler.result.capture : undefined;
+  const recordedSource = Boolean(compiler.snapshot || requested.has("run"));
   useEffect(() => {
-    if (active && !compiler.loading && !compiler.snapshot) {
-      setCompilerExperiment({ path: experimentPath, dirty });
+    if (active || compiledCapture) {
+      if (recordedSource) return;
+      if (compiler.loading) setCompilerExperiment({ path: "", dirty: false });
+      else setCompilerExperiment({ path: experimentPath, dirty, capture: compiledCapture });
     }
-  }, [active, compiler.loading, compiler.snapshot, experimentPath, dirty, setCompilerExperiment]);
+  }, [active, compiler.loading, recordedSource, experimentPath, dirty, compiledCapture, setCompilerExperiment]);
   useEffect(() => {
     if (active && !compiler.loading && explicitRecipe) setWorkspaceRecipe(explicitRecipe);
   }, [active, compiler.loading, explicitRecipe, setWorkspaceRecipe]);
@@ -482,7 +488,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
                   if (projectJson) selectPaneView("json");
                 }
               }}
-              onMappedLines={setMappedLines} highlight={outputHighlight} onLineFocus={focus => focusCode("output", focus)}
+              onMappedLines={setMappedLines} highlight={outputHighlight} onLineFocus={(focus, select) => focusCode("output", focus, select)}
               onController={compiler.showController}
               onSaveMlir={(text, run, point) => {
                 const suffix = point === undefined ? "" : `-point-${point + 1}`;

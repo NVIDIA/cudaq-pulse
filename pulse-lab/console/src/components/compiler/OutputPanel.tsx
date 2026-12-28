@@ -5,10 +5,11 @@ import { useExperimentStore } from "../../stores/experimentStore";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import { configurePulseEditor } from "./mlirLanguage";
-import { uniqueMlirOperationLines } from "./mlirLineLinks";
+import { uniqueMlirOperationLines, uniqueScheduledPythonLines } from "./mlirLineLinks";
 import { monacoThemeFor } from "../../pulse/monacoTheme";
 import { describeError, type Result, type Run } from "./pulseCompiler";
-import ScheduleGantt, { linkLines } from "./gantt/ScheduleGantt";
+import ScheduleGantt from "./gantt/ScheduleGantt";
+import { eventSource, linkLines } from "./gantt/scheduleLinks";
 import type { LineFocus } from "./SourceEditor";
 
 const FILTER_KEYS: Array<{ key: keyof OutputFilters; label: string }> = [
@@ -18,6 +19,7 @@ const FILTER_KEYS: Array<{ key: keyof OutputFilters; label: string }> = [
   { key: "labels", label: "Labels" },
 ];
 const KNOWN = {
+  captured_mlir: { label: "Captured Pulse MLIR", language: "mlir" },
   scheduled_mlir: { label: "Scheduled MLIR", language: "mlir" },
   pulse: { label: "Pulse MLIR", language: "mlir" },
   qop: { label: "QOP MLIR", language: "mlir" },
@@ -49,7 +51,7 @@ type OutputPanelProps = {
   onJump: (path: string, line: number, runId: string, openSnapshot: boolean, point?: number) => void;
   onMappedLines: (lines: number[]) => void;
   highlight?: LineFocus;
-  onLineFocus?: (focus?: LineFocus) => void;
+  onLineFocus?: (focus?: LineFocus, select?: boolean) => void;
   onController: (run: Run, point?: number) => void;
   onSaveMlir: (text: string, run: Run, point?: number) => void;
 };
@@ -102,8 +104,10 @@ function irLines(text: string, run: Run, workingMlir?: { path: string; text: str
   const lines = text.split(/\r?\n/);
   const locations = new Map<string, SourceLocation>();
   const direct = (line: string) => {
-    const loc = line.match(/\bloc\("((?:[^"\\]|\\.)+)":(\d+):\d+\)/);
-    return loc ? mapLocation(loc[1], Number(loc[2]), run) : undefined;
+    const loc = line.match(/\bloc\(("(?:[^"\\]|\\.)+"):([0-9]+):[0-9]+\)\s*$/);
+    if (!loc) return;
+    try { return mapLocation(JSON.parse(loc[1]), Number(loc[2]), run); }
+    catch { return undefined; }
   };
   for (const text of lines) {
     const alias = text.match(/^\s*(#[\w.$-]+)\s*=\s*loc\("/)?.[1];
@@ -112,8 +116,9 @@ function irLines(text: string, run: Run, workingMlir?: { path: string; text: str
   }
   const structural = workingMlir ? uniqueMlirOperationLines(workingMlir.text, lines, run.recipe?.routine.entry) : undefined;
   return lines.map((text, index) => {
+    if (/^\s*(?:\/\/|#[\w.$-]+\s*=)/.test(text)) return { text, number: index + 1 };
     const line = structural?.get(index + 1);
-    const alias = text.match(/\bloc\((#[\w.$-]+)\)/)?.[1];
+    const alias = text.match(/\bloc\((#[\w.$-]+)\)\s*$/)?.[1];
     return { text, number: index + 1, source: direct(text) ?? (alias ? locations.get(alias) : undefined) ??
       (workingMlir && line ? { path: workingMlir.path, line } : undefined) };
   });
@@ -122,9 +127,7 @@ function irLines(text: string, run: Run, workingMlir?: { path: string; text: str
 function traceLines(run: Run): OutputLine[] {
   const events = run.schedule?.events ?? run.schedule?.instructions ?? [];
   return events.map((event, index) => {
-    const loc = event.source ?? event.location;
-    const path = typeof loc === "string" ? loc : loc?.path ?? loc?.file;
-    const line = typeof loc === "object" ? loc.line ?? event.source_line : event.source_line;
+    const source = eventSource(event);
     const timing = event.start_ns !== undefined ? `${event.start_ns} ns` :
       event.start_ticks !== undefined ? `${event.start_ticks} ticks` :
         event.start_cycles !== undefined ? `${event.start_cycles} cycles` : "Untimed";
@@ -132,7 +135,7 @@ function traceLines(run: Run): OutputLine[] {
     return {
       number: index + 1,
       text: `${(timing + duration).padEnd(21)}${(event.channel ?? "").padEnd(18)}${event.operation ?? event.name ?? event.kind ?? event.id ?? "Instruction"}`,
-      source: mapLocation(path, line, run),
+      source: source && mapLocation(source.path, source.line, run),
     };
   });
 }
@@ -161,17 +164,26 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const theme = useExperimentStore((state) => state.theme);
   const [format, setFormat] = useState("");
   const [asset, setAsset] = useState<{ key: string; data: ArtifactData } | null>(null);
+  const [capture, setCapture] = useState<{ key: string; text: string } | null>(null);
   const [assetError, setAssetError] = useState("");
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [selectedLine, setSelectedLine] = useState(1);
   const [copyState, setCopyState] = useState("");
-  const [linked, setLinked] = useState<number | null>(null);
+  const [hoveredEvent, setHoveredEvent] = useState<number | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<number | null>(null);
+  const [pendingEvent, setPendingEvent] = useState<number>();
   const [editorReady, setEditorReady] = useState(false);
   const editorRef = useRef<Parameters<OnMount>[0]>();
   const monacoRef = useRef<Parameters<OnMount>[1]>();
   const decorations = useRef<string[]>([]);
   const codeDecorations = useRef<ReturnType<Parameters<OnMount>[0]["createDecorationsCollection"]>>();
   const run = result?.run;
+  const point = result?.pointIndex;
+  useEffect(() => {
+    setHoveredEvent(null);
+    setSelectedEvent(null);
+    setPendingEvent(undefined);
+  }, [run?.id, point]);
   const routine = run?.recipe?.routine;
   const python = routine?.kind === "python" || (routine?.kind === "visual" && routine.options?.language === "python");
   const recordedPoint = result?.pointIndex ?? run?.point_index;
@@ -198,6 +210,10 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const selected = choices.find((choice) => choice.name === format) ?? choices[0];
   const key = `${run?.id ?? ""}:${result?.pointIndex ?? ""}:${selected?.name ?? ""}`;
   const artifact = asset?.key === key ? asset.data : null;
+  const capturedKey = run?.artifacts?.captured_mlir && selected?.name === "scheduled_mlir" &&
+    /\.py$/i.test(result?.draftSource ?? routine?.source ?? "") ? key : "";
+  const capturedText = capturedKey && capture?.key === capturedKey ? capture.text : "";
+  const awaitingCapture = Boolean(capturedKey && capture?.key !== capturedKey);
 
   useEffect(() => {
     let use = true;
@@ -210,6 +226,15 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       .catch((reason) => { if (use) setAssetError(describeError(reason)); });
     return () => { use = false; };
   }, [key, result?.pointIndex, run, selected]);
+
+  useEffect(() => {
+    if (!capturedKey || !run) return;
+    let use = true;
+    rpc<ArtifactData>("read_artifact", { id: run.id, name: "captured_mlir", ...(point === undefined ? {} : { index: point }) })
+      .then(data => { if (use) setCapture({ key: capturedKey, text: data.encoding === "utf-8" ? data.text : "" }); })
+      .catch(() => { if (use) setCapture({ key: capturedKey, text: "" }); });
+    return () => { use = false; };
+  }, [capturedKey, point, run]);
 
   const notice = error || (run?.error ? describeError(run.error) : "");
   const status = busy ? "Compiling…" : differentPoint ? `Earlier output · Point ${recordedPoint + 1}` : run?.status === "cancelled" ? "Cancelled" : notice ? "Error" : run?.status === "succeeded" ?
@@ -227,15 +252,24 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     if (!loadedText) return [];
     if (selected.language === "mlir") {
       const workingMlir = linkedMlir === undefined ? undefined : { path: source, text: linkedMlir };
-      return irLines(loadedText, run, workingMlir);
+      const rows = irLines(loadedText, run, workingMlir);
+      if (!capturedText) return rows;
+      const capturedRows = irLines(capturedText, run);
+      const origins = uniqueScheduledPythonLines(capturedText, rows.map(row => row.text));
+      return rows.map(row => {
+        const from = origins.get(row.number);
+        return row.source || from === undefined ? row : { ...row, source: capturedRows[from - 1]?.source };
+      });
     }
     return loadedText.split(/\r?\n/).map((text, index) => ({ text, number: index + 1 }));
-  }, [linkedMlir, loadedText, run, selected, source]);
+  }, [capturedText, linkedMlir, loadedText, run, selected, source]);
   const visible = useMemo(() => filteredLines(actualLines, filters, selected?.language ?? ""), [actualLines, filters, selected]);
   const plain = useMemo(() => actualLines.map(({ text }) => text).join("\n"), [actualLines]);
   const display = useMemo(() => visible.map(({ text }) => text).join("\n"), [visible]);
   const events = useMemo(() => run?.schedule?.events ?? run?.schedule?.instructions ?? [], [run]);
-  const links = useMemo(() => linkLines(events, visible.map(({ text }) => text), selected?.name === TRACE), [events, visible, selected]);
+  const linkFormat = selected?.name === TRACE ? "trace" : selected?.name === "scheduled_mlir" ? "scheduled_mlir" : "other";
+  const links = useMemo(() => linkLines(events, visible, linkFormat), [events, visible, linkFormat]);
+  const linked = hoveredEvent ?? selectedEvent;
   const lineLinks = useRef(links);
   lineLinks.current = links;
 
@@ -252,7 +286,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const lineFocus = useRef<(line?: number, follow?: boolean) => void>();
   lineFocus.current = (line, follow = false) => {
     const loc = line === undefined ? undefined : visible[line - 1]?.source;
-    onLineFocus?.(currentSource && loc?.path === source ? { line: loc.line, follow } : undefined);
+    onLineFocus?.(currentSource && loc?.path === source ? { line: loc.line, follow } : undefined, follow);
   };
   const handleEditorMount: OnMount = useCallback((editor, monaco) => {
     editorRef.current = editor;
@@ -262,17 +296,51 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     editor.onMouseMove(({ target }) => {
       lineFocus.current?.(target.position?.lineNumber);
       const event = target.position ? lineLinks.current.toEvent.get(target.position.lineNumber) : undefined;
-      setLinked(current => current === (event ?? null) ? current : event ?? null);
+      setHoveredEvent(event ?? null);
     });
-    editor.onMouseLeave(() => { setLinked(null); lineFocus.current?.(); });
+    editor.onMouseLeave(() => { setHoveredEvent(null); lineFocus.current?.(); });
     editor.onDidChangeCursorPosition(event => {
       setSelectedLine(event.position.lineNumber);
-      if (event.source !== "api") lineFocus.current?.(event.position.lineNumber, true);
+      if (event.source === "keyboard") lineFocus.current?.(event.position.lineNumber, true);
     });
     editor.onMouseDown(({ target }) => {
-      if (target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS && target.position) jump.current(target.position.lineNumber);
+      if (!target.position) return;
+      const line = target.position.lineNumber;
+      if (target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS) jump.current(line);
+      lineFocus.current?.(line, true);
     });
   }, []);
+
+  useEffect(() => {
+    if (pendingEvent === undefined || !selected || (!selected.local && !artifact && !assetError) ||
+        (awaitingCapture && !assetError)) return;
+    const line = links.toLine.get(pendingEvent);
+    if (line !== undefined && !assetError) {
+      setSelectedLine(line);
+      lineFocus.current?.(line, true);
+      editorRef.current?.setPosition({ lineNumber: line, column: 1 });
+      editorRef.current?.revealLineInCenter(line);
+      setPendingEvent(undefined);
+    } else if (selected.name !== TRACE) {
+      setFormat(TRACE);
+    } else {
+      lineFocus.current?.(undefined, true);
+      setPendingEvent(undefined);
+    }
+  }, [artifact, assetError, awaitingCapture, links, pendingEvent, selected]);
+
+  function inspectEvent(index: number) {
+    setSelectedEvent(index);
+    setPendingEvent(index);
+    if (!links.toLine.has(index) && selected?.name !== TRACE) {
+      setFormat(selected?.name !== "scheduled_mlir" && run?.artifacts?.scheduled_mlir ? "scheduled_mlir" : TRACE);
+    }
+  }
+
+  function hoverEvent(index: number | null) {
+    setHoveredEvent(index);
+    lineFocus.current?.(index === null ? undefined : links.toLine.get(index));
+  }
 
   const lineForLink = linked === null ? undefined : links.toLine.get(linked);
   useEffect(() => {
@@ -308,7 +376,12 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       {notice && <span className="sr-only" role="alert">{notice}</span>}
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3 py-2">
-        <select value={selected?.name ?? ""} onChange={(event) => setFormat(event.target.value)}
+        <select value={selected?.name ?? ""} onChange={(event) => {
+          setFormat(event.target.value);
+          setHoveredEvent(null);
+          setSelectedEvent(null);
+          setPendingEvent(undefined);
+        }}
           className="max-w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs font-medium text-[var(--text)]"
           aria-label="Compiler output" disabled={!choices.length}>
           {!choices.length && <option value="">Compiler output</option>}
@@ -343,14 +416,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
           {diagnostics.map((message, index) => <pre key={index} className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-amber-500">{describeError(message)}</pre>)}
         </div>
       )}
-      {run && !notice && <ScheduleGantt events={events} linked={linked} onLink={setLinked} onPick={(index) => {
-        const line = links.toLine.get(index);
-        if (line === undefined) return;
-        setSelectedLine(line);
-        lineFocus.current?.(line, true);
-        editorRef.current?.setPosition({ lineNumber: line, column: 1 });
-        editorRef.current?.revealLineInCenter(line);
-      }} />}
+      {run && !notice && <ScheduleGantt events={events} linked={linked} onLink={hoverEvent} onPick={inspectEvent} />}
       <div className="min-h-0 flex-1">
         <Editor
           height="100%"

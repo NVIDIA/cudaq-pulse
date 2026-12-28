@@ -7,6 +7,7 @@ import ErrorToast from "./components/common/ErrorToast";
 import LayoutFrame from "./components/common/LayoutFrame";
 import { restoreSweepDrafts } from "./components/sweeps/sweepDrafts";
 import ProjectEnvironment from "./pulse/ProjectEnvironment";
+import StarterIqRecording, { StarterIqRecordingProvider } from "./pulse/StarterIqRecording";
 import WorkspacePicker, { WorkspaceDialog } from "./pulse/WorkspacePicker";
 import { rpc, scopedUrl } from "./pulse/rpc";
 import { usePulseWorkspace, workspaceUrl } from "./pulse/Workspace";
@@ -127,6 +128,8 @@ const AppShell = () => {
   const [environmentVersion, setEnvironmentVersion] = useState(0);
   const [recipeRevision, setRecipeRevision] = useState(0);
   const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
+  const [starterIqOpen, setStarterIqOpen] = useState(false);
+  const openStarterIq = useCallback(() => setStarterIqOpen(true), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteFiles, setPaletteFiles] = useState<string[]>([]);
   const [paletteLoading, setPaletteLoading] = useState(false);
@@ -136,6 +139,7 @@ const AppShell = () => {
   const [motion, setMotion] = useMotionPreference();
   const undoState = useHistory();
   const starter = entries.find(entry => entry.root === workspace?.root)?.starter;
+  const hasStarterIq = browserRuntime && starter === "transmons";
   const proposalId = new URLSearchParams(search).get("proposal") ?? undefined;
   const workspaceReady = Boolean(workspace);
   const connectionLabel = error ? "Workspace unavailable" : workspace ? (browserRuntime ? "Browser CPU" : "Connected") : loading ? "Connecting" : "No workspace open";
@@ -279,10 +283,10 @@ const AppShell = () => {
           navigate({ pathname: "/", search: new URLSearchParams({ recipe: recipe.path }).toString() });
         },
       });
-      if (browserRuntime && starter === "transmons") items.push({
+      if (hasStarterIq) items.push({
         id: "example:iq", group: "Examples", label: "Simulated I/Q recording", icon: "wave",
         keywords: "iq scatter plot readout measurement shot samples active reset",
-        run: () => navigate("/run?example=iq"),
+        run: openStarterIq,
       });
       items.push({ id: "assistant", group: "Workspace", label: "Open experiment assistant", icon: "assistant", run: openAssistant });
       items.push({ id: "switch", group: "Workspace", label: "Switch workspace", icon: "folder", run: () => setWorkspaceDialogOpen(true) });
@@ -320,7 +324,7 @@ const AppShell = () => {
     items.push({ id: "settings", group: "Help", label: "Open settings", icon: "settings", run: () => openSettings() });
     items.push({ id: "shortcuts", group: "Help", label: "Keyboard shortcuts", icon: "keyboard", shortcut: ["?"], run: () => setShortcutsOpen(true) });
     return items;
-  }, [workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
+  }, [workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
     paletteFiles, learnTerms, setLearnTopic, starter, compilerRecipe]);
 
   const assistantControl = <button ref={assistantToggle} type="button" className="pl-topbar__button"
@@ -413,7 +417,7 @@ const AppShell = () => {
     </button>
   </>;
 
-  return (
+  return <StarterIqRecordingProvider open={hasStarterIq ? openStarterIq : undefined}>
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <a href="#main-content" className="skip-link" onClick={event => {
         event.preventDefault();
@@ -493,6 +497,7 @@ const AppShell = () => {
       <ErrorToast />
       <Toaster />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} loading={paletteLoading} />
+      {hasStarterIq && starterIqOpen && <StarterIqRecording onClose={() => setStarterIqOpen(false)} />}
       <ShortcutSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {/* Learn Panel Slide-over: its glossary and KaTeX chunks load on first use. */}
@@ -546,7 +551,7 @@ const AppShell = () => {
       </dialog>
 
     </div>
-  );
+  </StarterIqRecordingProvider>;
 };
 
 /**

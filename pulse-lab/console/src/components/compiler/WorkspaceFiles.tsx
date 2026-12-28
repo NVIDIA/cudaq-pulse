@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { starterExampleTitle } from "../../pulse/starterExampleTitles";
-import { browserRuntime } from "../../pulse/runtimeMode";
+import { StarterIqRecordingButton } from "../../pulse/StarterIqRecording";
 
 type Entry = { name: string; path: string; examples?: boolean; children?: Map<string, Entry> };
 const projectData = /\.(?:json|yaml|yml|toml|md|txt|csv)$/i;
@@ -89,10 +88,10 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
             </button>
             {expanded && <div className="ml-2 border-l border-[var(--border)] pl-1">
               {entries(children, examples || node.examples)}
-              {node.examples && browserRuntime && starter === "transmons" && !query &&
-                <Link to="/run?example=iq" className="block rounded px-2 py-1.5 text-[var(--pl-accent)] hover:bg-[var(--border)]/30">
+              {node.examples && !query &&
+                <StarterIqRecordingButton className="block rounded px-2 py-1.5 text-left text-[var(--pl-accent)] hover:bg-[var(--border)]/30">
                   Simulated I/Q recording
-                </Link>}
+                </StarterIqRecordingButton>}
             </div>}
           </> : <button type="button" title={node.path} aria-current={selected ? "true" : undefined}
             className={`flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--border)]/30 ${selected ? "bg-[var(--accent)]/10 text-[var(--accent)]" : "text-[var(--muted)]"}`}

@@ -48,8 +48,9 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const requestedPath = starterSetup ? null : params.get("recipe");
   const compilerExperiment = useExperimentStore(state => state.compilerExperiment);
   const compilerPath = !compilerBound || chosenRun !== null || params.has("share") ? undefined : compilerExperiment?.path;
+  const compilerCapture = requestedPath === null && compilerPath === "" ? compilerExperiment?.capture : undefined;
   const chosenRecipe = requestedPath ?? (compilerPath || null);
-  const needsConfiguration = requestedPath === null && compilerPath === "";
+  const needsConfiguration = requestedPath === null && compilerPath === "" && !compilerCapture;
   const pointParameter = params.get("point");
   const chosenPoint = chosenRun && pointParameter && /^\d+$/.test(pointParameter) ? Number(pointParameter) : undefined;
   const mergedRun = Boolean(renderInspection);
@@ -83,6 +84,10 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     setBusy(true);
     async function load() {
       try {
+        const capturedRecipe = compilerCapture && await rpc<{ path: string }>("import_browser_experiment", {
+          payload: compilerCapture.payload, captured_sources: compilerCapture.captured_sources,
+        });
+        if (!current) return;
         const [workspace, registered, allRuns] = await Promise.all([
           rpc<{ root: string; default_recipe?: string }>("workspace"),
           rpc<RecipeSummary[]>("list_recipes"),
@@ -90,7 +95,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
         ]);
         const history = mergedRun ? allRuns : allRuns.filter(item => item.execution?.mode !== "recorded");
         const selected = chosenRun === null ? undefined : allRuns.find(item => item.id === chosenRun);
-        const requestedRecipe = chosenRecipe ?? selected?.recipe_path;
+        const requestedRecipe = chosenRecipe ?? capturedRecipe?.path ?? selected?.recipe_path;
         const exact = registered.find(recipe => recipe.path === requestedRecipe);
         let selectionError: string | null = null;
         if (needsConfiguration) {
@@ -138,7 +143,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     }
     void load();
     return () => { current = false; };
-  }, [chosenRecipe, chosenRun, refreshVersion, mergedRun, needsConfiguration, recipeRevision, defaultCalibrationRecipe]);
+  }, [chosenRecipe, chosenRun, compilerCapture, refreshVersion, mergedRun, needsConfiguration, recipeRevision, defaultCalibrationRecipe]);
 
   useEffect(() => {
     const refresh = () => setRefreshVersion(version => version + 1);

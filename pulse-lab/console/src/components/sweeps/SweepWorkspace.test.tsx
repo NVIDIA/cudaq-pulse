@@ -14,9 +14,13 @@ import type { RecipeFile, SweepRun } from "./sweepData";
 
 vi.mock("../../pulse/rpc", () => ({ rpc: vi.fn(), scopedUrl: (url: string) => url }));
 vi.mock("./Heatmap", () => ({ default: ({ controls }: { controls: ReactNode }) => <>{controls}</> }));
+const compiler = vi.hoisted(() => ({ capture: undefined as undefined | {
+  payload: string; captured_sources: Array<{ path: string; text: string }>;
+} }));
 vi.mock("../../stores/experimentStore", () => {
   const state = { setWorkspaceRecipe: vi.fn(), setLearnPanelTopic: vi.fn() };
-  return { useExperimentStore: (select: (value: typeof state) => unknown) => select(state) };
+  return { useExperimentStore: (select: (value: typeof state & { compilerExperiment?: unknown }) => unknown) =>
+    select({ ...state, compilerExperiment: compiler.capture && { path: "", dirty: true, capture: compiler.capture } }) };
 });
 
 const recipe: RecipeFile = {
@@ -39,10 +43,39 @@ function open(path: string, children: ReactNode) {
   </MemoryRouter>);
 }
 
-beforeEach(() => { vi.mocked(rpc).mockReset(); });
+beforeEach(() => { vi.mocked(rpc).mockReset(); compiler.capture = undefined; });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("loads the exact current Python capture through the main Run tab", async () => {
+  compiler.capture = { payload: "capture", captured_sources: [{ path: "routines/new.py", text: "# current draft" }] };
+  const captured: RecipeFile = { ...recipe, path: "experiments/captured.lab.json",
+    recipe: { ...recipe.recipe, name: "Captured Python experiment" } };
+  let registered = false;
+  const result: SweepRun = { ...slicedRun, recipe: captured.recipe, recipe_path: captured.path, results: [] };
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
+    if (method === "import_browser_experiment") {
+      expect(params).toEqual(compiler.capture);
+      registered = true;
+      return { path: captured.path } as never;
+    }
+    if (method === "workspace") return { default_recipe: recipe.path } as never;
+    if (method === "list_recipes") return (registered ? [recipe, captured] : [recipe]) as never;
+    if (method === "list_runs") return [result] as never;
+    if (method === "read_recipe") return captured as never;
+    if (method === "get_run" || method === "submit") return result as never;
+    throw new Error(method);
+  });
+  open("/run", <SweepsTab mode="experiment" embedded compilerBound renderInspection={() => null} />);
+  const button = await screen.findByRole("button", { name: "Run experiment" });
+  expect(button).toBeEnabled();
+  expect(screen.getByRole("heading", { name: "Captured Python experiment" })).toBeVisible();
+  fireEvent.click(button);
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("submit", {
+    path: captured.path, revision: captured.revision, action: "run", approval: undefined,
+  }));
 });
 
 it("blocks execution for a missing explicit recipe and lets the user pick a valid recipe", async () => {

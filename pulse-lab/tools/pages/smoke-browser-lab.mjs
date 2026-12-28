@@ -275,22 +275,41 @@ try {
     "Auto compile starts enabled in a fresh browser");
   await until(() => evaluate(`[...document.querySelectorAll('#compiler-output [role="status"]')].some(status => status.textContent === "Compiled")`),
     "the initial automatic compilation");
-  const pulseLine = selector => until(() => evaluate(String.raw`(() => {
-    const line = [...document.querySelectorAll(${JSON.stringify(selector + " .view-line")})]
-      .find(node => /\bpulse\.drive\b/.test(node.textContent));
-    if (!line) return null;
-    const rect = (line.querySelector("span") ?? line).getBoundingClientRect();
-    return { x: rect.left + Math.min(40, rect.width / 2), y: rect.top + rect.height / 2 };
-  })()`), `the pulse drive line in ${selector}`);
   const sourcePane = ".pulse-compiler-source";
   const outputPane = "#compiler-output";
-  for (const [from, to] of [[sourcePane, outputPane], [outputPane, sourcePane]]) {
-    const origin = await pulseLine(from);
-    await page("Input.dispatchMouseEvent", { type: "mouseMoved", ...origin });
-    await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(to + " .pulse-code-link")})?.getClientRects().length)`),
-      `the linked pulse line in ${to}`);
-    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+  const codeLine = (pane, pattern) => `[...document.querySelectorAll(${JSON.stringify(pane + " .view-line")})].find(node =>
+    new RegExp(${JSON.stringify(pattern.source)}).test(node.textContent.replaceAll(String.fromCharCode(160), " ")))`;
+  const pointer = (target, label) => until(() => evaluate(`(() => {
+    const node = ${target};
+    if (!node) return false;
+    const rect = node.getBoundingClientRect();
+    const x = rect.left + Math.min(40, rect.width / 2), y = rect.top + rect.height / 2;
+    return node.contains(document.elementFromPoint(x, y)) && { x, y };
+  })()`), label);
+  const movePointer = point => page("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  const leavePanes = () => movePointer({ x: 5, y: 5 });
+  async function clickPointer(point) {
+    await movePointer(point);
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...point });
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...point });
   }
+  const linkedCodeLine = (pane, pattern, decoration = ".pulse-code-link") => until(() => evaluate(`(() => {
+    const row = ${codeLine(pane, pattern)};
+    if (!row) return false;
+    const bounds = row.getBoundingClientRect();
+    const markers = [...document.querySelectorAll(${JSON.stringify(pane + " " + decoration)})];
+    return markers.length > 0 && markers.every(marker =>
+      Math.abs(marker.getBoundingClientRect().top - bounds.top) < bounds.height / 3);
+  })()`), `the matching ${pattern} line in ${pane}`);
+  async function hoverCodeLink(source, output) {
+    for (const [from, fromLine, to, toLine] of [[sourcePane, source, outputPane, output], [outputPane, output, sourcePane, source]]) {
+      const origin = await pointer(codeLine(from, fromLine), `the ${fromLine} line in ${from}`);
+      await movePointer(origin);
+      await linkedCodeLine(to, toLine);
+      await leavePanes();
+    }
+  }
+  await hoverCodeLink(/\bpulse\.drive\b/, /\bpulse\.drive\b/);
   console.log("Chrome verified automatic compilation and code highlighting in both directions.");
   await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).click()`);
   const sidebarGrip = '[aria-label="Resize workspace files"]';
@@ -1200,6 +1219,31 @@ try {
     await navigate(compiler.href);
     await until(() => evaluate(`document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title === ${JSON.stringify(program)} &&
       Boolean(document.querySelector(${JSON.stringify(sourceEditor)}))`), `${workspace} default program in the Compiler editor`);
+    if (family === "cat-qubits") {
+      await clickButton("Compile");
+      await until(() => evaluate(`[...document.querySelectorAll('#compiler-output [role="status"]')]
+        .some(node => node.textContent === "Compiled")`), "the compiled Cat Qubits starter");
+      const drives = [
+        { source: /pulse\.drive %line, %first, %tone/, output: /pulse\.drive .*start_cycles = 0 : i64/, start: 0 },
+        { source: /pulse\.drive %driven, %second, %rotated/, output: /pulse\.drive .*start_cycles = 48 : i64/, start: 48 },
+      ];
+      for (const { source, output } of drives) await hoverCodeLink(source, output);
+      const [first, second] = drives;
+      await clickPointer(await pointer(codeLine(sourcePane, first.source), "the first Cat drive in source"));
+      await leavePanes();
+      await linkedCodeLine(outputPane, first.output);
+      await clickPointer(await pointer(codeLine(outputPane, second.output), "the second Cat drive in scheduled output"));
+      await leavePanes();
+      await linkedCodeLine(sourcePane, second.source);
+      for (const [index, { source, output, start }] of drives.entries()) {
+        const bar = `#compiler-output button[aria-label="Instruction ${index} drive on line 0 at ${start} ns for 48 ns"]`;
+        await clickPointer(await pointer(`document.querySelector(${JSON.stringify(bar)})`, `Cat drive ${index + 1} in the Gantt chart`));
+        await leavePanes();
+        await linkedCodeLine(outputPane, output, ".pl-mlir-link");
+        await linkedCodeLine(sourcePane, source);
+      }
+      console.log("Chrome verified the exact two Cat drive lines from both editors and the schedule bars.");
+    }
     const { options } = recipe.routine;
     assert.equal(options.device_profile, profilePath);
     assert.deepEqual(options.modes, [0]);
@@ -1346,8 +1390,7 @@ try {
       `${family} should have more Python examples than other source files`);
     const starterExamples = {
       transmons: ["examples/transmon-hahn-echo.py", "routines/browser-python-drive.py", "routines/browser-python-waveform-suite.py",
-        "routines/browser-python-independent-pair.py", "routines/browser-python-flux-pair.py", "routines/browser-python-readout.py",
-        "routines/browser-python-mlir.py"],
+        "routines/browser-python-independent-pair.py", "routines/browser-python-flux-pair.py", "routines/browser-python-readout.py"],
       "neutral-atoms": ["examples/rydberg-composite-drive.py", "examples/rydberg-spin-echo.py"],
       "cat-qubits": ["examples/storage-spectroscopy.py", "examples/phase-space-loop.py", "examples/storage-two-photon-population.py"],
     };
@@ -1369,6 +1412,59 @@ try {
 
   const recordingRoute = new URL(url);
   recordingRoute.searchParams.set("workspace", "transmon-rabi");
+  recordingRoute.hash = "/run?" + new URLSearchParams({
+    recipe: "experiments/browser-chevron.lab.json", run: job.status.id, point: "76",
+  }) + "#results";
+  await navigate(recordingRoute.href);
+  await until(() => evaluate(`location.href === ${JSON.stringify(recordingRoute.href)} &&
+    document.querySelector("#run")?.dataset.recipe === "experiments/browser-chevron.lab.json"`),
+  "the selected Transmon run and point before opening the example");
+  const iqDialog = 'dialog[aria-labelledby="starter-iq-recording-title"][open]';
+  const waitIqDialog = () => until(() => evaluate(`(() => {
+    const dialog = document.querySelector(${JSON.stringify(iqDialog)});
+    return dialog?.querySelector('[role="img"][aria-label^="I and Q scatter"]')?.getClientRects().length &&
+      dialog.querySelector('[role="status"]')?.textContent.includes("256 recorded");
+  })()`), "the independent I/Q example viewer");
+  const closeIqDialog = async () => {
+    await evaluate(`document.querySelector(${JSON.stringify(iqDialog + " header button")}).click()`);
+    await until(() => evaluate(`!document.querySelector(${JSON.stringify(iqDialog)})`), "close the I/Q viewer");
+  };
+  await clickButton("Open simulated I/Q recording");
+  await waitIqDialog();
+  assert.equal(await evaluate("location.href"), recordingRoute.href, "Opening the example preserves the Run recipe, run and point");
+  await closeIqDialog();
+  assert.equal(await evaluate("location.href"), recordingRoute.href, "Closing the example returns to the same Run view");
+
+  recordingRoute.hash = "/?" + new URLSearchParams({ source: "routines/rabi.mlir" });
+  await navigate(recordingRoute.href);
+  await until(() => evaluate(`location.href === ${JSON.stringify(recordingRoute.href)} &&
+    document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title === "routines/rabi.mlir"`),
+  "the working transmon source before opening the example");
+  if (!await evaluate('Boolean(document.querySelector("#compiler-workspace-files")?.getClientRects().length)')) {
+    await clickButton("Show workspace files");
+  }
+  await clickButton("Simulated I/Q recording");
+  await waitIqDialog();
+  assert.equal(await evaluate("location.href"), recordingRoute.href, "The I/Q example stays on the current Compiler source");
+  await closeIqDialog();
+
+  const searchButton = 'button[aria-label="Search or run a command"]';
+  const searchInput = 'dialog[aria-label="Command palette"][open] input';
+  await clickPointer(await pointer(`document.querySelector(${JSON.stringify(searchButton)})`, "the workspace search button"));
+  await until(() => evaluate(`document.activeElement.matches(${JSON.stringify(searchInput)})`), "the command palette input");
+  await page("Input.insertText", { text: "IQ scatter" });
+  const iqSearchResult = `[...document.querySelectorAll('dialog[aria-label="Command palette"] [role="option"]')]
+    .find(option => option.querySelector('.pl-palette__label')?.textContent === "Simulated I/Q recording")`;
+  await clickPointer(await pointer(iqSearchResult, "the I/Q recording search result"));
+  await waitIqDialog();
+  const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
+  await page("Input.dispatchKeyEvent", { ...escape, type: "keyDown" });
+  await page("Input.dispatchKeyEvent", { ...escape, type: "keyUp" });
+  await until(() => evaluate(`!document.querySelector(${JSON.stringify(iqDialog)}) &&
+    document.activeElement.matches(${JSON.stringify(searchButton)})`), "the closed I/Q viewer and restored search focus");
+  assert.equal(await evaluate("location.href"), recordingRoute.href, "The search shortcut preserves the current Compiler source");
+  console.log("Chrome opened the I/Q example from Run, Compiler files, and search while preserving the current view and restoring focus.");
+
   recordingRoute.hash = "/run?example=iq";
   await navigate(recordingRoute.href);
   const archivedId = await until(() => evaluate(`(() => {
@@ -1461,7 +1557,7 @@ try {
       return draft;
     }
 
-    async function capturePython(draft) {
+    async function capturePython(draft, { viaRunTab = false } = {}) {
       const source = await evaluate('document.querySelector(".pulse-compiler-source button[aria-pressed=true][title]")?.title');
       const savedBefore = await rpc("read_file", { path: source });
       const recipesBefore = await rpc("list_recipes");
@@ -1478,7 +1574,10 @@ try {
       const preview = (await rpc("list_runs")).find(run => run.action === "compile" && run.files?.[source]?.revision === sha256(draft));
       assert(preview, "The compile output records the exact Python editor draft");
       assert((await rpc("read_artifact", { id: preview.id, name: "scheduled_mlir", index: preview.point_index })).text.includes("module"));
-      await clickButton("Open Python experiment");
+      if (viaRunTab) {
+        await evaluate(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
+          .find(item => item.textContent.trim() === "Run").click()`);
+      } else await clickButton("Open Python experiment");
       const path = await until(() => evaluate('document.querySelector("#run")?.dataset.recipe?.match(/^experiments\\/shared-[a-f0-9]+\\.lab\\.json$/)?.[0]'),
         "the Python capture selected in Run");
       const recipe = (await rpc("read_recipe", { path })).recipe;
@@ -1536,13 +1635,21 @@ try {
     await until(() => evaluate(`document.querySelector('[aria-label="Python device profile"]')?.value
       === "devices/surface17-d1-system.json"`), "the stock Python Surface-17 D1 profile");
     const stockRecipes = await rpc("list_recipes");
+    assert(!stockRecipes.some(recipe => recipe.source === stockDrivePath), "The stock Python source has no registered recipe before compiling");
     await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).click()`);
     await until(() => evaluate(`document.querySelector('#compiler-output select[aria-label="Compiler output"] option[value="scheduled_mlir"]') &&
       [...document.querySelectorAll('#compiler-output [role=status]')].some(status => status.textContent === "Compiled")`),
     "Auto compile shows the stock Python program’s scheduled MLIR", 55_000);
+    await hoverCodeLink(/\bdrive\(control, envelope\)/, /= pulse\.drive\b/);
+    await evaluate(`(() => {
+      const format = document.querySelector('#compiler-output select[aria-label="Compiler output"]');
+      format.value = "scheduled_mlir";
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await hoverCodeLink(/\bdrive\(control, envelope\)/, /= pulse\.drive\b/);
     assert.deepEqual(await rpc("list_recipes"), stockRecipes, "Auto compile leaves the saved experiment list unchanged");
     await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).click()`);
-    const stock = await capturePython((await rpc("read_file", { path: stockDrivePath })).text);
+    const stock = await capturePython((await rpc("read_file", { path: stockDrivePath })).text, { viaRunTab: true });
     assert.deepEqual(stock.recipe.axes.map(axis => axis.name), ["amplitude"]);
     assert.deepEqual(stock.recipe.routine.options.modes, [0]);
     assert.deepEqual(stock.recipe.routine.options.level_counts, [3]);
@@ -1553,7 +1660,7 @@ try {
     const stockPoint = await rpc("get_point", { id: stockRun.id, index: 3 });
     assert.equal(stockPoint.populations.length, 3);
     assert(Math.abs(stockPoint.metrics.population) > 0.01);
-    console.log("Chrome captured the stock Surface-17 Python Rabi sweep on D1 with the full physical inventory.");
+    console.log("Chrome verified the stock Python drive in captured and scheduled MLIR and ran its D1 sweep from the main Run tab.");
 
     const ramseySource = "routines/browser-python-ramsey.py";
     await rpc("create_file", { path: ramseySource, text: `import cudaq_pulse as pulse

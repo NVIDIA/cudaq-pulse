@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import math
+from contextlib import ExitStack
 from unittest.mock import patch
 
 from .browser_bundle import CONCRETE_OPERATIONS, export_browser_bundle, export_browser_point
+from .python_provenance import annotated_python_mlir, source_recording_builder
 from .workspace import TEXT_LIMIT, WorkspaceError, json_object
 
 FORMAT = "cudaq-pulse.lab.python-sweep/1"
@@ -58,7 +60,7 @@ def eligible_schedule(schedule):
     )
 
 
-def lower_and_capture(entry, positional, keyword, axes):
+def lower_and_capture(entry, positional, keyword, axes=None, *, source=None):
     """Keep the official module before scheduling while the pinned SDK lowers the point.
 
     The worker owns its interpreter. The wrapper delegates to nanobind and
@@ -69,8 +71,14 @@ def lower_and_capture(entry, positional, keyword, axes):
 
     real_builder = getattr(compiler, "PulseModuleBuilder", None)
     if real_builder is None:
-        return entry.lower(*positional, **keyword), None
+        return entry.lower(*positional, **keyword), None, None
     captures = []
+    located = None
+    last_buffer = None
+
+    def record_buffer(words, recording):
+        nonlocal last_buffer
+        last_buffer = words, recording
 
     class CaptureBuilder:
         def __init__(self):
@@ -80,26 +88,45 @@ def lower_and_capture(entry, positional, keyword, axes):
             return getattr(self._builder, name)
 
         def build_from_packed(self, *args, **kwargs):
+            nonlocal located
             module = self._builder.build_from_packed(*args, **kwargs)
             captures.append(None)
-            if len(captures) == 1 and len(args) >= 5:
+            if len(captures) == 1 and len(args) >= 4:
                 try:
                     captures[0] = {
                         "mlir": module.print(),
-                        "parameter_names": list(args[4]),
+                        "parameter_names": list(args[4] if len(args) > 4 else ()),
                         "slots": kwargs.get("slot_count", 0),
                         "qudit_count": args[2],
                         "drive_frequencies_hz": list(map(float, args[3])),
                         "readout_frequencies_hz": list(map(float, kwargs.get("readout_freqs", ()))),
                     }
+                    if source and last_buffer and args[0] is last_buffer[0]:
+                        located = annotated_python_mlir(
+                            captures[0]["mlir"], source[1], last_buffer[1]
+                        )
                 except (AttributeError, ValueError, TypeError, RuntimeError):
                     pass
             return module
 
-    with patch.object(compiler, "PulseModuleBuilder", CaptureBuilder):
+    with ExitStack() as active:
+        active.enter_context(patch.object(compiler, "PulseModuleBuilder", CaptureBuilder))
+        if source:
+            try:
+                from cudaq_pulse.kernel import packed_ir_builder
+
+                recording = source_recording_builder(source[0], record_buffer)
+            except (ImportError, AttributeError):
+                pass
+            else:
+                active.enter_context(patch.object(packed_ir_builder, "PackedIRBuilder", recording))
         program = entry.lower(*positional, **keyword)
-    if len(captures) != 1 or captures[0] is None or getattr(program, "rescheduled", True):
-        return program, None
+    if len(captures) != 1 or captures[0] is None:
+        return program, None, None
+    if located and len(located.encode("utf-8")) > TEXT_LIMIT:
+        located = None
+    if axes is None or getattr(program, "rescheduled", True):
+        return program, None, located
     capture = captures[0]
     names = tuple(capture["parameter_names"])
     arguments = getattr(program, "arguments", ()) or ()
@@ -123,7 +150,7 @@ def lower_and_capture(entry, positional, keyword, axes):
             or (capture["slots"] == 0 and qudits[0] < capture["qudit_count"])
         )
     ):
-        return program, None
+        return program, None, located
     if capture["slots"]:
         # An unplaced kernel has no carrier frequencies in its packed build.
         # Resolve the same tables used by the SDK when it places this slot.
@@ -134,7 +161,7 @@ def lower_and_capture(entry, positional, keyword, axes):
                 readout_frequencies_hz=list(map(float, readout)),
             )
         except (AttributeError, ValueError, TypeError, RuntimeError):
-            return program, None
+            return program, None, located
     # Bindings for recipe axes come from the sweep grid. Any remaining floats
     # were captured as fixed values, including defaults supplied by Python.
     capture.update(
@@ -145,7 +172,7 @@ def lower_and_capture(entry, positional, keyword, axes):
             name: value for name, value in zip(names, arguments, strict=True) if name not in axes
         },
     )
-    return program, capture
+    return program, capture, located
 
 
 def export_python_sweep(plan, captured, point, concrete_mlir, capture, source_revision):

@@ -14,7 +14,6 @@ it.each([
   { path: "routines/browser-python-drive.py", profiles: [], automatic: true },
   { path: "routines/browser-python-independent-pair.py", profiles: ["devices/browser-python-independent-pair.json"], automatic: true },
   { path: "routines/browser-python-independent-pair.py", profiles: [], automatic: false },
-  { path: "routines/browser-python-mlir.py", profiles: [], automatic: false },
   { path: "routines/my-script.py", profiles: [], automatic: false },
 ])("selects automatic compilation for $path when its inputs support it ($automatic)", ({ path, profiles, automatic }) => {
   const ref = createRef<PythonCompiler>();

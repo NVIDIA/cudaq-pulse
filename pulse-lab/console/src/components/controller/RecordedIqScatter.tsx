@@ -66,9 +66,10 @@ function drawScatter(canvas: HTMLCanvasElement, samples: IqSample[]) {
   }
 }
 
-export default function RecordedIqScatter({ artifact, download, loading, error, transfer, origin, hardware }: {
+export default function RecordedIqScatter({ artifact, download, downloadName, loading, error, transfer, origin, hardware }: {
   artifact?: RecordedArtifact;
   download?: string;
+  downloadName?: string;
   loading: boolean;
   error?: string;
   transfer?: { id: string; index: number; input_revision: string };
@@ -133,7 +134,7 @@ export default function RecordedIqScatter({ artifact, download, loading, error, 
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        {download && <a className="text-[var(--accent)] underline underline-offset-2" href={download}>Download IQ samples</a>}
+        {download && <a className="text-[var(--accent)] underline underline-offset-2" href={download} download={downloadName}>Download IQ samples</a>}
         {transfer && <button type="button" disabled={exportPending || artifact?.encoding === "download"}
           className="rounded border border-[var(--border)] px-2 py-1 hover:border-[var(--accent)] disabled:opacity-40"
           onClick={() => void downloadRecording()}>{exportPending ? "Preparing…" : "Download browser I/Q recording"}</button>}

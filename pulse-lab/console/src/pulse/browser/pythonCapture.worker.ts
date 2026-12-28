@@ -4,12 +4,15 @@
 import type { PortableExperiment } from "./portable";
 import type { PythonCaptureRequest, WorkspacePythonImports } from "./pythonCapture";
 import adapter from "./pythonCapture.py?raw";
+import provenance from "../../../../pulselab/python_provenance.py?raw";
 import { buildPackedMlir } from "./buildPackedMlir";
+import { pythonMlirLocations, type PythonTracedOperation } from "./pythonMlirLocations";
 import { loadPythonSdk } from "./pythonSdk";
 
 interface PythonRecording {
   name: string;
   words: string[];
+  locations: PythonTracedOperation[];
   parameters: Record<string, number>;
   durations: string[];
   device: {
@@ -31,8 +34,9 @@ async function digest(text: string) {
 
 async function capture({
   source, path, base, device: deviceText, inventory, bindings, recipe,
-}: PythonCaptureRequest): Promise<PortableExperiment> {
+}: PythonCaptureRequest) {
   const python = await loadPythonSdk(base);
+  python.runPython(provenance);
   python.runPython(adapter);
   python.globals.set("editor_source", source);
   python.globals.set("editor_path", path);
@@ -108,7 +112,7 @@ async function capture({
       } },
     },
   };
-  return experiment;
+  return { experiment, locations: pythonMlirLocations(experiment.source, recording.locations) };
 }
 
 self.onmessage = async ({ data }: MessageEvent<PythonCaptureRequest | WorkspacePythonImports>) => {

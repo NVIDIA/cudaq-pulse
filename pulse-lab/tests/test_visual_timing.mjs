@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftLaneTiming, snappedTiming } from "../web/visual.js";
+import { draftLaneTiming, recordedVisualOperation, snappedTiming } from "../web/visual.js";
 
 const channels = [{id: "drive"}, {id: "other"}];
 const describe = op => ({label: op.kind, fields: []});
@@ -46,4 +46,21 @@ test("parameterized timing stays out of direct edits and shared envelopes cannot
   assert.equal(timed.length, 20);
   assert.equal(timed.resizable, false);
   assert.equal(snappedTiming(timed, "duration", 50), 20);
+});
+
+test("the recorded timeline uses explicit operation IDs or a unique span in the recorded source file", () => {
+  const path = "routines/generated.mlir";
+  const run = {
+    visual_source: {source: path},
+    visualMap: {repeat: {start_line: 8, end_line: 25}, drive: {start_line: 12, end_line: 14}, wait: 19},
+  };
+  assert.equal(recordedVisualOperation({operation_id: "wait"}, run), "wait");
+  assert.equal(recordedVisualOperation({source: {path, line: 13}}, run), "drive");
+  assert.equal(recordedVisualOperation({location: {file: path, line: 19}}, run), "wait");
+  assert.equal(recordedVisualOperation({source: {path: "routines/other.mlir", line: 13}}, run), null);
+  assert.equal(recordedVisualOperation({operation_id: "drive"}, {...run, stale: true}), null);
+  assert.equal(recordedVisualOperation({source: {path, line: 13, kind: "unique-input-operation"}}, run), null);
+  assert.equal(recordedVisualOperation({operation_id: "drive", visual_source_kind: "unique-input-operation"}, run), null);
+  const ambiguous = {...run, visualMap: {...run.visualMap, anotherDrive: run.visualMap.drive}};
+  assert.equal(recordedVisualOperation({source: {path, line: 13}}, ambiguous), null);
 });

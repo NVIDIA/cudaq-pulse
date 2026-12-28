@@ -67,7 +67,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
       preset?.inventory ? rpc<ProjectFile>("read_file", { path: preset.inventory }) : undefined,
     ]);
     signal.throwIfAborted();
-    const { experiment, sources } = await captureBrowserPython({
+    const { experiment, sources, locations } = await captureBrowserPython({
       source: draft, path, device: device?.text, inventory: inventory?.text, bindings,
       recipe: preset && {
         target: preset.target, projection: preset.projection, metricLevel: preset.metricLevel, dt: preset.dt,
@@ -79,7 +79,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
       const count = axis.values?.length || axis.samples?.length || axis.count || 1;
       return index * count + Math.floor(count / 2);
     }, 0);
-    const inputs = { payload: JSON.stringify(experiment), point_index,
+    const inputs = { payload: JSON.stringify(experiment), point_index, source_locations: locations,
       captured_sources: [...new Map([...sources, ...[device, inventory].flatMap(input =>
         input ? [{ path: input.path, text: input.text }] : [])].map(input => [input.path, input])).values()] };
     setLatestCapture({ path, draft, inputs });

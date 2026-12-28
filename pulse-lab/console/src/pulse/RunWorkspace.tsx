@@ -8,6 +8,7 @@ import SweepsTab from "../components/sweeps/SweepsTab";
 import type { ToolchainAccess } from "./ToolchainReadiness";
 import { rpc } from "./rpc";
 import { browserRuntime } from "./runtimeMode";
+import { StarterIqRecordingButton } from "./StarterIqRecording";
 
 const deviceLink = "inline-block rounded border border-[var(--border)] px-2 py-1 text-xs hover:border-[var(--accent)]";
 
@@ -64,7 +65,7 @@ export default function RunWorkspace({ toolchain, recipeRevision, starter }: {
         <Link className={deviceLink} to="/run" replace>Open Run</Link>
       </section> : <SweepsTab mode="experiment" embedded compilerBound toolchain={toolchain} recipeRevision={recipeRevision}
         resultActions={hasExample && !search.get("run")?.startsWith("iq-") &&
-          <Link className={deviceLink} to="/run?example=iq">Open simulated I/Q recording</Link>}
+          <StarterIqRecordingButton className={deviceLink}>Open simulated I/Q recording</StarterIqRecordingButton>}
         renderInspection={({ recipe, ...selection }) => {
         const run = selection.run;
         const recorded = run?.recipe_path && run.execution?.mode !== "recorded" ? run : null;

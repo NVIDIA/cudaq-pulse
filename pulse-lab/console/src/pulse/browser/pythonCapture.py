@@ -1527,7 +1527,6 @@ def capture(
         import cudaq_pulse as pulse
         from cudaq_pulse.kernel.bytecode_bridge import _trace_kernel_with_builder
         from cudaq_pulse.kernel.ir_builder import Parameter
-        from cudaq_pulse.kernel.packed_ir_builder import PackedIRBuilder
 
         # Emit the user's original code using CPython and the SDK's own recorder.
         namespace = {"__name__": "pulse_lab_editor", "__file__": source_path}
@@ -1542,7 +1541,10 @@ def capture(
             pulse.Qudit(handle, physical, logical)
             for logical, physical in enumerate(device["layout"])
         )
-        builder = PackedIRBuilder(name=name, clock_ghz=device["clock"])
+        recorder = globals().get("source_recording_builder")
+        if recorder is None:
+            from pulselab.python_provenance import source_recording_builder as recorder
+        builder = recorder(source_path)(name=name, clock_ghz=device["clock"])
         if flux := device.get("flux"):
             from cudaq_pulse.controller import CouplingLine
 
@@ -1572,6 +1574,7 @@ def capture(
                 "name": name,
                 "parameters": bindings,
                 "words": list(map(str, words)),
+                "locations": builder.source_locations(),
                 "device": device,
                 "measurement": measurement,
                 "measurement_loop": measurement_loop,

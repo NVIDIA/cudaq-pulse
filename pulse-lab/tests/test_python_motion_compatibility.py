@@ -21,18 +21,18 @@ class PythonMotionCompatibilityTests(unittest.TestCase):
         move = {"operation": "move", "line": 0, "start_cycles": 0, "duration_cycles": 4200}
         drive = {"operation": "drive"}
         events = [move, drive]
-        [(row, motion)] = recorded_motion_rows(program, 1, {}, events)
+        [(row, motion)] = recorded_motion_rows(program, 1, events)
         self.assertEqual(events, [drive])
         self.assertEqual(motion["moves"], [{"carrier": 1, "from": 1, "to": 2}])
         self.assertEqual(row["duration_ns"], 4200)
 
         events = [dict(move, line=1), drive]
         original = events[:]
-        self.assertEqual(recorded_motion_rows(program, 1, {}, events), ())
+        self.assertEqual(recorded_motion_rows(program, 1, events), ())
         self.assertEqual(events, original)
 
     def test_legacy_schedule_survives_a_missing_site_tree(self):
         program = SimpleNamespace(_module=SimpleNamespace())
         events = [{"operation": "move", "line": 0, "start_cycles": 0, "duration_cycles": 4200}]
-        self.assertEqual(recorded_motion_rows(program, 1, {}, events), ())
+        self.assertEqual(recorded_motion_rows(program, 1, events), ())
         self.assertEqual(len(events), 1)

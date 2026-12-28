@@ -67,8 +67,11 @@ const SourceEditor = ({
     ed.onMouseMove(({ target }) => focusListener.current?.(target.position
       ? { line: target.position.lineNumber, follow: false } : undefined));
     ed.onMouseLeave(() => focusListener.current?.());
+    ed.onMouseDown(({ target }) => {
+      if (target.position) focusListener.current?.({ line: target.position.lineNumber, follow: true });
+    });
     ed.onDidChangeCursorPosition(event => {
-      if (event.source !== "api") focusListener.current?.({ line: event.position.lineNumber, follow: true });
+      if (event.source === "keyboard") focusListener.current?.({ line: event.position.lineNumber, follow: true });
     });
     setEditorReady(true);
   }, []);

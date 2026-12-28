@@ -11,6 +11,7 @@ import { assistantPrompt, editPulse, editSweep, isPulseEdit } from "./assistant"
 import { linearAreaDrives } from "./gaussianArea";
 import { compositionControls } from "./compositionControls";
 import { browserPythonExampleAssets } from "./pythonExamples";
+import { annotateCapturedPythonMlir } from "./pythonMlirLocations";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
 import { decodeShare, portableExperiment } from "./portable";
@@ -1133,6 +1134,7 @@ async function start(
   input: Omit<BrowserRun, "status" | "results">,
   status: Omit<BrowserStatus, "id" | "status" | "completed_points">,
   reviewed?: FileRevision[],
+  capturedMlir?: string,
 ) {
   const id = crypto.randomUUID();
   const engine = { ...input.engine, target: input.engine.target ?? status.recipe.target };
@@ -1164,6 +1166,7 @@ async function start(
         display_point: input.displayed[index], artifacts: {
           ...(input.engine.options.concrete ? { scheduled_mlir: input.source.text } : {}),
           ...(point.schedule ? { schedule: JSON.stringify(point.schedule, null, 2) } : {}), ...point.artifacts,
+          ...(capturedMlir ? { captured_mlir: capturedMlir } : {}),
         },
       }));
       await store.update<BrowserRun>(key, existing => existing?.status.status === "running"
@@ -1244,6 +1247,8 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
   const captured = preview?.sources ?? await store.get<SourceFile[]>(key);
   if (preview?.sources.length) await store.update<SourceFile[]>(key, () => preview.sources);
   const capture = captured?.length ? { key, files: captured.map(sourceInput) } : undefined;
+  const capturedMlir = pythonScript && preview?.sources.some(input => input.path === pythonScript.path &&
+    input.revision === pythonScript.revision) ? annotateCapturedPythonMlir(source.text, pythonScript, params.source_locations) : undefined;
   return start({
     source, recipe: saved, pythonScript, capture, profile, inventory, composition, graph, sourceLink, visual,
     input_revision: await revision(saved.revision + source.revision + (profile?.revision ?? "") + (inventory?.revision ?? "") +
@@ -1254,7 +1259,7 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
     recipe, recipe_path: saved.path, recipe_revision: saved.revision, action,
     point_index: index, editor_draft: draft || Boolean(preview), created_at: new Date().toISOString(), execution: validated.execution,
     point_count: points.length, axes: validated.axes,
-  }, reviewed);
+  }, reviewed, capturedMlir);
 }
 
 type StarterShowcaseResult =

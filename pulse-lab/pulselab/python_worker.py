@@ -3,7 +3,6 @@
 
 """Connect a project's Python environment and CUDA-Q Pulse routines to Lab."""
 
-import ast
 import contextlib
 import importlib
 import importlib.util
@@ -127,32 +126,7 @@ def apply_control_composition(device, composition):
     return device.replace(**changes)
 
 
-def routine_source_hints(root, routine):
-    """Only attach source hints for uniquely named calls inside the entry."""
-    path = _contained(root, routine["source"])
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (SyntaxError, UnicodeError):
-        return {}
-    functions = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == routine["entry"]
-    ]
-    if len(functions) != 1:
-        return {}
-    calls = {}
-    for node in ast.walk(functions[0]):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            calls.setdefault(node.func.id, []).append(node.lineno)
-    return {
-        name: {"path": routine["source"], "line": lines[0], "kind": "unique-input-operation"}
-        for name, lines in calls.items()
-        if len(lines) == 1
-    }
-
-
-def motion_rows(program, clock, source_hints, *, legacy=False):
+def motion_rows(program, clock, *, legacy=False):
     """Read scheduled moves and move-line waits omitted by the pulse-event API."""
     if not getattr(program._module, "moves", legacy):
         return
@@ -205,24 +179,22 @@ def motion_rows(program, clock, source_hints, *, legacy=False):
                     {"carrier": qudit, "from": start_site, "to": end_site}
                     for qudit, start_site, end_site in zip(*node[8:11], strict=True)
                 ]
-            if operation in source_hints:
-                event["source"] = source_hints[operation]
             motion = {**event, "kind": "move"} if operation == "move" else None
             yield event, motion
 
     yield from walk(nodes)
 
 
-def recorded_motion_rows(program, clock, source_hints, events):
+def recorded_motion_rows(program, clock, events):
     if getattr(program._module, "moves", None) is not None or not any(
         row["operation"] == "move" for row in events
     ):
-        return motion_rows(program, clock, source_hints)
+        return motion_rows(program, clock)
     try:
         # Some SDKs expose transport in their schedule before providing a move flag.
         moves = (
             (row, move)
-            for row, move in motion_rows(program, clock, source_hints, legacy=True)
+            for row, move in motion_rows(program, clock, legacy=True)
             if move is not None
         )
         rows = list(itertools.islice(moves, MAX_DISPLAY_EVENTS + 1))
@@ -247,7 +219,7 @@ def recorded_motion_rows(program, clock, source_hints, events):
     return rows
 
 
-def acquisition_events(program, clock, source_hints):
+def acquisition_events(program, clock):
     """Project detector windows that are anchored to a scheduled probe."""
     holds_probes = getattr(program._module, "holds_probes", None)
     if not callable(holds_probes) or not holds_probes():
@@ -273,12 +245,10 @@ def acquisition_events(program, clock, source_hints):
             "conditions": probe.conditions,
             "weight_shape": window.weights.get("shape"),
         }
-        if "acquire" in source_hints:
-            event["source"] = source_hints["acquire"]
         yield event
 
 
-def scheduled(program, source_hints):
+def scheduled(program):
     clock = float(program.quantum_system.clock_ghz)
     events = []
     for index, event in enumerate(itertools.islice(program.schedule, MAX_DISPLAY_EVENTS + 1)):
@@ -298,14 +268,12 @@ def scheduled(program, source_hints):
             "start_ns": start / clock,
             "duration_ns": length / clock,
         }
-        if event.kind in source_hints:
-            timed["source"] = source_hints[event.kind]
         events.append(timed)
-    motion_rows_for_schedule = recorded_motion_rows(program, clock, source_hints, events)
+    motion_rows_for_schedule = recorded_motion_rows(program, clock, events)
     available = MAX_DISPLAY_EVENTS - len(events)
     supplemental = itertools.chain(
         motion_rows_for_schedule,
-        ((row, None) for row in acquisition_events(program, clock, source_hints)),
+        ((row, None) for row in acquisition_events(program, clock)),
     )
     windows = list(itertools.islice(supplemental, available + 1))
     events.extend(row for row, _ in windows[:available])
@@ -321,7 +289,7 @@ def scheduled(program, source_hints):
     }
 
 
-def write_artifacts(program, schedule, directory, options):
+def write_artifacts(program, schedule, directory, options, captured_mlir=None):
     artifacts = {}
     diagnostics = []
     directory.mkdir(parents=True, exist_ok=True)
@@ -338,6 +306,8 @@ def write_artifacts(program, schedule, directory, options):
             diagnostics.append({"level": "warning", "message": f"{name}: {exc}"})
 
     write("schedule", "json", lambda: schedule)
+    if captured_mlir:
+        write("captured_mlir", "mlir", lambda: captured_mlir)
     for level in options.get("ir_levels", ["pulse"]):
         if level not in {"pulse", "qop", "cudm", "llvm"}:
             raise ValueError(f"Unknown IR level {level!r}")
@@ -545,20 +515,30 @@ def run(request):
     results = []
     warnings = []
     remaining_density_bytes = MAX_DENSITY_ARTIFACT_BYTES
-    source_hints = routine_source_hints(root, routine)
+    capture_source = (
+        (str(_contained(root, routine["source"])), routine["source"])
+        if action == "compile" and not request.get("visual_source")
+        else None
+    )
     for index, point in enumerate(request.get("points", [request["point"]])):
         keyword = dict(options.get("kwargs", {})) | point
-        if capture_sweep:
-            program, symbolic = lower_and_capture(entry, positional, keyword, sweep_axes)
+        if capture_sweep or capture_source:
+            program, symbolic, captured_mlir = lower_and_capture(
+                entry,
+                positional,
+                keyword,
+                sweep_axes if capture_sweep else None,
+                source=capture_source,
+            )
         else:
-            program, symbolic = entry.lower(*positional, **keyword), None
-        schedule = scheduled(program, source_hints)
+            program, symbolic, captured_mlir = entry.lower(*positional, **keyword), None, None
+        schedule = scheduled(program)
         result = {"point": point, "schedule": schedule, "metrics": {}}
         keep_artifacts = index == 0 or options.get("artifacts_per_point", False)
         if keep_artifacts:
             point_directory = directory / f"point-{index:05d}"
             result["artifacts"], diagnostics = write_artifacts(
-                program, schedule, point_directory, options
+                program, schedule, point_directory, options, captured_mlir
             )
             if symbolic is not None and eligible_schedule(schedule):
                 encoded = json.dumps(symbolic, ensure_ascii=False, allow_nan=False).encode("utf-8")

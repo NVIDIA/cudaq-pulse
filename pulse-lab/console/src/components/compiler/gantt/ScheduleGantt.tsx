@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import type { ScheduleEvent } from "../pulseCompiler";
 import "./gantt.css";
 
-export function eventLabel(event: ScheduleEvent) {
+function eventLabel(event: ScheduleEvent) {
   return event.operation ?? event.name ?? event.kind ?? event.id ?? "instruction";
 }
 
@@ -15,41 +15,6 @@ function tone(kind: string) {
   if (/wait|sync|barrier|delay/i.test(kind)) return "wait";
   if (/freq|phase|gain|offset|register|set_|shift_/i.test(kind)) return "control";
   return "drive";
-}
-
-/**
- * Map schedule events to output lines. Events carry stable IDs in most exports; otherwise the
- * n-th event of an operation pairs with the n-th output line that names that operation.
- */
-export function linkLines(events: ScheduleEvent[], lines: string[], trace: boolean) {
-  const toLine = new Map<number, number>();
-  if (trace) {
-    events.forEach((_, index) => { if (index < lines.length) toLine.set(index, index + 1); });
-  } else {
-    const used = new Set<number>();
-    const byOperation = new Map<string, number[]>();
-    events.forEach((event, index) => {
-      if (!event.id) return;
-      const needle = JSON.stringify(event.id);
-      const line = lines.findIndex((text, position) => !used.has(position) && text.includes(needle));
-      if (line >= 0) { used.add(line); toLine.set(index, line + 1); }
-    });
-    events.forEach((event, index) => {
-      if (toLine.has(index)) return;
-      const operation = eventLabel(event);
-      let candidates = byOperation.get(operation);
-      if (!candidates) {
-        const pattern = new RegExp(`(^|[^\\w])(pulse\\.)?${operation.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
-        candidates = lines.flatMap((text, position) => pattern.test(text) ? [position] : []);
-        byOperation.set(operation, candidates);
-      }
-      const line = candidates.find(position => !used.has(position));
-      if (line !== undefined) { used.add(line); toLine.set(index, line + 1); }
-    });
-  }
-  const toEvent = new Map<number, number>();
-  toLine.forEach((line, event) => toEvent.set(line, event));
-  return { toLine, toEvent };
 }
 
 export default function ScheduleGantt({ events, linked, onLink, onPick }: {
@@ -69,7 +34,7 @@ export default function ScheduleGantt({ events, linked, onLink, onPick }: {
       <span className="pl-gantt__meta">{timed.length} timed {timed.length === 1 ? "instruction" : "instructions"} · {lanes.length} {lanes.length === 1 ? "channel" : "channels"} · {Number(end.toPrecision(6))} ns</span>
       <span className="pl-gantt__hint" role="status">{linkedEvent
         ? `${eventLabel(linkedEvent)} · ${linkedEvent.channel ?? "program"} · ${linkedEvent.start_ns} ns${linkedEvent.duration_ns ? ` + ${linkedEvent.duration_ns} ns` : ""}`
-        : "Hover a bar or an output line to link them"}</span>
+        : "Inspect a scheduled instruction"}</span>
     </header>
     {open && <div className="pl-gantt__body" onPointerLeave={() => onLink(null)}>
       {lanes.map(lane => <div key={lane} className="pl-gantt__lane">

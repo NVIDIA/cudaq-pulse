@@ -43,6 +43,12 @@ export interface CudaqExperimentResult {
   receivedAt: number;
 }
 
+type CompilerExperiment = {
+  path: string;
+  dirty: boolean;
+  capture?: { payload: string; captured_sources: Array<{ path: string; text: string }> };
+};
+
 interface ExperimentState {
   status: ExperimentStatus;
   connectionStatus: ConnectionStatus;
@@ -62,7 +68,7 @@ interface ExperimentState {
   theme: Theme;
   fontScale: FontScale;
   workspaceRecipe: string;
-  compilerExperiment?: { path: string; dirty: boolean };
+  compilerExperiment?: CompilerExperiment;
   experiments: ExperimentSummary[];
   errors: string[];
   waveformFocus: WaveformFocus | null;
@@ -87,7 +93,7 @@ interface ExperimentState {
   setTheme: (theme: Theme) => void;
   setFontScale: (scale: FontScale) => void;
   setWorkspaceRecipe: (path: string) => void;
-  setCompilerExperiment: (experiment: { path: string; dirty: boolean }) => void;
+  setCompilerExperiment: (experiment: CompilerExperiment) => void;
   sendControl: (action: "pause" | "resume" | "reset" | "run", speed?: number) => void;
   setSendControl: (
     sender: (action: "pause" | "resume" | "reset" | "run", speed?: number) => void

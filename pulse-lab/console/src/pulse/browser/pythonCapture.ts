@@ -3,6 +3,7 @@
 
 import { PulseRpcError, rpc } from "../rpc";
 import type { PortableExperiment } from "./portable";
+import type { PythonMlirLocation } from "./pythonMlirLocations";
 import type { SweepAxis } from "../../components/sweeps/sweepData";
 
 export const MAX_BROWSER_PYTHON_CARRIERS = 4;
@@ -10,7 +11,8 @@ const maxSourceBytes = 16 * 1024;
 const encoder = new TextEncoder();
 
 export type WorkspacePythonModule = { path: string; source: string };
-type CapturedPython = { experiment: PortableExperiment; sources: { path: string; text: string }[] };
+type WorkerCapture = { experiment: PortableExperiment; locations: PythonMlirLocation[] };
+type CapturedPython = WorkerCapture & { sources: { path: string; text: string }[] };
 type PythonCaptureInputs = {
   source: string; path: string; device?: string; inventory?: string; bindings?: Record<string, number>;
   recipe?: { target: string; axes: SweepAxis[]; projection?: "transmon" | "cat" | "neutral_atom"; metricLevel: number; dt: number };
@@ -69,7 +71,7 @@ export function captureBrowserPython(inputs: PythonCaptureInputs, signal: AbortS
     }
     function abort() { close(); reject(signal.reason); }
     signal.addEventListener("abort", abort, { once: true });
-    worker.onmessage = async ({ data }: MessageEvent<{ result: PortableExperiment } | { error: string } | { imports: string[] }>) => {
+    worker.onmessage = async ({ data }: MessageEvent<{ result: WorkerCapture } | { error: string } | { imports: string[] }>) => {
       if ("imports" in data) {
         let reply: WorkspacePythonImports;
         try {
@@ -87,7 +89,7 @@ export function captureBrowserPython(inputs: PythonCaptureInputs, signal: AbortS
       }
       close();
       if ("error" in data) reject(new Error(data.error));
-      else resolve({ experiment: data.result, sources: [...captured].map(([path, text]) => ({ path, text })) });
+      else resolve({ ...data.result, sources: [...captured].map(([path, text]) => ({ path, text })) });
     };
     worker.onerror = event => { close(); reject(new Error(event.message || "Could not start browser Python.")); };
     const request: PythonCaptureRequest = { ...inputs, base: new URL(import.meta.env.BASE_URL, location.href).href };

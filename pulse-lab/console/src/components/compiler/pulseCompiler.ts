@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { rpc } from "../../pulse/rpc";
 import { pythonStarters } from "../../pulse/browser/pythonStarters";
+import type { PythonMlirLocation } from "../../pulse/browser/pythonMlirLocations";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import type { RecipeDocument } from "./authoring";
 
@@ -24,6 +25,7 @@ export type ScheduleEvent = {
   start_ticks?: number;
   start_cycles?: number;
   duration_ns?: number;
+  duration_cycles?: number;
   source?: string | { path?: string; file?: string; line?: number; point?: number };
   source_line?: number;
   location?: ScheduleEvent["source"];
@@ -50,7 +52,9 @@ export type Run = {
   artifacts?: Record<string, Artifact>;
   files?: Record<string, { revision: string }>;
 };
-export type Result = { run: Run; draftText?: string; draftSource?: string; pointIndex?: number };
+export type Result = {
+  run: Run; draftText?: string; draftSource?: string; pointIndex?: number; capture?: PythonCapture; captureKey?: string;
+};
 export type PythonCompiler = {
   path: string;
   key: string;
@@ -58,7 +62,12 @@ export type PythonCompiler = {
   runningScript: boolean;
   capture: (text: string, signal: AbortSignal) => Promise<PythonCapture>;
 };
-export type PythonCapture = { payload: string; captured_sources: Array<{ path: string; text: string }>; point_index: number };
+export type PythonCapture = {
+  payload: string;
+  captured_sources: Array<{ path: string; text: string }>;
+  point_index: number;
+  source_locations?: PythonMlirLocation[];
+};
 type Intent = { run?: string; source?: string; recipe?: string; line?: number; point?: number; sourceInput?: boolean; share?: string };
 type Draft = { file: ProjectFile; text: string };
 type Catalog = { workspace: Workspace; recipes: RecipeItem[]; paths: string[]; share?: string };
@@ -425,11 +434,12 @@ export function usePulseCompiler(savedRevision = 0) {
     setNotice("");
     try {
       let run: Run;
+      let capture: PythonCapture | undefined;
       if (python && controller) {
-        const captured = await python.capture(capturedText, controller.signal);
+        capture = await python.capture(capturedText, controller.signal);
         controller.signal.throwIfAborted();
         run = await rpc<Run>("compile_python_capture", {
-          ...captured,
+          ...capture,
           python_script: { path: python.path, text: capturedText },
         });
       } else if (recipe) {
@@ -453,7 +463,8 @@ export function usePulseCompiler(savedRevision = 0) {
       if (!mounted.current || request.context !== contextRef.current || controller?.signal.aborted) return;
       const savedResult = await recordedResult(run);
       if (mounted.current && request.context === contextRef.current && !controller?.signal.aborted) {
-        setResult({ ...savedResult, draftText: capturedText, ...(python && { draftSource: python.path }) });
+        setResult({ ...savedResult, draftText: capturedText,
+          ...(python && { draftSource: python.path, capture, captureKey: python.key }) });
       }
     } catch (reason) {
       if (mounted.current && request.context === contextRef.current && !controller?.signal.aborted) setError(describeError(reason));

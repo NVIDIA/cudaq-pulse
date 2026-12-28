@@ -99,6 +99,34 @@ export function snappedTiming(event, field, cycles) {
   return event.width + 2 * Math.max(1, Math.round((cycles - event.width) / 2));
 }
 
+function operationAtSourceLine(line, sourceMap) {
+  if (!Number.isSafeInteger(line) || line < 1) return null;
+  let operation = null;
+  let narrowestSpan = Infinity;
+  for (const [id, mapping] of Object.entries(sourceMap ?? {})) {
+    const start = Number.isSafeInteger(mapping) ? mapping : mapping?.start_line;
+    const end = Number.isSafeInteger(mapping) ? mapping : mapping?.end_line;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || line < start || line > end) continue;
+    const span = end - start;
+    if (span < narrowestSpan) {
+      operation = id;
+      narrowestSpan = span;
+    } else if (span === narrowestSpan) {
+      operation = null;
+    }
+  }
+  return operation;
+}
+
+export function recordedVisualOperation(event, run) {
+  if (!event || run.stale || event.visual_source_kind === "unique-input-operation") return null;
+  if (typeof event.operation_id === "string" && event.operation_id) return event.operation_id;
+  const path = run.visual_source?.source ?? run.recipe?.routine?.source;
+  const source = event.source ?? event.location;
+  if (!path || (source?.path ?? source?.file) !== path || source?.kind === "unique-input-operation") return null;
+  return operationAtSourceLine(source.line, run.visualMap);
+}
+
 function isExpression(value) {
   return value !== null && typeof value === "object" && arithmetic.has(value.op);
 }
@@ -2616,13 +2644,6 @@ export function installVisualEditor(root, hooks) {
     line.scrollIntoView?.({block: "nearest"});
   }
 
-  function nodeAtLine(line, sourceMap = state.preview?.source_map) {
-    const matches = Object.entries(sourceMap ?? {}).map(([id, span]) => [id, Number.isFinite(span) ? {start_line: span, end_line: span} : span])
-      .filter(([, span]) => span && line >= span.start_line && line <= span.end_line);
-    matches.sort(([, left], [, right]) => left.end_line - left.start_line - (right.end_line - right.start_line));
-    return matches[0]?.[0] ?? null;
-  }
-
   function renderSource(text, map) {
     const source = node("div", "visual-code");
     source.setAttribute("aria-label", "Generated source lines");
@@ -2630,7 +2651,7 @@ export function installVisualEditor(root, hooks) {
     const lines = text.replace(/\n$/, "").split("\n");
     lines.forEach((line, index) => {
       const number = index + 1;
-      const operation = nodeAtLine(number, map);
+      const operation = operationAtSourceLine(number, map);
       const marker = operation ? control(String(number), () => {
         const op = enumerateOperations().find(item => item.op.id === operation)?.op;
         if (op) selectOperation(op);
@@ -2661,9 +2682,9 @@ export function installVisualEditor(root, hooks) {
     showTimeline(timeline, events, state.scheduleSelected, index => {
       state.scheduleSelected = index;
       const event = events.find(item => item.index === index)?.event;
-      const mapped = event?.operation_id ?? (event?.source?.line ? nodeAtLine(Number(event.source.line), run.visualMap) : null);
+      const mapped = recordedVisualOperation(event, run);
       const op = mapped ? enumerateOperations().find(item => item.op.id === mapped)?.op : null;
-      if (!run.stale && op) selectOperation(op);
+      if (op) selectOperation(op);
       else renderOutput();
     });
     const selected = events.find(item => item.index === state.scheduleSelected);
