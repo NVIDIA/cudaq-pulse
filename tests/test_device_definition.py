@@ -298,6 +298,14 @@ def test_a_file_problem_gives_its_file_line_and_column(tmp_path: Path):
     assert error.location == error.problems[0]
 
 
+def test_a_system_file_with_invalid_utf8(tmp_path: Path):
+    path = tmp_path / "lab.json"
+    path.write_bytes('{\r\n"é'.encode() + b'\xff": 1}')
+    (problem,) = _problems(path).problems
+    assert (problem.file, problem.line, problem.column) == (str(path), 2, 3)
+    assert "UTF-8" in problem.message
+
+
 def test_a_file_that_is_not_json_or_not_an_object(tmp_path: Path):
     path = tmp_path / "lab.json"
     path.write_text('{"name": "transmon_surface17",\n  , }')

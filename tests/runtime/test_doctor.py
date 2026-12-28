@@ -351,6 +351,20 @@ def test_system_json_report(tmp_path):
     }
 
 
+def test_system_json_report_for_a_utf16_file(tmp_path):
+    import json
+
+    path = tmp_path / "lab.json"
+    path.write_text('{"name": "transmon_surface17"}', encoding="utf-16")
+    code, output = _run("--system", str(path), "--json")
+    assert code == 1
+    report = json.loads(output)
+    assert report["ok"] is False
+    (problem,) = report["problems"]
+    assert "UTF-8" in problem["message"]
+    assert (problem["line"], problem["column"]) == (1, 1)
+
+
 def test_system_reports_a_good_or_unreadable_file(tmp_path):
     path = tmp_path / "lab.json"
     path.write_text('{"name": "transmon_surface17", "layout": [4, 5]}')

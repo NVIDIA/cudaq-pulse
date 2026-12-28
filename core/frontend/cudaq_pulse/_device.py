@@ -2081,7 +2081,20 @@ def _from_file(path: str | os.PathLike[str]) -> QuantumSystem:
 
     file = os.fspath(path)
     with open(file, encoding="utf-8") as f:
-        text = f.read()
+        try:
+            text = f.read()
+        except UnicodeDecodeError as error:
+            prefix = error.object[: error.start].decode("utf-8")
+            prefix = prefix.replace("\r\n", "\n").replace("\r", "\n")
+            problem = Problem(
+                f"not valid UTF-8: {error.reason}",
+                file=file,
+                line=prefix.count("\n") + 1,
+                column=len(prefix) - prefix.rfind("\n"),
+            )
+            raise QuantumSystemDefinitionError(
+                f"1 problem in quantum system file {file}", problems=[problem]
+            ) from error
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
