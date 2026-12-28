@@ -22,11 +22,7 @@ import pytest
 from cudaq_pulse.kernel import _guard
 from cudaq_pulse.kernel.ir_builder import CompilationError
 from cudaq_pulse.quantum_systems import MicrowaveDrive, PhysicalQudit, TransmonModel
-from cudaq_pulse.quantum_systems._registry import (
-    ENV_VAR,
-    _builtin_factories,
-    available_quantum_systems,
-)
+from cudaq_pulse.quantum_systems._registry import ENV_VAR, _builtin_factories
 
 from tests._handles import Q, rebuilt
 
@@ -1249,7 +1245,7 @@ def test_the_launcher_reports_a_directory_as_quantum_system(tmp_path: Path):
     folder = tmp_path / "lab_systems"
     folder.mkdir()
     spec = f"{folder}{os.sep}"
-    names = ", ".join(available_quantum_systems())
+    names = ", ".join(sorted(_builtin_factories()))
     expected = (
         f"{spec} is a directory, not a system file; give the path of a system file, "
         f"such as {os.path.join(spec, 'lab.json')}, or a registered name: {names}"
