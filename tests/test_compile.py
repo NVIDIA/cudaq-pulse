@@ -882,6 +882,11 @@ def test_compile_metrics_repr_exact_text():
 @pytest.mark.parametrize(
     ("options", "error", "message"),
     [
+        (
+            {"passes": False},
+            pulse.InvalidTypeError,
+            r"compile\(passes=\).*got bool False.*passes=\(\)",
+        ),
         ({"passes": [1]}, pulse.InvalidTypeError, "takes pass names as str or Pass, got int 1"),
         ({"passes": ["nope"]}, pulse.InvalidValueError, "Unknown pass 'nope'"),
         (

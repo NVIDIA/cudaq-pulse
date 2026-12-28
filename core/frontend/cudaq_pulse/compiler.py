@@ -260,8 +260,15 @@ def _passes(passes: Sequence[str]) -> tuple[Pass, ...]:
         raise InvalidValueError(
             f"passes must be a sequence of pass names, not the string {passes!r}"
         )
+    try:
+        given = iter(passes)
+    except TypeError:
+        raise InvalidTypeError(
+            f"compile(passes=) takes a sequence of pass names, got {type(passes).__name__} "
+            f"{passes!r}; use passes=() for no passes"
+        ) from None
     members = []
-    for name in passes:
+    for name in given:
         if not isinstance(name, str):
             raise InvalidTypeError(
                 f"compile(passes=) takes pass names as str or Pass, got {type(name).__name__} "
