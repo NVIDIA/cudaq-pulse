@@ -36,6 +36,8 @@ _GRID_COLOR = "#e8e8e8"
 # A thin edge of the background's color keeps back-to-back bars apart.
 _BAR_EDGE: dict[str, Any] = {"edgecolor": "white", "linewidth": 0.8}
 _CLASSICAL_KINDS = ("submit", "answer")
+# Whether this is a link, the line or link id, and the controller of a link instance.
+_Row = tuple[bool, int, int | None]
 _MATPLOTLIB_REQUIRED = (
     'plotting a schedule needs matplotlib; install it with pip install "cudaq-pulse[viz]"'
 )
@@ -85,6 +87,9 @@ def plot_schedule(
     no roles, the rows are ``line N``, in line order. The links of
     classical calls get rows of their own, below the lines: a bar while a
     request is sent and a marker where its answer is taken.
+    A scheduled kernel shows each instance of a per-controller link on
+    its own row (``link decoder@0``, ``link decoder@1``). An event list has
+    no controller information and shows one row per link.
 
     Args:
         schedule: A compiled kernel call (``kernel.lower(...)``) or its ``schedule``.
@@ -100,6 +105,8 @@ def plot_schedule(
         figure = plot_schedule(scheduled, title="prepare_and_reset")
         figure.savefig("prepare_and_reset.svg")
     """
+    program = None
+    per_controller = set()
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
         events = schedule
         names = {}
@@ -112,6 +119,10 @@ def plot_schedule(
                 "plot_schedule() takes a scheduled kernel or its events, "
                 f"got {type(schedule).__name__}"
             )
+        program = schedule
+        per_controller = {
+            key for key, link in schedule.options.machine.links.items() if link.per_controller
+        }
         events = schedule.schedule
         names = dict(schedule.options.machine.link_names)
         line_labels = _line_labels(schedule)
@@ -121,26 +132,34 @@ def plot_schedule(
         )
     link_label = {v: k for k, v in names.items()}
     # Rows are lines, then the links of classical calls.
-    spans: list[tuple[str, tuple[bool, int], int, int]] = []
+    spans: list[tuple[str, _Row, int, int]] = []
     for ev in events:
         if ev.start_cycles is None or ev.duration_cycles is None:
             raise InvalidValueError(
                 "the module is not scheduled; lower the kernel with its float arguments"
             )
-        spans.append(
-            (ev.kind, (ev.kind in _CLASSICAL_KINDS, ev.line), ev.start_cycles, ev.duration_cycles)
-        )
+        link = ev.kind in _CLASSICAL_KINDS
+        if link and ev.line in per_controller:
+            continue
+        spans.append((ev.kind, (link, ev.line, None), ev.start_cycles, ev.duration_cycles))
+    if per_controller and program is not None:
+        # Only the call report says which controller owns each request and answer.
+        for call in program.classical_report():
+            if call.link not in per_controller:
+                continue
+            row = (True, call.link, call.controller)
+            spans.append(("submit", row, call.submit_cycles, call.submit_duration_cycles))
+            if call.taken_cycles is not None:
+                spans.append(("answer", row, call.taken_cycles, 0))
     try:
         import matplotlib.patches as mpatches
         import matplotlib.pyplot as plt
     except ImportError as error:
         raise ImportError(_MATPLOTLIB_REQUIRED) from error
 
-    line_ids: list[tuple[bool, int]] = []
-    for _, line, _, _ in spans:
-        if line not in line_ids:
-            line_ids.append(line)
-    line_ids.sort(key=lambda row: (row[0], row[1]))
+    line_ids = sorted(
+        {line for _, line, _, _ in spans}, key=lambda row: (row[0], row[1], row[2] or 0)
+    )
 
     line_to_row = {lid: i for i, lid in enumerate(line_ids)}
     row_count = max(len(line_ids), 1)
@@ -176,12 +195,14 @@ def plot_schedule(
             )
 
     ax.set_yticks(range(row_count))
-    ax.set_yticklabels(
-        [
-            (f"link {link_label.get(n, n)}" if link else line_labels.get(n, f"line {n}"))
-            for link, n in line_ids
-        ]
-    )
+    labels = []
+    for link, n, controller in line_ids:
+        if link:
+            suffix = "" if controller is None else f"@{controller}"
+            labels.append(f"link {link_label.get(n, n)}{suffix}")
+        else:
+            labels.append(line_labels.get(n, f"line {n}"))
+    ax.set_yticklabels(labels)
     ax.set_xlabel("Time (clock cycles)", color=_TEXT_COLOR)
     ax.set_ylim(-0.5, row_count - 0.5)
     ax.invert_yaxis()
@@ -209,7 +230,7 @@ def plot_schedule(
             facecolor=(*_rgb(_WAIT_COLOR), 0.3), edgecolor=_WAIT_COLOR, label="Wait", hatch="////"
         ),
     ]
-    if any(link for link, _ in line_ids):
+    if any(link for link, _, _ in line_ids):
         legend_handles.append(mpatches.Patch(color=_SUBMIT_COLOR, label="Classical call"))
     ax.legend(
         handles=legend_handles,

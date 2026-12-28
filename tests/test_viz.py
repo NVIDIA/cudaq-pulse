@@ -118,6 +118,27 @@ def test_a_schedule_list_plots_like_its_program(lowered):
     ]
 
 
+@pytest.mark.parametrize("per_controller", [False, True])
+def test_each_link_instance_has_its_own_submit_bars_and_answer_markers(per_controller):
+    from tests.test_per_controller_links import _device, _lower, two_rounds
+
+    program = _lower(two_rounds, _device(per_controller))
+    (ax,) = program.timeline().axes
+    labels = [t.get_text() for t in ax.get_yticklabels()]
+    links = ["link decoder@0", "link decoder@1"] if per_controller else ["link decoder"]
+    assert labels[4:] == links
+    bars = [(start, width, row) for start, width, row, _ in _bars(ax) if row >= 4]
+    markers = sorted(
+        (line.get_xdata()[0], line.get_ydata()[0]) for line in ax.lines if line.get_marker() == "v"
+    )
+    assert bars == [(40, 20, 4), (40, 20, 5) if per_controller else (460, 20, 4)]
+    assert markers == [(460, 4), (460, 5) if per_controller else (880, 4)]
+
+    # The bare events carry the link id alone.
+    (ax,) = viz.plot_schedule(program.schedule).axes
+    assert [t.get_text() for t in ax.get_yticklabels()][4:] == ["link 0"]
+
+
 def test_rows_are_in_line_order_even_when_the_later_line_plays_first():
     @pulse.kernel
     def k(q0, q1):
