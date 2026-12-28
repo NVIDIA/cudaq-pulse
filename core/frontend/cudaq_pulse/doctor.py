@@ -541,6 +541,10 @@ def _problem_json(problem: Problem) -> dict[str, Any]:
     return fields
 
 
+def _unreadable(error: OSError, file: str) -> Problem:
+    return Problem(f"cannot read the file: {error.strerror or error}", file=file)
+
+
 def _check_system(spec: str, as_json: bool, write: Callable[[str], None]) -> int:
     """Check a registered quantum system or system file and its controller backends."""
     from ._device import QuantumSystem, quantum_system
@@ -552,8 +556,11 @@ def _check_system(spec: str, as_json: bool, write: Callable[[str], None]) -> int
         dev = QuantumSystem.load(spec) if names_system_file(spec) else quantum_system(spec)
     except PulseError as error:
         problems = error.problems or (Problem(str(error), file=spec),)
+        # QuantumSystem.load raises NotFoundError from the OSError of a missing file or a directory.
+        if isinstance(error.__cause__, OSError):
+            problems = (_unreadable(error.__cause__, spec),)
     except OSError as error:
-        problems = (Problem(f"cannot read the file: {error.strerror or error}", file=spec),)
+        problems = (_unreadable(error, spec),)
     else:
         summary = {"name": dev.name, "qudits": len(dev.layout), "layout": list(dev.layout)}
         if dev.control_system is not None:

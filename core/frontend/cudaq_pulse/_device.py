@@ -990,7 +990,8 @@ class QuantumSystem:
         names one not given is refused, naming it). A file
         with problems raises ``QuantumSystemDefinitionError`` listing all of them,
         each with its path in the file, its line and its column; ``python -m
-        cudaq_pulse.doctor --system FILE`` runs the same checks."""
+        cudaq_pulse.doctor --system FILE`` runs the same checks. A path that
+        names no file, or a directory, raises ``NotFoundError``."""
         if not isinstance(path, (str, os.PathLike)):
             hint = (
                 "; to load its data, call QuantumSystem.from_dict"
@@ -2092,7 +2093,16 @@ def _from_file(path: str | os.PathLike[str]) -> QuantumSystem:
     import json
 
     file = os.fspath(path)
-    with open(file, encoding="utf-8") as f:
+    try:
+        opened = open(file, encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise NotFoundError(f"cannot read the system file {file}: not a file") from error
+    except IsADirectoryError as error:
+        raise NotFoundError(
+            f"cannot read the system file {file}: it is a directory, and QuantumSystem.load "
+            "takes the path of a system file, such as lab.json"
+        ) from error
+    with opened as f:
         try:
             text = f.read()
         except UnicodeDecodeError as error:
