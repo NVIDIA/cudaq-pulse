@@ -1129,6 +1129,30 @@ def test_the_launcher_passes_a_modules_arguments_through(tmp_path: Path):
     assert "quantum system transmon_lattice:3" in attached.stderr
 
 
+def test_the_launcher_passes_options_after_an_attached_module_name(tmp_path: Path):
+    run = _launch_module(
+        tmp_path,
+        "--quantum-system",
+        "transmon_lattice:3",
+        "-mlauncher_probe",
+        "--sort-keys",
+        "--quiet",
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "transmon_lattice:3 ['--sort-keys', '--quiet']"
+    assert "quantum system transmon_lattice:3" in run.stderr
+
+
+def test_the_launcher_leaves_a_script_module_argument_alone(tmp_path: Path):
+    script = tmp_path / "run.py"
+    script.write_text("import sys\nprint(sys.argv[1:])\n")
+    run = _launch_module(
+        tmp_path, "--quantum-system", "transmon_lattice:3", str(script), "-mod", "--quiet"
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "['-mod', '--quiet']"
+
+
 def test_the_launcher_quiet_option_drops_the_quantum_system_banner(tmp_path: Path):
     run = _launch_module(
         tmp_path, "--quantum-system", "transmon_lattice:3", "--quiet", "-m", "launcher_probe", "-x"

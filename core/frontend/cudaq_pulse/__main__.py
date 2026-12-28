@@ -88,7 +88,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("script", nargs="?", help="path of the script")
     parser.add_argument("args", nargs=argparse.REMAINDER, help="arguments of the script")
-    ns = parser.parse_args(argv)
+    # argparse stops REMAINDER at an attached value (-mNAME). Keep the tail
+    # out of its parser even then. After a script path, -m belongs to the script.
+    args = sys.argv[1:] if argv is None else argv
+    stop = next((i + 1 for i, arg in enumerate(args) if arg.startswith("-m")), len(args))
+    ns = parser.parse_args(args[:stop])
+    if ns.module is not None:
+        ns.module.extend(args[stop:])
+    else:
+        ns.args.extend(args[stop:])
     if ns.module == []:
         parser.error("argument -m: expected a module name")
     if ns.module is None and ns.script is None:
@@ -116,11 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         os.environ[ENV_VAR] = ns.quantum_system
     if ns.module is not None:
-        # -m stops the launcher's parsing: the rest is the module's. ("-mNAME arg" leaves
-        # the first argument in ``script``, so it is put back in front of the others.)
         module, *module_args = ns.module
-        if ns.script is not None:
-            module_args += [ns.script, *ns.args]
         if module.startswith("."):
             parser.error(f"relative module names are not supported: {module}")
         try:
