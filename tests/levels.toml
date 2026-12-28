@@ -193,6 +193,8 @@
 "tests/kernel/test_ir_golden.py::test_ci_refuses_to_rewrite_the_goldens" = "how the switch that rewrites the goldens behaves, in a child process"
 "tests/kernel/test_ir_golden.py::test_the_goldens_were_not_rewritten" = "how the switch that rewrites the goldens behaves"
 "tests/classical/test_wire_format.py::test_a_native_handler_*" = "builds a handler with a C compiler and loads it"
+"tests/classical/test_wire_format.py::test_wire_codecs_need_a_version_when_list_lengths_come_from_calls" = "a template needs a concrete wire schema"
+"tests/classical/test_wire_format.py::test_request_list_length_must_match_the_schema" = "an error for a request of the wrong length"
 "tests/test_namespace.py::test_viz_loads_on_first_use" = "an import-cost promise, checked in a child process"
 "tests/test_api_docs.py::test_every_public_name_is_documented" = "a new public name without a reference entry is found before merge"
 "tests/test_api_docs.py::test_every_named_member_has_a_docstring" = "a member an API page names without a docstring is found before merge"
