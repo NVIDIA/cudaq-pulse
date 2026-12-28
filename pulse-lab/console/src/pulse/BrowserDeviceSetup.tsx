@@ -125,12 +125,12 @@ export default function BrowserDeviceSetup({ experiment, onSaved }: { experiment
       </div>
 
       <div className="min-w-0 space-y-2">
-        <h3 className="text-xs font-semibold">CPU simulation modes</h3>
-        <p className="text-xs text-[var(--muted)]">Configure physical carriers and their level counts. Leave all drive scales blank to use the MLIR settings.</p>
+        <h3 className="text-xs font-semibold">CPU simulation scope</h3>
+        <p className="text-xs text-[var(--muted)]">Select physical qudits and their level counts. Leave all drive scales blank to use the MLIR settings.</p>
         {modes.length === 0 && <p className="text-xs text-[var(--muted)]">Using the experiment’s current mode settings.</p>}
         {modes.map((row, index) => <div key={row.key} className="grid min-w-0 grid-cols-2 items-end gap-2 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
-          <label className="grid min-w-0 gap-1 text-[var(--muted)] text-xs">Carrier
-            <input className={control} aria-label={`Carrier ${index + 1}`} type="number" min="0" step="1" required
+          <label className="grid min-w-0 gap-1 text-[var(--muted)] text-xs">Physical qudit ID
+            <input className={control} aria-label={`Physical qudit ID ${index + 1}`} type="number" min="0" step="1" required
               value={row.carrier} onChange={event => updateMode(row.key, "carrier", event.target.value)} />
           </label>
           <label className="grid min-w-0 gap-1 text-[var(--muted)] text-xs">Levels
@@ -144,7 +144,7 @@ export default function BrowserDeviceSetup({ experiment, onSaved }: { experiment
           <button type="button" className={secondary} aria-label={`Remove mode ${index + 1}`}
             onClick={() => setModes(current => current.filter(mode => mode.key !== row.key))}>Remove</button>
         </div>)}
-        <button type="button" className={secondary} onClick={addMode}>Add carrier</button>
+        <button type="button" className={secondary} onClick={addMode}>Include qudit</button>
       </div>
     </fieldset>
     <div className="flex flex-wrap items-center gap-2">

@@ -72,6 +72,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const autoCompile = useCompilerStore((state) => state.autoCompile);
   const fontScale = useExperimentStore((state) => state.fontScale);
   const setWorkspaceRecipe = useExperimentStore(state => state.setWorkspaceRecipe);
+  const setCompilerExperiment = useExperimentStore(state => state.setCompilerExperiment);
   const setAutoCompile = useCompilerStore((state) => state.setAutoCompile);
   const builderPreference = useCircuitStore((state) => state.builderActive);
   const setBuilderActive = useCircuitStore((state) => state.setBuilderActive);
@@ -219,6 +220,12 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     if (canCompile) void compileSource(python, compileKey);
   }, [canCompile, compileKey, compileSource, python]);
   const { explicitRecipe } = compiler;
+  const experimentPath = compiler.recipe?.path ?? "";
+  useEffect(() => {
+    if (active && !compiler.loading && !compiler.snapshot) {
+      setCompilerExperiment({ path: experimentPath, dirty });
+    }
+  }, [active, compiler.loading, compiler.snapshot, experimentPath, dirty, setCompilerExperiment]);
   useEffect(() => {
     if (active && !compiler.loading && explicitRecipe) setWorkspaceRecipe(explicitRecipe);
   }, [active, compiler.loading, explicitRecipe, setWorkspaceRecipe]);
@@ -334,7 +341,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
             {compiler.path && !compiler.loading && (!projectJson || hasTimeline) && <CompilerExperimentActions
               recipe={compiler.recipe?.path} recipes={compiler.recipes}
               onRecipe={compiler.selectRecipe} ready={canCompile && !dirty}
-              onNew={() => setAuthoring({ type: "experiment", source: compiler.path })}
+              onConfigure={() => setAuthoring({ type: "experiment", source: compiler.path })}
               onEdit={() => setAuthoring({ type: "experiment", source: compiler.path, editing: true })} />}
             {hasPulseControls && <button type="button" className="pl-button pl-button--sm" aria-expanded={pulseControlsOpen}
               aria-controls="browser-pulse-controls" disabled={compiler.loading}

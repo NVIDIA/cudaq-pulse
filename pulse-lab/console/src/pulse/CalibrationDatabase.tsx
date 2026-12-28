@@ -312,7 +312,7 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
         </div>}
         {runId && !source && <p className={quiet}>This run has no captured calibration profile.</p>}
         {library && !requestedRun && !source && (!recipePath || boundRecipe) && <div className="flex flex-wrap items-center gap-3">
-          <p className={quiet}>Choose a saved system or target file to open its qubit calibrations.</p>
+          <p className={quiet}>Choose a saved system or target file to open its qudit calibrations.</p>
           {recipePath && <Link className={button} to={{ pathname: "/", search: new URLSearchParams({ recipe: recipePath, edit: "experiment" }).toString() }}>Attach a device profile</Link>}
         </div>}
         {source && !loaded && <p role="status" className={quiet}>Reading calibration database…</p>}
@@ -327,21 +327,21 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
             <div className="min-w-0 space-y-3">
               {ids.length > 0 ? <CarrierGraph key={loaded.file.revision} carriers={graphCarriers}
                 couplings={graphCouplings} sites={profile.topology.sites}
-                selected={visibleSelection} countByCarrier={carrierCounts} regionLabel="Calibration carrier graph"
-                title={fromCalls ? "Carriers in recipe calls" : "Physical carriers"}
+                selected={visibleSelection} countByCarrier={carrierCounts} regionLabel="Calibration qudit graph"
+                title={fromCalls ? "Qudits in recipe calls" : "Physical qudits"}
                 onSelect={value => {
                   setSelection(value.filter((id): id is number => typeof id === "number"));
                   setEntry(undefined);
                   setCurveStatus("");
                 }} />
-                : <p className={quiet}>No physical carriers are declared in this source.</p>}
+                : <p className={quiet}>No physical qudits are declared in this source.</p>}
               {qubitFields.length > 0 && <QubitValueChart key={`values:${loaded.file.revision}`} fields={qubitFields} ids={ids}
                 selected={peer === undefined ? selected : undefined}
                 onSelect={id => { setSelection([id]); setEntry(undefined); setCurveStatus(""); }} />}
             </div>
             <div className="min-w-0 space-y-3">
               <p className="text-xs font-semibold" aria-live="polite">{peer !== undefined && selected !== undefined ? `Coupling ${carrierLabel(selected)}–${carrierLabel(peer)}`
-                : selected === undefined ? "All carriers" : `Carrier ${selected}`}</p>
+                : selected === undefined ? "All qudits" : `Qudit ${selected}`}</p>
               {measureDrive && <MeasuredDriveFields key={`${recipePath}:${selected}`} physicalCarrier={selected}
                 value={recipe.recipe.routine.options?.area_drives} onChange={saveMeasuredDrive} />}
               {measureDrive && curveStatus && <p role="status" className={quiet}>{curveStatus}</p>}

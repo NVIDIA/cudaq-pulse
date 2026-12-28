@@ -33,7 +33,7 @@ const tileLabels = {
   classical_wait: "Await result",
   classical_compare: "Compare result",
   variable_wait: "Runtime delay",
-  move: "Move carriers",
+  move: "Move qudits",
   definition_call: "Call calibration",
   expectation: "Expectation",
 };
@@ -1634,7 +1634,7 @@ export function installVisualEditor(root, hooks) {
     const rows = Array.isArray(value) ? value : [];
     rows.forEach((raw, index) => {
       const row = node("div", "visual-structured-row");
-      [["carrier", "Carrier"], ["from", "From site"], ["to", "To site"]].forEach(([key, name]) => {
+      [["carrier", "Qudit"], ["from", "From site"], ["to", "To site"]].forEach(([key, name]) => {
         textField(row, name + " " + (index + 1), raw[key], replacement => {
           change(rows.map((old, i) => i === index ? {...raw, [key]: replacement} : old));
         }, {number: true, integer: true, min: 0});
@@ -2159,8 +2159,8 @@ export function installVisualEditor(root, hooks) {
     placement.append(node("legend", "", "Definition placements in argument order"));
     carriers.forEach((carrier, index) => {
       const row = node("div", "visual-wire-argument");
-      textField(row, "Carrier " + (index + 1), carrier, value => {
-        if (!Number.isInteger(value) || carriers.some((other, i) => i !== index && other === value)) throw new Error("Use a distinct carrier index.");
+      textField(row, "Qudit " + (index + 1), carrier, value => {
+        if (!Number.isInteger(value) || carriers.some((other, i) => i !== index && other === value)) throw new Error("Use a distinct qudit index.");
         op.carriers[index] = value;
         dirty();
       }, {number: true, integer: true, min: 0});
@@ -2170,7 +2170,7 @@ export function installVisualEditor(root, hooks) {
           dirty();
         });
       }
-      if (carriers.length > 1) row.append(control("Remove carrier", () => {
+      if (carriers.length > 1) row.append(control("Remove qudit", () => {
         carriers.splice(index, 1);
         lines.splice(index, 1);
         op.coupling_lines = (op.coupling_lines ?? []).filter(pair => !pair.includes(index)).map(pair => pair.map(value => value > index ? value - 1 : value));
@@ -2178,7 +2178,7 @@ export function installVisualEditor(root, hooks) {
       }, "link-button"));
       placement.append(row);
     });
-    placement.append(control("Add carrier", () => {
+    placement.append(control("Add qudit", () => {
       let carrier = 0;
       while (carriers.includes(carrier)) carrier++;
       carriers.push(carrier);
@@ -2192,9 +2192,9 @@ export function installVisualEditor(root, hooks) {
     const pairs = op.coupling_lines ?? [];
     pairs.forEach((pair, index) => {
       const row = node("div", "visual-wire-argument");
-      carriers.forEach((carrier, position) => renderField(row, {name: "carrier", label: "Include carrier " + carrier, type: "boolean"},
+      carriers.forEach((carrier, position) => renderField(row, {name: "carrier", label: "Include qudit " + carrier, type: "boolean"},
         {carrier: pair.includes(position)}, flag => {
-          if (!flag && pair.length === 1) throw new Error("A coupling line needs at least one carrier.");
+          if (!flag && pair.length === 1) throw new Error("A coupling line needs at least one qudit.");
           op.coupling_lines[index] = flag ? [...pair, position].sort((a, b) => a - b) : pair.filter(value => value !== position);
           dirty();
         }));
@@ -2467,21 +2467,21 @@ export function installVisualEditor(root, hooks) {
   function renderBroadcastMembers(parent, value, update) {
     const members = Array.isArray(value) ? value : [];
     const group = node("fieldset", "visual-field visual-channel-choice visual-broadcast-members");
-    group.append(node("legend", "", "Member carriers"));
+    group.append(node("legend", "", "Member qudits"));
     members.forEach((member, index) => {
       const row = node("div", "visual-broadcast-member");
-      textField(row, "Carrier " + (index + 1), member, next => {
-        if (!Number.isSafeInteger(next)) throw new Error("Enter a whole carrier ID.");
-        if (members.some((other, position) => index !== position && other === next)) throw new Error("Each carrier must be distinct.");
+      textField(row, "Qudit " + (index + 1), member, next => {
+        if (!Number.isSafeInteger(next)) throw new Error("Enter a whole qudit ID.");
+        if (members.some((other, position) => index !== position && other === next)) throw new Error("Each qudit must be distinct.");
         update(members.map((other, position) => position === index ? next : other));
       }, {number: true, integer: true, min: 0, max: 1_000_000});
       const remove = control("Remove", () => update(members.filter((_member, position) => position !== index)), "link-button");
       remove.disabled = members.length <= 2;
-      remove.setAttribute("aria-label", `Remove carrier ${member}`);
+      remove.setAttribute("aria-label", `Remove qudit ${member}`);
       row.append(remove);
       group.append(row);
     });
-    group.append(control("Add carrier", () => {
+    group.append(control("Add qudit", () => {
       const used = new Set(members);
       let next = 0;
       while (used.has(next)) next++;

@@ -208,12 +208,13 @@ export function usePulseCompiler(savedRevision = 0) {
       ) ? previous : undefined;
       const registeredCode = [defaultRecipe, ...recipes].find((item) =>
         item?.source && paths.includes(item.source) && codeMatch(item.source));
+      const preferredSource = registeredCode?.path === workspace.default_recipe ? registeredCode?.source : undefined;
       const stockPython = browserRuntime && import.meta.env.VITE_PULSE_PYTHON_RUNTIME === "1" &&
         !workspace.root.startsWith("browser/projects/")
         ? [...pythonStarters].find(([path, starter]) =>
           paths.includes(path) && paths.includes(starter.device) && (!starter.inventory || paths.includes(starter.inventory)))?.[0]
         : undefined;
-      const defaultSource = stockPython ?? registeredCode?.source ?? paths.find(codeMatch) ??
+      const defaultSource = preferredSource ?? stockPython ?? registeredCode?.source ?? paths.find(codeMatch) ??
         (defaultRecipe?.source && paths.includes(defaultRecipe.source) ? defaultRecipe.source : paths.find(visualOrBinaryMatch));
       const requested = intent.source ?? (pinned ? pinned.recipe?.routine.source : recipeItem?.source ?? remembered?.path ?? defaultSource);
       const rememberedRecipe = recipes.find((item) => item.path === remembered?.recipe);

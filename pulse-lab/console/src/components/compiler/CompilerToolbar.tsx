@@ -55,9 +55,9 @@ const CompilerToolbar = ({
 };
 export default CompilerToolbar;
 
-export function CompilerExperimentActions({ recipe, recipes, onRecipe, onNew, onEdit, ready }: {
+export function CompilerExperimentActions({ recipe, recipes, onRecipe, onConfigure, onEdit, ready }: {
   recipe?: string; recipes: RecipeItem[]; onRecipe: (path: string) => void;
-  onNew: () => void; onEdit: () => void; ready: boolean;
+  onConfigure: () => void; onEdit: () => void; ready: boolean;
 }) {
   return <div className="space-y-2">
     {recipes.length > 1 && <label className="grid min-w-0 gap-1 text-[var(--pl-fg-muted)]">
@@ -71,10 +71,9 @@ export function CompilerExperimentActions({ recipe, recipes, onRecipe, onNew, on
     <div className="flex flex-wrap gap-1">
       {recipe
         ? <button type="button" className="pl-button pl-button--sm" onClick={onEdit} data-command="edit-experiment">Edit experiment</button>
-        : <button type="button" className="pl-button pl-button--sm" onClick={onNew} data-command="new-experiment">New experiment</button>}
+        : <button type="button" className="pl-button pl-button--sm" onClick={onConfigure}>Set up run</button>}
       {recipe && ready && <Link className="pl-button pl-button--sm"
         to={{ pathname: "/run", search: new URLSearchParams({ recipe }).toString() }}>Open in Run</Link>}
-      {recipe && <button type="button" className="pl-button pl-button--sm pl-button--quiet" onClick={onNew} data-command="new-experiment">New experiment</button>}
     </div>
   </div>;
 }

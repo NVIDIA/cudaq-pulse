@@ -116,7 +116,7 @@ it("keeps the editor usable if loading the starter composition fails", async () 
   });
   render(<ControlComposer workspace={workspace} experiment={experiment} starter="neutral-atoms" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load starter wiring. Saved file is unavailable.");
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.getByRole("button", { name: "Analog lines (3)" })).toBeVisible();
 });
 
@@ -129,7 +129,7 @@ it("waits for the selected experiment before deriving a rack", async () => {
     throw new Error(method);
   });
   const { rerender } = render(<ControlComposer workspace={workspace} experiment={experiment} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   rerender(<ControlComposer workspace={workspace} experiment={null} experimentPending />);
   expect(screen.getByRole("button", { name: "Load shared readout example" })).toBeDisabled();
   const derive = screen.getByRole("button", { name: "Derive control system" });
@@ -157,7 +157,7 @@ it("edits shared references and measured delay, derives, saves, and attaches the
     throw new Error(method);
   });
   const { rerender } = render(<ControlComposer workspace={workspace} experiment={experiment} onAttached={onAttached} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "sequencer Sequencer" }));
   const id = screen.getByLabelText("ID");
   fireEvent.change(id, { target: { value: "core" } });
@@ -211,7 +211,7 @@ it.each([
   render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
     <ControlComposer workspace={workspace} experiment={recipe} />
   </MemoryRouter>);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   const list = await screen.findByRole("list", { name: "Controller sample rates" });
   const [first, second] = within(list).getAllByRole("listitem");
@@ -240,7 +240,7 @@ it("shows independent shared outputs and the SDK's one-tone default", async () =
     throw new Error(method);
   });
   render(<ControlComposer workspace={workspace} experiment={experiment} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   const list = await screen.findByRole("list", { name: "Derived shared drive outputs" });
   const rows = within(list).getAllByRole("listitem");
@@ -306,7 +306,7 @@ it.each([
     throw new Error(method);
   });
   const { rerender } = render(<ControlComposer workspace={workspace} experiment={browserExperiment} onAttached={onAttached} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.getByRole("link", { name: "Download composition" })).toHaveAttribute("download", "one-carrier-feedback.electronics.json");
   expect(screen.getByLabelText("Import electronics file")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Attach to experiment" })).toBeDisabled();
@@ -343,7 +343,7 @@ it("derives a rack on its own when the opened browser experiment is already sche
     throw new Error(method);
   });
   render(<ControlComposer workspace={workspace} experiment={concrete} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.queryByRole("button", { name: "Attach to experiment" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   expect(await screen.findByLabelText("Timing derivation")).toHaveTextContent("Rack wiring derived");

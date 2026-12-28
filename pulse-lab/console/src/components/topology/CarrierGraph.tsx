@@ -110,7 +110,7 @@ const noSelection: HardwareId[] = [];
 
 export default function CarrierGraph({
   carriers, couplings, sites = noSites, selected = noSelection, activeCarriers = noSelection, onSelect, countByCarrier,
-  title, regionLabel = "Carrier connectivity graph",
+  title, regionLabel = "Qudit connectivity graph",
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance>();
@@ -133,7 +133,7 @@ export default function CarrierGraph({
       data: { label: <div className="flex items-stretch">
         <span aria-hidden="true" title="Drag to arrange" className="pulse-carrier-grip flex cursor-grab items-center px-1 text-[var(--pl-fg-subtle)]">⠿</span>
         {onSelect
-          ? <button type="button" aria-label={`${carrierLabel(id)}, Carrier ${id}`} aria-pressed={active}
+          ? <button type="button" aria-label={`${carrierLabel(id)}, Qudit ${id}`} aria-pressed={active}
               title={[inSweep ? "Used by this sweep" : "", count ? `${count} calibration records` : ""].filter(Boolean).join(" · ") || undefined}
               className="nodrag nopan flex min-h-8 min-w-0 flex-1 items-center justify-center gap-1 px-1 font-mono text-xs font-semibold tabular-nums hover:bg-[var(--pl-surface-3)]"
               onClick={() => onSelect([id])}>
@@ -170,9 +170,9 @@ export default function CarrierGraph({
   if (!nodes.length) return null;
   return <div className="min-w-0 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-xs font-semibold">{title ?? (edges.length ? "Carrier connectivity" : "Physical carriers")}</h3>
+      <h3 className="text-xs font-semibold">{title ?? (edges.length ? "Qudit connectivity" : "Physical qudits")}</h3>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Connectivity view controls">
-        {onSelect && selected.length > 0 && <button type="button" className={button} onClick={() => onSelect([])}>All carriers</button>}
+        {onSelect && selected.length > 0 && <button type="button" className={button} onClick={() => onSelect([])}>All qudits</button>}
         {onSelect && pairs.length > 0 && <select aria-label="Select a coupling" className={`${button} min-w-0 bg-[var(--pl-surface-2)]`}
           value={String(pairs.findIndex(pair => isPair(pair.carriers)))} onChange={event => {
             const pair = pairs[Number(event.target.value)];

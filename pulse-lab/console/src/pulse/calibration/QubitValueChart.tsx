@@ -6,7 +6,7 @@ import type { QubitField } from "../calibrationData";
 import { formatQuantity } from "./format";
 import "./calibration.css";
 
-/** Dot per qubit for one numeric field; clicking a dot selects that qubit. */
+/** Dot per qudit for one numeric field. A dot selects its qudit. */
 export default function QubitValueChart({ fields, ids, selected, onSelect }: {
   fields: QubitField[]; ids: number[]; selected?: number; onSelect: (id: number) => void;
 }) {
@@ -23,7 +23,7 @@ export default function QubitValueChart({ fields, ids, selected, onSelect }: {
   return (
     <div className="qubit-chart">
       <div className="qubit-chart__head">
-        <span className="pl-eyebrow">Per-qubit values</span>
+        <span className="pl-eyebrow">Per-qudit values</span>
         <select className="qubit-chart__select" aria-label="Chart field" value={field.field} onChange={event => setChoice(event.target.value)}>
           {fields.map(item => <option key={item.field} value={item.field}>{item.label}{item.unit ? ` (${item.unit})` : ""}</option>)}
         </select>

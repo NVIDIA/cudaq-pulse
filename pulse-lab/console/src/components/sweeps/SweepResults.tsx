@@ -40,7 +40,9 @@ interface ResultProps {
   run: SweepRun | null;
   runs: SweepRun[];
   experimentMode: boolean;
+  calibration?: boolean;
   initialPoint?: number;
+  onPointSelect?: (point: number | null) => void;
   onCalibrationChange?: () => void;
 }
 
@@ -61,10 +63,11 @@ function Parameters({ heading, values }: { heading: string; values: Record<strin
   );
 }
 
-function PointDetails({ run, point }: { run: SweepRun; point: SweepPoint }) {
+function PointDetails({ run, point, calibration }: { run: SweepRun; point: SweepPoint; calibration: boolean }) {
   const [detail, setDetail] = useState<SweepPoint | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
+    if (calibration) return;
     let active = true;
     setDetail(null);
     setError("");
@@ -74,7 +77,7 @@ function PointDetails({ run, point }: { run: SweepRun; point: SweepPoint }) {
       if (active) setError(errorText(exception));
     });
     return () => { active = false; };
-  }, [run.id, run.status, point.index]);
+  }, [run.id, run.status, point.index, calibration]);
   const recorded = detail ?? point;
   const query = new URLSearchParams({ run: run.id, point: String(point.index) });
   const artifacts = Object.keys(recorded.artifacts ?? {});
@@ -85,13 +88,12 @@ function PointDetails({ run, point }: { run: SweepRun; point: SweepPoint }) {
   const artifactHref = (name: string) => scopedUrl("/artifact?" + new URLSearchParams({ id: run.id, index: String(point.index), name }));
 
   return (
-    <Panel title={"Point " + (point.index + 1)} actions={(
-      <Link to={"/run?" + query} className={button + " text-xs"}>Inspect execution</Link>
-    )}>
+    <Panel title={"Point " + (point.index + 1)} actions={<Link to={{ pathname: "/run", search: query.toString() }}
+      className={button + " text-xs"}>{calibration ? "Inspect in Run" : "Inspect execution"}</Link>}>
       <div className="space-y-3 text-xs">
         <Parameters heading="Parameters" values={displayPoint(recorded)} />
         <Parameters heading="Recorded metrics" values={recorded.metrics} />
-        {hasReadout && <div className="space-y-2">
+        {!calibration && hasReadout && <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">Readout and feedback</h3>
             {measurementArtifact && <Link to={"/run?" + query + "&view=measurements"} className={button}>
@@ -102,7 +104,7 @@ function PointDetails({ run, point }: { run: SweepRun; point: SweepPoint }) {
             download={measurementArtifact ? artifactHref("measurement_branches") : undefined}
             shotsDownload={shotsArtifact ? artifactHref("shot_records") : undefined} />
         </div>}
-        {otherArtifacts.length > 0 && (
+        {!calibration && otherArtifacts.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {otherArtifacts.map(name => (
               <a key={name} href={artifactHref(name)} download={browserRuntime ? undefined : true} className={button + " break-all"}>{name}</a>
@@ -351,13 +353,15 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
   );
 }
 
-function SweepResults({ run, runs, experimentMode, initialPoint, onCalibrationChange }: ResultProps) {
+function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, onPointSelect, onCalibrationChange }: ResultProps) {
   const axes = sweepAxes(run);
   const points = run?.results ?? [];
   const metrics = getMetrics(points);
   const [chosenMetric, setMetric] = useState("");
   const linked = points.find(point => point.index === initialPoint);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(linked?.index ?? null);
+  const [localIndex, setLocalIndex] = useState<number | null>(linked?.index ?? null);
+  const selectedIndex = onPointSelect ? linked?.index ?? null : localIndex;
+  const setSelectedIndex = onPointSelect ?? setLocalIndex;
   const [slices, setSlices] = useState<Coordinates>(() => linked ? displayPoint(linked) : {});
   const [projection, setProjection] = useState<[string, string]>();
   const [transposed, setTransposed] = useState(false);
@@ -383,6 +387,10 @@ function SweepResults({ run, runs, experimentMode, initialPoint, onCalibrationCh
   const values = metricValues(visible, metric, comparison);
   const heatmap = buildHeatmap(xAxis, yAxis, visible, values);
   const metricLabel = comparison ? "Δ " + metric : metric;
+  const linkedReadout = Boolean(onPointSelect);
+  useEffect(() => {
+    if (linked && linkedReadout) setSlices(current => ({ ...current, ...displayPoint(linked) }));
+  }, [linked, linkedReadout]);
 
   function project(horizontal: string, vertical: string) {
     if (selectedPoint) setSlices(current => ({ ...current, ...displayPoint(selectedPoint) }));
@@ -411,7 +419,8 @@ function SweepResults({ run, runs, experimentMode, initialPoint, onCalibrationCh
   }));
   let result: ReactNode;
   if (!run || !points.length) {
-    result = <p className="text-xs text-[var(--muted)]">{run ? run.error || "Waiting for recorded results." : "Run the experiment to record data."}</p>;
+    result = <p className="text-xs text-[var(--muted)]">{run ? run.error || "Waiting for recorded results."
+      : calibration ? "Run a calibration to record results." : "Run the experiment to record data."}</p>;
   } else if (axes.length === 1) {
     result = <LineResults run={run} points={visible} values={values} metric={metricLabel}
       selectedIndex={selectedPoint?.index ?? null} onSelect={setSelectedIndex} />;
@@ -428,7 +437,7 @@ function SweepResults({ run, runs, experimentMode, initialPoint, onCalibrationCh
         <span className="font-mono">{run.id.slice(0, 12)}</span>
         <span>·</span><span>{run.status}</span>
         <span>·</span><span className="min-w-0 break-words">{run.execution?.backend ?? run.recipe.backend ?? "simulator"}</span>
-        {run.action === "compile" && <Link to={"/run?" + new URLSearchParams({ run: run.id })} className={button}>Open compiled schedule</Link>}
+        {run.action === "compile" && <Link to={"/?" + new URLSearchParams({ run: run.id })} className={button}>Open compiled schedule</Link>}
       </div>
     )}
     {!!points.length && (
@@ -503,14 +512,14 @@ function SweepResults({ run, runs, experimentMode, initialPoint, onCalibrationCh
         <Heatmap key={metricLabel} heatmapData={heatmap} selectedIndex={selectedPoint?.index ?? null} onSelect={setSelectedIndex}
           transposed={transposed} onTranspose={() => setTransposed(value => !value)} sliceKey={sliceKey} controls={controls} valueLabel={metricLabel} />
       ) : (
-        <Panel title={experimentMode ? "Experiment Results" : "Sweep Results"}>
+        <Panel title={experimentMode ? "Experiment Results" : calibration ? "Calibration results" : "Sweep Results"}>
           <div className="space-y-3 text-xs">{controls}{result}</div>
         </Panel>
       )}
-      {(experimentMode || selectedPoint) && (
+      {!onPointSelect && (experimentMode || selectedPoint) && (
         <section id="readout" className="scroll-mt-24">
           {run && selectedPoint
-            ? <PointDetails key={run.id + selectedPoint.index} run={run} point={selectedPoint} />
+            ? <PointDetails key={run.id + selectedPoint.index} run={run} point={selectedPoint} calibration={calibration} />
             : <Panel title="Readout"><p className="text-xs text-[var(--muted)]">Select a recorded point to inspect readout data.</p></Panel>}
         </section>
       )}
@@ -521,7 +530,7 @@ function SweepResults({ run, runs, experimentMode, initialPoint, onCalibrationCh
             <Panel title="Calibration Analysis">
               <p className="text-xs text-[var(--muted)]">{run?.status === "succeeded"
                 ? "The selected run has no metrics to analyze."
-                : "Calibration analysis is available after a sweep records metrics."}</p>
+                : calibration ? "Run a calibration to fit its recorded metrics." : "Calibration analysis is available after a sweep records metrics."}</p>
             </Panel>
           )}
         </section>

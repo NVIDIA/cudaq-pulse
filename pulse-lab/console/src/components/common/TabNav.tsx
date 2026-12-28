@@ -12,11 +12,12 @@ import { useExperimentStore } from "../../stores/experimentStore";
  */
 const TabNav = ({ utilities }: { utilities?: ReactNode }) => {
   const recipe = useExperimentStore(state => state.workspaceRecipe);
+  const compilerRecipe = useExperimentStore(state => state.compilerExperiment?.path);
   return <nav aria-label="Main navigation" className="pl-rail">
     <ul className="pl-rail__tabs">
       {NAV_TABS.map((tab, index) => <li key={tab.to}>
         <NavLink
-          to={{ pathname: tab.to, search: workspaceRecipeSearch(tab.to, recipe) }}
+          to={{ pathname: tab.to, search: workspaceRecipeSearch(tab.to, recipe, compilerRecipe) }}
           className={({ isActive }) => `pl-rail__tab${isActive ? " is-active" : ""}`}
           title={`${tab.hint} · ${index + 1}`}
           end={tab.to === "/"}>

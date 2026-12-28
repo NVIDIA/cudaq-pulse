@@ -15,8 +15,8 @@ export function useKeyboardShortcuts() {
       const tab = index && NAV_TABS[Number(index[1]) - 1];
       if (!tab) return;
       event.preventDefault();
-      const recipe = useExperimentStore.getState().workspaceRecipe;
-      navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, recipe) });
+      const { workspaceRecipe, compilerExperiment } = useExperimentStore.getState();
+      navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe, compilerExperiment?.path) });
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

@@ -237,6 +237,8 @@ try {
     return true;
   })()`), `the ${label} button`);
   const startRun = () => clickButton("Run experiment");
+  const noProgramPanels = `!document.querySelector('#recorded-run :is(#pulse-timeline, #program, #board, #registers, #instructions)') &&
+    ![...document.querySelectorAll('#recorded-run h2, #recorded-run h3')].some(node => node.textContent.trim() === "Recorded runs")`;
 
   const waitRun = (query, label) => until(async () => {
     const latest = await evaluate(query);
@@ -261,7 +263,7 @@ try {
   shared.hash = "/run?" + new URLSearchParams({ share: Buffer.from(payload).toString("base64url") });
   // This is the first navigation in the fresh Chrome profile.
   await page("Page.navigate", { url: shared.href });
-  await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(recipePath)}`),
+  await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`),
     "the shared Rabi experiment imported by URL");
   const editor = new URL(url);
   editor.hash = "/?" + new URLSearchParams({ recipe: recipePath, source: sourcePath });
@@ -362,7 +364,7 @@ try {
   const editedRun = new URL(url);
   editedRun.hash = "/run?" + new URLSearchParams({ recipe: recipePath });
   await navigate(editedRun.href);
-  await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(recipePath)}`), "the edited Rabi run recipe");
+  await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`), "the edited Rabi run recipe");
   await startRun();
   const parity = await waitRun(recentJob(recipePath, "", 0, "run", true), "the edited shared Rabi sweep");
   assert.equal(parity.parity.length, fixture.points.length);
@@ -379,7 +381,7 @@ try {
   console.log(`Chrome edited and compiled a shared Rabi and matched all ${parity.parity.length} native scheduled Pulse MLIR artifacts and populations (max error ${maxPopulationError}).`);
 
   await navigate(url);
-  await until(() => evaluate(`document.querySelector("#run select")?.value === "experiments/browser-chevron.lab.json"`),
+  await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === "experiments/browser-chevron.lab.json"`),
     "the Browser CPU chevron recipe");
   const chevron = recentJob("experiments/browser-chevron.lab.json", "", 76);
   await startRun();
@@ -397,7 +399,7 @@ try {
   cat.searchParams.set("workspace", "cat-qubits");
   cat.hash = "/run?recipe=experiments%2Fstorage-checkpoints.lab.json";
   await navigate(cat.href);
-  await until(() => evaluate(`document.querySelector("#run select")?.value.endsWith("storage-checkpoints.lab.json")`),
+  await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === "experiments/storage-checkpoints.lab.json"`),
     "the storage oscillator checkpoints");
   await startRun();
   const checkpoints = await waitRun(recentJob("experiments/storage-checkpoints.lab.json", "cat-qubits"), "WebAssembly Number and Parity");
@@ -413,7 +415,7 @@ try {
     const path = `experiments/${recipe}.lab.json`;
     route.hash = "/run?" + new URLSearchParams({ recipe: path });
     await navigate(route.href);
-    await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(path)}`), label);
+    await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(path)}`), label);
     await startRun();
     return waitRun(recentJob(path), label);
   }
@@ -529,11 +531,11 @@ try {
   assert.equal(motion.status.status, "failed");
   assert.match(motion.status.error, /cannot evolve qudit motion/);
 
-  const motionRun = new URL(url);
-  motionRun.hash = "/run?" + new URLSearchParams({ run: compiledMotion.status.id, recipe: motionPath, point: 0 });
-  await navigate(motionRun.href);
-  await until(() => evaluate(`[...document.querySelectorAll("#recorded-run button")].some(button =>
-    button.getAttribute("aria-label")?.includes("Carrier 0: site 0 → site 4"))`), "the inspected carrier transfer");
+  const motionSnapshot = new URL(url);
+  motionSnapshot.hash = "/?" + new URLSearchParams({ run: compiledMotion.status.id, source: motionRecipe.routine.source, point: "0" });
+  await navigate(motionSnapshot.href);
+  await until(() => evaluate(`document.querySelector('.pulse-compiler-source [aria-label="Open files"] span[title=${JSON.stringify(motionRecipe.routine.source)}]')
+    ?.textContent.includes("· Recorded")`), "the captured motion source in Compiler");
 
   await submitTransport(zeroTripPath, zeroTripRecipe, motionSource(0), ["run"]);
   const zeroTrip = await waitRun(recentJob(zeroTripPath), "zero-trip move loop simulation");
@@ -790,7 +792,7 @@ try {
   })()`);
   const electronicsStatus = text => evaluate(`[...document.querySelectorAll('#control-composition [role="status"]')]
     .some(item => item.textContent.includes(${JSON.stringify(text)}))`);
-  await until(() => compose("Load one-carrier feedback example"), "load the one-carrier example in Control System");
+  await until(() => compose("Load single-qudit feedback example"), "load the single-qudit example in Control System");
   assert(await compose("Save composition"));
   const rackPath = "devices/one-carrier-feedback.electronics.json";
   await until(() => electronicsStatus(`Saved ${rackPath}`), "saved browser electronics composition");
@@ -821,7 +823,7 @@ try {
     const composedRun = new URL(url);
     composedRun.hash = "/run?" + new URLSearchParams({ recipe: compositionRecipe });
     await navigate(composedRun.href);
-    await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(compositionRecipe)}`), "the composed Rabi recipe");
+    await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(compositionRecipe)}`), "the composed Rabi recipe");
     await clickButton("Compile");
     const compiled = await waitRun(recentJob(compositionRecipe, "", 0, "compile"), "the composed Rabi compilation");
     assert.match(compiled.midpoint.pulse_mlir, /grid_cycles = 2/);
@@ -844,7 +846,7 @@ try {
     const importedPath = `experiments/shared-${sha256(sharedBytes).slice(0, 16)}.lab.json`;
     await clickButton("Close");
     await navigate(sharedLocation.href);
-    await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(importedPath)}`),
+    await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(importedPath)}`),
       "the shared control system experiment imported by URL");
     const importedRecipe = await rpc("read_recipe", { path: importedPath });
     assert.notEqual(importedRecipe.recipe.routine.options.control_composition, rackPath);
@@ -952,12 +954,9 @@ try {
           const view = new URL(url);
           view.hash = "/run?" + new URLSearchParams({ recipe: path, run: run.status.id });
           await navigate(view.href);
-          await until(() => evaluate(`(() => {
-            const terms = [...document.querySelectorAll("#recorded-run dt")];
-            const fact = label => terms.find(term => term.textContent === label)?.nextElementSibling?.textContent;
-            return fact("Controller export partition") === "1" &&
-              fact("Export sample rate") === ${JSON.stringify(secondRate === 3 ? "3 GSa/s" : "No samples")};
-          })()`), "Run reports the selected controller and its sample preview");
+          await until(() => evaluate(`document.querySelector('#envelopes select[aria-label="Recorded waveform envelope"]') &&
+            document.querySelector("#envelopes")?.textContent.includes(${JSON.stringify(secondRate === 3 ? "3 GSa/s" : "Sample data is unavailable")}) &&
+            ${noProgramPanels}`), "Run presents the waveform envelope for the selected controller");
         }
       }
     }
@@ -1021,8 +1020,8 @@ try {
         const view = new URL(url);
         view.hash = "/run?" + new URLSearchParams({ recipe: path, run: run.status.id });
         await navigate(view.href);
-        await until(() => evaluate(`document.querySelectorAll('[aria-label="Tone slots for q0, q1"] tbody tr').length === 4`),
-          "Run shows the four logical instructions and tone slots on the shared drive output");
+        await until(() => evaluate(`document.querySelectorAll('#envelopes select[aria-label="Recorded waveform envelope"] option').length === 4 &&
+          ${noProgramPanels}`), "Run shows the four waveform envelopes recorded on the shared drive output");
       }
     }
     console.log("Chrome verified shared drive tone slots, capacity, distinct frequencies, and waveform memory.");
@@ -1098,8 +1097,8 @@ try {
         const view = new URL(url);
         view.hash = "/run?" + new URLSearchParams({ recipe: path, run: measured.status.id });
         await navigate(view.href);
-        await until(() => evaluate(`document.querySelectorAll('[aria-label="Recorded shared readout outputs"] tbody tr').length === 2`),
-          "the recorded readout tones on q0 and q1");
+        await until(() => evaluate(`document.querySelector("#measurements")?.getClientRects().length && ${noProgramPanels}`),
+          "Run shows the readout without program or instruction panels");
         const device = new URL(url);
         device.hash = "/device?" + new URLSearchParams({ recipe: path, category: "control-system" });
         await navigate(device.href);
@@ -1141,10 +1140,10 @@ try {
     })()`);
     throw new Error(`${error.message}. Compiler state ${JSON.stringify(state)}`, { cause: error });
   }
-  await until(() => insideBuilder(`doc.querySelectorAll(".visual-broadcast-members input").length === 2 && click("Add carrier")`),
-    "add a member in the structured carrier editor");
+  await until(() => insideBuilder(`doc.querySelectorAll(".visual-broadcast-members input").length === 2 && click("Add qudit")`),
+    "add a member in the structured qudit editor");
   await until(() => insideBuilder(`doc.querySelectorAll(".visual-broadcast-members input").length === 3`), "three editable broadcast members");
-  assert(await insideBuilder(`(doc.querySelector('button[aria-label="Remove carrier 1"]').click(), true)`));
+  assert(await insideBuilder(`(doc.querySelector('button[aria-label="Remove qudit 1"]').click(), true)`));
   assert(await insideBuilder(`(() => {
     const member = doc.querySelectorAll(".visual-broadcast-members input")[1];
     if (member?.value !== "2") return false;
@@ -1159,7 +1158,7 @@ try {
   const broadcastRoute = new URL(url);
   broadcastRoute.hash = "/run?" + new URLSearchParams({ recipe: broadcastPath });
   await navigate(broadcastRoute.href);
-  await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(broadcastPath)}`), "the visual broadcast recipe");
+  await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(broadcastPath)}`), "the visual broadcast recipe");
   await startRun();
   const broadcastRun = await waitRun(recentJob(broadcastPath), "the global visual drive");
   assert(Math.abs(broadcastRun.midpoint.population - Math.sin(0.5) ** 4) < 1e-8, "both resonant carriers evolve under the global drive");
@@ -1170,26 +1169,37 @@ try {
   const [broadcastLine] = JSON.parse(broadcastExport.text).lines;
   assert.equal(broadcastLine.broadcast, true);
   assert.deepEqual(broadcastLine.qudits, broadcastDrive.qudits);
-  await until(() => evaluate(`[...document.querySelectorAll('#recorded-run button[aria-label^="Inspect instruction"]')]
-    .some(button => button.getAttribute("aria-label").includes("broadcast to q0, q1"))`), "broadcast members in the recorded instruction inspector");
+  await until(() => evaluate(`document.querySelector('#envelopes select[aria-label="Recorded waveform envelope"]') &&
+    [...document.querySelectorAll('#recorded-run dt')].some(term => term.textContent === "population") && ${noProgramPanels}`),
+    "the broadcast population and waveform in recorded outputs");
   console.log("Chrome edited a visual broadcast lane and verified both carriers evolved on one physical output.");
 
-  for (const { workspace, family, routine, recipePath, profilePath, active, count, levels } of [
+  for (const { workspace, family, routine, recipePath, program, profilePath, active, count, levels, dimensions } of [
     { workspace: "transmon-rabi", family: "transmons", routine: "transmon-drive", active: "D1", count: 17, levels: 3,
-      recipePath: "experiments/surface17-rabi.lab.json", profilePath: "devices/surface17-system.json" },
+      recipePath: "experiments/surface17-chevron.lab.json", program: "routines/chevron.mlir", dimensions: [17, 9],
+      profilePath: "devices/surface17-system.json" },
     { workspace: "neutral-atoms", family: "neutral-atoms", routine: "rydberg-rabi", active: "A0", count: 16, levels: 2,
-      recipePath: "experiments/rydberg-chain-rabi.lab.json", profilePath: "devices/rydberg-array16-system.json" },
+      recipePath: "experiments/rydberg-chevron.lab.json", program: "routines/rydberg-chevron.mlir", dimensions: [13, 11],
+      profilePath: "devices/rydberg-array16-system.json" },
     { workspace: "cat-qubits", family: "cat-qubits", routine: "storage-displacement", active: "C0", count: 5, levels: 20,
-      recipePath: "experiments/cat-register-displacement.lab.json", profilePath: "devices/cat-chain5-system.json" },
+      recipePath: "experiments/cat-displacement-interference.lab.json", program: "routines/cat-displacement-interference.mlir", dimensions: [9, 13],
+      profilePath: "devices/cat-chain5-system.json" },
   ]) {
     const defaultRun = new URL(url);
     defaultRun.searchParams.set("workspace", workspace);
     defaultRun.hash = "/run";
     await navigate(defaultRun.href);
     await until(() => evaluate(`location.search === ${JSON.stringify(defaultRun.search)} &&
-      document.querySelector("#run select")?.value === ${JSON.stringify(recipePath)}`), `${workspace} default sweep`);
+      document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`), `${workspace} default sweep`);
     assert.equal((await rpc("workspace")).default_recipe, recipePath);
     const { recipe } = await rpc("read_recipe", { path: recipePath });
+    assert.equal(recipe.routine.source, program);
+    assert.deepEqual(recipe.axes.map(axis => axis.count), dimensions);
+    const compiler = new URL(defaultRun);
+    compiler.hash = "/?" + new URLSearchParams({ recipe: recipePath, source: program });
+    await navigate(compiler.href);
+    await until(() => evaluate(`document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title === ${JSON.stringify(program)} &&
+      Boolean(document.querySelector(${JSON.stringify(sourceEditor)}))`), `${workspace} default program in the Compiler editor`);
     const { options } = recipe.routine;
     assert.equal(options.device_profile, profilePath);
     assert.deepEqual(options.modes, [0]);
@@ -1204,21 +1214,52 @@ try {
     if (family === "neutral-atoms") assert.equal(system.sites.length, count);
     const carrier = system.qudits.find(item => item.index === 0);
     assert.equal(carrier.label, active);
-    assert.equal(options.qudit_frequency_hz[0], carrier.frequency_hz ?? 0);
+    if (options.qudit_frequency_hz) assert.equal(options.qudit_frequency_hz[0], carrier.frequency_hz ?? 0);
+    else assert(Math.abs(options.drive_frequencies_hz[0] - carrier.frequency_hz) < 100_000,
+      "The Surface-17 chevron keeps its calibrated drive near the D1 inventory frequency");
     assert(Math.abs(options.t1_ns[0] - carrier.t1_us * 1000) < 1e-8);
     assert(Math.abs(options.t2_ns[0] - carrier.t2_star_us * 1000) < 1e-8);
-    await startRun();
+    if (family === "transmons") {
+      assert(!(await rpc("list_runs")).some(item => item.action === "run" && item.recipe_path === recipePath),
+        "The default transmon chevron has not been run before opening its workspace card");
+      const chooser = new URL(defaultRun);
+      chooser.searchParams.set("workspace", "");
+      chooser.hash = "/";
+      await openWorkspace(chooser.href);
+      await until(() => evaluate(`(() => {
+        const starter = document.querySelector('button[aria-label="Open Transmons"]');
+        if (!starter || starter.disabled) return false;
+        starter.click();
+        return true;
+      })()`), "open the Transmons card in the hosted workspace chooser");
+      await until(() => evaluate(`location.search === ${JSON.stringify(defaultRun.search)} &&
+        location.hash.endsWith("#results") && typeof ${browserDeviceQuery}.get("run") === "string"`),
+      "the workspace card automatically opens the starter run results");
+    } else {
+      await navigate(defaultRun.href);
+      await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`),
+        `${workspace} default Run after visiting Compiler`);
+      await startRun();
+    }
     const starterRun = await waitRun(recentJob(recipePath, family === "transmons" ? "" : workspace), `${workspace} reduced-register sweep`);
     const run = await rpc("get_run", { id: starterRun.status.id });
-    assert.equal(run.completed_points, 9);
+    const pointCount = dimensions.reduce((product, axis) => product * axis, 1);
+    assert.equal(run.completed_points, pointCount);
     assert.equal(run.files[profilePath].revision, physical.revision);
     assert.equal((await rpc("read_snapshot_file", { id: run.id, path: profilePath })).text, packaged);
     const first = await rpc("get_point", { id: run.id, index: 0 });
-    const last = await rpc("get_point", { id: run.id, index: 8 });
+    const last = await rpc("get_point", { id: run.id, index: pointCount - 1 });
     assert.equal(first.populations.length, levels);
     assert.equal(last.populations.length, levels);
     const populations = run.results.map(point => point.metrics.population);
     assert(Math.max(...populations) - Math.min(...populations) > 0.01, `${workspace} sweep response`);
+    await until(() => evaluate(`document.querySelector('#results [aria-label="2D sweep heatmap"]')?.getClientRects().length &&
+      [...document.querySelectorAll('#recorded-run dt')].some(term => term.textContent === "population") && ${noProgramPanels}`),
+    `${workspace} renders its population heatmap and recorded metric in Run`);
+    assert(await evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)} &&
+      document.querySelectorAll('#run [data-command="run"]').length === 1 &&
+      ![...document.querySelectorAll('#run label')].some(label => label.firstElementChild?.textContent === "Experiment")`),
+    "Run shows a single execution action for the Compiler experiment without a second recipe picker");
     const portable = await rpc("export_browser_experiment", { path: recipePath });
     assert.equal(portable.inventory, physical.text);
     assert.equal(typeof portable.target, "string");
@@ -1232,9 +1273,9 @@ try {
     await until(() => evaluate(`(() => {
       const terms = [...document.querySelectorAll("#target dt")];
       const fact = label => terms.find(term => term.textContent === label)?.nextElementSibling?.textContent;
-      return fact("Physical carriers") === ${JSON.stringify(String(system.qudits.length))} &&
-        fact("Sweep carriers") === ${JSON.stringify(`1 of ${system.qudits.length} · ${active}`)};
-    })()`), `${workspace} full Device topology and active sweep carrier`);
+      return fact("Physical qudits") === ${JSON.stringify(String(system.qudits.length))} &&
+        fact("Simulated qudits") === ${JSON.stringify(`1 of ${system.qudits.length} · ${active}`)};
+    })()`), `${workspace} full Device topology and active sweep qudit`);
 
     if (family === "transmons") {
       const samePoint = `${browserDeviceQuery}.get("run") === ${JSON.stringify(run.id)} &&
@@ -1256,14 +1297,14 @@ try {
     const calibration = new URL(defaultRun);
     calibration.hash = "/calibration?" + new URLSearchParams({ recipe: recipePath }) + "#calibration-database";
     await navigate(calibration.href);
-    await until(() => evaluate(`document.querySelectorAll('#calibration-database [aria-label="Calibration carrier graph"] button[aria-label*="Carrier "]').length === ${system.qudits.length}`),
-      `${workspace} full Calibration carrier graph`);
+    await until(() => evaluate(`document.querySelectorAll('#calibration-database [aria-label="Calibration qudit graph"] button[aria-label*="Qudit "]').length === ${system.qudits.length}`),
+      `${workspace} full Calibration qudit graph`);
     assert.equal(await evaluate(shown(categoryNav)), false, "Device controls stay scoped to the Device tab");
 
     if (family === "cat-qubits") {
       await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await until(() => evaluate(`window.innerWidth === 390 && document.documentElement.scrollWidth <= window.innerWidth &&
-        Boolean(document.querySelector('#calibration-database [aria-label="Calibration carrier graph"]')?.getClientRects().length)`),
+        Boolean(document.querySelector('#calibration-database [aria-label="Calibration qudit graph"]')?.getClientRects().length)`),
       "the Calibration workspace at a 390px viewport without page overflow");
       await page("Emulation.clearDeviceMetricsOverride");
     }
@@ -1273,7 +1314,7 @@ try {
       const transport = new URL(defaultRun);
       transport.hash = "/run?" + new URLSearchParams({ recipe: path });
       await navigate(transport.href);
-      await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(path)} &&
+      await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(path)} &&
         [...document.querySelectorAll("#run button")].some(button => button.disabled && button.textContent.trim() === "Run experiment")`),
       "the compile-only neutral-atom starter");
       await assert.rejects(rpc("submit", { path, action: "run" }), /compile-only/);
@@ -1283,10 +1324,11 @@ try {
       assert.deepEqual(transfer.midpoint.motion_events.map(event => event.moves), [
         [{ carrier: 0, from: 0, to: 16 }], [{ carrier: 0, from: 16, to: 0 }],
       ]);
-      transport.hash = "/run?" + new URLSearchParams({ recipe: path, run: transfer.status.id, point: 0 });
+      transport.hash = "/run?" + new URLSearchParams({ recipe: path, run: transfer.status.id, point: 0 }) + "#program";
       await navigate(transport.href);
-      await until(() => evaluate(`Boolean(document.querySelector('[aria-label="Recorded site topology"]'))`),
-        "the recorded parking route on the captured site map");
+      await until(() => evaluate(`location.hash.endsWith("#recorded-run") &&
+        Boolean(document.querySelector("#recorded-run")) && ${noProgramPanels}`),
+      "the legacy compiled-program link resolves to Recorded outputs");
     }
 
     const paths = (await rpc("list_files")).map(item => item.path);
@@ -1316,10 +1358,29 @@ try {
     assert.match((await rpc("read_file", { path: source })).text, /@pulse\.kernel/);
   }
 
+  const recordingRoute = new URL(url);
+  recordingRoute.searchParams.set("workspace", "transmon-rabi");
+  recordingRoute.hash = "/run?example=iq";
+  await navigate(recordingRoute.href);
+  const archivedId = await until(() => evaluate(`(() => {
+    if (!location.hash.startsWith("#/run?") || !location.hash.endsWith("#iq")) return false;
+    const params = ${browserDeviceQuery};
+    return !params.has("example") && params.get("point") === "0" &&
+      document.querySelector('#iq [role="img"][aria-label^="I and Q scatter"]')?.getClientRects().length &&
+      document.querySelector('#iq [role="status"]')?.textContent.includes("256 recorded") && params.get("run");
+  })()`), "the shipped read-only Transmon I/Q example opened its scatter plot");
+  const archivedRun = await rpc("get_run", { id: archivedId });
+  assert.equal(archivedRun.execution.mode, "recorded");
+  const archive = JSON.parse(await readFile(join(root, "starter", "recordings", "simulated-transmon-iq.json"), "utf8"));
+  const archivedSamples = await rpc("read_artifact", { id: archivedId, name: "iq_samples", index: 0 });
+  assert.equal(sha256(archivedSamples.text), archive.artifact.revision);
+  assert(await evaluate(noProgramPanels), "Opening the I/Q example exposes recorded outputs without a program panel");
+  console.log("Chrome opened the shipped Transmon I/Q recording at its scatter plot and verified the archived samples.");
+
   const invalidShare = new URL(url);
   invalidShare.hash = "/run?" + new URLSearchParams({ share: "not-a-valid-bundle" });
   await navigate(invalidShare.href);
-  await until(() => evaluate(`document.querySelector('#run select') && [...document.querySelectorAll('[role="alert"]')]
+  await until(() => evaluate(`document.querySelector('#run')?.dataset.recipe && [...document.querySelectorAll('[role="alert"]')]
     .some(item => item.textContent.includes("Could not open the shared experiment"))`),
     "an invalid share link reports the error while leaving the starter usable");
   assert.equal((await rpc("get_run", { id: job.status.id })).status, "succeeded");
@@ -1409,7 +1470,7 @@ try {
       assert(preview, "The compile output records the exact Python editor draft");
       assert((await rpc("read_artifact", { id: preview.id, name: "scheduled_mlir", index: preview.point_index })).text.includes("module"));
       await clickButton("Open Python experiment");
-      const path = await until(() => evaluate('document.querySelector("#run select")?.value.match(/^experiments\\/shared-[a-f0-9]+\\.lab\\.json$/)?.[0]'),
+      const path = await until(() => evaluate('document.querySelector("#run")?.dataset.recipe?.match(/^experiments\\/shared-[a-f0-9]+\\.lab\\.json$/)?.[0]'),
         "the Python capture selected in Run");
       const recipe = (await rpc("read_recipe", { path })).recipe;
       assert.equal(recipe.routine.kind, "mlir");
@@ -1440,7 +1501,7 @@ try {
       } });
       pythonRoute.hash = "/run?" + new URLSearchParams({ recipe: path });
       await navigate(pythonRoute.href);
-      await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(path)}`), `${name} in Run`);
+      await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(path)}`), `${name} in Run`);
       return runPythonCapture(path);
     }
 
@@ -1789,7 +1850,7 @@ def calibrated_ramsey(
     } });
     pythonRoute.hash = "/run?" + new URLSearchParams({ recipe: sweepPath });
     await navigate(pythonRoute.href);
-    await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(sweepPath)}`),
+    await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(sweepPath)}`),
       "the symbolic calibration sweep in Run");
     const sweep = await runPythonExperiment(sweepPath);
     assert.equal(sweep.completed_points, 9);
@@ -1912,7 +1973,7 @@ def independent_register(
     } });
     pythonRoute.hash = "/run?" + new URLSearchParams({ recipe: registerSweep });
     await navigate(pythonRoute.href);
-    await until(() => evaluate(`document.querySelector("#run select")?.value === ${JSON.stringify(registerSweep)}`),
+    await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(registerSweep)}`),
       "the four-carrier calibration sweep in Run");
     const registerRun = await runPythonExperiment(registerSweep);
     assert.equal(registerRun.completed_points, values.length);

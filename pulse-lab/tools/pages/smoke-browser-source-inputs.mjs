@@ -61,9 +61,9 @@ async function smokeWiringDrag({ clickButton, evaluate, page, until }) {
 
 export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, page, python }) {
   const starters = [
-    ["transmon-rabi", "experiments/surface17-rabi.lab.json"],
-    ["neutral-atoms", "experiments/rydberg-chain-rabi.lab.json"],
-    ["cat-qubits", "experiments/cat-register-displacement.lab.json"],
+    ["transmon-rabi", "experiments/surface17-chevron.lab.json", "routines/chevron.mlir", "experiments/surface17-rabi.lab.json"],
+    ["neutral-atoms", "experiments/rydberg-chevron.lab.json", "routines/rydberg-chevron.mlir", "experiments/rydberg-chain-rabi.lab.json"],
+    ["cat-qubits", "experiments/cat-displacement-interference.lab.json", "routines/cat-displacement-interference.mlir", "experiments/cat-register-displacement.lab.json"],
   ];
   const selectedSource = "document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title";
   const starterCompositionPath = "devices/starter.electronics.json";
@@ -75,19 +75,21 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     link.click();
     return true;
   })()`), `the main ${name} link`);
-  for (const [id, recipe] of starters) {
+  for (const [id, recipe, program, calibration] of starters) {
     const route = new URL(url);
     route.searchParams.set("workspace", id);
-    route.hash = "/run?" + new URLSearchParams({ recipe });
+    route.hash = "/run";
     await openWorkspace(route.href);
-    await until(() => evaluate(`[...document.querySelectorAll('#run select')]
-      .some(select => !select.disabled && select.value === ${JSON.stringify(recipe)})`), `the selected Run experiment in ${id}`);
+    await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipe)}`),
+      `the selected Run experiment in ${id}`);
+    assert(!await evaluate(`[...document.querySelectorAll('#run label')].some(label => label.firstElementChild?.textContent === "Experiment")`),
+      "Run uses the experiment selected in Compiler");
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
       .map(link => link.textContent.trim())`), ["Device", "Calibration", "Compiler", "Run"],
     "Workspace navigation follows the four primary tabs in order");
     await clickTab("Compiler");
-    await until(() => evaluate(`[".py", ".mlir"].some(ext => (${selectedSource})?.endsWith(ext))`),
-      `editable program source selected by default in ${id}`);
+    await until(() => evaluate(`${selectedSource} === ${JSON.stringify(program)}`),
+      `the default experiment opens its editable MLIR source in ${id}`);
     assert(await evaluate('location.hash === "#/"'), "Compiler navigation should open without implicit recipe context");
     const heading = ".compiler-heading";
     const pythonSource = python && await evaluate(`(${selectedSource})?.endsWith(".py")`);
@@ -109,6 +111,12 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
         `${label} in ${id}`);
       assert.equal(await evaluate('new URLSearchParams(location.hash.split("?")[1]).get("recipe")'), recipe,
         `Compiler must preserve the selected experiment in ${label}`);
+      if (pathname === "/calibration") {
+        await until(() => evaluate(`document.querySelector("#builder")?.dataset.recipe === ${JSON.stringify(calibration)}`),
+          `the isolated calibration default in ${id}`);
+        const { recipe: calibrationRecipe } = await rpc("read_recipe", { path: calibration });
+        assert.equal(calibrationRecipe.axes.length, 1, `${id} opens Calibration on its one-dimensional routine`);
+      }
       if (pathname === "/device") {
         const saved = await rpc("read_file", { path: starterCompositionPath });
         const wiring = JSON.parse(saved.text);
@@ -132,7 +140,7 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       }
     }
     await clickTab("Compiler");
-    await until(() => evaluate(`[".py", ".mlir"].some(ext => (${selectedSource})?.endsWith(ext))`),
+    await until(() => evaluate(`${selectedSource} === ${JSON.stringify(program)}`),
       `Compiler source remains selected after a tab round trip in ${id}`);
     if (id !== starters[0][0]) continue;
 
@@ -201,8 +209,9 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       "the workspace search closed");
     await searchPalette("routines chevron mlir", "Transmon Rabi chevron · .mlir");
     await until(() => evaluate(`${selectedSource} === "routines/chevron.mlir"`), "open a source file by path from workspace search");
-    const { recipe: visual } = await rpc("read_recipe", { path: recipe });
-    route.hash = "/?" + new URLSearchParams({ recipe });
+    const visualRecipe = "experiments/browser-visual-rabi.lab.json";
+    const { recipe: visual } = await rpc("read_recipe", { path: visualRecipe });
+    route.hash = "/?" + new URLSearchParams({ recipe: visualRecipe });
     await navigate(route.href);
     const rightTimeline = `Boolean(document.querySelector('#compiler-right-pane #compiler-timeline [aria-label="Pulse timeline editor"]')?.getClientRects().length)`;
     const jsonOutput = `document.querySelector('#compiler-right-pane #compiler-json [aria-label="JSON content"]')`;
@@ -244,10 +253,27 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       "return to compiler Output");
     assert.equal(await evaluate(rightTimeline), false);
 
-    route.hash = "/?" + new URLSearchParams({ source: recipe });
+    route.hash = "/?" + new URLSearchParams({ source: visualRecipe });
     await navigate(route.href);
     await until(() => evaluate(`Boolean(${jsonOutput}?.getClientRects().length)`), "recipe JSON routed straight to Output");
     assert.equal(await evaluate(`Boolean(${leftPane}.querySelector('[aria-label="Pulse source editor"], [aria-label="JSON content"]'))`), false);
+
+    const blank = "routines/browser-smoke-blank.py";
+    const recipesBefore = await rpc("list_recipes");
+    await clickButton("New file");
+    await until(() => evaluate(`(() => {
+      const field = document.querySelector('dialog[open] input[placeholder="routines/my_pulse.py"]');
+      if (!field) return false;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(blank)});
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`), "the plain source path in the New file dialog");
+    await clickButton("Create file");
+    await until(() => evaluate(`${selectedSource} === ${JSON.stringify(blank)} &&
+      Boolean(document.querySelector('.pulse-compiler-source [aria-label="Pulse source editor"]'))`),
+    "the blank Python source opened in the editor");
+    assert.equal((await rpc("read_file", { path: blank })).text, "", "New file writes an empty source");
+    assert.deepEqual(await rpc("list_recipes"), recipesBefore, "New source creation leaves experiment registration separate");
   }
   assert.equal(starterWiringRevisions.size, 3, "The starter families ship distinct wiring racks");
   console.log("Chrome verified four-tab navigation, distinct preloaded racks and editable Compiler workspaces for all three families, with the Builder on the left and Timeline and JSON in Output.");

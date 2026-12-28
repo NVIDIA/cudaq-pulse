@@ -1,14 +1,19 @@
 import type { IconName } from "../design/icons";
+import { browserRuntime } from "../pulse/runtimeMode";
 
 export const NAV_TABS: Array<{ label: string; to: string; icon: IconName; hint: string; keywords: string }> = [
   { label: "Device", to: "/device", icon: "device", hint: "Inspect the QPU and wire controllers", keywords: "hardware topology instruments control composition device setup" },
-  { label: "Calibration", to: "/calibration", icon: "calibration", hint: "Sweep, fit, and save calibrations", keywords: "scan rabi ramsey parameter fit sweep calibration" },
+  { label: "Calibration", to: "/calibration", icon: "calibration", hint: "Inspect the database or run a calibration", keywords: "scan rabi ramsey parameter fit sweep calibration" },
   { label: "Compiler", to: "/", icon: "compiler", hint: "Edit and compile pulse programs", keywords: "compiler explorer source code builder mlir timeline" },
   { label: "Run", to: "/run", icon: "run", hint: "Run an experiment and inspect its output", keywords: "execute simulator hardware readout measurements results" },
 ];
 
-export function workspaceRecipeSearch(to: string, recipe: string) {
-  return recipe && to !== "/" ? new URLSearchParams({ recipe }).toString() : "";
+export function workspaceRecipeSearch(to: string, recipe: string, compilerRecipe?: string) {
+  const path = to === "/run" ? compilerRecipe ?? recipe : recipe;
+  const params = new URLSearchParams();
+  if (path && to !== "/") params.set("recipe", path);
+  if (to === "/calibration" && browserRuntime) params.set("setup", "starter");
+  return params.toString();
 }
 
 type NavigationSection = { id: string; label: string; keywords?: string };
@@ -28,7 +33,7 @@ export const DEVICE_CATEGORIES: ReadonlyArray<{
     keywords: "control electronics wiring channels controllers adapters",
     sections: [
       { id: "control-composition", label: "Control wiring", keywords: "electronics controller composition rack DAC ADC feedback" },
-      { id: "resources", label: "Channels", keywords: "control resources carriers drive readout" },
+      { id: "resources", label: "Channels", keywords: "control resources qudits drive readout" },
       { id: "adapters", label: "Hardware adapters", keywords: "instrument control partner" },
     ] },
 ];
@@ -65,18 +70,15 @@ export function legacyQecLocation(search: string) {
 export const SECTION_NAV: Record<string, NavigationSection[]> = {
   "/device": DEVICE_CATEGORIES.flatMap(category => category.sections),
   "/calibration": [
-    { id: "calibration-database", label: "Qubit calibrations", keywords: "database profile MLIR" },
-    { id: "builder", label: "Sweep setup", keywords: "builder scan axes parameter" },
-    { id: "heatmap", label: "Sweep results", keywords: "heatmap plot" },
+    { id: "calibration-database", label: "Calibration database", keywords: "qudit qubit database profile MLIR" },
+    { id: "builder", label: "Run calibration", keywords: "builder scan axes parameter sweep" },
+    { id: "heatmap", label: "Calibration results", keywords: "heatmap plot" },
     { id: "optimizer", label: "Fits" },
     { id: "archive", label: "Saved calibrations", keywords: "revisions approvals archive" },
-    { id: "queue", label: "Sweep history" },
+    { id: "queue", label: "Calibration history" },
   ],
   "/run": [
-    { id: "run", label: "Run setup", keywords: "execute experiment" },
-    { id: "recorded-run", label: "Recorded runs" },
-    { id: "measurements", label: "Readout" },
-    { id: "pulse-timeline", label: "Pulse schedule", keywords: "timeline timing gantt" },
-    { id: "core", label: "Artifacts" },
+    { id: "run", label: "Run experiment", keywords: "execute experiment" },
+    { id: "results", label: "Results", keywords: "recorded outputs heatmap plot population IQ I/Q waveform density matrix readout" },
   ],
 };

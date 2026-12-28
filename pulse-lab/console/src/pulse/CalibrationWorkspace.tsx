@@ -18,10 +18,9 @@ export default function CalibrationWorkspace({ workspace, toolchain, recipeRevis
       <header className="pl-page-head">
         <div className="min-w-0">
           <h1 className="pl-page-head__title">Calibration</h1>
-          <p className="pl-page-head__lede">Inspect qubit calibrations and fit new measurements from sweeps.</p>
         </div>
       </header>
-      <SweepsTab embedded toolchain={toolchain} recipeRevision={recipeRevision}
+      <SweepsTab calibration embedded defaultCalibrationRecipe={workspace.default_calibration_recipe} toolchain={toolchain} recipeRevision={recipeRevision}
         onCalibrationChange={() => setArchiveVersion(version => version + 1)}
         beforeBuilder={<CalibrationDatabase workspace={workspace}
           recipeRevision={recipeRevision} onRecipeSaved={onRecipeSaved} />} />

@@ -137,11 +137,17 @@ function HardwareTable({ title, columns, rows }: { title: string; columns: strin
   );
 }
 
+const lineKinds = new Map([
+  ["drive", "Drive line"], ["readout", "Readout line"], ["coupling", "Coupling line"],
+  ["move", "Move line"], ["broadcast_drive", "Broadcast drive line"],
+]);
+
 function Channels({ title, channels }: { title: string; channels: HardwareChannel[] }) {
   const bound = channels.some(line => line.targetLine !== undefined);
-  const columns = ["Channel", "Kind", "Carriers", "Controller", ...(bound ? ["Target line"] : [])];
+  const columns = ["Line", "Kind", "Qudits", "Controller", ...(bound ? ["Target line"] : [])];
   return <HardwareTable title={title} columns={columns}
-    rows={channels.map(line => [line.name, line.kind, joined(line.carriers), line.controller, ...(bound ? [line.targetLine] : [])])} />;
+    rows={channels.map(line => [line.name, lineKinds.get(line.kind) ?? line.kind, joined(line.carriers), line.controller,
+      ...(bound ? [line.targetLine] : [])])} />;
 }
 
 const ghz = (value?: number) => value === undefined ? undefined : `${Number(value.toPrecision(8))} GHz`;
@@ -236,7 +242,7 @@ export default function WorkspaceHardwareTab({
           <Panel title={recorded ? "Recorded target profile" : "Current target profile"} actions={<div className="flex flex-wrap gap-2">
             {recordedProfile && <Link className={cardLink} to={recordedProfile}>View recorded profile</Link>}
             {calibrationQuery && <Link className={cardLink}
-              to={`/calibration?${calibrationQuery}#calibration-database`}>Qubit calibrations</Link>}
+              to={`/calibration?${calibrationQuery}#calibration-database`}>Calibration database</Link>}
           </div>}>
             <div className="min-w-0 space-y-3">
               {current?.error && <p role="alert" className={alertText}>{current.error}</p>}
@@ -253,8 +259,8 @@ export default function WorkspaceHardwareTab({
                 "Device profile": profile?.path,
                 "Device model": target?.model,
                 "Device name": target?.name,
-                "Physical carriers": target?.carriers?.length,
-                "Sweep carriers": active.length ? `${active.length} of ${physicalCarriers.length} · ${active.map(id => physicalCarriers.find(carrier => carrier.id === id)?.label ?? `q${id}`).join(", ")}` : undefined,
+                "Physical qudits": target?.carriers?.length,
+                "Simulated qudits": active.length ? `${active.length} of ${physicalCarriers.length} · ${active.map(id => physicalCarriers.find(carrier => carrier.id === id)?.label ?? `q${id}`).join(", ")}` : undefined,
                 Clock: ghz(target?.clockGHz),
               }} />}
               {profile?.error && <p role="alert" className={alertText}>{profile.error}</p>}
@@ -269,16 +275,16 @@ export default function WorkspaceHardwareTab({
             <div key={path} className="min-w-0 space-y-4">
               {!hasTopology && <p className={muted}>{recorded ? "No topology was captured for this selection." : recipe && !profile
                 ? "This recipe resolves its target through the toolchain. Attach a saved system or target profile to inspect its topology here."
-                : "No carrier, coupling, or site data is available for the selected recipe."}</p>}
+                : "No qudit, coupling, or site data is available for the selected recipe."}</p>}
               {hasTopology && <CarrierGraph key={deviceKey} carriers={physicalCarriers} couplings={target?.couplings ?? []}
                 sites={target?.sites} selected={selected} activeCarriers={active} onSelect={carriers => setSelection({ key: deviceKey, carriers })} />}
               {calibrationQuery && physical.length > 0 && <Link className={cardLink}
                 to={`/calibration?${calibrationQuery}#calibration-database`}>
                 {physical.length === 1 ? `Open calibrations for q${physical[0]}` : `Open calibrations for q${physical[0]}–q${physical[1]}`}
               </Link>}
-              <HardwareTable title="Carriers" columns={["Carrier ID", "Label", "Logical index", "Site", "Frequency", "Readout frequency"]}
+              <HardwareTable title="Qudits" columns={["Qudit ID", "Label", "Logical index", "Site", "Qudit frequency", "Readout frequency"]}
                 rows={physicalCarriers.map(carrier => [carrier.id, carrier.label, carrier.logicalIndex, carrier.site, hz(carrier.frequencyHz), hz(carrier.readoutFrequencyHz)])} />
-              <HardwareTable title="Couplings" columns={["Carriers", "Kind", "Name", "Controller", "Strength"]}
+              <HardwareTable title="Couplings" columns={["Qudits", "Kind", "Name", "Controller", "Strength"]}
                 rows={(target?.couplings ?? []).map(coupling => [joined(coupling.carriers), coupling.kind, coupling.name, coupling.controller, hz(coupling.strengthHz)])} />
               <HardwareTable title="Sites" columns={["ID", "Coordinates (µm)", "Zones"]}
                 rows={(target?.sites ?? []).map(site => [site.id, joined(site.coordinates), joined(site.zones) ?? site.zone])} />
@@ -294,7 +300,9 @@ export default function WorkspaceHardwareTab({
           {rackNotice}
           <ControlComposer key={workspace.root} workspace={workspace} starter={starter} experiment={experiment}
             experimentPending={experimentPending} onAttached={onAttached}
-            deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])} />
+            deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])}
+            quditLabels={target?.carriers && Object.fromEntries(physicalCarriers.flatMap(carrier =>
+              typeof carrier.id === "number" && carrier.label ? [[carrier.id, carrier.label] as const] : []))} />
         </section>}
 
         <section id="resources" className="scroll-mt-24">
@@ -304,13 +312,13 @@ export default function WorkspaceHardwareTab({
               {!overview && current?.error && <p role="alert" className={alertText}>{current.error}</p>}
               {inventory && <Facts values={{ "Resource inventory": inventory.path }} />}
               {!hasResources && <p className={muted}>The selected recipe has no inspectable device resource inventory.</p>}
-              <Channels title="Device channels" channels={channels ?? []} />
+              <Channels title="Device lines" channels={channels ?? []} />
               <HardwareTable title="Controllers" columns={["Name", "ID", "Kind"]}
                 rows={(controllers ?? []).map(controller => [controller.name, controller.id, controller.kind])} />
               <HardwareTable title="Classical links" columns={["Name", "Source", "Target", "Controllers"]}
                 rows={(links ?? []).map(link => [link.name, link.source, link.target, joined(link.controllers)])} />
               {inventory?.error && <p role="alert" className={alertText}>{inventory.error}</p>}
-              {declaredChannels.length > 0 && <Channels title="Program channels" channels={declaredChannels} />}
+              {declaredChannels.length > 0 && <Channels title="Program lines" channels={declaredChannels} />}
               {current?.value?.programError && <p role="alert" className={alertText}>{current.value.programError}</p>}
             </div>
           </Panel>

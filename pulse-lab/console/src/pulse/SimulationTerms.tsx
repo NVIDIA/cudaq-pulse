@@ -47,13 +47,13 @@ function TermFields({ kind, term, update }: { kind: TermKind; term: Fields; upda
       set={value => update({ ...term, [key]: labels.map((_, other) => other === index ? value : values[other]) })} />);
   };
   if (kind === "two_photon_couplings") return <>
-    {field("Storage carrier", "storage", true)}{field("Buffer carrier", "buffer", true)}
+    {field("Storage mode", "storage", true)}{field("Buffer mode", "buffer", true)}
     {field("Exchange strength (Hz)", "strength_hz")}{field("Pump strength (Hz per amplitude)", "pump_hz_per_amplitude", false, 0)}
   </>;
   if (kind === "flux_tunings") {
     const points = rows(term.points);
     return <>
-      {field("Flux carrier", "carrier", true)}
+      {field("Flux-tuned qudit", "carrier", true)}
       <div className="col-span-full grid gap-2">
         {points.map((point, index) => <div className="grid items-end gap-2 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]" key={index}>
           {(["amplitude", "frequency_hz", "anharmonicity_hz"] as const).map((key, column) => <Numeric key={key}
@@ -70,7 +70,7 @@ function TermFields({ kind, term, update }: { kind: TermKind; term: Fields; upda
     </>;
   }
   return <>
-    {pair("carriers", [0, 1], ["First carrier", "Second carrier"])}
+    {pair("carriers", [0, 1], ["First qudit", "Second qudit"])}
     {kind === "exchange_couplings" ? field("Exchange strength (Hz)", "strength_hz") : <>
       {field("ZZ rate (Hz)", "rate_hz")}
       <label className="flex min-w-0 items-center gap-2 text-xs">

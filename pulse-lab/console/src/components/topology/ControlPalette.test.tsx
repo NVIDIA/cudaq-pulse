@@ -52,7 +52,7 @@ it("offers every part kind and records palette additions and field edits as undo
 
 it("removes the selected part with Delete inside the canvas and clears history when the document is replaced", () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "sequencer Sequencer" }));
   fireEvent.keyDown(screen.getByRole("region", { name: "Wiring canvas" }), { key: "Delete" });
   expect(partIds()).not.toContain("sequencerSequencer");

@@ -63,7 +63,7 @@ it("keeps the empty revisions message", async () => {
   expect(await screen.findByText("No calibration revisions are recorded in this project.")).toBeInTheDocument();
 });
 
-it("selects a qubit from the per-qubit value chart", async () => {
+it("selects a qudit from the per-qudit value chart", async () => {
   const path = "devices/surface17-system.json";
   const recipePath = "experiments/gate.lab.json";
   const saved = {
@@ -82,7 +82,7 @@ it("selects a qubit from the per-qubit value chart", async () => {
   expect(field).toHaveValue("frequency_hz");
   expect(screen.getByRole("button", { name: "Copy revision rev" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Select q13, frequency 6.328 GHz" }));
-  expect(screen.getByRole("button", { name: "Z1, Carrier 13" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Z1, Qudit 13" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(field, { target: { value: "t1_us" } });
   expect(screen.getByRole("button", { name: "Select q0, t1 29.1 µs" })).toHaveAttribute("aria-pressed", "false");
 });

@@ -164,7 +164,7 @@ describe("browser visual Pulse MLIR", () => {
     expect(output.text).toContain("pulse.get_move_line {line = 2 : i64}");
     expect(output.text).toContain("from_sites = array<i64: 0, 1>, to_sites = array<i64: 4, 5>");
     const duplicate = { ...graph.operations[0], moves: [{ carrier: 0, from: 0, to: 5 }, { carrier: 1, from: 1, to: 5 }] };
-    expect(() => generateBrowserVisual({ ...graph, operations: [duplicate] })).toThrow(/distinct carriers, source sites, and destination sites/);
+    expect(() => generateBrowserVisual({ ...graph, operations: [duplicate] })).toThrow(/distinct qudits, source sites, and destination sites/);
   });
 
   it("returns named Number and Parity checkpoints as simulation options", () => {

@@ -292,7 +292,7 @@ function LineEditor({ line, document, carriers, change, rename, remove }: {
           {Object.entries(lineLabels).map(([kind, title]) => <option value={kind} key={kind}>{title}</option>)}
         </select>
       </Field>
-      <Numeric label="Physical carrier ID" min={0} integer value={line.carrier} choices={carriers} change={carrier => change({ ...line, carrier }, "carrier")} />
+      <Numeric label="Physical qudit ID" min={0} integer value={line.carrier} choices={carriers} change={carrier => change({ ...line, carrier }, "carrier")} />
       <PartRef label={line.kind === "return" ? "Input" : "Output"} parts={parts} kinds={[line.kind === "return" ? "Input" : "Output"]}
         value={line.terminal} change={terminal => change({ ...line, terminal })} />
       <OrderedChoices label="Analog stages in signal order" parts={parts} kinds={stageKinds} values={line.stages} reorderable
@@ -382,7 +382,7 @@ export function MeasurementsEditor({ document, carriers, add, replace, remove }:
               <option value={measurement.wire}>{measurement.wire} (unavailable)</option>}
             {document.wires.map(wire => <option key={wire.id}>{wire.id}</option>)}
           </select>
-        </Field> : <Numeric label="Physical carrier ID" min={0} integer value={measurement.carrier} choices={carriers}
+        </Field> : <Numeric label="Physical qudit ID" min={0} integer value={measurement.carrier} choices={carriers}
           change={carrier => replace(index, { ...measurement, carrier }, "carrier")} />}
         <Numeric label="Measured time (ns)" min={0} unit="ns" value={measurement.ns} change={ns => replace(index, { ...measurement, ns }, "ns")} />
       </div>

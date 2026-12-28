@@ -9,6 +9,7 @@ export interface Workspace {
   name: string;
   root: string;
   default_recipe?: string;
+  default_calibration_recipe?: string;
   share_error?: string;
   environment: Record<string, unknown>;
   hardware_backends?: Record<string, {
@@ -33,7 +34,7 @@ export interface WorkspaceIndex {
   workspaces: WorkspaceEntry[];
 }
 
-export function workspaceUrl(id: string, route: "/" | "/run" = "/") {
+export function workspaceUrl(id: string, route: "/" | "/run" | "/run?preview=starter" = "/") {
   return `${labRoot()}?${new URLSearchParams({ workspace: id })}#${route}`;
 }
 

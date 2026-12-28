@@ -147,12 +147,12 @@ it("uses one calibration experiment selector and shows history only for that exp
   open("/calibration#templates", <CalibrationWorkspace workspace={workspace}
     toolchain={{ version: 0, openSettings: vi.fn() }} onRecipeSaved={vi.fn()} />);
 
-  const picker = await screen.findByRole("combobox", { name: "Experiment" });
-  expect(screen.getAllByRole("combobox", { name: "Experiment" })).toHaveLength(1);
+  const picker = await screen.findByRole("combobox", { name: "Calibration recipe" });
+  expect(screen.getAllByRole("combobox", { name: "Calibration recipe" })).toHaveLength(1);
   expect(document.getElementById("templates")).toContainElement(picker);
   expect(screen.getByRole("option", { name: `${recipe.recipe.name} · ${recipe.path}` })).toBeInTheDocument();
   expect(screen.getByRole("option", { name: `${another.recipe.name} · ${another.path}` })).toBeInTheDocument();
-  const history = within(screen.getByRole("heading", { name: "Sweep history" }).closest("section")!);
+  const history = within(screen.getByRole("heading", { name: "Calibration history" }).closest("section")!);
   expect(history.getByRole("button", { name: /Real experiment sweep · run/ })).toBeInTheDocument();
   expect(history.queryByRole("button", { name: /second-sweep/ })).not.toBeInTheDocument();
 

@@ -107,17 +107,17 @@ function channel(value: unknown, preserveCarrierOrder = false): Channel {
     throw new Error(`Channel ${id} must use a drive, broadcast drive, readout, coupling, or move line.`);
   }
   const name = row.line == null || row.line === "" ? undefined : capturedName(row.line, "line");
-  if (name && kind === "coupling") throw new Error(`Channel ${id} uses coupling carriers to identify its line.`);
+  if (name && kind === "coupling") throw new Error(`Channel ${id} uses coupled qudits to identify its line.`);
   const multiCarrier = kind === "coupling" || kind === "broadcast_drive";
-  const physical = multiCarrier ? list(row.carriers, kind === "coupling" ? "Coupling carriers" : "Broadcast carriers", kind === "coupling" ? 2 : 128) : [row.carrier];
+  const physical = multiCarrier ? list(row.carriers, kind === "coupling" ? "Coupled qudits" : "Broadcast qudits", kind === "coupling" ? 2 : 128) : [row.carrier];
   if ((multiCarrier && row.carrier !== undefined) || (!multiCarrier && row.carriers !== undefined)
       || (kind === "broadcast_drive" && row.index !== undefined)) {
-    throw new Error(`Channel ${id} has incompatible carrier fields.`);
+    throw new Error(`Channel ${id} has incompatible qudit fields.`);
   }
-  const carriers = physical.map(carrier => integer(carrier, "Physical carrier", 0, 1_000_000));
+  const carriers = physical.map(carrier => integer(carrier, "Physical qudit", 0, 1_000_000));
   if (!preserveCarrierOrder) carriers.sort((a, b) => a - b);
-  if (kind === "broadcast_drive" && carriers.length < 2) throw new Error(`Broadcast drive ${id} needs at least two distinct carriers.`);
-  if (!carriers.length || new Set(carriers).size !== carriers.length) throw new Error(`Channel ${id} needs distinct carriers.`);
+  if (kind === "broadcast_drive" && carriers.length < 2) throw new Error(`Broadcast drive ${id} needs at least two distinct qudits.`);
+  if (!carriers.length || new Set(carriers).size !== carriers.length) throw new Error(`Channel ${id} needs distinct qudits.`);
   return { id, kind, carriers, name };
 }
 
@@ -681,7 +681,7 @@ class VisualMlir {
     const { id, lane, channel, kind } = this.lane(row.channel, lanes);
     if (kind !== "drive" || !lane.tone) throw new Error("Choose a drive channel for the calibrated gate.");
     const gate = row.gate ?? "X90";
-    if (typeof gate !== "string" || !calibratedGates.has(gate)) throw new Error("Choose a supported calibrated single-carrier gate.");
+    if (typeof gate !== "string" || !calibratedGates.has(gate)) throw new Error("Choose a supported calibrated single-qudit gate.");
     const levels = row.transition == null ? defaultTransition : transition(row.transition);
     const key = this.alternateTransition(row, channel)?.join(",");
     const pulse = this.calibration(channel, gate, levels);
@@ -1026,7 +1026,7 @@ class VisualMlir {
         if (Array.isArray(row.levels)) row.levels = row.levels.map(level => Array.isArray(level) ? level.map(value => this.boundScalar(value, context)) : level);
         if (Array.isArray(row.moves)) row.moves = row.moves.map(value => {
           const move = object(value, "Site assignment");
-          const carrier = integer(move.carrier, "Moving carrier", 0, 1_000_000);
+          const carrier = integer(move.carrier, "Moving qudit", 0, 1_000_000);
           return { ...move, carrier: context.carriers.get(carrier) ?? carrier };
         });
         if (row.kind === "classical_compare" && row.right !== undefined) row.right = this.boundScalar(row.right, context);
@@ -1081,15 +1081,15 @@ class VisualMlir {
         const entries = list(row.moves ?? [{ carrier: 0, from: 0, to: 1 }], "Site assignments", 128).map(entry => {
           const move = object(entry, "Site assignment");
           rejectUnknown(move, ["carrier", "from", "to"], "Site assignment");
-          const carrier = integer(move.carrier, "Moving carrier", 0, 1_000_000);
+          const carrier = integer(move.carrier, "Moving qudit", 0, 1_000_000);
           const from = integer(move.from, "Source site", 0, 1_000_000);
           const to = integer(move.to, "Destination site", 0, 1_000_000);
-          if (from === to) throw new Error("A move must change the carrier's site.");
+          if (from === to) throw new Error("A move must change the qudit's site.");
           return { carrier, from, to };
         });
         if (!entries.length || (["carrier", "from", "to"] as const).some(field =>
           new Set(entries.map(entry => entry[field])).size !== entries.length)) {
-          throw new Error("Supply one or more moves with distinct carriers, source sites, and destination sites.");
+          throw new Error("Supply one or more moves with distinct qudits, source sites, and destination sites.");
         }
         this.moves.set(row, entries);
         for (const { carrier } of entries) {
@@ -1286,10 +1286,10 @@ class VisualMlir {
         (operator !== "number" && operator !== "parity") || this.observations.some(item => item.metric === metric)) {
       throw new Error("Choose a unique expectation metric and Number or Parity.");
     }
-    const carrier = integer(row.carrier ?? 0, "Observation carrier", 0, 1_000_000);
+    const carrier = integer(row.carrier ?? 0, "Expectation qudit", 0, 1_000_000);
     const selected = [...this.channels.values()].filter(channel => channel.kind !== "coupling" && channel.carriers[0] === carrier)
       .map(channel => this.lane(channel.id, lanes));
-    if (!selected.length) throw new Error("Add a drive or readout line for the expectation carrier.");
+    if (!selected.length) throw new Error("Add a drive or readout line for the expectation qudit.");
     const types = selected.map(item => item.type).join(", ");
     const output = selected.map(() => this.fresh());
     const number = this.observations.length;
@@ -1394,7 +1394,7 @@ class VisualMlir {
     const classical = this.usesClassical(operations);
     const motion = [...this.channels.values()].some(channel => channel.kind === "move");
     this.collectMoves(operations);
-    if (!this.carriers.size) throw new Error("Add a physical carrier before generating Pulse MLIR.");
+    if (!this.carriers.size) throw new Error("Add a physical qudit before generating Pulse MLIR.");
     this.physical = this.broadcast !== undefined || classical || motion || this.needsSpecialPlacement(operations)
       || [...this.channels.values()].some(channel => channel.physical !== undefined);
     if (this.physical) {
@@ -1408,7 +1408,7 @@ class VisualMlir {
     this.emit("return");
     const parameters = [...this.parameters.values()].filter(parameter => this.used.has(parameter.name));
     if (this.physical && parameters.some(parameter => parameter.type === "integer")) {
-      throw new Error("Browser programs with preallocated carriers can sweep floating-point parameters; use an integer literal for a typed integer input.");
+      throw new Error("Browser programs with preallocated qudits can sweep floating-point parameters; use an integer literal for a typed integer input.");
     }
     if (classical && this.observations.length) throw new Error("Browser expectation checkpoints cannot be combined with classical callbacks.");
     const broadcastLine = this.broadcast ? `, lines = [#pulse.line<drive, qudits = [${this.broadcast.channel.carriers.join(", ")}]>]` : "";

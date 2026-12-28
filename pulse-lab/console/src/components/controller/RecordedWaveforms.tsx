@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useCanvasResize } from "../../hooks/useCanvasResize";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { getCssVar } from "../../utils/themeColors";
-import { formatValue, getWaveforms, operationTone, record, scalar, type ScheduleEvent, type Waveform } from "./recordedTypes";
+import { formatValue, getWaveforms, operationTone, record, scalar, type Waveform } from "./recordedTypes";
 
 const SIGNALS = ["var(--pl-sig-drive)", "var(--pl-sig-probe)"];
 const MONO = "'JetBrains Mono', monospace";
@@ -125,19 +125,13 @@ function WaveformCanvas({ waveform }: { waveform: Waveform }) {
 
 interface Props {
   program: unknown;
-  event?: ScheduleEvent;
   status?: string;
 }
 
-export default function RecordedWaveforms({ program, event, status }: Props) {
+export default function RecordedWaveforms({ program, status }: Props) {
   const waveforms = useMemo(() => getWaveforms(program), [program]);
-  const follow = waveforms.findIndex(waveform =>
-    waveform.event.start_cycles === event?.raw.start_cycles &&
-    waveform.event.line === event?.raw.line &&
-    waveform.event.qudit === event?.raw.qudit &&
-    waveform.event.duration_cycles === event?.raw.duration_cycles);
-  const [chosen, setChosen] = useState<number>();
-  const waveform = waveforms[chosen ?? Math.max(0, follow)];
+  const [chosen, setChosen] = useState(0);
+  const waveform = waveforms[chosen] ?? waveforms[0];
   if (!waveform) return <p className="text-xs text-[var(--muted)]">{status ?? "No waveform envelopes recorded for this result."}</p>;
   const fields = waveform.event;
   const shape = record(waveform.definition).shape;
@@ -145,10 +139,9 @@ export default function RecordedWaveforms({ program, event, status }: Props) {
   return <div className="space-y-3">
     <label className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
       Envelope
-      <select aria-label="Recorded waveform envelope" value={chosen ?? ""}
+      <select aria-label="Recorded waveform envelope" value={waveform === waveforms[chosen] ? chosen : 0}
         className="max-w-full min-w-0 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[var(--text)]"
-        onChange={change => setChosen(change.currentTarget.value === "" ? undefined : Number(change.currentTarget.value))}>
-        <option value="">Follow selected instruction</option>
+        onChange={change => setChosen(Number(change.currentTarget.value))}>
         {waveforms.map((entry, index) => <option key={entry.index} value={index}>
           {String(entry.event.kind ?? "Pulse")} #{entry.index} · line {formatValue(entry.event.line)}{entry.loopBody ? " · loop body" : ""}
         </option>)}
@@ -157,16 +150,12 @@ export default function RecordedWaveforms({ program, event, status }: Props) {
     <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
       {[
         ["Shape", formatValue(shape)],
-        ["Carrier", scalar(fields.frequency_hz) !== undefined ? `${formatValue(Number(fields.frequency_hz) / 1e6)} MHz` : "—"],
+        ["Carrier frequency", scalar(fields.frequency_hz) !== undefined ? `${formatValue(Number(fields.frequency_hz) / 1e6)} MHz` : "—"],
         ["Phase", scalar(fields.phase_rad) !== undefined ? `${formatValue(fields.phase_rad)} rad` : "—"],
         ["Sample rate", waveform.rate !== undefined ? `${formatValue(waveform.rate)} GSa/s` : "—"],
       ].map(([key, value]) => <div key={key}><dt className="text-[var(--muted)]">{key}</dt><dd className="break-words font-mono">{value}</dd></div>)}
     </dl>
     {waveform.i.length || waveform.q.length ? <WaveformCanvas key={waveform.index} waveform={waveform} /> :
       <p className="text-xs text-[var(--muted)]">The export contains a waveform definition. Sample data is unavailable.</p>}
-    <details className="rounded border border-[var(--border)] px-2 py-1.5 text-xs text-[var(--muted)]">
-      <summary className="cursor-pointer">Waveform definition</summary>
-      <pre className="mt-1 max-h-52 overflow-auto text-[10px]">{JSON.stringify(waveform.definition, null, 2)}</pre>
-    </details>
   </div>;
 }

@@ -367,7 +367,7 @@ OPERATIONS = [
         "Expectation",
         "Simulation",
         [
-            field("carrier", "Physical carrier", "integer", 0, min=0, max=1_000_000),
+            field("carrier", "Physical qudit", "integer", 0, min=0, max=1_000_000),
             field("operator", "Observable", "choice", "number", choices=["number", "parity"]),
             field("metric", "Metric name", "identifier", "observation"),
         ],
@@ -375,7 +375,7 @@ OPERATIONS = [
         root_only=True,
         note="Exact CPU simulation only. Use one shot per point to run without sampling.",
         description=(
-            "Record an expectation at this carrier's current scheduled time and make it "
+            "Record an expectation at this qudit's current scheduled time and make it "
             "available as a sweep metric."
         ),
     ),
@@ -499,13 +499,13 @@ OPERATIONS = [
     ),
     op(
         "move",
-        "Move carriers between sites",
+        "Move qudits between sites",
         "Motion",
         [
             channel(["move"], "Move line"),
             field(
                 "moves",
-                "Carrier and site assignments",
+                "Qudit and site assignments",
                 "json",
                 [{"carrier": 0, "from": 0, "to": 1}],
             ),
@@ -518,7 +518,7 @@ OPERATIONS = [
         "Reusable blocks",
         [
             field("definition", "Target definition name", "identifier", "cz"),
-            field("carriers", "Carriers in definition order", "json", [0, 1]),
+            field("carriers", "Qudits in definition order", "json", [0, 1]),
             field(
                 "arguments",
                 "Typed named values",
@@ -527,11 +527,11 @@ OPERATIONS = [
             ),
             field(
                 "qudit_lines",
-                "Drive/readout use per carrier",
+                "Drive and readout lines per qudit",
                 "json",
                 [{"drive": True, "readout": False}, {"drive": True, "readout": False}],
             ),
-            field("coupling_lines", "Coupling positions in the carrier list", "json", []),
+            field("coupling_lines", "Coupling positions in the qudit list", "json", []),
             field("readouts", "Definition readout count", "integer", 0, min=0, max=128),
             field("results", "Returned measurement names", "json", []),
         ],
@@ -545,7 +545,7 @@ OPERATIONS = [
 
 
 def catalog():
-    carrier = field("carrier", "Carrier", "integer", 0, min=0)
+    carrier = field("carrier", "Qudit", "integer", 0, min=0)
     return copy.deepcopy(
         {
             "version": 2,
@@ -566,7 +566,7 @@ def catalog():
                     "kind": "broadcast_drive",
                     "label": "Broadcast drive",
                     "fields": [
-                        field("carriers", "Member carriers", "json", [0, 1]),
+                        field("carriers", "Member qudits", "json", [0, 1]),
                         field("line", "Python target line name", "text", "", optional=True),
                     ],
                 },
@@ -581,7 +581,7 @@ def catalog():
                 {
                     "kind": "coupling",
                     "label": "Coupling / flux",
-                    "fields": [field("carriers", "One carrier or pair", "json", [0, 1])],
+                    "fields": [field("carriers", "One qudit or pair", "json", [0, 1])],
                 },
                 {
                     "kind": "move",

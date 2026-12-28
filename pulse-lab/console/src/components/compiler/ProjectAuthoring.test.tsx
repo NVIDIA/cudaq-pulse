@@ -120,7 +120,7 @@ describe("project experiment authoring", () => {
     render(<ExperimentDialog {...sharedProps} existing={recipe} sourcePath={sourcePath} onSaved={vi.fn()}
       sourceText={JSON.stringify({ channels: [{ id: "drive", kind: "drive", carrier: 1 }] })} />);
     const samples = screen.getByLabelText("Measured samples");
-    const carrier = screen.getByLabelText("Physical carrier ID");
+    const carrier = screen.getByLabelText("Physical qudit ID");
     expect(carrier).toHaveValue("1");
     fireEvent.change(samples, { target: { value: "0, 0\n0.1, 0.2\n0.2, 0.12" } });
     expect(screen.getByText(/rates must not decrease/)).toBeInTheDocument();
@@ -214,6 +214,19 @@ function submit(label: string) {
   fireEvent(submitter.form!, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }));
 }
 
+it("creates and opens a blank file using the typed filename", async () => {
+  const file = { path: "routines/custom.mlir", text: "", revision: "saved" };
+  vi.mocked(rpc).mockResolvedValueOnce(file);
+  const onCreated = vi.fn();
+  render(<NewSourceDialog close={vi.fn()} onCreated={onCreated} />);
+  const dialog = screen.getByRole("dialog", { name: "New file" });
+  expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText("Project-relative source path"), { target: { value: file.path } });
+  submit("Create file");
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(file));
+  expect(rpc).toHaveBeenCalledWith("create_file", { path: file.path, text: "" });
+});
+
 it("saves the complete recorded MLIR as an editable project source", async () => {
   const recorded = { path: "routines/scheduled-feedback.mlir", text: "// original output\nmodule {\n}\n" };
   const created = { ...recorded, revision: "saved" };
@@ -306,8 +319,8 @@ describe("project target profiles in the experiment dialog", () => {
     fireEvent.click(screen.getByText("Simulator interactions"));
     fireEvent.click(screen.getByRole("button", { name: "Add exchange coupling" }));
     const exchange = within(screen.getByRole("group", { name: "Exchange coupling 1" }));
-    expect(exchange.getByLabelText("First carrier")).toHaveValue(2);
-    expect(exchange.getByLabelText("Second carrier")).toHaveValue(5);
+    expect(exchange.getByLabelText("First qudit")).toHaveValue(2);
+    expect(exchange.getByLabelText("Second qudit")).toHaveValue(5);
     fireEvent.change(exchange.getByLabelText("Exchange strength (Hz)"), { target: { value: "5e6" } });
     fireEvent.click(screen.getByRole("button", { name: "Add static zz" }));
     const zz = within(screen.getByRole("group", { name: "Static ZZ 1" }));

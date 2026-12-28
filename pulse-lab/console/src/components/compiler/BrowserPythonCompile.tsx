@@ -124,7 +124,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
             setDeviceBySource(previous => ({ ...previous, [path]: next }));
             setLatestCapture(undefined);
           }}>
-            <option value="">Built-in single carrier</option>
+            <option value="">Built-in single-qudit system</option>
             {devicePath && !profiles.some(profile => profile.path === devicePath) && <option value={devicePath}>{devicePath}</option>}
             {profiles.map(profile => <option key={profile.path} value={profile.path} title={profile.path}>{profile.name ?? profile.path}</option>)}
           </select>

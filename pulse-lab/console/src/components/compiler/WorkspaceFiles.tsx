@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { starterExampleTitle } from "../../pulse/starterExampleTitles";
+import { browserRuntime } from "../../pulse/runtimeMode";
 
 type Entry = { name: string; path: string; examples?: boolean; children?: Map<string, Entry> };
 const projectData = /\.(?:json|yaml|yml|toml|md|txt|csv)$/i;
@@ -46,6 +48,7 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
   const [folders, setFolders] = useState<Record<string, boolean>>({});
   const [drop, setDrop] = useState<string>();
   const [importError, setImportError] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
   const query = filter.trim().toLowerCase();
   const [tree, dataTree] = useMemo(() => {
     const words = query.split(/\s+/).filter(Boolean);
@@ -84,7 +87,13 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
               onClick={() => setFolders(previous => ({ ...previous, [node.path]: !expanded }))}>
               <span aria-hidden="true" className="w-2 shrink-0 text-[var(--muted)]">{expanded ? "▾" : "▸"}</span><span className="truncate">{node.name}</span>
             </button>
-            {expanded && <div className="ml-2 border-l border-[var(--border)] pl-1">{entries(children, examples || node.examples)}</div>}
+            {expanded && <div className="ml-2 border-l border-[var(--border)] pl-1">
+              {entries(children, examples || node.examples)}
+              {node.examples && browserRuntime && starter === "transmons" && !query &&
+                <Link to="/run?example=iq" className="block rounded px-2 py-1.5 text-[var(--pl-accent)] hover:bg-[var(--border)]/30">
+                  Simulated I/Q recording
+                </Link>}
+            </div>}
           </> : <button type="button" title={node.path} aria-current={selected ? "true" : undefined}
             className={`flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--border)]/30 ${selected ? "bg-[var(--accent)]/10 text-[var(--accent)]" : "text-[var(--muted)]"}`}
             onClick={() => onOpen(node.path)}>
@@ -129,12 +138,21 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
         <button type="button" className="min-w-[24px] rounded px-2 py-1 hover:bg-[var(--border)]/30" aria-label="Hide workspace files" onClick={onClose}>×</button>
       </div>
     </div>
-    <div className="mx-2 flex h-5 min-w-0 shrink-0 items-center">
+    <div className="mx-2 flex min-h-5 min-w-0 shrink-0 items-center gap-2">
       {importError ? <p role="alert" className="min-w-0 truncate" title={importError}>{importError}</p> :
         <p role="status" title={dropHint || undefined}
           className={`min-w-0 truncate ${dropHint ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>
           {dropHint || "Drop a source file onto a folder."}
         </p>}
+      {onImport && <>
+        <button className="ml-auto shrink-0 text-[var(--pl-accent)] hover:underline" type="button"
+          onClick={() => picker.current?.click()}>Import file</button>
+        <input ref={picker} hidden type="file" onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) onImport(file, starter ? "examples" : "routines");
+        }} />
+      </>}
     </div>
     <input type="search" aria-label="Filter workspace files" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Filter files"
       className="mx-2 my-2 min-w-0 shrink-0 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5" />

@@ -1260,7 +1260,7 @@ function renderInspector(event) {
       ["Inputs", condition => [...(condition.readouts ?? []), ...(condition.answers ?? [])]],
     ], planned));
     if (Array.isArray(event.event.moves) && event.event.moves.length) target.append(inspectorTable("Scheduled site transfers", [
-      ["Carrier", move => move.carrier], ["From site", move => move.from], ["To site", move => move.to],
+      ["Qudit", move => move.carrier], ["From site", move => move.from], ["To site", move => move.to],
     ], event.event.moves));
     if (event.kind === "acquire" && Array.isArray(event.event.levels) && event.event.levels.length) {
       target.append(inspectorTable("Acquisition discriminator coefficients", [

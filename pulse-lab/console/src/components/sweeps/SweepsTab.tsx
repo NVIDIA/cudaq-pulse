@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Panel from "../common/Panel";
 import SectionHeader from "../common/SectionHeader";
 import { PulseRpcError, rpc } from "../../pulse/rpc";
@@ -15,9 +15,13 @@ import { deleteSweepDraft, readSweepDraft, saveSweepDraft, subscribeSweepDrafts,
 
 interface SweepsTabProps {
   mode?: "experiment" | "sweeps";
+  calibration?: boolean;
+  defaultCalibrationRecipe?: string;
+  compilerBound?: boolean;
   embedded?: boolean;
   onCalibrationChange?: () => void;
   renderInspection?: (selection: ExperimentSelection) => ReactNode;
+  resultActions?: ReactNode;
   beforeBuilder?: ReactNode;
   toolchain?: ToolchainAccess;
   recipeRevision?: number;
@@ -34,10 +38,18 @@ interface HardwarePreflight { approval: string; execution: Execution; request_pr
 const part = "min-w-0 scroll-mt-24";
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, renderInspection, beforeBuilder, toolchain, recipeRevision }: SweepsTabProps) => {
+const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onCalibrationChange, renderInspection,
+  resultActions, beforeBuilder, toolchain, recipeRevision, compilerBound, defaultCalibrationRecipe }: SweepsTabProps) => {
   const [params, setSearch] = useSearchParams();
-  const chosenRecipe = params.get("recipe");
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
   const chosenRun = embedded ? params.get("run") : null;
+  const starterSetup = Boolean(defaultCalibrationRecipe) && chosenRun === null && params.get("setup") === "starter";
+  const requestedPath = starterSetup ? null : params.get("recipe");
+  const compilerExperiment = useExperimentStore(state => state.compilerExperiment);
+  const compilerPath = !compilerBound || chosenRun !== null || params.has("share") ? undefined : compilerExperiment?.path;
+  const chosenRecipe = requestedPath ?? (compilerPath || null);
+  const needsConfiguration = requestedPath === null && compilerPath === "";
   const pointParameter = params.get("point");
   const chosenPoint = chosenRun && pointParameter && /^\d+$/.test(pointParameter) ? Number(pointParameter) : undefined;
   const mergedRun = Boolean(renderInspection);
@@ -61,10 +73,10 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
   const dirty = !experimentMode && Boolean(draft);
   const conflicted = dirty && draft?.revision !== record?.revision;
   useEffect(() => {
-    if (record && matchesRequestedRecipe && (chosenRun === null || chosenRecipe !== null)) {
+    if (!calibration && record && matchesRequestedRecipe && (chosenRun === null || chosenRecipe !== null)) {
       setWorkspaceRecipe(record.path);
     }
-  }, [chosenRecipe, chosenRun, matchesRequestedRecipe, record, setWorkspaceRecipe]);
+  }, [calibration, chosenRecipe, chosenRun, matchesRequestedRecipe, record, setWorkspaceRecipe]);
 
   useEffect(() => {
     let current = true;
@@ -81,14 +93,17 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
         const requestedRecipe = chosenRecipe ?? selected?.recipe_path;
         const exact = registered.find(recipe => recipe.path === requestedRecipe);
         let selectionError: string | null = null;
-        if (chosenRecipe !== null && !exact) {
+        if (needsConfiguration) {
+          selectionError = "Set up a run for the open source file in Compiler.";
+        } else if (chosenRecipe !== null && !exact) {
           selectionError = `Experiment not found: ${chosenRecipe || "empty recipe link"}. Choose an experiment to continue.`;
         } else if (chosenRun !== null && !selected) {
           selectionError = "This recorded run is unavailable in the open workspace. Choose an experiment to continue.";
         } else if (!mergedRun && selected && chosenRecipe !== null && selected.recipe_path !== chosenRecipe) {
           selectionError = "The recorded run belongs to a different experiment. Choose an experiment to continue.";
         }
-        const preferred = registered.find(recipe => recipe.path === workspace.default_recipe) ?? registered[0];
+        const preferred = registered.find(recipe => recipe.path === defaultCalibrationRecipe) ??
+          registered.find(recipe => recipe.path === workspace.default_recipe) ?? registered[0];
         const selectedRecipe = requestedRecipe === undefined ? preferred : exact;
         const path = selectionError ? undefined : selectedRecipe?.path;
         const matching = history.filter(item => item.recipe_path === path);
@@ -123,7 +138,7 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
     }
     void load();
     return () => { current = false; };
-  }, [chosenRecipe, chosenRun, refreshVersion, mergedRun, recipeRevision]);
+  }, [chosenRecipe, chosenRun, refreshVersion, mergedRun, needsConfiguration, recipeRevision, defaultCalibrationRecipe]);
 
   useEffect(() => {
     const refresh = () => setRefreshVersion(version => version + 1);
@@ -226,11 +241,15 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
     const result = await rpc<SweepRun>("submit", { path: record.path, revision: record.revision, action, approval });
     setRun(result);
     setRuns(previous => [result, ...previous.filter(item => item.id !== result.id)]);
-    if (embedded) setSearch({ recipe: record.path, run: result.id });
+    if (compilerBound) navigate({
+      pathname, search: new URLSearchParams({ recipe: record.path, run: result.id }).toString(), hash: "results",
+    });
+    else if (embedded) setSearch({ recipe: record.path, run: result.id });
   }
 
+  const unsavedSource = Boolean(compilerBound && record && compilerExperiment?.path === record.path && compilerExperiment.dirty);
   function perform(action: "validate" | "save" | "compile" | "run", recipe: Recipe) {
-    if (!record || !matchesRequestedRecipe || conflicted) return;
+    if (!record || !matchesRequestedRecipe || conflicted || unsavedSource) return;
     void work(async () => {
       if (action === "validate") {
         const result = await rpc<{ point_count: number }>("validate", { recipe });
@@ -269,9 +288,22 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
     });
   }
 
-  const picker = <ExperimentPicker recipes={recipes} path={chosenRecipe ?? record?.path} busy={busy || (!matchesRequestedRecipe && Boolean(record))}
-    onChoose={chooseRecipe} />;
+  const picker = !compilerBound && <ExperimentPicker recipes={recipes} path={chosenRecipe ?? record?.path} busy={busy || (!matchesRequestedRecipe && Boolean(record))}
+    onChoose={chooseRecipe} label={calibration ? "Calibration recipe" : undefined}
+    placeholder={calibration ? "Choose a calibration recipe" : undefined} />;
+  const builderPicker = calibration
+    ? <div id="templates" hidden={!recipes.length} className={part}>{picker}</div>
+    : beforeBuilder ? null : picker;
   const selectedRuns = record ? runs.filter(item => item.recipe_path === record.path) : [];
+  function selectResultPoint(point: number | null) {
+    if (!run) return;
+    const next = new URLSearchParams(params);
+    if (record && !next.has("recipe")) next.set("recipe", record.path);
+    next.set("run", run.id);
+    if (point === null) next.delete("point");
+    else next.set("point", String(point));
+    navigate({ pathname, search: next.toString(), hash }, { replace: true });
+  }
 
   return (
     <div className="sweep-workspace min-w-0 space-y-6">
@@ -280,47 +312,60 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
         {record && <p className="mt-1 break-words text-sm text-[var(--muted)]">{record.recipe.name}</p>}
       </div>}
       {beforeBuilder && <>
-        <div id="templates" hidden={!recipes.length} className={`${part} max-w-md`}>{picker}</div>
+        {!calibration && <div id="templates" hidden={!recipes.length} className={`${part} max-w-md`}>{picker}</div>}
         {beforeBuilder}
       </>}
 
       <div className={renderInspection
         ? "grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
         : "sweep-columns gap-4 md:gap-5 xl:gap-6"}>
-        <section id={experimentMode ? "run" : "builder"} className={part}>
+        <section id={experimentMode ? "run" : "builder"} className={part}
+          data-recipe={matchesRequestedRecipe ? record?.path : undefined}>
           {record ? (
             <SweepBuilder key={record.path + record.revision} record={record} run={executionRun} busy={busy || !matchesRequestedRecipe}
-              draft={draft} executionOnly={experimentMode} historyScope={workspaceRoot}
+              compilerBound={compilerBound} unsavedSource={unsavedSource}
+              draft={draft} executionOnly={experimentMode} calibration={calibration} historyScope={workspaceRoot}
               hardwareReview={hardware?.execution ?? null} hardwarePreview={hardware?.request_preview} onChange={rememberAxes}
               onRebase={() => { if (draft) rememberAxes(draft.axes); }} onDiscard={discardDraft}
-              experimentPicker={beforeBuilder ? null : picker}
+              experimentPicker={builderPicker}
               readiness={toolchain && matchesRequestedRecipe && <ToolchainReadiness path={record.path}
                 revision={record.revision} action="run" access={toolchain} />} onAction={perform}
               onCancel={() => { if (executionRun) void work(async () => { await rpc("cancel_run", { id: executionRun.id }); }); }}
               onConfirmHardware={() => {
-                if (hardware && !dirty) void work(async () => {
+                if (hardware && !dirty && !unsavedSource) void work(async () => {
                   setHardware(null);
                   await submit("run", hardware.approval);
                 });
               }}
               onDismissHardware={() => setHardware(null)} message={message} error={error} />
-          ) : <Panel title={recipes.length ? "Choose an experiment" : "Saved experiments"}
-            actions={!busy && !recipes.length && <Link className="text-xs text-[var(--accent)]" to="/">Open Compiler</Link>}>
+          ) : <Panel title={calibration ? "Calibration setup" : compilerBound ? "Experiment setup" : recipes.length ? "Choose an experiment" : "Saved experiments"}
+            actions={!busy && (compilerBound || !recipes.length) && <Link className="text-xs text-[var(--accent)]" to="/">Open Compiler</Link>}>
             <div className="space-y-2">
-              {!beforeBuilder && picker}
-              <p role={!busy && error ? "alert" : "status"} className="break-words text-xs text-[var(--muted)]">{busy ? "Loading experiments…" : error ?? (run ? "The recorded experiment is no longer in this workspace." : "Register an experiment in Compiler to run it here.")}</p>
+              {builderPicker}
+              <p role={!busy && error ? "alert" : "status"} className="break-words text-xs text-[var(--muted)]">
+                {busy ? "Loading experiments…" : error ?? (run ? "The recorded experiment is no longer in this workspace."
+                  : calibration ? "Register a calibration routine in Compiler to run it here." : "Register an experiment in Compiler to run it here.")}
+              </p>
             </div>
           </Panel>}
         </section>
 
-        {!renderInspection && <section id={experimentMode ? "schedule" : "heatmap"} className={part}>
+        {!renderInspection && <section id={experimentMode ? "schedule" : "heatmap"} className={part}
+          aria-label={calibration ? "Calibration results" : undefined}>
           {experimentMode && <SectionHeader label="Readout" title="Inspect the selected execution" />}
-          <SweepResults key={`${run?.id ?? "empty"}:${chosenPoint ?? ""}`} run={run} runs={runs} experimentMode={experimentMode}
+          <SweepResults key={`${run?.id ?? "empty"}:${chosenPoint ?? ""}`} run={run} runs={runs}
+            experimentMode={experimentMode} calibration={calibration}
             initialPoint={run?.id === chosenRun ? chosenPoint : undefined}
             onCalibrationChange={onCalibrationChange} />
         </section>}
 
-        {renderInspection?.({ recipe: record, run, runs, loading: busy,
+        {renderInspection && <div id={compilerBound ? "results" : undefined} className={part + " space-y-4"}>
+          {resultActions && <div className="flex flex-wrap justify-end gap-2">{resultActions}</div>}
+          {compilerBound && run?.action === "run" && run.recipe.axes.length > 0 &&
+            <SweepResults key={run.id} run={run} runs={runs} experimentMode
+              initialPoint={run.id === chosenRun ? chosenPoint : undefined}
+              onPointSelect={selectResultPoint} />}
+          {renderInspection({ recipe: record, run, runs, loading: busy,
           selectRun: id => {
             const selected = runs.find(item => item.id === id);
             if (!selected) return;
@@ -330,10 +375,11 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
             setSearch(next);
           },
           refresh: () => setRefreshVersion(version => version + 1),
-        })}
+          })}
+        </div>}
       </div>
 
-      {!renderInspection && <section id={experimentMode ? "diagnostics" : "program"} className={part}>
+      {!renderInspection && !calibration && <section id={experimentMode ? "diagnostics" : "program"} className={part}>
         <SectionHeader label="Program" title="What this experiment executes" />
         {record ? (
           <Panel title={<span className="break-words">{record.recipe.name}</span>} actions={(
@@ -355,7 +401,7 @@ const SweepsTab = ({ mode = "sweeps", embedded = false, onCalibrationChange, ren
 
       {!renderInspection && (!experimentMode || runs.length > 0) && (
         <section id="queue" className={part}>
-          <Panel title={experimentMode ? "Run history" : "Sweep history"}>
+          <Panel title={experimentMode ? "Run history" : calibration ? "Calibration history" : "Sweep history"}>
             <RunHistory runs={experimentMode ? runs : selectedRuns} selectedId={run?.id} busy={busy}
               onChoose={item => chooseRecipe(item.recipe_path, item)} />
           </Panel>

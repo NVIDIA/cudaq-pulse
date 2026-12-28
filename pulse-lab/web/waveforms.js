@@ -150,7 +150,7 @@ export function waveformViewer(program, scheduledEvent) {
     observer?.disconnect();
     const { event, definition, samples, rate } = events[Number(selector.value)];
     const facts = node("div", undefined, "instrument-readout");
-    if (Number.isFinite(event.frequency_hz)) facts.append(chartReadout("Carrier", `${formatValue(event.frequency_hz / 1e6)} MHz`));
+    if (Number.isFinite(event.frequency_hz)) facts.append(chartReadout("Carrier frequency", `${formatValue(event.frequency_hz / 1e6)} MHz`));
     if (Number.isFinite(event.phase_rad)) facts.append(chartReadout("Phase", `${formatValue(event.phase_rad)} rad`));
     if (rate > 0) facts.append(chartReadout("Sample rate", `${formatValue(rate)} GSa/s`));
     if (samples) facts.append(chartReadout("Samples", samples.real.length));

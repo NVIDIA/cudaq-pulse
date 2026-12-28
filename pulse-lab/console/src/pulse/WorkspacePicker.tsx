@@ -70,7 +70,10 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
     setError(undefined);
     try {
       const project = await rpc<WorkspaceEntry>(method, params);
-      if (mounted.current) window.location.assign(workspaceUrl(project.id, starter ? "/run" : "/"));
+      if (mounted.current) {
+        const route = starter ? browserRuntime ? "/run?preview=starter" : "/run" : "/";
+        window.location.assign(workspaceUrl(project.id, route));
+      }
     } catch (cause) {
       if (mounted.current) setError({ starter, message: cause instanceof Error ? cause.message : "Unable to open the project." });
     } finally {

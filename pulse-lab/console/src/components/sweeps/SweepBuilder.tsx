@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import LearnButton from "../common/LearnButton";
 import Panel from "../common/Panel";
 import ScrubNumber, { formatScrub } from "../../design/ScrubNumber";
@@ -18,8 +18,11 @@ const fieldNames: Record<AxisField, string> = {
 };
 
 interface SweepBuilderProps {
+  compilerBound?: boolean;
+  unsavedSource?: boolean;
   record: RecipeFile;
   executionOnly?: boolean;
+  calibration?: boolean;
   historyScope: string;
   readiness?: ReactNode;
   experimentPicker: ReactNode;
@@ -138,8 +141,10 @@ function toAxis(draft: AxisDraft): SweepAxis {
 
 const SweepBuilder = ({
   record, historyScope, experimentPicker, run, busy, draft, hardwareReview, hardwarePreview, onChange, onRebase, onDiscard, onAction, onCancel,
-  onConfirmHardware, onDismissHardware, message, error, executionOnly = false, readiness,
+  onConfirmHardware, onDismissHardware, message, error, executionOnly = false, calibration = false, readiness,
+  compilerBound = false, unsavedSource = false,
 }: SweepBuilderProps) => {
+  const { search } = useLocation();
   const recipe = record.recipe;
   const previewText = hardwarePreview ? JSON.stringify(hardwarePreview, null, 2) : "";
   const draftAxes = executionOnly ? undefined : draft?.axes;
@@ -205,19 +210,27 @@ const SweepBuilder = ({
   }
 
   const locked = busy || running || conflicted;
-  const runLabel = hardware ? "Review hardware run" : executionOnly ? "Run experiment" : "Run sweep";
+  const runLabel = hardware ? "Review hardware run" : executionOnly ? "Run experiment" : calibration ? "Run calibration" : "Run sweep";
+  const compilerLink = `/?${new URLSearchParams({ recipe: record.path })}`;
 
   return (
-    <Panel title={executionOnly ? "Execute experiment" : "Sweep Builder"} actions={executionOnly
-      ? <Link className={button} to={`/calibration?${new URLSearchParams({ recipe: record.path })}#builder`}>Configure sweep</Link>
-      : <LearnButton topic="parameter_sweep" />}>
+    <Panel title={compilerBound ? recipe.name : executionOnly ? "Execute experiment" : calibration ? "Calibration setup" : "Sweep Builder"} actions={executionOnly
+      ? <Link className={button} to={compilerLink}>{unsavedSource ? "Save in Compiler" : "Open in Compiler"}</Link>
+      : <div className="flex flex-wrap items-center gap-2">
+        {calibration && <Link className={button} to={compilerLink}>Open in Compiler</Link>}
+        <LearnButton topic="parameter_sweep" />
+      </div>}>
       <div className="sweep-form min-w-0 space-y-4 text-xs">
+        {calibration && <p id="program" className="scroll-mt-24 text-[var(--muted)]">
+          Choose a saved routine for an isolated calibration. Open full experiment workflows in Compiler.
+        </p>}
         {experimentPicker}
         {readiness}
         {compileOnly && <p className="text-[var(--muted)]">{recipe.routine.kind === "visual"
           ? "This experiment is compile-only. Compile to inspect its schedule."
           : "Compile this motion capture to inspect its schedule."}</p>}
-        {executionOnly && !compileOnly && <p className="text-[var(--muted)]">Run uses the saved recipe.{draft && " Your unsaved sweep draft is kept in Calibration."}</p>}
+        {unsavedSource && <p role="status" className="text-[var(--muted)]">Save your source in Compiler before running this experiment.</p>}
+        {executionOnly && !compilerBound && !compileOnly && <p className="text-[var(--muted)]">Run uses the saved recipe.{draft && " Your unsaved sweep draft is kept in Calibration."}</p>}
         {conflicted && (
           <div className="sweep-review space-y-2">
             <p role="alert">The saved recipe changed. Review the saved axes and choose how to continue with your draft.</p>
@@ -320,12 +333,16 @@ const SweepBuilder = ({
           {run && (
             <div className="mt-2 space-y-2 border-t border-[var(--border)] pt-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>{run.status}</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{completed} / {run.point_count} ({percent}%)</span></div>
-              <progress aria-label="Sweep progress" max={Math.max(1, run.point_count)} value={completed} className="block w-full" />
+              <progress aria-label={calibration ? "Calibration progress" : "Sweep progress"}
+                max={Math.max(1, run.point_count)} value={completed} className="block w-full" />
               {executionOnly && run.error && !localError && !error && (
                 <p role="alert" className="break-words text-[var(--danger)]">{run.error}</p>
               )}
               {executionOnly && (run.status === "succeeded" || completed > 0) && <Link className="inline-block text-[var(--accent)] hover:underline"
-                to={{ pathname: "/run", search: new URLSearchParams({ run: run.id }).toString(), hash: "program" }}>Inspect results</Link>}
+                to={{ pathname: "/run", search: new URLSearchParams({ recipe: record.path, run: run.id }).toString(), hash: "results" }}>Inspect results</Link>}
+              {calibration && run.action === "run" && (run.status === "succeeded" || completed > 0) &&
+                <Link className="inline-block text-[var(--accent)] hover:underline"
+                  to={{ pathname: "/calibration", search, hash: "heatmap" }}>View calibration results</Link>}
             </div>
           )}
         </div>
@@ -348,7 +365,7 @@ const SweepBuilder = ({
             </details>}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={button} onClick={onDismissHardware}>Cancel</button>
-              <button type="button" className="pl-button sweep-confirm" disabled={busy}
+              <button type="button" className="pl-button sweep-confirm" disabled={busy || unsavedSource}
                 onClick={onConfirmHardware}>Confirm hardware run</button>
             </div>
           </div>
@@ -356,16 +373,16 @@ const SweepBuilder = ({
         {running ? (
           <button type="button" onClick={onCancel} disabled={busy} className="pl-button sweep-cancel" data-command="cancel-run">Cancel run</button>
         ) : (
-          <button type="button" onClick={() => action("run")} disabled={compileOnly || busy || Boolean(draftAxes) || Boolean(hardwareReview)}
+          <button type="button" onClick={() => action("run")} disabled={compileOnly || busy || unsavedSource || Boolean(draftAxes) || Boolean(hardwareReview)}
             className="pl-button pl-button--primary sweep-run" data-command="run" data-command-label={runLabel}>
             {runLabel}
           </button>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={button} disabled={busy || conflicted} onClick={() => action("validate")} data-command="validate">Validate</button>
+          <button type="button" className={button} disabled={busy || conflicted || unsavedSource} onClick={() => action("validate")} data-command="validate">Validate</button>
           {!executionOnly && <button type="button" className={button} disabled={busy || !draftAxes || conflicted} onClick={() => action("save")}
             data-command="save-recipe">Save recipe</button>}
-          <button type="button" className={button} disabled={busy || Boolean(draftAxes) || running} onClick={() => action("compile")}
+          <button type="button" className={button} disabled={busy || unsavedSource || Boolean(draftAxes) || running} onClick={() => action("compile")}
             data-command="compile-recipe" data-command-label="Compile recipe">Compile</button>
           {draftAxes && <>
             <span className="text-[var(--muted)]">Unsaved sweep draft</span>

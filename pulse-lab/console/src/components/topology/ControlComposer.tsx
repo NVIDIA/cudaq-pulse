@@ -69,11 +69,11 @@ function ConnectionRow({ label, chain }: { label: string; chain: string[] }) {
   </li>;
 }
 
-function Connections({ document }: { document: Composition }) {
+function Connections({ document, quditLabels }: { document: Composition; quditLabels?: Record<number, string> }) {
   if (!document.lines.length && !document.wires.length) return null;
   return <ul aria-label="Signal paths" className="grid min-w-0 gap-2">
     {document.lines.map(line => {
-      const endpoint = `Carrier ${line.carrier ?? "—"}`;
+      const endpoint = line.carrier === null ? "Choose qudit" : quditLabels?.[line.carrier] ?? `Qudit ${line.carrier}`;
       const terminal = line.terminal || (line.kind === "return" ? "Choose input" : "Choose output");
       const chain = line.kind === "return" ? [endpoint, ...line.stages, terminal] : [terminal, ...line.stages, endpoint];
       return <ConnectionRow key={`line:${line.id}`} label={`${lineLabels[line.kind]} · ${line.id}`} chain={chain} />;
@@ -218,9 +218,9 @@ function DerivedSystem({ preview, document, experiment }: {
   </div>;
 }
 
-export default function ControlComposer({ workspace, experiment, experimentPending = false, onAttached, deviceCarriers, starter }: {
+export default function ControlComposer({ workspace, experiment, experimentPending = false, onAttached, deviceCarriers, quditLabels, starter }: {
   workspace: Workspace; experiment: RecipeFile | null; experimentPending?: boolean; onAttached?: () => void;
-  deviceCarriers?: number[]; starter?: string;
+  deviceCarriers?: number[]; quditLabels?: Record<number, string>; starter?: string;
 }) {
   const [{ document, path, preset, saved, starterDismissed }, setDraft] = useControlDraft();
   const historyPrefix = `electronics:${JSON.stringify(workspace.root)}:`;
@@ -413,7 +413,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }
 
   function askToLoadExample(shared = false) {
-    const name = shared ? "shared readout" : "one-carrier feedback";
+    const name = shared ? "shared readout" : "single-qudit feedback";
     confirmDiscard(`Load the ${name} example? Unsaved changes to this draft will be lost.`, () => loadExample(shared));
   }
 
@@ -531,7 +531,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
         : hasStarterFile === false
           ? <p className={controlMuted}>No saved starter wiring is available in this workspace.</p>
           : <p role="status" className={controlMuted}>Loading starter wiring…</p>)}
-      <ControlWiringCanvas key={documentVersion} document={document} knownCarriers={carriers} busy={Boolean(pending)}
+      <ControlWiringCanvas key={documentVersion} document={document} knownCarriers={carriers} quditLabels={quditLabels} busy={Boolean(pending)}
         selection={selection} onAddPart={addPart} onRemovePart={removePart} onSelect={next => choose(next, true)}
         onCarrier={carrier => choose({ kind: "lines", id: document.lines.find(line => line.carrier === carrier)?.id ?? "" }, true)}
         onConnect={connected} />
@@ -551,7 +551,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
       {filesError && <p className="text-xs text-[var(--pl-danger-fg)]" role="alert">{filesError}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={controlButton} onClick={startBlank}>New blank composition</button>
-        <button type="button" className={controlButton} disabled={experimentPending} onClick={() => askToLoadExample()}>Load one-carrier feedback example</button>
+        <button type="button" className={controlButton} disabled={experimentPending} onClick={() => askToLoadExample()}>Load single-qudit feedback example</button>
         <button type="button" className={controlButton} disabled={experimentPending} onClick={() => askToLoadExample(true)}>Load shared readout example</button>
         <label className={`${controlButton} cursor-pointer focus-within:outline`}>
           Import electronics file
@@ -639,7 +639,7 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
 
       {(document.lines.length > 0 || document.wires.length > 0) && <details className="space-y-2">
         <summary className="cursor-pointer text-xs font-medium">Signal paths as text</summary>
-        <Connections document={document} />
+        <Connections document={document} quditLabels={quditLabels} />
       </details>}
       <div className="flex flex-wrap items-end gap-2 border-t border-[var(--pl-line)] pt-3">
         <Field label="Composition path" className="flex-1 basis-64">

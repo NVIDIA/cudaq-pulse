@@ -131,9 +131,3 @@ export function nextRecipePath(source: string, recipes: Array<{path: string}>) {
   for (let suffix = 2; used.has(path); suffix++) path = "experiments/" + base + "-" + suffix + ".lab.json";
   return path;
 }
-
-export const sourceTemplates = {
-  python: { label: "Python", path: "routines/pulse.py", text: "import cudaq_pulse as pulse\n" },
-  mlir: { label: "Pulse MLIR", path: "routines/pulse.mlir", text: "module {\n}\n" },
-  blank: { label: "Blank file", path: "", text: "" },
-};

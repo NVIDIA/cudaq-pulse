@@ -63,11 +63,11 @@ describe("calibration database workspace view", () => {
     render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <CalibrationDatabase workspace={{ name: "Device lab", root: "/lab", default_recipe: recipePath, environment: {} }} />
     </MemoryRouter>);
-    const q13 = await screen.findByRole("button", { name: /Carrier 13$/ });
+    const q13 = await screen.findByRole("button", { name: /Qudit 13$/ });
     expect(screen.getByText(revision)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "x 1 call" })).toBeInTheDocument();
     fireEvent.click(q13);
-    expect(screen.getByRole("button", { name: /Carrier 13$/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Qudit 13$/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("button", { name: "x 1 call" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "readout q13" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "readout q0" })).not.toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("calibration database workspace view", () => {
     expect(await screen.findByText("Recorded profile · Recorded square calibration · Run recorded")).toBeInTheDocument();
     expect(await screen.findByText("pinned-profile-revision")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "x 1 call" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Carrier 0$/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Qudit 0$/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Measured Rabi response · q0")).not.toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalledWith("read_recipe", expect.anything());
     expect(rpc).not.toHaveBeenCalledWith("read_file", expect.anything());
@@ -136,7 +136,7 @@ describe("calibration database workspace view", () => {
     expect(rpc).not.toHaveBeenCalledWith("read_snapshot_file", expect.anything());
   });
 
-  it("shows captured topology and keeps the run when opening qubit calibrations from Device", async () => {
+  it("shows captured topology and keeps the run when opening the calibration database from Device", async () => {
     mockRecordedInputs();
     render(<MemoryRouter initialEntries={["/device?run=recorded"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
@@ -145,9 +145,9 @@ describe("calibration database workspace view", () => {
       </Routes>
     </MemoryRouter>);
     expect(await screen.findByRole("heading", { name: "Recorded target profile" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /Carrier 13$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Qudit 13$/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Control electronics" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "Qubit calibrations" }));
+    fireEvent.click(screen.getByRole("link", { name: "Calibration database" }));
     expect(await screen.findByText("pinned-profile-revision")).toBeInTheDocument();
     expect(rpc).toHaveBeenCalledWith("read_snapshot_file", { id: recorded.id, path: "devices/recorded.json" });
     expect(rpc).not.toHaveBeenCalledWith("read_recipe", expect.anything());

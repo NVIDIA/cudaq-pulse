@@ -62,6 +62,7 @@ interface ExperimentState {
   theme: Theme;
   fontScale: FontScale;
   workspaceRecipe: string;
+  compilerExperiment?: { path: string; dirty: boolean };
   experiments: ExperimentSummary[];
   errors: string[];
   waveformFocus: WaveformFocus | null;
@@ -86,6 +87,7 @@ interface ExperimentState {
   setTheme: (theme: Theme) => void;
   setFontScale: (scale: FontScale) => void;
   setWorkspaceRecipe: (path: string) => void;
+  setCompilerExperiment: (experiment: { path: string; dirty: boolean }) => void;
   sendControl: (action: "pause" | "resume" | "reset" | "run", speed?: number) => void;
   setSendControl: (
     sender: (action: "pause" | "resume" | "reset" | "run", speed?: number) => void
@@ -174,6 +176,7 @@ export const useExperimentStore = create<ExperimentState>((set, get) => ({
   fontScale: resolveFontScale(),
   workspaceRecipe: "",
   setWorkspaceRecipe: (workspaceRecipe) => set({ workspaceRecipe }),
+  setCompilerExperiment: (compilerExperiment) => set({ compilerExperiment }),
   experiments: [],
   errors: [],
   waveformFocus: null,

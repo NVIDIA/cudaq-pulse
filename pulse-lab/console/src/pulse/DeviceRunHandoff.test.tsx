@@ -70,7 +70,9 @@ it("returns from a recorded device to its measurement point and the separate wor
   const back = screen.getByRole("link", { name: "Return to recorded run" });
   expect(back).toHaveAttribute("href", `/run?${request}#measurements`);
   fireEvent.click(back);
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Experiment" })).toHaveValue(working.path));
+  await waitFor(() => expect(screen.getByRole("link", { name: "Open in Compiler" })).toHaveAttribute("href",
+    `/?${new URLSearchParams({ recipe: working.path })}`));
+  expect(screen.queryByRole("combobox", { name: "Experiment" })).not.toBeInTheDocument();
   expect(await screen.findByText(`Inspected run ${run.id}`)).toBeInTheDocument();
   expect(rpc).not.toHaveBeenCalledWith("submit", expect.anything());
   expect(rpc).not.toHaveBeenCalledWith("hardware_preflight", expect.anything());

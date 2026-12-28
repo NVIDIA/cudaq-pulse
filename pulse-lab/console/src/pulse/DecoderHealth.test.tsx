@@ -198,7 +198,7 @@ describe("Decoder health workspace", () => {
     expect(screen.queryByText("decoder_rounds")).not.toBeInTheDocument();
   });
 
-  it("retains hardware readouts and point and run-wide decoder artifacts in Run", async () => {
+  it("keeps hardware readouts and run-wide telemetry downloads in Run", async () => {
     const run: RecordedRun = {
       id: "partner-run", action: "run", status: "succeeded", recipe_path: "experiments/partners.lab.json",
       execution: { mode: "hardware", backend: "hardware:partner" }, results: [{ index: 3 }, { index: 7 }],
@@ -226,13 +226,10 @@ describe("Decoder health workspace", () => {
       fireEvent.change(picker, { target: { value: "7" } });
       expect(await screen.findByRole("button", { name: "Show shot counts" })).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Inspect in QEC" })).not.toBeInTheDocument();
-      fireEvent.change(screen.getByRole("combobox", { name: "Artifact" }), { target: { value: "decoder_diagnostics" } });
-      expect(await screen.findByLabelText("decoder_diagnostics")).toHaveTextContent('{"version":1}');
-      expect(screen.getByRole("link", { name: "Download recorded artifact" })).toHaveAttribute(
-        "href", "/artifact?id=partner-run&name=decoder_diagnostics&index=7");
-      fireEvent.click(screen.getByText("Run-wide decoder artifacts"));
-      expect(screen.getByRole("link", { name: "Download decoder_telemetry" })).toHaveAttribute(
+      expect(screen.queryByRole("combobox", { name: "Artifact" })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Download decoder_telemetry (whole run)" })).toHaveAttribute(
         "href", "/artifact?id=partner-run&name=decoder_telemetry");
+      expect(rpc).not.toHaveBeenCalledWith("read_artifact", expect.objectContaining({ name: "decoder_diagnostics" }));
       expect(rpc).not.toHaveBeenCalledWith("submit", expect.anything());
     } finally {
       vi.unstubAllGlobals();

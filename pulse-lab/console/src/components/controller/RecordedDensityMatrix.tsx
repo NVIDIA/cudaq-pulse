@@ -46,7 +46,7 @@ function basisLabel(index: number, modes: Mode[]) {
   const labels = modes.map(({ carrier, levels }) => {
     const level = remaining % levels;
     remaining = Math.floor(remaining / levels);
-    return `c${carrier}=${level}`;
+    return `q${carrier}=${level}`;
   });
   return labels.length ? `${index} · ${labels.join(", ")}` : String(index);
 }

@@ -160,7 +160,7 @@ function allCarriers(document: Composition, known: number[], manual: number[], s
 }
 
 function graph(document: Composition, carriers: number[], showParts: boolean, positions: Record<string, XYPosition>,
-  compact: boolean, selection?: WiringSelection) {
+  compact: boolean, selection?: WiringSelection, quditLabels?: Record<number, string>) {
   const active = new Set(document.wires.flatMap(wire => [wire.source, wire.target]));
   const outputs = document.parts.filter(part => part.kind === "Output");
   const inputs = document.parts.filter(part => part.kind === "Input");
@@ -188,8 +188,9 @@ function graph(document: Composition, carriers: number[], showParts: boolean, po
     ...carriers.map((carrier, index): Node<NodeData> => ({
       id: carrierNode(carrier), type: "wiring", position: positions[carrierNode(carrier)]
         ?? { x: compact ? 208 : 476, y: index * 112 + (compact ? 14 : 0) },
-      ariaLabel: `Carrier ${carrier}`,
-      data: { title: `Carrier ${carrier}`, role: "QPU", tone: "carrier", ports: carrierPorts, carrier },
+      ariaLabel: quditLabels?.[carrier] ? `${quditLabels[carrier]}, qudit ${carrier}` : `Qudit ${carrier}`,
+      data: { title: quditLabels?.[carrier] ?? `Qudit ${carrier}`, role: "Physical qudit", tone: "carrier", ports: carrierPorts, carrier,
+        ...(quditLabels?.[carrier] && { note: `ID ${carrier}` }) },
     })),
     ...support.map((part, index) => partAsNode(part, {
       x: (index % (compact ? 2 : 4)) * (compact ? 208 : 224), y: supportY + Math.floor(index / (compact ? 2 : 4)) * 102,
@@ -254,9 +255,9 @@ function withPortHints(nodes: Node<NodeData>[], document: Composition, carriers:
 }
 
 export default function ControlWiringCanvas({
-  document, knownCarriers, selection, busy, onAddPart, onRemovePart, onSelect, onCarrier, onConnect,
+  document, knownCarriers, quditLabels, selection, busy, onAddPart, onRemovePart, onSelect, onCarrier, onConnect,
 }: {
-  document: Composition; knownCarriers: number[]; selection?: WiringSelection; busy: boolean;
+  document: Composition; knownCarriers: number[]; quditLabels?: Record<number, string>; selection?: WiringSelection; busy: boolean;
   onAddPart: (kind: PartKind) => string; onRemovePart: (id: string) => void; onSelect: (selection: WiringSelection) => void;
   onCarrier: (carrier: number) => void; onConnect: (document: Composition, selection: WiringSelection) => void;
 }) {
@@ -282,8 +283,8 @@ export default function ControlWiringCanvas({
   const carriers = useMemo(() => showAllCarriers ? allCarriers(document, knownCarriers, extraCarriers, true) : wiredCarriers,
     [document, extraCarriers, knownCarriers, showAllCarriers, wiredCarriers]);
   const canShowAll = knownCarriers.some(carrier => !wiredCarriers.includes(carrier));
-  const layout = useMemo(() => graph(document, carriers, showParts, positions[arrangement], compact, selection),
-    [document, carriers, showParts, positions, arrangement, compact, selection]);
+  const layout = useMemo(() => graph(document, carriers, showParts, positions[arrangement], compact, selection, quditLabels),
+    [document, carriers, showParts, positions, arrangement, compact, selection, quditLabels]);
   const edges = layout.edges;
   const nodeIds = useMemo(() => new Set(layout.nodes.map(node => node.id)), [layout.nodes]);
 
@@ -400,7 +401,7 @@ export default function ControlWiringCanvas({
             aria-pressed={showAllCarriers} onClick={() => {
               setShowAllCarriers(previous => !previous);
               setFitRequest(request => request + 1);
-            }}>Show all carriers</button>}
+            }}>Show all qudits</button>}
         </div>
       </div>
       <div ref={holder} className={`relative h-[320px] overflow-hidden sm:h-[360px] lg:h-[400px]${activePort ? " is-connecting" : ""}`}
@@ -447,7 +448,7 @@ export default function ControlWiringCanvas({
       </Field>
       <button type="button" className={controlButton} draggable={!busy} onDragStart={startDrag} onClick={() => addPart(kind)}
         title="Click to add, or drag onto the wiring canvas"><span aria-hidden="true">+ </span>Add control unit</button>
-      <Field label="Physical carrier" className="w-[7rem]">
+      <Field label="Physical qudit ID" className="w-[8rem]">
         <input className={controlInput} value={newCarrier} inputMode="numeric" placeholder={String(carriers[0] ?? 0)}
           onChange={event => setNewCarrier(event.target.value)} />
       </Field>
@@ -455,7 +456,7 @@ export default function ControlWiringCanvas({
         setExtraCarriers(previous => [...previous, addedCarrier]);
         setNewCarrier("");
         setFitRequest(request => request + 1);
-      }}><span aria-hidden="true">+ </span>Add carrier</button>
+      }}><span aria-hidden="true">+ </span>Add qudit</button>
       <button type="button" className={controlButton} aria-pressed={showParts} onClick={() => {
         setShowParts(previous => !previous);
         setFitRequest(request => request + 1);

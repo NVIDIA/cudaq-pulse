@@ -9,7 +9,7 @@ import MeasuredDriveFields from "./MeasuredDriveFields";
 import { describeError, type ProjectFile, type Recipe, type RecipeItem } from "./pulseCompiler";
 import {
   fixedParameterKind, fixedParameterText, fixedParametersJSON, fixedParameterValue, fixedParameterValues,
-  inferredEntry, nextRecipePath, routineKind, routineKinds, sourceTemplates,
+  inferredEntry, nextRecipePath, routineKind, routineKinds,
   type FixedParameterKind, type FixedParameterRow, type GeneratedRoutine, type RecipeDocument, type RoutineKind,
 } from "./authoring";
 
@@ -51,36 +51,30 @@ export function NewSourceDialog({ close, onCreated, recorded, imported }: {
   recorded?: { path: string; text: string };
   imported?: { file: File; folder: string };
 }) {
-  const defaultSource = browserRuntime ? "mlir" : "python";
-  const initialDirectory = imported?.folder ?? "routines";
-  const [template, setTemplate] = useState<keyof typeof sourceTemplates | "import">(imported ? "import" : defaultSource);
-  const [path, setPath] = useState(recorded?.path ?? (imported ? `${initialDirectory}/${imported.file.name}` : sourceTemplates[defaultSource].path));
-  const [localFile, setLocalFile] = useState<File | undefined>(imported?.file);
-  const chooser = useRef<HTMLInputElement>(null);
+  const [path, setPath] = useState(recorded?.path ?? (imported ? `${imported.folder}/${imported.file.name}` : ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !path.trim() || (template === "import" && !localFile)) return;
+    const filename = path.trim();
+    if (busy || !filename) return;
     setBusy(true);
     setError("");
     try {
-      let text: string;
+      let text = "";
       if (recorded) {
-        if (!path.trim().endsWith(".mlir")) throw new Error("Scheduled Pulse MLIR source paths must end with .mlir.");
+        if (!filename.endsWith(".mlir")) throw new Error("Scheduled Pulse MLIR source paths must end with .mlir.");
         text = recorded.text;
-      } else if (template === "import") {
-        if (!localFile) return;
-        if (localFile.size > 2 * 1024 * 1024) throw new Error("Source files must be 2 MiB or smaller.");
-        const bytes = await localFile.arrayBuffer();
+      } else if (imported) {
+        if (imported.file.size > 2 * 1024 * 1024) throw new Error("Source files must be 2 MiB or smaller.");
         try {
-          text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+          text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await imported.file.arrayBuffer());
         } catch {
           throw new Error("Choose a UTF-8 text source file.");
         }
-      } else text = sourceTemplates[template].text;
-      const file = await rpc<ProjectFile>("create_file", { path: path.trim(), text });
+      }
+      const file = await rpc<ProjectFile>("create_file", { path: filename, text });
       onCreated(file);
     } catch (reason) {
       setError(reason !== null && typeof reason === "object" && "code" in reason && reason.code === "conflict"
@@ -91,47 +85,16 @@ export function NewSourceDialog({ close, onCreated, recorded, imported }: {
     }
   }
 
-  return <Modal title={recorded ? "Save scheduled MLIR" : "New source"} busy={busy} close={close}>
+  return <Modal title={recorded ? "Save scheduled MLIR" : imported ? "Import file" : "New file"} busy={busy} close={close}>
     <form onSubmit={create} className="space-y-3 p-4">
-      <div className={`grid grid-cols-1 gap-3 ${recorded ? "" : "sm:grid-cols-[1fr_2fr]"}`}>
-        {!recorded && <Field label="Create from">
-          <select className={control} value={template} disabled={busy} onChange={(event) => {
-            const selected = event.target.value as keyof typeof sourceTemplates | "import";
-            const suggested = template === "import" ? (localFile ? `${initialDirectory}/${localFile.name}` : "") : sourceTemplates[template].path;
-            setTemplate(selected);
-            if (!path || path === suggested) {
-              setPath(selected === "import" ? (localFile ? `${initialDirectory}/${localFile.name}` : "") : sourceTemplates[selected].path);
-            }
-          }}>
-            {Object.entries(sourceTemplates).map(([id, entry]) => <option key={id} value={id}>{entry.label}</option>)}
-            <option value="import">Import a local file</option>
-          </select>
-        </Field>}
-        <Field label="Project-relative source path">
-          <input className={control} required value={path} disabled={busy} onChange={(event) => setPath(event.target.value)}
-            placeholder="routines/my_pulse.py" autoFocus />
-        </Field>
-      </div>
+      <Field label="Project-relative source path">
+        <input className={control} required value={path} disabled={busy} onChange={(event) => setPath(event.target.value)}
+          placeholder="routines/my_pulse.py" autoFocus />
+      </Field>
       {recorded && <p className="text-xs text-[var(--muted)]">Use this file in a Pulse MLIR experiment with concrete input enabled.</p>}
-      {!recorded && template === "import" && <Field label="Local source file">
-        <input ref={chooser} type="file" className="sr-only" tabIndex={-1} disabled={busy} onChange={event => {
-          const file = event.target.files?.[0];
-          const previous = localFile ? `${initialDirectory}/${localFile.name}` : "";
-          setLocalFile(file);
-          if (!path || path === previous) setPath(file ? `${initialDirectory}/${file.name}` : "");
-          setError("");
-        }} />
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <button className={secondary} type="button" disabled={busy}
-            onClick={event => { event.preventDefault(); chooser.current?.click(); }}>
-            {localFile ? "Change file" : "Choose file"}
-          </button>
-          {localFile && <span className="min-w-0 break-all font-mono text-[var(--text)]">{localFile.name}</span>}
-        </span>
-      </Field>}
       {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
-      <button type="submit" className={primary} disabled={busy || (template === "import" && !localFile)}>
-        {busy ? "Saving…" : recorded ? "Save MLIR source" : template === "import" ? "Import file" : "Create file"}
+      <button type="submit" className={primary} disabled={busy || !path.trim()}>
+        {busy ? "Saving…" : recorded ? "Save MLIR source" : imported ? "Import file" : "Create file"}
       </button>
     </form>
   </Modal>;
@@ -568,8 +531,9 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
     if (busy || discoveringEntry) return;
     const values = new FormData(event.currentTarget);
     const field = (key: string) => String(values.get(key) ?? "").trim();
-    const validating = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "validate";
-    const path = field("path");
+    const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+    const duplicate = action === "duplicate";
+    const path = duplicate ? nextRecipePath(field("source"), recipes) : field("path");
     setBusy(true);
     setError("");
     setValidation("");
@@ -600,7 +564,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
       const recipe: RecipeDocument = {
         ...original,
         version: 1,
-        name: field("name"),
+        name: duplicate && field("name") === original?.name ? `${original.name} copy` : field("name"),
         target: field("target"),
         backend: field("backend"),
         shots: Number(field("shots")),
@@ -611,11 +575,11 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
       if (!routine.entry) delete recipe.routine.entry;
       if (field("calibration")) recipe.calibration = field("calibration");
       else delete recipe.calibration;
-      if (validating) {
+      if (action === "validate") {
         const checked = await rpc<{ point_count: number }>("validate", { recipe });
         setValidation(`${checked.point_count} planned ${checked.point_count === 1 ? "point" : "points"}.`);
       } else {
-        const saved = existing
+        const saved = existing && !duplicate
           ? await rpc<Recipe>("write_recipe", { path, recipe, revision: existing.revision })
           : await rpc<Recipe>("create_recipe", { path, recipe });
         onSaved(saved);
@@ -632,7 +596,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
     !/\.(?:lab|pulse|pulsemap)\.json$/i.test(path) && path !== "pulse-lab.json"))];
   const backendOptions = [...new Set(["simulator", ...hardware.map(name => "hardware:" + name), original?.backend].filter(Boolean))] as string[];
   const exampleAxis = '[{"name":"delay","unit":"ns","type":"integer","spacing":"values","values":[10,20]}]';
-  return <Modal title={existing ? "Edit experiment" : "New experiment"} busy={busy} close={close}>
+  return <Modal title={existing ? "Edit experiment" : "Set up run"} busy={busy} close={close}>
     <form className="space-y-3 p-4" onSubmit={submit} onChange={() => setValidation("")}>
       <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2" disabled={busy}>
         <Field label="Experiment name">
@@ -795,7 +759,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
           {kind === "mlir" && options?.concrete !== true && <label className="flex min-w-0 items-center gap-2 self-start text-xs text-[var(--muted)]">
             <input type="checkbox" checked={options?.place_qudits === false} disabled={!options}
               onChange={event => setOption("place_qudits", event.target.checked ? false : undefined)} />
-            Use carrier IDs already allocated in MLIR
+            Use qudit IDs already allocated in MLIR
           </label>}
           {kind !== "command" && <label className="flex min-w-0 items-center gap-2 self-start text-xs text-[var(--muted)]">
             <input type="checkbox" checked={options?.controller_export !== false} disabled={!options}
@@ -838,6 +802,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
       <div className="flex flex-wrap gap-2">
         <button type="submit" value="save" className={primary} disabled={busy || discoveringEntry}>{existing ? "Save experiment" : "Create experiment"}</button>
         <button type="submit" value="validate" className={secondary} disabled={busy || discoveringEntry}>Validate recipe</button>
+        {existing && <button type="submit" value="duplicate" className={secondary} disabled={busy || discoveringEntry}>Save as copy</button>}
       </div>
     </form>
   </Modal>;

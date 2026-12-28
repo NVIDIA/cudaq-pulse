@@ -61,12 +61,12 @@ it("asks inline before discarding a draft and keeps it when the user keeps editi
   expect(trigger).toHaveFocus();
   expect(partIds()).toEqual(["cable"]);
 
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(partIds()).toEqual(["cable"]);
 
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard draft" }));
   expect(partIds()).toContain("sequencer");
   expect(partIds()).not.toContain("cable-2");
@@ -75,7 +75,7 @@ it("asks inline before discarding a draft and keeps it when the user keeps editi
 
 it("skips the prompt for a clean draft and guards opening and importing over a dirty one", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(partIds()).toContain("sequencer");
   fireEvent.click(screen.getByRole("button", { name: "Add Cable part" }));
@@ -106,7 +106,7 @@ it("switches untouched wiring presets immediately, including after returning to 
   }
   const { rerender } = render(view(true));
   await screen.findByRole("option", { name: saved });
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Load shared readout example" }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(partIds()).toContain("return-cable");
@@ -115,7 +115,7 @@ it("switches untouched wiring presets immediately, including after returning to 
   rerender(view(false));
   rerender(view(true));
   await screen.findByRole("option", { name: saved });
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(partIds()).not.toContain("return-cable");
 });
@@ -123,7 +123,7 @@ it("switches untouched wiring presets immediately, including after returning to 
 it("guards edits to a preset's wiring and path before switching, even when a wiring edit was undone", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
   await screen.findByRole("option", { name: saved });
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Add Cable part" }));
   const shared = screen.getByRole("button", { name: "Load shared readout example" });
   fireEvent.click(shared);
@@ -156,7 +156,7 @@ it("gives a reloaded preset an unused filename so an existing saved copy is safe
   });
   render(<ControlComposer workspace={workspace} experiment={null} />);
   await screen.findByRole("option", { name: path });
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   const next = "devices/one-carrier-feedback-3.electronics.json";
   expect(screen.getByLabelText("Composition path")).toHaveValue(next);
   fireEvent.click(screen.getByRole("button", { name: "Save composition" }));
@@ -194,7 +194,7 @@ it("does not replace the current draft when a read from a closed Device view fin
 
 it("summarizes the derived system above the timing derivation", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Measured delays (0)" }));
   fireEvent.click(screen.getByRole("button", { name: "Add measured delay" }));
   fireEvent.change(screen.getByLabelText("Measured time (ns)"), { target: { value: "28" } });
@@ -214,7 +214,7 @@ it("summarizes the derived system above the timing derivation", async () => {
 it("removes a cable from each signal path before deriving and restores the paths with undo", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
   await screen.findByRole("option", { name: saved });
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   const parts = screen.getByRole("list", { name: "Parts" });
   fireEvent.click(within(parts).getByRole("button", { name: /^cable / }));
   fireEvent.click(within(screen.getByRole("group", { name: "Part cable" })).getByRole("button", { name: "Remove part" }));
@@ -237,7 +237,7 @@ it("removes a cable from each signal path before deriving and restores the paths
 it("keeps feedback-wire measurements consistent through removal and undo", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
   await screen.findByRole("option", { name: saved });
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Measured delays (0)" }));
   fireEvent.click(screen.getByRole("button", { name: "Add measured delay" }));
   fireEvent.change(screen.getByLabelText("Measured time (ns)"), { target: { value: "28" } });
@@ -253,7 +253,7 @@ it("keeps feedback-wire measurements consistent through removal and undo", async
 
 it("badges DAC settings, part delays, and measured delays", () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   const parts = screen.getByRole("list", { name: "Parts" });
   expect(within(parts).getByRole("button", { name: /^drive-dac/ })).toHaveTextContent("2 GS/s · grid 2");
   expect(within(parts).getByRole("button", { name: /^adc/ })).toHaveTextContent("pipeline 8 ns");
@@ -277,7 +277,7 @@ it("badges DAC settings, part delays, and measured delays", () => {
 
 it("reorders analog stages by keyboard buttons and drag, recording undoable steps", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load one-carrier feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   fireEvent.click(screen.getByRole("button", { name: "Add Attenuator part" }));
   fireEvent.click(screen.getByRole("button", { name: "Analog lines (3)" }));
   const line = () => screen.getByRole("group", { name: "Line drive" });

@@ -45,7 +45,7 @@ export default function RecordedSimulationRun({ run, point, disabled, refresh }:
     const params = new URLSearchParams({ run: id });
     const workingRecipe = search.get("recipe");
     if (workingRecipe !== null) params.set("recipe", workingRecipe);
-    return { pathname: "/run", search: params.toString(), hash: "program" };
+    return { pathname: "/run", search: params.toString(), hash: "recorded-run" };
   }
 
   async function updateRun(action: Action) {

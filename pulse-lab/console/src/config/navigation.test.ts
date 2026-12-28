@@ -2,11 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { expect, it } from "vitest";
-import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory, SECTION_NAV } from "./navigation";
+import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory, SECTION_NAV, workspaceRecipeSearch } from "./navigation";
 
 it("orders Device, Calibration, Compiler and Run and excludes QEC from section search", () => {
   expect(NAV_TABS.map(tab => tab.to)).toEqual(["/device", "/calibration", "/", "/run"]);
   expect(SECTION_NAV).not.toHaveProperty("/qec");
+});
+
+it("opens Calibration through the database or isolated calibration setup", () => {
+  expect(SECTION_NAV["/calibration"].slice(0, 2)).toEqual([
+    expect.objectContaining({ id: "calibration-database", label: "Calibration database" }),
+    expect.objectContaining({ id: "builder", label: "Run calibration" }),
+  ]);
+});
+
+it("links Run to the open Compiler configuration without reusing a separate calibration setup", () => {
+  const calibration = "experiments/calibration.lab.json";
+  const compiler = "experiments/experiment.lab.json";
+  expect(new URLSearchParams(workspaceRecipeSearch("/run", calibration, compiler)).get("recipe")).toBe(compiler);
+  expect(workspaceRecipeSearch("/run", calibration, "")).toBe("");
+  expect(new URLSearchParams(workspaceRecipeSearch("/calibration", calibration, compiler)).get("recipe")).toBe(calibration);
 });
 
 it("opens recorded readout from a legacy QEC bookmark", () => {

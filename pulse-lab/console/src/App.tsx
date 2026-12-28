@@ -33,6 +33,7 @@ const LearnPanel = lazy(() => import("./components/common/LearnPanel"));
 const BrowserArtifact = lazy(() => import("./pulse/browser/Artifact"));
 const BrowserShare = lazy(() => import("./pulse/browser/ShareExperiment"));
 const deviceAnchors = new Set(["#device", "#target", "#topology", "#resources", "#control-composition", "#adapters"]);
+const legacyRunAnchors = new Set(["#program", "#pulse-timeline", "#board", "#registers", "#instructions", "#schedule", "#readout"]);
 const THEMES = [
   { id: "nvidia", label: "Dark" }, { id: "nvidia-light", label: "Light" }, { id: "nvidia-retro", label: "Retro" },
 ] as const;
@@ -113,6 +114,7 @@ const AppShell = () => {
   const copilotOpen = useExperimentStore((state) => state.copilotOpen);
   const setCopilotOpen = useExperimentStore((state) => state.setCopilotOpen);
   const workspaceRecipe = useExperimentStore((state) => state.workspaceRecipe);
+  const compilerRecipe = useExperimentStore((state) => state.compilerExperiment?.path);
   const learnTopic = useExperimentStore((state) => state.learnPanelTopic);
   const setLearnTopic = useExperimentStore((state) => state.setLearnPanelTopic);
   const [assistantMounted, setAssistantMounted] = useState(copilotOpen);
@@ -248,7 +250,7 @@ const AppShell = () => {
     if (workspace) {
       NAV_TABS.forEach((tab, index) => items.push({
         id: `nav:${tab.to}`, group: "Go to", label: tab.label, hint: tab.hint, keywords: tab.keywords, icon: tab.icon, shortcut: [String(index + 1)],
-        run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe) }),
+        run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe, compilerRecipe) }),
       }));
       for (const category of DEVICE_CATEGORIES) items.push({
         id: `device:${category.id}`, group: "Sections", label: `Device › ${category.label}`,
@@ -262,7 +264,9 @@ const AppShell = () => {
           if (browserRuntime && section.id === "adapters") continue;
           items.push({
             id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`, keywords: section.keywords, icon: tab?.icon,
-            run: () => navigate({ pathname: route, search: workspaceRecipeSearch(route, workspaceRecipe), hash: section.id }),
+            run: () => navigate({ pathname: route,
+              search: pathname === route ? search : workspaceRecipeSearch(route, workspaceRecipe, compilerRecipe),
+              hash: section.id }),
           });
         }
       }
@@ -272,11 +276,13 @@ const AppShell = () => {
         id: `recipe:${recipe.path}`, group: "Experiments", label: recipe.name, hint: recipe.path, icon: "wave",
         keywords: [recipe.kind, recipe.source, recipe.target].filter(Boolean).join(" "),
         run: () => {
-          const target = ["/", "/device", "/calibration"].includes(pathname) ? pathname : "/run";
-          const selection = new URLSearchParams({ recipe: recipe.path }).toString();
-          navigate({ pathname: target,
-            search: target === "/device" ? deviceCategorySearch(selection, resolveDeviceCategory(search, hash)) : selection });
+          navigate({ pathname: "/", search: new URLSearchParams({ recipe: recipe.path }).toString() });
         },
+      });
+      if (browserRuntime && starter === "transmons") items.push({
+        id: "example:iq", group: "Examples", label: "Simulated I/Q recording", icon: "wave",
+        keywords: "iq scatter plot readout measurement shot samples active reset",
+        run: () => navigate("/run?example=iq"),
       });
       items.push({ id: "assistant", group: "Workspace", label: "Open experiment assistant", icon: "assistant", run: openAssistant });
       items.push({ id: "switch", group: "Workspace", label: "Switch workspace", icon: "folder", run: () => setWorkspaceDialogOpen(true) });
@@ -294,7 +300,8 @@ const AppShell = () => {
     for (const entry of entries) if (entry.root !== workspace?.root) items.push({
       id: `workspace:${entry.id}`, group: "Workspaces", label: `Open ${entry.name}`, hint: entry.starter ? "Simulated" : entry.root,
       keywords: [entry.id, entry.starter, "switch workspace"].filter(Boolean).join(" "), icon: "folder",
-      run: () => window.location.assign(workspaceUrl(entry.id, entry.starter ? "/run" : "/")),
+      run: () => window.location.assign(workspaceUrl(entry.id, entry.starter
+        ? browserRuntime ? "/run?preview=starter" : "/run" : "/")),
     });
     for (const [topic, term] of learnTerms) items.push({
       id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant", run: () => setLearnTopic(topic),
@@ -315,7 +322,7 @@ const AppShell = () => {
     items.push({ id: "shortcuts", group: "Help", label: "Keyboard shortcuts", icon: "keyboard", shortcut: ["?"], run: () => setShortcutsOpen(true) });
     return items;
   }, [workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
-    paletteFiles, learnTerms, setLearnTopic, starter]);
+    paletteFiles, learnTerms, setLearnTopic, starter, compilerRecipe]);
 
   const assistantControl = <button ref={assistantToggle} type="button" className="pl-topbar__button"
     aria-label="Assistant" aria-haspopup="dialog" aria-controls="pulse-assistant" aria-expanded={copilotOpen}
@@ -440,7 +447,9 @@ const AppShell = () => {
               <Route path="/calibration" element={<CalibrationWorkspace workspace={workspace} toolchain={toolchain}
                 recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />} />
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
-                : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision} />} />
+                : legacyRunAnchors.has(hash)
+                  ? <Navigate replace to={{ pathname, search, hash: hash === "#readout" ? "measurements" : "recorded-run" }} />
+                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision} starter={starter} />} />
               {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
               {/* Legacy redirects */}
               <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />

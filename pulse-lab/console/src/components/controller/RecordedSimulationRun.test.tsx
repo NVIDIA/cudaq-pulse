@@ -32,7 +32,7 @@ it("launches at the captured input revision and links the new run without reusin
 
   const result = await screen.findByRole("link", { name: "Inspect new run" });
   expect(rpc).toHaveBeenCalledWith("reproduce_run", { id: run.id, input_revision: run.input_revision });
-  expect(result).toHaveAttribute("href", "/run?run=reproduced&recipe=experiments%2Fworking.lab.json#program");
+  expect(result).toHaveAttribute("href", "/run?run=reproduced&recipe=experiments%2Fworking.lab.json#recorded-run");
   expect(refresh).toHaveBeenCalledOnce();
 });
 
@@ -47,7 +47,7 @@ it.each([
 it("links a reproduction to its captured source run", () => {
   open({ ...run, id: "reproduced", reproduced_from: run.id });
   expect(screen.getByRole("link", { name: "Inspect source run captured" }))
-    .toHaveAttribute("href", "/run?run=captured&recipe=experiments%2Fworking.lab.json#program");
+    .toHaveAttribute("href", "/run?run=captured&recipe=experiments%2Fworking.lab.json#recorded-run");
 });
 
 it("requests a browser motion capture for the inspected compile point", async () => {

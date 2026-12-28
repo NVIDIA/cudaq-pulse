@@ -26,10 +26,13 @@ import {
 
 const catalog = [
   { id: "transmon-rabi", name: "Transmons", root: "browser/transmons", starter: "transmons",
-    description: "Explore Surface-17 and sweep the Rabi response on one transmon.", experiment: "Surface-17 Rabi sweep · Pulse Builder",
+    description: "Map the Rabi response of D1 across drive amplitude and detuning on Surface-17.",
+    experiment: "Surface-17 Rabi chevron · D1", default_recipe: "experiments/surface17-chevron.lab.json",
+    default_calibration_recipe: "experiments/surface17-rabi.lab.json",
     files: ["experiments/surface17-rabi.lab.json", "routines/surface17-rabi.pulse.json",
       "experiments/browser-rabi.lab.json", "routines/rabi.mlir", "devices/transmon-system.json",
       "experiments/browser-visual-rabi.lab.json", "routines/visual_rabi.pulse.json",
+      "experiments/surface17-chevron.lab.json",
       "experiments/browser-chevron.lab.json", "routines/chevron.mlir", "devices/chevron-target.json",
       "experiments/browser-visual-chevron.lab.json", "routines/visual_chevron.pulse.json",
       "experiments/browser-reset.lab.json", "routines/active-reset.mlir",
@@ -40,16 +43,22 @@ const catalog = [
     deviceFiles: ["surface17-system.json", "surface17-target.json", "surface17-d1-system.json", "surface17-d1-target.json"],
     pythonRoutines: ["transmon-drive", "transmon-ramsey"] },
   { id: "neutral-atoms", name: "Neutral Atoms", root: "browser/neutral-atoms", starter: "neutral-atoms",
-    description: "Explore a 16-site atom chain and sweep a laser pulse on one site.", experiment: "Rydberg chain Rabi sweep · Pulse Builder",
+    description: "Explore the 16-site atom chain and map the laser-driven Rydberg transition on A0.",
+    experiment: "Rydberg Rabi chevron · A0", default_recipe: "experiments/rydberg-chevron.lab.json",
+    default_calibration_recipe: "experiments/rydberg-chain-rabi.lab.json",
     files: ["experiments/rydberg-chain-rabi.lab.json", "routines/rydberg-chain-rabi.pulse.json",
+      "experiments/rydberg-chevron.lab.json", "routines/rydberg-chevron.mlir",
       "experiments/starter.lab.json", "routines/pulse.mlir", "devices/system.json",
       "experiments/rydberg-array-transport.lab.json", "routines/rydberg-array-transport.pulse.json",
       "experiments/visual-rabi.lab.json", "routines/visual_rabi.pulse.json"], directory: "neutral-atoms/",
     deviceFiles: ["rydberg-array16-system.json", "rydberg-array16-target.json", "rydberg-array16-transport-target.json"],
     pythonRoutines: ["rydberg-rabi", "rydberg-ramsey"] },
   { id: "cat-qubits", name: "Cat Qubits", root: "browser/cat-qubits", starter: "cat-qubits",
-    description: "Explore a five-storage-mode register and sweep one storage oscillator.", experiment: "Cat register displacement sweep · Pulse Builder",
+    description: "Explore a five-storage-mode register and see two displacements add or cancel on C0.",
+    experiment: "Storage displacement interference · C0", default_recipe: "experiments/cat-displacement-interference.lab.json",
+    default_calibration_recipe: "experiments/cat-register-displacement.lab.json",
     files: ["experiments/cat-register-displacement.lab.json", "routines/cat-register-displacement.pulse.json",
+      "experiments/cat-displacement-interference.lab.json", "routines/cat-displacement-interference.mlir",
       "experiments/starter.lab.json", "routines/pulse.mlir", "devices/system.json",
       "experiments/visual-displacement.lab.json", "routines/visual_displacement.pulse.json",
       "experiments/storage-checkpoints.lab.json", "routines/storage-checkpoints.mlir"], directory: "cat-qubits/",
@@ -210,29 +219,34 @@ let seeded: Promise<void> | undefined;
 const unavailableStarterFiles = new Set<string>();
 let sharedOpening: { link: string; result: Promise<{ shared?: string; share_error?: string }> } | undefined;
 
+function starterFiles(project: typeof catalog[number]) {
+  return [
+    ...project.files.map(path => ({ path, asset: project.directory + path })),
+    ...(project.starter === "transmons" ? browserPythonExampleAssets : []),
+    ...project.deviceFiles.map(name => ({ path: `devices/${name}`, asset: `sdk-devices/${project.starter}/${name}` })),
+    { path: starterCompositionPath, asset: `sdk-devices/${project.starter}/${starterCompositionFile}` },
+    ...project.pythonRoutines.map(name => ({
+      path: `routines/${name}.py`,
+      asset: `sdk-sources/${project.starter}/${name}.py`,
+    })),
+    ...starterPythonExamplePaths(project.starter).map(path => ({ path, asset: `sdk-sources/${project.starter}/${path}` })),
+  ];
+}
+
+async function readStarterAsset({ path, asset }: { path: string; asset: string }) {
+  const root = new URL(import.meta.env.BASE_URL, location.href);
+  const response = await fetch(new URL("starter/" + asset, root));
+  if (!response.ok) fail(`The public lab is missing ${path}.`, "starter_unavailable");
+  return file(path, await response.text());
+}
+
 function seed() {
   seeded ??= (async () => {
     if (!starter) return;
-    const root = new URL(import.meta.env.BASE_URL, location.href);
-    const sources = [
-      ...starter.files.map(path => ({ path, asset: starter.directory + path })),
-      ...(starter.starter === "transmons" ? browserPythonExampleAssets : []),
-      ...starter.deviceFiles.map(name => ({ path: `devices/${name}`, asset: `sdk-devices/${starter.starter}/${name}` })),
-      { path: starterCompositionPath, asset: `sdk-devices/${starter.starter}/${starterCompositionFile}` },
-      ...starter.pythonRoutines.map(name => ({
-        path: `routines/${name}.py`,
-        asset: `sdk-sources/${starter.starter}/${name}.py`,
-      })),
-      ...starterPythonExamplePaths(starter.starter).map(path => ({ path, asset: `sdk-sources/${starter.starter}/${path}` })),
-    ];
     const saved = new Set((await store.list<SourceFile>("file/")).map(({ path }) => path));
-    const missing = sources.filter(({ path }) => !saved.has(path));
+    const missing = starterFiles(starter).filter(({ path }) => !saved.has(path));
     unavailableStarterFiles.clear();
-    const prepared = await Promise.allSettled(missing.map(async ({ path, asset }) => {
-      const response = await fetch(new URL("starter/" + asset, root));
-      if (!response.ok) fail(`The public lab is missing ${path}.`, "starter_unavailable");
-      return file(path, await response.text());
-    }));
+    const prepared = await Promise.allSettled(missing.map(readStarterAsset));
     const files = prepared.flatMap((result, index) => {
       if (result.status === "fulfilled") return [result.value];
       unavailableStarterFiles.add(missing[index].path);
@@ -744,7 +758,7 @@ async function exportWorkspace(id: unknown) {
   const { entry, files: snapshot, records } = await (currentStarter ? store.projectSnapshot<UserWorkspace, SourceFile>()
     : registry.projectSnapshot<UserWorkspace, SourceFile>(id as string));
   if (currentStarter) {
-    project = { ...currentStarter, default_recipe: currentStarter.files[0] };
+    project = currentStarter;
   } else {
     if (!entry) fail("This browser project was removed.", "workspace_not_found");
     project = entry;
@@ -1115,7 +1129,11 @@ async function simulateProposal(id: unknown) {
   return submit({ path: proposal.experiment_path, action: "run" }, false, reviewed);
 }
 
-async function start(input: Omit<BrowserRun, "status" | "results">, status: Omit<BrowserStatus, "id" | "status" | "completed_points">) {
+async function start(
+  input: Omit<BrowserRun, "status" | "results">,
+  status: Omit<BrowserStatus, "id" | "status" | "completed_points">,
+  reviewed?: FileRevision[],
+) {
   const id = crypto.randomUUID();
   const engine = { ...input.engine, target: input.engine.target ?? status.recipe.target };
   const job: BrowserRun = { ...input, engine, status: { ...status, id, status: "running", completed_points: 0 }, results: [] };
@@ -1123,7 +1141,8 @@ async function start(input: Omit<BrowserRun, "status" | "results">, status: Omit
   const controller = new AbortController();
   return new Promise<ReturnType<typeof publicRun>>((resolve, reject) => {
     const execute = async () => {
-      await store.update<BrowserRun>(key, () => job);
+      if (reviewed) await store.updateWithFiles<BrowserRun, SourceFile>(key, () => job, checkedFiles(reviewed), []);
+      else await store.update<BrowserRun>(key, () => job);
       active.set(id, controller);
       resolve(publicRun(job));
       await finish();
@@ -1235,6 +1254,64 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
     recipe, recipe_path: saved.path, recipe_revision: saved.revision, action,
     point_index: index, editor_draft: draft || Boolean(preview), created_at: new Date().toISOString(), execution: validated.execution,
     point_count: points.length, axes: validated.axes,
+  }, reviewed);
+}
+
+type StarterShowcaseResult =
+  | { id: string; status: BrowserStatus["status"] }
+  | { skipped: "modified" | "unavailable" };
+
+async function runStarterShowcase(project: typeof catalog[number]): Promise<StarterShowcaseResult> {
+  if (!navigator.locks) return { skipped: "unavailable" };
+  return navigator.locks.request(runLock("showcase:" + project.id), async () => {
+    const files = new Map(starterFiles(project).map(asset => [asset.path, asset]));
+    const asset = (path: unknown) => {
+      const entry = typeof path === "string" ? files.get(path) : undefined;
+      if (!entry) fail("The showcase depends on an unavailable bundled file.", "starter_unavailable");
+      return readStarterAsset(entry);
+    };
+
+    let bundled: SourceFile[];
+    try {
+      const saved = await asset(project.default_recipe);
+      const { backend, routine } = recipeFrom(saved);
+      const options = routine?.options;
+      if (backend !== "simulator" || routine?.kind !== "mlir" || !routine.source.endsWith(".mlir") ||
+          "dependencies" in routine || options?.compile_only || options?.control_composition !== undefined) {
+        return { skipped: "unavailable" };
+      }
+      bundled = [saved, ...await Promise.all([
+        asset(routine.source), asset(options?.target_profile), asset(options?.device_profile),
+      ])];
+    } catch {
+      return { skipped: "unavailable" };
+    }
+
+    const current = await Promise.all(bundled.map(input => store.get<SourceFile>("file/" + input.path)));
+    if (current.some(input => !input)) return { skipped: "unavailable" };
+    if (bundled.some(({ text, revision }, index) => current[index]?.text !== text || current[index]?.revision !== revision)) {
+      return { skipped: "modified" };
+    }
+    const runs = await store.list<BrowserRun>("job/");
+    const latest = runs.filter(run => {
+      const inputs = [run.recipe, run.source, run.profile, run.inventory];
+      return run.status.action === "run" && !run.composition && !run.pythonScript && bundled.every(
+        ({ path, revision }, index) => inputs[index]?.path === path && inputs[index]?.revision === revision,
+      );
+    }).sort((left, right) => (right.status.created_at ?? "").localeCompare(left.status.created_at ?? ""))[0];
+    if (latest) {
+      const { status } = await reconcileRun(latest);
+      return { id: status.id, status: status.status };
+    }
+
+    try {
+      const run = await submit({ path: project.default_recipe, action: "run" }, false,
+        bundled.map(({ path, revision }) => ({ path, revision })));
+      return { id: run.id, status: run.status };
+    } catch (cause) {
+      if (cause instanceof PulseRpcError && cause.code === "conflict") return { skipped: "modified" };
+      throw cause;
+    }
   });
 }
 
@@ -1270,7 +1347,8 @@ export async function browserRpc(method: string, params: Record<string, unknown>
   }
   switch (method) {
     case "workspace": return { id: workspace.id, name: workspace.name, root: workspace.root,
-      default_recipe: shared ?? ("files" in workspace ? workspace.files[0] : workspace.default_recipe),
+      default_recipe: shared ?? workspace.default_recipe,
+      default_calibration_recipe: starter?.default_calibration_recipe,
       share_error, environment: {}, hardware_backends: {} };
     case "capabilities": return { api_version: 1, compiler_explorer: { source_drafts: true }, visual_program_version: 2,
       routine_adapters: { visual: { execution: "Pulse MLIR in WebAssembly", lowerings: ["mlir"], source_editing: true },
@@ -1330,6 +1408,13 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       return document?.format === "cudaq-pulse.lab.iq-recording/1" ? importIqRecording(document)
         : { path: await importBundle(payload, params.captured_sources) };
     }
+    case "open_starter_iq_recording": {
+      if (starter?.starter !== "transmons") fail("Open the Transmons starter to inspect this recording.");
+      const root = new URL(import.meta.env.BASE_URL, location.href);
+      const response = await fetch(new URL("starter/recordings/simulated-transmon-iq.json", root));
+      if (!response.ok) fail("The simulated transmon I/Q recording is unavailable.", "starter_unavailable");
+      return importIqRecording(await response.json());
+    }
     case "list_files": return (await store.list<SourceFile>("file/")).map(({ path, text }) => ({ path, size: bytes(text).byteLength }));
     case "read_file": return read(params.path);
     case "write_file": return write(params.path, params.text, params.revision);
@@ -1357,6 +1442,8 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       return { recipe, execution: validated.execution, point_count: validated.points.length };
     }
     case "toolchain_readiness": return { adapter: "mlir", status: "ready", checks: [] };
+    case "run_starter_showcase": return starter && !shared && !share_error
+      ? runStarterShowcase(starter) : { skipped: "unavailable" };
     case "submit": return submit(params);
     case "compile_source": return submit(params, true);
     case "compile_python_capture": {

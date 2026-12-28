@@ -131,9 +131,9 @@ export default function MeasuredDriveFields({ value, sourceText = "", physicalCa
         : ` · q${id}`}
     </summary>
     <fieldset disabled={disabled || saving || (value !== undefined && !drives)} className="min-w-0 space-y-2 border-t border-[var(--border)] p-3">
-      <p className="text-xs text-[var(--muted)]">Use a measured curve for Gaussian rotations on a carrier’s default drive. Enter amplitude and Rabi rate in rad/ns, one pair per line, starting at 0, 0.</p>
+      <p className="text-xs text-[var(--muted)]">Use a measured curve for Gaussian rotations on a qudit’s default drive line. Enter amplitude and Rabi rate in rad/ns, one pair per line, starting at 0, 0.</p>
       {physicalCarrier === undefined && <label className="flex flex-col gap-1 text-xs text-[var(--muted)]">
-        Physical carrier ID
+        Physical qudit ID
         <input className={field + " w-32"} list={suggestions} inputMode="numeric" value={id} disabled={draft !== null}
           onChange={event => setCarrier(event.target.value)} />
         <datalist id={suggestions}>{known.map(value => <option key={value} value={value} label={`q${value}`} />)}</datalist>
@@ -153,7 +153,7 @@ export default function MeasuredDriveFields({ value, sourceText = "", physicalCa
       </label>
       {error && <p role="status" className="text-xs text-[var(--danger)]">{error}</p>}
       {saveError && <p role="alert" className="text-xs text-[var(--danger)]">{saveError}</p>}
-      {!carrierValid && <p role="status" className="text-xs text-[var(--danger)]">Enter a nonnegative physical carrier ID.</p>}
+      {!carrierValid && <p role="status" className="text-xs text-[var(--danger)]">Enter a nonnegative physical qudit ID.</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={button} disabled={!draft || !curve || !!error || !carrierValid}
           onClick={() => void apply(false)}>{physicalCarrier === undefined ? "Apply curve" : "Save curve to experiment"}</button>
