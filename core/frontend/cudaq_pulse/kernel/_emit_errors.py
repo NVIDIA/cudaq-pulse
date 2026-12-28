@@ -81,25 +81,43 @@ _OTHER_TOOLS_OPS = {
 }
 
 
-def resume(
-    emitter: PulseIREmitter, error: CompilationError, frame: tuple[Any, ...]
-) -> tuple[Any, ...]:
-    """Where ``PulseIREmitter._traced`` goes on after *error* stopped
-    ``_loop`` run from *frame* (its prog, pc, lo, hi and header): from the
-    statement after the call that raised it, when it is a kernel mistake
-    tracing can go on past, recorded to be raised with the others where the
-    trace ends. Any other error is raised: at the top of the kernel's trace,
-    once mistakes are recorded, together with them, as the last."""
-    prog, _, lo, hi, header = frame
+def resume(emitter: PulseIREmitter, error: CompilationError) -> Any:
+    """Trace on from where *error* stopped the ``_loop`` whose handler
+    called ``PulseIREmitter._traced``, past the kernel mistakes tracing can
+    go on past, and return what that ``_loop`` returns. Each error is
+    looked at in the handler of the ``_loop`` call it came out of."""
+    site = _site_after(emitter, error)
+    while True:
+        try:
+            return emitter._loop(*site)
+        except CompilationError as e:
+            site = _site_after(emitter, e)
+
+
+def _site_after(emitter: PulseIREmitter, error: CompilationError) -> tuple[Any, ...]:
+    """Where ``resume`` goes on after *error* stopped a ``_loop``: its
+    prog, the pc of the statement after the call that raised it, and its
+    lo, hi and header, when it is a kernel mistake tracing can go on past,
+    recorded to be raised with the others where the trace ends. Any other
+    error is raised: at the top of the kernel's trace, once mistakes are
+    recorded, together with them, as the last."""
     lines: Any = emitter._lines
     recorded = getattr(lines, "errors", None)
+    if error._code not in _RECOVERABLE_CODES and not recorded:
+        raise error
+    tb = error.__traceback__
+    while tb is not None and tb.tb_frame.f_code is not _LOOP:
+        tb = tb.tb_next
+    assert tb is not None
+    stopped = tb.tb_frame.f_locals
+    prog, lo, hi, header = stopped["prog"], stopped["lo"], stopped["hi"], stopped["header"]
     pc = _go_on_from(emitter, error, prog)
     if pc is not None:
         if recorded is None:
             recorded = lines.errors = []
         recorded.append(error)
         return (prog, pc, lo, hi, header)
-    caller = sys._getframe(1).f_back
+    caller = sys._getframe(2).f_back
     if recorded and caller is not None and caller.f_code is _TRACE:
         recorded.append(unassigned(error) if isinstance(error, _UndefinedLocalError) else error)
         raise_recorded(emitter, prog)

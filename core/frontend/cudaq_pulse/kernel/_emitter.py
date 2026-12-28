@@ -1768,7 +1768,10 @@ class PulseIREmitter:
         resolves it to a source span.
         """
         prog = decode(code)
-        return self._traced(prog, 0, -1, len(prog.instrs), -1)
+        try:
+            return self._loop(prog, 0, -1, len(prog.instrs), -1)
+        except CompilationError as e:
+            return self._traced(e)
 
     def trace(self, prog: bc.DecodedCode) -> StackVal:
         """Trace a whole kernel, as ``run`` traces a helper. A name read
@@ -1776,7 +1779,10 @@ class PulseIREmitter:
         error is how a loop being rolled learns that, and stops here. The
         kernel mistakes the trace went on past are raised here, together."""
         try:
-            result = self._traced(prog, 0, -1, len(prog.instrs), -1)
+            try:
+                result = self._loop(prog, 0, -1, len(prog.instrs), -1)
+            except CompilationError as e:
+                result = self._traced(e)
         except _UndefinedLocalError as e:
             from ._emit_errors import unassigned
 
@@ -1787,21 +1793,17 @@ class PulseIREmitter:
             raise_recorded(self, prog)
         return result
 
-    # _loop from *frame* (its prog, pc, lo, hi and header), on past the
-    # kernel mistakes tracing can go on past: an error with one of their
-    # codes, or any error once one is recorded, goes to
-    # _emit_errors.resume (loaded there), which records it and gives the
-    # frame to go on from, or raises. _loop itself raises as before.
-    def _traced(self, *frame: Any) -> Any:
-        while True:
-            try:
-                return self._loop(*frame)
-            except CompilationError as e:
-                if e._code not in _RECOVERABLE_CODES and not getattr(self._lines, "errors", None):
-                    raise
-                from ._emit_errors import resume
+    # _loop on from where *error* stopped it, past the kernel mistakes
+    # tracing can go on past; called in the handler of the _loop call that
+    # raised. An error with one of their codes, or any error once one is
+    # recorded, goes to _emit_errors.resume (loaded there), which records
+    # each such mistake and runs _loop on, or raises.
+    def _traced(self, error: CompilationError) -> Any:
+        if error._code in _RECOVERABLE_CODES or getattr(self._lines, "errors", None):
+            from ._emit_errors import resume
 
-                frame = resume(self, e, frame)
+            return resume(self, error)
+        raise error
 
     # ── Interpreter loop ─────────────────────────────────────────────
 
@@ -3066,7 +3068,10 @@ class PulseIREmitter:
                 # (_branch_journal.Logged).
                 lazy.begin(lines, mutated, around)
         try:
-            outcome = self._traced(view, start, branch, end, header)
+            try:
+                outcome = self._loop(view, start, branch, end, header)
+            except CompilationError as e:
+                outcome = self._traced(e)
         except _NotRollableError as e:
             if e.__class__ is not _NotRollableError:
                 # A rolled body's trace stopped before a change of state
@@ -3232,7 +3237,10 @@ class PulseIREmitter:
         # ``delta`` is.
         crossing: list[str] = []
         try:
-            self._traced(prog, for_idx + 1, for_idx, exit_idx, for_idx)
+            try:
+                self._loop(prog, for_idx + 1, for_idx, exit_idx, for_idx)
+            except CompilationError as e:
+                self._traced(e)
             if mutated or entered:
                 # A list place left on another channel? (_kept_slots)
                 from ._kept_slots import left_places
