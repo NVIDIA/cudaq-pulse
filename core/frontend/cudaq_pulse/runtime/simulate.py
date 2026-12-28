@@ -2209,6 +2209,8 @@ def _simulate_lowered(
                 compiled_for.clock_ghz,
                 lowered.qudits,
                 levels,
+                # True and 1+0j compare equal to 1.0 but must reach _step's type check.
+                type(dt_ns),
                 dt_ns,
             )
         )
@@ -2386,6 +2388,7 @@ def _step(
             lowered.quantum_system.clock_ghz,
             lowered.qudits,
             levels,
+            type(dt_ns),
             dt_ns,
         )
         _remember(key, step, compiled, target)
