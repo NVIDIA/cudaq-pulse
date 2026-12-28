@@ -95,6 +95,17 @@ def test_a_path_the_calibration_does_not_have_names_its_missing_part(cal, read, 
     assert isinstance(info.value, KeyError)
 
 
+def test_idle_flux_names_the_missing_qudit(cal):
+    with pytest.raises(pulse.NotFoundError, match="transmon_surface17.*D40"):
+        cal.idle_flux("D40")
+
+
+@pytest.mark.parametrize("lookup", ["pair", "exchange_hz", "idle_zz_hz"])
+def test_a_missing_pair_is_reported_by_its_full_label(cal, lookup):
+    with pytest.raises(pulse.NotFoundError, match="transmon_surface17.*X2D4"):
+        getattr(cal, lookup)("X2D4")
+
+
 def test_a_missing_key_that_is_not_a_string_is_named_and_is_still_a_key_error(cal):
     with pytest.raises(KeyError) as info:
         cal.value("qudits", 4, "ec")  # type: ignore[arg-type]

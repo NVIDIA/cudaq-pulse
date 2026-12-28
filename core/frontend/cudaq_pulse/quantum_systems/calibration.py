@@ -236,6 +236,8 @@ class Calibration:
 
     def idle_flux(self, qudit: str) -> float:
         """The flux at which *qudit* idles: its calibrated sweet spot."""
+        if qudit not in self._data["qudits"]:
+            raise NotFoundError(f"calibration {self.name!r} has no idle flux for qudit {qudit!r}")
         return _SWEET_SPOT_FLUX[self._data["qudits"][qudit]["sweet_spot_idle"]]
 
     @property
@@ -256,31 +258,31 @@ class Calibration:
         auxiliary's second excited state)."""
         from .transmon_model import ChargeCoupledPair
 
+        coupling = self.charge_coupling_hz(pair)
         auxiliary, data = pair.split("-")
-        return ChargeCoupledPair(
-            self.circuit(data), self.circuit(auxiliary), self.charge_coupling_hz(pair), level_count
-        )
+        return ChargeCoupledPair(self.circuit(data), self.circuit(auxiliary), coupling, level_count)
 
     def exchange_hz(
         self, pair: str, auxiliary_hz: float | None = None, data_hz: float | None = None
     ) -> float:
         """The 0-1 exchange J_qq of *pair* with its qubits at these 0-1
         frequencies; at their idle points by default."""
-        auxiliary, data = pair.split("-")
         coupled = self.pair(pair)
         flux_a = (
-            self.idle_flux(auxiliary)
+            self.idle_flux(coupled.b.label)
             if auxiliary_hz is None
             else coupled.b.flux_for_f01(auxiliary_hz)
         )
-        flux_d = self.idle_flux(data) if data_hz is None else coupled.a.flux_for_f01(data_hz)
+        flux_d = (
+            self.idle_flux(coupled.a.label) if data_hz is None else coupled.a.flux_for_f01(data_hz)
+        )
         return coupled.j_qq_hz(flux_d, flux_a)
 
     def idle_zz_hz(self, pair: str) -> float:
         """The static ZZ of *pair* at its idle points, from the dressed
         levels of the charge-coupled pair."""
-        auxiliary, data = pair.split("-")
-        return self.pair(pair).idle_zz_hz(self.idle_flux(data), self.idle_flux(auxiliary))
+        coupled = self.pair(pair)
+        return coupled.idle_zz_hz(self.idle_flux(coupled.a.label), self.idle_flux(coupled.b.label))
 
     # ── Flux quanta ─────────────────────────────────────────────────────
 
