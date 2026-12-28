@@ -48,7 +48,7 @@ from .._errors import ExecutionError, InvalidValueError, UnsupportedError, _hide
 from ..compiler import _LISTED_EVENTS
 from ..kernel._expectation import Expected, Taken
 from ..kernel._kernel import _Sequence
-from ..kernel._returned import chosen
+from ..kernel._returned import NUMBER_KINDS
 from ._attributes import _level_attributes, _target_attributes
 from .simulate import (
     _NEGLIGIBLE,
@@ -659,7 +659,7 @@ def _filled(spec: Any, of: Any, other: Any) -> Any:
     if kind is Expected:
         return of(spec.number)
     if kind is _Sequence:
-        if spec.kind is chosen:
+        if spec.kind in NUMBER_KINDS:
             return other(spec)
         return spec.kind([_filled(i, of, other) for i in spec.items])
     if kind is tuple or kind is list:

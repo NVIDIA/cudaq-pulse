@@ -65,6 +65,9 @@ RETURNS = {
     "a float the results chose": "x = 0.5 if a else 1.5\n    return [x, b]",
     "a number chosen where a result is not set": "n = 5 if not a else 6\n    return n, a",
     "not of a result": "return not a, b",
+    "the parity of two results": "return a ^ b, c",
+    "whether two results differ, in a list": "return [a != b, b != c, a]",
+    "whether two results agree": "return {'same': a == b, 'differ': not (b == c)}",
     "arithmetic on chosen numbers": "n = 2 * (1 if a else 0) - (3 if b else 1)\n    return n",
     "a number chosen in the arms of an if": (
         "if a:\n        n = 1\n    else:\n        n = 4\n    return n, a"
@@ -319,6 +322,16 @@ def test_a_choice_is_on_any_level_but_zero():
         assert _plain(_one_shot((n, a, b, c), shot)) == _plain(_as_python(body, row))
 
 
+def test_two_results_are_compared_as_an_if_compares_them():
+    # With three levels, results of 1 and 2 agree: `if result:` tests both alike.
+    kernel = pulse.kernel(_kernel("return a != b, a == b, a, b"))
+    program = pulse.compile(kernel, control_system=CS).lower(Q0)
+    differ, agree, a, b = pulse.simulate(program, levels=3, shots_count=SHOTS, seed=7).returned
+    assert (a * b == 2).any()
+    np.testing.assert_array_equal(differ, (a != 0) != (b != 0))
+    np.testing.assert_array_equal(agree, ~differ)
+
+
 @pytest.mark.level0
 def test_a_measurement_after_the_end_of_the_window_is_refused_by_name():
     # The shots did not read it: neither it nor a number it chooses has a value.
@@ -445,8 +458,16 @@ def test_what_stays_refused_is_refused_by_name():
         drive(get_drive_line(qudit), square(16, amplitude))
         return 2 * amplitude
 
-    with pytest.raises(pulse.CompilationError, match="computed from a float parameter"):
-        pulse.kernel(scaled)(Q0, 0.1)
+    def compared(qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(16, amplitude))
+        return amplitude > 0.05
+
+    for kernel in (scaled, compared):
+        with pytest.raises(pulse.CompilationError, match="computed from a float parameter"):
+            pulse.kernel(kernel)(Q0, 0.1)
+
+    with pytest.raises(pulse.CompilationError, match=r"cannot trace \(measurement == 1\)"):
+        pulse.kernel(_kernel("return a == 1"))(Q0)
 
     def in_a_dataclass(qudit):
         return _Shot(readout(get_readout_line(qudit), square(64, 0.05)))
@@ -463,7 +484,8 @@ def test_what_stays_refused_is_refused_by_name():
     assert "float parameter" not in str(refused.value)
 
 
-def test_the_answer_of_a_classical_call_is_refused_where_it_is_read():
+@pytest.mark.parametrize("compared", [False, True])
+def test_the_answer_of_a_classical_call_is_refused_where_it_is_read(compared):
     @pulse.classical(max_latency_ns=200, link="controller")
     def flag(syndrome: pulse.Bits) -> bool:
         return bool(syndrome[0])
@@ -471,7 +493,8 @@ def test_the_answer_of_a_classical_call_is_refused_where_it_is_read():
     def answered(qudit):
         r = get_readout_line(qudit)
         m = readout(r, square(64, 0.05))
-        return flag.submit([m]).result()
+        answer = flag.submit([m]).result()
+        return answer == 1 if compared else answer
 
     compiled = pulse.compile(pulse.kernel(answered), control_system=CS)
     program = compiled.lower(Q0)
