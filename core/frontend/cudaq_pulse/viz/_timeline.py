@@ -105,6 +105,16 @@ def plot_schedule(
         figure = plot_schedule(scheduled, title="prepare_and_reset")
         figure.savefig("prepare_and_reset.svg")
     """
+    return _plot_schedule(schedule, figsize, title, interactive=True)
+
+
+def _plot_schedule(
+    schedule: ScheduledKernel | Sequence[ScheduledEvent],
+    figsize: tuple[float, float],
+    title: str | None,
+    *,
+    interactive: bool,
+) -> Figure:
     program = None
     per_controller = set()
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
@@ -154,6 +164,7 @@ def plot_schedule(
     try:
         import matplotlib.patches as mpatches
         import matplotlib.pyplot as plt
+        from matplotlib.figure import Figure
     except ImportError as error:
         raise ImportError(_MATPLOTLIB_REQUIRED) from error
 
@@ -164,7 +175,11 @@ def plot_schedule(
     line_to_row = {lid: i for i, lid in enumerate(line_ids)}
     row_count = max(len(line_ids), 1)
 
-    fig, ax = plt.subplots(figsize=figsize)
+    if interactive:
+        fig, ax = plt.subplots(figsize=figsize)
+    else:
+        fig = Figure(figsize=figsize)
+        ax = fig.subplots()
 
     for kind, line, x, w in spans:
         y = line_to_row[line]
@@ -257,8 +272,8 @@ def save_schedule(
     """Plot a schedule as ``plot_schedule`` does and save it to a file.
 
     The extension of *path* picks the format (``.png``, ``.svg``, ``.pdf``
-    and the others matplotlib writes). The file is written at 150 dpi, and
-    the figure is closed afterwards. A path without an extension, including
+    and the others matplotlib writes). The file is written at 150 dpi
+    without opening a window. A path without an extension, including
     one ending in a period, uses matplotlib's default format.
 
     Args:
@@ -293,10 +308,5 @@ def save_schedule(
                 f"which is no format matplotlib writes; use one of {formats}"
             )
 
-    fig = plot_schedule(schedule, figsize=figsize, title=title)
-    import matplotlib.pyplot as plt
-
-    try:
-        fig.savefig(path, dpi=150, bbox_inches="tight")
-    finally:
-        plt.close(fig)
+    fig = _plot_schedule(schedule, figsize, title, interactive=False)
+    fig.savefig(path, dpi=150, bbox_inches="tight")

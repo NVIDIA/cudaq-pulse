@@ -229,6 +229,16 @@ def test_save_schedule_writes_the_image_and_closes_its_figure(lowered, tmp_path)
         viz.save_schedule(lowered, path, dpi=300)  # type: ignore[call-arg]
 
 
+def test_save_schedule_needs_no_pyplot_window(lowered, tmp_path, monkeypatch):
+    def unexpected_window(*args, **kwargs):
+        pytest.fail("saving a schedule started the interactive backend")
+
+    monkeypatch.setattr(plt, "new_figure_manager", unexpected_window)
+    path = tmp_path / "schedule.png"
+    viz.save_schedule(lowered, path)
+    assert path.read_bytes().startswith(b"\x89PNG")
+
+
 def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
     lowered, tmp_path, monkeypatch
 ):
@@ -238,7 +248,7 @@ def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
     def unexpected_draw(*args, **kwargs):
         pytest.fail("save_schedule() drew the figure before checking the path extension")
 
-    monkeypatch.setattr(plt, "subplots", unexpected_draw)
+    monkeypatch.setattr(matplotlib.figure.Figure, "subplots", unexpected_draw)
     with pytest.raises(
         InvalidValueError,
         match=r"save_schedule\(\):.*extension \.pgn, which is no format matplotlib writes",
