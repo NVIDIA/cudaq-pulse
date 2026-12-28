@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""A malformed ``control_system.links`` is one problem at its key, not a bare
-TypeError or ValueError from the system file reader."""
+"""Malformed links, couplings and residual ZZ entries report a PulseError at
+their key, not a bare TypeError or ValueError."""
 
 from __future__ import annotations
 
@@ -128,3 +128,53 @@ def test_both_mistakes_are_reported_at_once():
     data = _data()
     data["control_system"]["links"] = {"channel": {"controllers": 2.5}}
     assert [p.path for p in _problems(data)] == ["control_system.links.channel.controllers"]
+
+
+@pytest.mark.parametrize(
+    ("arg", "kind", "value", "type_name"),
+    [
+        ("couplings", "couplings", None, "NoneType"),
+        ("couplings", "couplings", 2.5, "float"),
+        ("couplings", "couplings", True, "bool"),
+        ("residual_zz", "residual ZZ entries", None, "NoneType"),
+        ("residual_zz", "residual ZZ entries", 2.5, "float"),
+    ],
+    ids=[
+        "couplings-null",
+        "couplings-a-number",
+        "couplings-a-bool",
+        "residual-zz-null",
+        "residual-zz-a-number",
+    ],
+)
+def test_quantum_system_refuses_a_section_that_is_not_iterable(arg, kind, value, type_name):
+    with pytest.raises(pulse.InvalidTypeError) as raised:
+        pulse.quantum_system(
+            name="small",
+            qudits={0: PhysicalQudit(0, 5.0e9, 50.0, 30.0)},
+            **{arg: value},
+        )
+    assert f"pulse.quantum_system's {arg} must be an iterable of {kind}, got {type_name}" in str(
+        raised.value
+    )
+
+
+@pytest.mark.parametrize("arg", ["couplings", "residual_zz"])
+def test_quantum_system_accepts_a_generator_for_a_section(arg):
+    pulse.quantum_system(
+        name="small",
+        qudits={0: PhysicalQudit(0, 5.0e9, 50.0, 30.0)},
+        **{arg: (x for x in ())},
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "type_name"),
+    [(2.5, "float"), (True, "bool")],
+    ids=["a-number", "a-bool"],
+)
+def test_link_refuses_controllers_that_is_not_a_sequence(value, type_name):
+    with pytest.raises(pulse.InvalidTypeError) as raised:
+        pulse.Link(controllers=value)
+    assert "Link.controllers must be a sequence of pulse.Controller objects, " in str(raised.value)
+    assert f"got {type_name}" in str(raised.value)
