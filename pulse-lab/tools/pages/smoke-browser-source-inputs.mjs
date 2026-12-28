@@ -29,6 +29,9 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     await openWorkspace(route.href);
     await until(() => evaluate(`[...document.querySelectorAll('#run select')]
       .some(select => !select.disabled && select.value === ${JSON.stringify(recipe)})`), `the selected Run experiment in ${id}`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
+      .map(link => link.textContent.trim())`), ["Compiler", "Device", "Calibration", "Run"],
+    "Workspace navigation follows the four primary tabs in order");
     await clickTab("Compiler");
     await until(() => evaluate(`[".py", ".mlir"].some(ext => (${selectedSource})?.endsWith(ext))`),
       `editable program source selected by default in ${id}`);
@@ -54,8 +57,6 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       assert.equal(await evaluate('new URLSearchParams(location.hash.split("?")[1]).get("recipe")'), recipe,
         `Compiler must preserve the selected experiment in ${label}`);
     }
-    await clickTab("QEC");
-    assert(await evaluate('location.hash === "#/qec"'), "QEC navigation must stay independent of the selected experiment");
     await clickTab("Compiler");
     await until(() => evaluate(`[".py", ".mlir"].some(ext => (${selectedSource})?.endsWith(ext))`),
       `Compiler source remains selected after a tab round trip in ${id}`);
@@ -85,13 +86,18 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     })()`), "close the browser Assistant");
 
     assert(!await evaluate('document.querySelector(".pl-topbar button[aria-label^=Current]")'));
-    async function searchPalette(query, expected) {
+    async function openPalette() {
       await until(() => evaluate(`(() => {
         const trigger = document.querySelector('button[aria-label="Search or run a command"]');
         if (!trigger) return false;
         trigger.click();
         return true;
       })()`), "the workspace search trigger");
+      await until(() => evaluate(`Boolean(document.querySelector('dialog[aria-label="Command palette"][open]'))`),
+        "the workspace search opened");
+    }
+    async function searchPalette(query, expected) {
+      await openPalette();
       await until(() => evaluate(`(() => {
         const search = document.querySelector('dialog[aria-label="Command palette"][open] input');
         if (!search) return false;
@@ -105,6 +111,20 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
         .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
     }
 
+    await openPalette();
+    const paletteLabels = await evaluate(`[...document.querySelectorAll(
+      'dialog[aria-label="Command palette"][open] [role="option"] .pl-palette__label')]
+      .map(label => label.firstChild?.textContent)`);
+    const sectionName = label => label.split(" › ").at(-1);
+    assert(["Compiler", "Device", "Calibration", "Run"].every(label => paletteLabels.includes(label)),
+      "Workspace search includes all four primary views");
+    assert(!paletteLabels.some(label => /^QEC\b/i.test(label) ||
+      ["Decoder health", "Memory simulation", "Detector examples", "Telemetry"].includes(sectionName(label))),
+    "Workspace search omits QEC navigation and section commands");
+    await evaluate(`document.querySelector('dialog[aria-label="Command palette"][open]')
+      .dispatchEvent(new Event("cancel", { cancelable: true }))`);
+    await until(() => evaluate(`!document.querySelector('dialog[aria-label="Command palette"][open]')`),
+      "the workspace search closed");
     await searchPalette("routines chevron mlir", "Transmon Rabi chevron · .mlir");
     await until(() => evaluate(`${selectedSource} === "routines/chevron.mlir"`), "open a source file by path from workspace search");
     const { recipe: visual } = await rpc("read_recipe", { path: recipe });
@@ -155,7 +175,7 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     await until(() => evaluate(`Boolean(${jsonOutput}?.getClientRects().length)`), "recipe JSON routed straight to Output");
     assert.equal(await evaluate(`Boolean(${leftPane}.querySelector('[aria-label="Pulse source editor"], [aria-label="JSON content"]'))`), false);
   }
-  console.log("Chrome opened all three Compiler workspaces on editable program source and verified Builder on the left with Timeline and JSON in Output on the right.");
+  console.log("Chrome verified four-tab navigation, editable program source in all three Compiler workspaces, and Builder on the left with Timeline and JSON in Output on the right.");
 }
 
 export async function smokeSourceInputs({ url, navigate, rpc, evaluate, until, page, clickButton }) {

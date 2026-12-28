@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RecordedController from "../components/controller/ControllerTab";
 import type { RecordedRun } from "../components/controller/recordedTypes";
@@ -198,16 +198,20 @@ describe("Decoder health workspace", () => {
     expect(screen.queryByText("decoder_rounds")).not.toBeInTheDocument();
   });
 
-  it("links the retained hardware readout point from Run to QEC and back", async () => {
+  it("retains hardware readouts and point and run-wide decoder artifacts in Run", async () => {
     const run: RecordedRun = {
       id: "partner-run", action: "run", status: "succeeded", recipe_path: "experiments/partners.lab.json",
       execution: { mode: "hardware", backend: "hardware:partner" }, results: [{ index: 3 }, { index: 7 }],
+      artifacts: { decoder_telemetry: {} },
     };
     vi.mocked(rpc).mockImplementation(async (method, params) => {
       if (method === "list_runs") return [run] as never;
       if (method === "get_run") return run as never;
       if (method === "get_point") {
-        return { index: params?.index, artifacts: params?.index === 7 ? { shot_records: {} } : {} } as never;
+        return { index: params?.index, artifacts: params?.index === 7 ? { shot_records: {}, decoder_diagnostics: {} } : {} } as never;
+      }
+      if (method === "read_artifact" && params?.name === "decoder_diagnostics") {
+        return { encoding: "utf-8", size: 13, text: '{"version":1}' } as never;
       }
       throw new Error(method);
     });
@@ -215,29 +219,20 @@ describe("Decoder health workspace", () => {
     try {
       render(<MemoryRouter initialEntries={["/run?recipe=experiments%2Fworking.lab.json&run=partner-run&point=3"]}
         future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Routes>
-          <Route path="/run" element={<RecordedController run={run} runs={[run]} loading={false} selectRun={vi.fn()} refresh={vi.fn()} />} />
-          <Route path="/qec" element={<DecoderHealth />} />
-        </Routes>
+        <RecordedController run={run} runs={[run]} loading={false} selectRun={vi.fn()} refresh={vi.fn()} />
       </MemoryRouter>);
       const picker = screen.getByRole("combobox", { name: "Recorded point" });
       await waitFor(() => expect(rpc).toHaveBeenCalledWith("get_point", { id: run.id, index: 3 }));
-      expect(screen.queryByRole("link", { name: "Inspect in QEC" })).not.toBeInTheDocument();
       fireEvent.change(picker, { target: { value: "7" } });
-      const openQec = await screen.findByRole("link", { name: "Inspect in QEC" });
-      expect(openQec).toHaveAttribute("href", "/qec?run=partner-run&point=7&working_recipe=experiments%2Fworking.lab.json#decoder");
-      fireEvent.click(openQec);
-      expect(await screen.findByText("Hardware recording")).toBeInTheDocument();
-      expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("7");
-      expect(await screen.findByRole("link", { name: "Map this point’s readouts" })).toHaveAttribute(
-        "href", "/qec?run=partner-run&point=7&working_recipe=experiments%2Fworking.lab.json#qec-readout-mapping",
-      );
-      expect(screen.getByRole("link", { name: "Inspect recorded point" })).toHaveAttribute(
-        "href", "/run?run=partner-run&point=7&view=measurements&recipe=experiments%2Fworking.lab.json#measurements",
-      );
-      fireEvent.click(screen.getByText("Set up a decoder or check code"));
-      expect(screen.getByRole("link", { name: "Control electronics" })).toHaveAttribute("href", "/device#control-composition");
-      expect(screen.getByRole("link", { name: "hardware adapter" })).toHaveAttribute("href", "/device#adapters");
+      expect(await screen.findByRole("button", { name: "Show shot counts" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Inspect in QEC" })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByRole("combobox", { name: "Artifact" }), { target: { value: "decoder_diagnostics" } });
+      expect(await screen.findByLabelText("decoder_diagnostics")).toHaveTextContent('{"version":1}');
+      expect(screen.getByRole("link", { name: "Download recorded artifact" })).toHaveAttribute(
+        "href", "/artifact?id=partner-run&name=decoder_diagnostics&index=7");
+      fireEvent.click(screen.getByText("Run-wide decoder artifacts"));
+      expect(screen.getByRole("link", { name: "Download decoder_telemetry" })).toHaveAttribute(
+        "href", "/artifact?id=partner-run&name=decoder_telemetry");
       expect(rpc).not.toHaveBeenCalledWith("submit", expect.anything());
     } finally {
       vi.unstubAllGlobals();

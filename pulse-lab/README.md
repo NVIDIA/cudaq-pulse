@@ -58,13 +58,12 @@ Open your project folder in the launcher or initialize one there. In Compiler Ex
 
 To get started with a simulator, choose **Transmons**, **Neutral Atoms**, or **Cat Qubits** on the launcher. Device and Calibration show the full 17-qubit Surface-17 chip, 16-site Rydberg chain, or five-storage-mode cat chain with its buffers and parity ancillas. The bundled single-carrier sweeps evolve only D1, A0, or C0, respectively. Each starter includes editable Python, Pulse MLIR, and visual examples. Python has the largest set of examples. Fresh native starters open the first Python experiment. The first click copies the workspace into the hub’s `starters/` directory. Reopening a managed starter upgrades unmodified example recipes and preserves edits and run history. Launch with `--starter-profile /path/to/pulse-lab.json` or set `PULSE_LAB_STARTER_PROFILE` to give new starters an installed Pulse toolchain profile. By default they use the server’s Python environment.
 
-Python kernels use the project's Python extension. Direct Pulse MLIR uses the project’s C ABI library. Compiler, Run, and Calibration check the selected recipe’s interpreter or library and link to its Project environment field.
+Python kernels use the project's Python extension. Direct Pulse MLIR uses the project’s C ABI library. Compiler, Calibration, and Run check the selected recipe’s interpreter or library and link to its Project environment field.
 
 - **Compiler** edits workspace source, binds routines to experiments, and displays compiled MLIR and controller output. Set **System file** in the experiment dialog to attach a saved device profile.
-- **Run** executes the selected recipe and displays the recorded schedule, readouts, and artifacts. Local Python CPU runs can retain simulated readout IQ for plotting and download. **Analyze in Calibration** opens a completed run's results.
+- **Device → Quantum** shows device profiles, carrier topology, and calibration links. **Device → Control System** shows channels and controllers, composes electronics, and configures hardware adapters in the local Lab.
 - **Calibration** combines sweep setup, results, fits, and revision history with a qubit-by-qubit view of MLIR calibration definitions.
-- **Device** shows topology and control resources. Use it to compose electronics, connect control paths, and configure hardware adapters.
-- **QEC** runs seeded noisy memory circuits for the rotated surface code, Steane code, and X-basis repetition code. Change CNOT and readout error rates, then inspect detector counts by check and round and logical flips before and after the local single-fault decoder. The starter examples show individual fault paths and link to the CUDA-Q QEC check definitions. The tab also opens recorded decoder evidence from native, command, and hardware adapters at specific runs and points.
+- **Run** executes the selected recipe and displays the recorded schedule, readouts, and artifacts. Local Python CPU runs can retain simulated readout IQ for plotting and download. **Analyze in Calibration** opens a completed run's results.
 
 Register a Pulse Builder graph as a `visual` routine with the saved `.pulse.json` as its source and `routine.options.language` set to `python` or `mlir`. Select the target and toolchain options for your project. The runner captures the graph, lowers it inside the run snapshot, and records the generated source and node map. **Run** executes and inspects the recipe, and **Calibration** configures and analyzes its sweep. The working project only needs the graph and any declared dependencies. Draft compilation captures the unsaved graph without updating its saved file.
 
@@ -117,29 +116,9 @@ The v1 worker reads one JSON request on stdin and writes one JSON response on st
 
 A successful run returns `{"version": 1, "ok": true, "results": [...]}`. Return one result per input point, in the same order, with `point` and numeric `metrics`. Optional per-point `schedule` and `artifacts` feed the inspector. Artifact values are paths relative to `artifacts_dir`. An error uses `{"version": 1, "ok": false, "error": "message"}` and may include diagnostics. For `kind: "command"`, argv supports exact element replacements for `{source}`, `{entry}`, `{project_root}`, and `{artifacts_dir}`. The service invokes a worker only on a run request. Register routines and commands you trust in the selected environment.
 
-**Decoder health** shows recorded decoder calls and named `decoder_`, `decode_`, or `qec_` metrics for the selected point. A command or hardware adapter can register a per-point `decoder_diagnostics` JSON artifact with `version: 1`, optional `decoder` and `status` strings, a `metrics` object of finite numbers, and a `calls` array. Each call uses `function`, with optional `start_ns`, `end_ns`, `latency_ns`, `deadline_ns`, `in_time`, `inputs`, and `answer`. Supply timing in nanoseconds on the same clock. If the artifact omits calls, the view also recognizes explicitly named decoder calls in native branch records. The point inspector labels branch probabilities and uses measured timestamps or reported latency when available.
+## Verify the stock decoder from the command line
 
-When the selected point includes retained shots and acquisition identities, open **Map recorded readouts** in QEC and assign an acquisition to each check and round. Choose **Save readout mapping**, then run the saved experiment to capture it. **Recorded detector changes** computes the XOR between rounds from that point's measured bits and identifies skipped or nonbinary shots. This works with native shot matrices and partner `shot_records` artifacts that include measurement metadata.
-
-## Configure detector simulation
-
-To use your own CSS stabilizers in **QEC → Memory simulation**, create `qec/memory.json` in the workspace. Use zero-based data-qubit indices. The logical operators must commute with every check and anticommute with each other. This circuit-level Pauli model uses the selected error rates. Use recorded decoder telemetry to inspect results from an SDK or hardware run.
-
-```json
-{
-  "version": 1,
-  "name": "Three-qubit phase memory",
-  "qubits": 3,
-  "memory_basis": "X",
-  "checks": [
-    { "id": "X01", "basis": "X", "support": [0, 1] },
-    { "id": "X12", "basis": "X", "support": [1, 2] }
-  ],
-  "logical": { "X": [0], "Z": [0, 1, 2] }
-}
-```
-
-The native Lab’s **CUDA-Q QEC SDK check** exercises the stock `single_error_lut` decoder on each detectable single-qubit fault using the selected code’s parity checks. Select the workspace code to pass its saved CSS check matrix to the same decoder. The parity table identifies the saved checks, and the fault list flags residual logical flips even when a correction matches the syndrome. It uses the workspace Python by default. To use a separate environment with CUDA-Q QEC and NumPy, select **QEC Python settings** and set **CUDA-Q QEC interpreter**. The workspace saves the path as `environment.qec_python` in `pulse-lab.json`. Clear the field to return to the workspace Python.
+The check exercises the CUDA-Q QEC `single_error_lut` decoder on detectable single-qubit faults for the stock code matrices.
 
 To verify this path on Linux with CPython 3.12, use the official `cudaq-qec-cu13==0.9.1` wheel and the hash-locked CPU dependencies. The environment needs the system OpenMP, GMP, and MPFR libraries.
 
@@ -151,8 +130,6 @@ PULSE_QEC_SITE=$("$PULSE_QEC_TEST_ENV/bin/python" -c 'import sysconfig; print(sy
 LD_LIBRARY_PATH="$PULSE_QEC_SITE/nvidia/cu13/lib:$PULSE_QEC_SITE/cuquantum/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$PULSE_QEC_TEST_ENV/bin/python" -I -B tools/check-stock-qec-sdk.py
 ```
-
-Use **QEC → QEC Python settings** to select `$PULSE_QEC_TEST_ENV/bin/python` for a workspace. The Lab locates the CUDA runtime and stabilizer libraries installed alongside that interpreter's wheels.
 
 Use `--flavor cu12` in an environment with `cudaq-qec-cu12==0.9.1`. The check uses the installed native decoder with GPU devices hidden and emits JSON for both bases of the rotated surface and Steane codes and the Cat X-basis repetition preset. It checks the stock parity supports, detectable faults, and stabilizer-equivalent corrections for degenerate surface-code syndromes.
 
@@ -194,23 +171,23 @@ An existing Python integration can register an adapter command using its own vir
 
 When the command names a workspace Python script directly, such as `["python", "adapters/site.py"]`, the Lab checks the script during adapter setup, links it in Compiler Explorer, and captures it with the run. List any other project files the adapter reads under **Additional workspace files**.
 
-To plot a point's I/Q in **Run → Readout**, return an `iq_samples` artifact in `pulse-lab.readout-iq/1` format. Its `measurements` describe the `readout`, `qudit`, `iteration`, `start_ns`, and `end_ns` of each acquisition. Each row in `shots` contains an `[I, Q, level]` sample or `null` for each acquisition in that order. To inspect detectors in **QEC**, return `shot_records` with the same `measurements` and per-shot `records` of classified levels. Use `decoder_diagnostics` for decoder call timing and metrics.
+To plot a point's I/Q in **Run → Readout**, return an `iq_samples` artifact in `pulse-lab.readout-iq/1` format. Its `measurements` describe the `readout`, `qudit`, `iteration`, `start_ns`, and `end_ns` of each acquisition. Each row in `shots` contains an `[I, Q, level]` sample or `null` for each acquisition in that order. To retain classified levels with a run, return `shot_records` with the same `measurements` and per-shot `records`.
 
-From **Device → Hardware adapters**, enter an adapter name and choose **Create Python adapter script**. Save the adapter, then choose **Open Python source** to connect `acquire_point()` to your existing integration in Compiler Explorer. Pulse Lab captures the script with the experiment and runs it with the workspace Python interpreter. The generated adapter reports completed points during execution and unwinds Python cleanup on cancellation. Release instrument reservations and stop acquisition through your site's SDK in that cleanup.
+From **Device → Control System → Hardware adapters**, enter an adapter name and choose **Create Python adapter script**. Save the adapter, then choose **Open Python source** to connect `acquire_point()` to your existing integration in Compiler Explorer. Pulse Lab captures the script with the experiment and runs it with the workspace Python interpreter. The generated adapter reports completed points during execution and unwinds Python cleanup on cancellation. Release instrument reservations and stop acquisition through your site's SDK in that cleanup.
 
 ## Compose control electronics
 
-Open **Device → Control electronics**. Use **+ Add control unit** to select a Pulse constructor and set its fields. A DAC has a sample rate, sample grid and minimum pulse size. Assign converters, tone banks, memories and a reference clock to endpoints by selecting existing parts. A reference to the same part preserves sharing. Route drive, probe and return paths through ordered stages, add feedback wires and enter measured delays in nanoseconds. The one-carrier example is an editable starting point.
+Open **Device → Control System**. Use **+ Add control unit** to select a Pulse constructor and set its fields. A DAC has a sample rate, sample grid and minimum pulse size. Assign converters, tone banks, memories and a reference clock to endpoints by selecting existing parts. A reference to the same part preserves sharing. Route drive, probe and return paths through ordered stages, add feedback wires and enter measured delays in nanoseconds. The one-carrier example is an editable starting point.
 
 **Derive control system** shows signal paths, clock and sample grids, pulse bounds, memory and tone constraints, and the timing calculations behind line and feedback latency. The local Lab uses the workspace's CUDA-Q Pulse Python package and compiles an empty kernel to display the selected device's **Pulse MLIR**. Compile the experiment to inspect its full schedule, waveforms and controller export.
 
 Save a `devices/*.electronics.json` file and attach it to a Python experiment, including a visual program lowered through Python. The recipe records `routine.options.control_composition`. Compilation applies the derived electronics to the selected quantum system and validates its wiring and limits. Each job captures the composition alongside the source and device. A partner adapter can read the captured document and construct the device passed to its existing integration. The site's adapter provides controller transport and instrument access.
 
-The browser Lab derives the rack with the bundled CUDA-Q Pulse Python electronics SDK. **Checked Pulse MLIR** shows the attributes accepted by the browser's C ABI scheduler. Save and attach the rack to a schedulable Pulse Builder or Pulse MLIR experiment. Each simulated QPU workspace has a Pulse Builder companion to its precompiled starter. Device offers a shortcut to the companion when the selected routine is already scheduled. Runs capture the rack revision for replay, and **Share** bundles the rack with the experiment.
+The browser Lab derives the rack with the bundled CUDA-Q Pulse Python electronics SDK. **Checked Pulse MLIR** shows the attributes accepted by the browser's C ABI scheduler. Save and attach the rack to a schedulable Pulse Builder or Pulse MLIR experiment. Each simulated QPU workspace has a Pulse Builder companion to its precompiled starter. Control System offers a shortcut to the companion when the selected routine is already scheduled. Runs capture the rack revision for replay, and **Share** bundles the rack with the experiment.
 
 The browser scheduler applies the sample grid and rate of each controller. For experiments that use several controllers, set **Controller partition** in the experiment editor to inspect one controller’s export. Compile and simulation still use the full schedule. The expanded controller format samples an envelope when the DAC rate is a whole multiple of the selected controller’s clock. For fractional ratios in a mixed-rate rack, Run retains the unsampled controller instructions and reports why the sampled preview is unavailable.
 
-For an independent shared drive, route multiple carrier drive ports through the same **Output** and set its **Tones** and **Memory**. For shared readout, connect two probes to the same output and route their returns into the same input. **Load shared readout example** opens a wiring draft with both. Device shows each physical group and the readout return delays by carrier. Compile checks tone overlap, distinct frequencies, and shared waveform memory. Fixed repeats use their expanded controller timing, and mutually exclusive branch arms can reuse a tone slot. Run displays the recorded slots and the input window ends for raw acquisitions. Shared lines with runtime timing, raw probes inside runtime control flow, or branches inside retained loops use the host SDK.
+For an independent shared drive, route multiple carrier drive ports through the same **Output** and set its **Tones** and **Memory**. For shared readout, connect two probes to the same output and route their returns into the same input. **Load shared readout example** opens a wiring draft with both. Control System shows each physical group and the readout return delays by carrier. Compile checks tone overlap, distinct frequencies, and shared waveform memory. Fixed repeats use their expanded controller timing, and mutually exclusive branch arms can reuse a tone slot. Run displays the recorded slots and the input window ends for raw acquisitions. Shared lines with runtime timing, raw probes inside runtime control flow, or branches inside retained loops use the host SDK.
 
 ## Drive a group of carriers
 

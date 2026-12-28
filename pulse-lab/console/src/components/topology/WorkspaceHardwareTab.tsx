@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import type { DeviceCategory } from "../../config/navigation";
 import { readExperimentFile, readExperimentVisual } from "../../pulse/experimentInputs";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import type { Workspace } from "../../pulse/Workspace";
@@ -146,7 +147,8 @@ function Channels({ title, channels }: { title: string; channels: HardwareChanne
 const ghz = (value?: number) => value === undefined ? undefined : `${Number(value.toPrecision(8))} GHz`;
 const hz = (value?: number) => value === undefined ? undefined : ghz(value / 1e9);
 
-export default function WorkspaceHardwareTab({ workspace, experiment, run, recorded, experimentPending, targetEditor, onAttached, onAdaptersChanged }: {
+export default function WorkspaceHardwareTab({ category, workspace, experiment, run, recorded, experimentPending, targetEditor, onAttached, onAdaptersChanged }: {
+  category: DeviceCategory;
   workspace: Workspace;
   experiment: RecipeFile | null;
   run: SweepRun | null;
@@ -159,6 +161,8 @@ export default function WorkspaceHardwareTab({ workspace, experiment, run, recor
   const [detail, setDetail] = useState<{ key: string; value?: RecipeHardware; error?: string }>();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [selection, setSelection] = useState<{ key: string; carriers: HardwareId[] }>();
+  const control = category === "control-system";
+  const [controlOpened, setControlOpened] = useState(control);
   const path = experiment?.path;
   const recipe = experiment?.recipe;
   const runId = recorded ? run?.id : undefined;
@@ -205,6 +209,10 @@ export default function WorkspaceHardwareTab({ workspace, experiment, run, recor
   }, []);
 
   useEffect(() => {
+    if (control) setControlOpened(true);
+  }, [control]);
+
+  useEffect(() => {
     if (!path || !recipe) return;
     let active = true;
     readRecipeHardware(recipe, runId).then(value => {
@@ -217,88 +225,94 @@ export default function WorkspaceHardwareTab({ workspace, experiment, run, recor
 
   return (
     <div id="device" className="min-w-0 space-y-4 scroll-mt-24" aria-label="Device configuration">
-      <section id="target" className="scroll-mt-24">
-        <Panel title={recorded ? "Recorded target profile" : "Current target profile"} actions={<div className="flex flex-wrap gap-2">
-          {recordedProfile && <Link className={cardLink} to={recordedProfile}>View recorded profile</Link>}
-          {recordedComposition && <Link className={cardLink} to={recordedComposition}>View recorded composition</Link>}
-          {calibrationQuery && <Link className={cardLink}
-            to={`/calibration?${calibrationQuery}#calibration-database`}>Qubit calibrations</Link>}
-        </div>}>
-          <div className="min-w-0 space-y-3">
-            {current?.error && <p role="alert" className={alertText}>{current.error}</p>}
-            {path && !current && <div role="status" className="grid gap-2">
-              <span className="sr-only">Loading device profile…</span>
-              <div aria-hidden="true" className="pl-skeleton h-4 w-2/3" />
-              <div aria-hidden="true" className="pl-skeleton h-4 w-1/2" />
-            </div>}
-            {!recipe && !experimentPending && <p className="pl-empty">{recorded ? "Open a recorded run to see its device profile." : "No working device profile is open."}</p>}
-            {recipe && <Facts values={{
-              Run: runId?.slice(0, 8),
-              Source: recipe.routine?.source,
-              Calibration: recipe.calibration,
-              "Device profile": profile?.path,
-              "Resource inventory": inventory?.path,
-              "Device model": target?.model,
-              "Device name": target?.name,
-              "Physical carriers": target?.carriers?.length,
-              "Sweep carriers": active.length ? `${active.length} of ${physicalCarriers.length} · ${active.map(id => physicalCarriers.find(carrier => carrier.id === id)?.label ?? `q${id}`).join(", ")}` : undefined,
-              Clock: ghz(target?.clockGHz),
-            }} />}
-            {profile?.error && <p role="alert" className={alertText}>{profile.error}</p>}
-            {execution?.path !== profile?.path && execution?.error && <p role="alert" className={alertText}>{execution.error}</p>}
-            {targetEditor}
-          </div>
-        </Panel>
-      </section>
+      <div id="device-quantum" role="region" aria-label="Quantum" hidden={control} className="min-w-0 space-y-4">
+        <section id="target" className="scroll-mt-24">
+          <Panel title={recorded ? "Recorded target profile" : "Current target profile"} actions={<div className="flex flex-wrap gap-2">
+            {recordedProfile && <Link className={cardLink} to={recordedProfile}>View recorded profile</Link>}
+            {calibrationQuery && <Link className={cardLink}
+              to={`/calibration?${calibrationQuery}#calibration-database`}>Qubit calibrations</Link>}
+          </div>}>
+            <div className="min-w-0 space-y-3">
+              {current?.error && <p role="alert" className={alertText}>{current.error}</p>}
+              {path && !current && <div role="status" className="grid gap-2">
+                <span className="sr-only">Loading device profile…</span>
+                <div aria-hidden="true" className="pl-skeleton h-4 w-2/3" />
+                <div aria-hidden="true" className="pl-skeleton h-4 w-1/2" />
+              </div>}
+              {!recipe && !experimentPending && <p className="pl-empty">{recorded ? "Open a recorded run to see its device profile." : "No working device profile is open."}</p>}
+              {recipe && <Facts values={{
+                Run: runId?.slice(0, 8),
+                Source: recipe.routine?.source,
+                Calibration: recipe.calibration,
+                "Device profile": profile?.path,
+                "Device model": target?.model,
+                "Device name": target?.name,
+                "Physical carriers": target?.carriers?.length,
+                "Sweep carriers": active.length ? `${active.length} of ${physicalCarriers.length} · ${active.map(id => physicalCarriers.find(carrier => carrier.id === id)?.label ?? `q${id}`).join(", ")}` : undefined,
+                Clock: ghz(target?.clockGHz),
+              }} />}
+              {profile?.error && <p role="alert" className={alertText}>{profile.error}</p>}
+              {execution?.path !== profile?.path && execution?.error && <p role="alert" className={alertText}>{execution.error}</p>}
+              {targetEditor}
+            </div>
+          </Panel>
+        </section>
 
-      <section id="topology" className="scroll-mt-24">
-        <Panel title="Device topology">
-          <div key={path} className="min-w-0 space-y-4">
-            {!hasTopology && <p className={muted}>{recorded ? "No topology was captured for this selection." : recipe && !profile
-              ? "This recipe resolves its target through the toolchain. Attach a saved system or target profile to inspect its topology here."
-              : "No carrier, coupling, or site data is available for the selected recipe."}</p>}
-            {hasTopology && <CarrierGraph key={deviceKey} carriers={physicalCarriers} couplings={target?.couplings ?? []}
-              sites={target?.sites} selected={selected} activeCarriers={active} onSelect={carriers => setSelection({ key: deviceKey, carriers })} />}
-            {calibrationQuery && physical.length > 0 && <Link className={cardLink}
-              to={`/calibration?${calibrationQuery}#calibration-database`}>
-              {physical.length === 1 ? `Open calibrations for q${physical[0]}` : `Open calibrations for q${physical[0]}–q${physical[1]}`}
-            </Link>}
-            <HardwareTable title="Carriers" columns={["Carrier ID", "Label", "Logical index", "Site", "Frequency", "Readout frequency"]}
-              rows={physicalCarriers.map(carrier => [carrier.id, carrier.label, carrier.logicalIndex, carrier.site, hz(carrier.frequencyHz), hz(carrier.readoutFrequencyHz)])} />
-            <HardwareTable title="Couplings" columns={["Carriers", "Kind", "Name", "Controller", "Strength"]}
-              rows={(target?.couplings ?? []).map(coupling => [joined(coupling.carriers), coupling.kind, coupling.name, coupling.controller, hz(coupling.strengthHz)])} />
-            <HardwareTable title="Sites" columns={["ID", "Coordinates (µm)", "Zones"]}
-              rows={(target?.sites ?? []).map(site => [site.id, joined(site.coordinates), joined(site.zones) ?? site.zone])} />
-          </div>
-        </Panel>
-      </section>
+        <section id="topology" className="scroll-mt-24">
+          <Panel title="Device topology">
+            <div key={path} className="min-w-0 space-y-4">
+              {!hasTopology && <p className={muted}>{recorded ? "No topology was captured for this selection." : recipe && !profile
+                ? "This recipe resolves its target through the toolchain. Attach a saved system or target profile to inspect its topology here."
+                : "No carrier, coupling, or site data is available for the selected recipe."}</p>}
+              {hasTopology && <CarrierGraph key={deviceKey} carriers={physicalCarriers} couplings={target?.couplings ?? []}
+                sites={target?.sites} selected={selected} activeCarriers={active} onSelect={carriers => setSelection({ key: deviceKey, carriers })} />}
+              {calibrationQuery && physical.length > 0 && <Link className={cardLink}
+                to={`/calibration?${calibrationQuery}#calibration-database`}>
+                {physical.length === 1 ? `Open calibrations for q${physical[0]}` : `Open calibrations for q${physical[0]}–q${physical[1]}`}
+              </Link>}
+              <HardwareTable title="Carriers" columns={["Carrier ID", "Label", "Logical index", "Site", "Frequency", "Readout frequency"]}
+                rows={physicalCarriers.map(carrier => [carrier.id, carrier.label, carrier.logicalIndex, carrier.site, hz(carrier.frequencyHz), hz(carrier.readoutFrequencyHz)])} />
+              <HardwareTable title="Couplings" columns={["Carriers", "Kind", "Name", "Controller", "Strength"]}
+                rows={(target?.couplings ?? []).map(coupling => [joined(coupling.carriers), coupling.kind, coupling.name, coupling.controller, hz(coupling.strengthHz)])} />
+              <HardwareTable title="Sites" columns={["ID", "Coordinates (µm)", "Zones"]}
+                rows={(target?.sites ?? []).map(site => [site.id, joined(site.coordinates), joined(site.zones) ?? site.zone])} />
+            </div>
+          </Panel>
+        </section>
+      </div>
 
-      <section id="resources" className="scroll-mt-24">
-        <Panel title="Control resources">
-          <div key={path} className="min-w-0 space-y-4">
-            {!hasResources && <p className={muted}>The selected recipe has no inspectable device resource inventory.</p>}
-            <Channels title="Device channels" channels={channels ?? []} />
-            <HardwareTable title="Controllers" columns={["Name", "ID", "Kind"]}
-              rows={(controllers ?? []).map(controller => [controller.name, controller.id, controller.kind])} />
-            <HardwareTable title="Classical links" columns={["Name", "Source", "Target", "Controllers"]}
-              rows={(links ?? []).map(link => [link.name, link.source, link.target, joined(link.controllers)])} />
-            {inventory?.error && <p role="alert" className={alertText}>{inventory.error}</p>}
-            {declaredChannels.length > 0 && <Channels title="Program channels" channels={declaredChannels} />}
-            {current?.value?.programError && <p role="alert" className={alertText}>{current.value.programError}</p>}
-          </div>
-        </Panel>
-      </section>
+      {(control || controlOpened) && <div id="device-control-system" role="region" aria-label="Control System"
+        hidden={!control} className="min-w-0 space-y-4">
+        <section id="resources" className="scroll-mt-24">
+          <Panel title="Control resources" actions={recordedComposition &&
+            <Link className={cardLink} to={recordedComposition}>View recorded composition</Link>}>
+            <div key={path} className="min-w-0 space-y-4">
+              {current?.error && <p role="alert" className={alertText}>{current.error}</p>}
+              {inventory && <Facts values={{ "Resource inventory": inventory.path }} />}
+              {!hasResources && <p className={muted}>The selected recipe has no inspectable device resource inventory.</p>}
+              <Channels title="Device channels" channels={channels ?? []} />
+              <HardwareTable title="Controllers" columns={["Name", "ID", "Kind"]}
+                rows={(controllers ?? []).map(controller => [controller.name, controller.id, controller.kind])} />
+              <HardwareTable title="Classical links" columns={["Name", "Source", "Target", "Controllers"]}
+                rows={(links ?? []).map(link => [link.name, link.source, link.target, joined(link.controllers)])} />
+              {inventory?.error && <p role="alert" className={alertText}>{inventory.error}</p>}
+              {declaredChannels.length > 0 && <Channels title="Program channels" channels={declaredChannels} />}
+              {current?.value?.programError && <p role="alert" className={alertText}>{current.value.programError}</p>}
+            </div>
+          </Panel>
+        </section>
 
-      {!recorded && <section id="control-composition" className="scroll-mt-24">
-        <ControlComposer key={workspace.root} workspace={workspace} experiment={experiment}
-          experimentPending={experimentPending} onAttached={onAttached}
-          deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])} />
-      </section>}
+        {!recorded && <section id="control-composition" className="scroll-mt-24">
+          <ControlComposer key={workspace.root} workspace={workspace} experiment={experiment}
+            experimentPending={experimentPending} onAttached={onAttached}
+            deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])} />
+        </section>}
 
-      {!recorded && !browserRuntime && <section id="adapters" className="scroll-mt-24">
-        <HardwareAdapterPanel key={workspace.root} workspace={workspace} experiment={experiment}
-          onChanged={onAdaptersChanged} onSelected={onAttached} />
-      </section>}
+        {!recorded && !browserRuntime && <section id="adapters" className="scroll-mt-24">
+          <HardwareAdapterPanel key={workspace.root} workspace={workspace} experiment={experiment}
+            onChanged={onAdaptersChanged} onSelected={onAttached} />
+        </section>}
+      </div>}
     </div>
   );
 }

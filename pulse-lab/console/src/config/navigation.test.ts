@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+import { expect, it } from "vitest";
+import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory, SECTION_NAV } from "./navigation";
+
+it("keeps Calibration before Run and excludes QEC from navigation and section search", () => {
+  expect(NAV_TABS.map(tab => tab.to)).toEqual(["/", "/device", "/calibration", "/run"]);
+  expect(SECTION_NAV).not.toHaveProperty("/qec");
+});
+
+it("opens recorded readout from a legacy QEC bookmark", () => {
+  expect(legacyQecLocation("?run=partner-run&point=7&working_recipe=experiments%2Fworking.lab.json&overview=1"))
+    .toEqual({
+      pathname: "/run",
+      search: "recipe=experiments%2Fworking.lab.json&run=partner-run&point=7&view=measurements",
+      hash: "measurements",
+    });
+  expect(legacyQecLocation("?overview=1")).toEqual({ pathname: "/run", search: "", hash: "run" });
+});
+
+it("resolves Device category links and legacy anchors without dropping run context", () => {
+  expect(DEVICE_CATEGORIES.map(category => category.label)).toEqual(["Quantum", "Control System"]);
+  const search = "recipe=experiments%2Fpulse.lab.json&run=recorded&point=4&view=measurements";
+  expect(resolveDeviceCategory(search, "")).toBe("quantum");
+  expect(resolveDeviceCategory(search, "#control-composition")).toBe("control-system");
+  expect(resolveDeviceCategory(search, "#adapters")).toBe("control-system");
+  const controls = deviceCategorySearch(search, "control-system");
+  expect(controls).toBe(search + "&category=control-system");
+  expect(resolveDeviceCategory(controls, "")).toBe("control-system");
+  expect(resolveDeviceCategory(controls, "#topology")).toBe("quantum");
+  expect(deviceCategorySearch(controls, "quantum")).toBe(search);
+});

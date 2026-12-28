@@ -13,7 +13,6 @@ const toolchains = [
     name: "Python",
     fields: [
       { key: "python", label: "Interpreter", placeholder: "Uses the service's Python when unset" },
-      { key: "qec_python", label: "CUDA-Q QEC interpreter", placeholder: "Uses the workspace Python when unset" },
     ],
   },
   {

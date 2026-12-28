@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import SectionHeader from "../common/SectionHeader";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
-import { decoderBranchCalls, decoderEvidencePoint, decoderMetrics, isDecoderArtifact } from "../../pulse/decoderData";
+import { isDecoderArtifact } from "../../pulse/decoderData";
 import RecordedAcquisitionWindows from "./RecordedAcquisitionWindows";
 import RecordedDensityMatrix from "./RecordedDensityMatrix";
 import RecordedIqScatter from "./RecordedIqScatter";
@@ -209,6 +209,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
   const runOnly = !points.length && requestedPoint === null;
   const schedule = point?.schedule ?? (runOnly ? run?.schedule : undefined);
   const names = useMemo(() => getArtifacts(point?.artifacts ?? (runOnly ? run?.artifacts : undefined)), [point?.artifacts, run?.artifacts, runOnly]);
+  const runDecoderArtifacts = runOnly ? [] : getArtifacts(run?.artifacts).filter(isDecoderArtifact);
   const events = useMemo(() => scheduleEvents(schedule), [schedule]);
   const moves = useMemo(() => events.filter(event => event.kind === "move"), [events]);
   const shown = useMemo(() => channel === undefined ? events : events.filter(event => event.lane === channel), [channel, events]);
@@ -291,11 +292,6 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
   }, [measurementLocation]);
   const source = run ? sourceQuery(run, point, selected) : undefined;
   const graph = run ? graphQuery(run, point, selected) : null;
-  const qecPoint = run?.action === "run" && run.status === "succeeded" && point &&
-    (shotsName || names.some(isDecoderArtifact) || getArtifacts(run.artifacts).some(isDecoderArtifact) ||
-      decoderEvidencePoint(run) === point.index || decoderMetrics(point.metrics).length ||
-      decoderBranchCalls(point.branches).length) ? point.index : undefined;
-  const workingRecipe = search.get("recipe");
   const statusError = pointState?.error ?? (run?.error === undefined ? undefined : message(run.error));
   const engine = record(schedule).engine;
 
@@ -416,15 +412,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
       </section>
 
       <section id="measurements" ref={measurementSection} className="scroll-mt-36">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SectionHeader label="Measurements" title="Readout and feedback" />
-          {run && qecPoint !== undefined && <Link className={controlStyle} to={{
-            pathname: "/qec",
-            search: new URLSearchParams({ run: run.id, point: String(qecPoint),
-              ...(workingRecipe && { working_recipe: workingRecipe }) }).toString(),
-            hash: "decoder",
-          }}>Inspect in QEC</Link>}
-        </div>
+        <SectionHeader label="Measurements" title="Readout and feedback" />
         <div className={panelStyle + " mt-2 space-y-3"}>
           <RecordedReadoutRouting routes={readoutRoutes} />
           <RecordedSharedOutputs key={`readout:${runId}:${index}`} role="readout" outputs={readoutOutputs} />
@@ -500,7 +488,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
       </section>
 
       <section id="core" className="scroll-mt-36">
-        <SectionHeader label="Artifacts" title="Recorded compiler outputs" />
+        <SectionHeader label="Artifacts" title="Recorded outputs" />
         <div className={panelStyle + " mt-2 space-y-2"}>
           {run && selectedArtifact ? <>
             <div className="flex flex-wrap items-center gap-2">
@@ -521,6 +509,16 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
               {artifact.value.text.length > 80000 ? artifact.value.text.slice(0, 80000) + "\n… Download the full artifact." : artifact.value.text}
             </pre> : artifact.value && <p className="text-xs text-[var(--muted)]">Download this file to inspect the full artifact.</p>}
           </> : <p className="text-xs text-[var(--muted)]">No artifacts retained for this selection.</p>}
+          {run && runDecoderArtifacts.length > 0 && <details>
+            <summary className="cursor-pointer text-xs text-[var(--muted)]">Run-wide decoder artifacts</summary>
+            <ul className="mt-2 space-y-1 text-xs">
+              {runDecoderArtifacts.map(name => <li key={name}>
+                <a className={linkStyle} href={artifactHref(run, name)} download={browserRuntime ? undefined : true}>
+                  Download {artifactLabel(name)}
+                </a>
+              </li>)}
+            </ul>
+          </details>}
           {Boolean(run?.diagnostics?.length) && <details>
             <summary className="cursor-pointer text-xs text-[var(--muted)]">Run diagnostics</summary>
             <pre className="max-h-48 overflow-auto text-[10px]">{JSON.stringify(run?.diagnostics, null, 2)}</pre>

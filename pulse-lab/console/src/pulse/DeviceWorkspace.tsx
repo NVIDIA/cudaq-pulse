@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import WorkspaceHardwareTab from "../components/topology/WorkspaceHardwareTab";
 import type { RecipeFile, RecipeSummary, SweepRun } from "../components/sweeps/sweepData";
+import { deviceCategorySearch, resolveDeviceCategory } from "../config/navigation";
 import { useExperimentStore } from "../stores/experimentStore";
 import { rpc } from "./rpc";
 import { browserRuntime } from "./runtimeMode";
@@ -22,7 +23,9 @@ function canAttachRack(routine?: Pick<ListedRecipe, "kind" | "options">, backend
 export default function DeviceWorkspace({ workspace, recipeRevision, refreshWorkspace }: {
   workspace: Workspace; recipeRevision?: number; refreshWorkspace: () => void;
 }) {
-  const [query] = useSearchParams();
+  const { search, hash } = useLocation();
+  const query = new URLSearchParams(search);
+  const category = resolveDeviceCategory(search, hash);
   const requested = query.get("recipe");
   const requestedRun = query.get("run");
   const requestedPoint = query.get("point");
@@ -52,7 +55,8 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
   const runLink = `/run?${runQuery}${anchor}`;
   const routine = experiment?.recipe.routine;
   const browserDeviceEditable = routine?.kind === "mlir" || (routine?.kind === "visual" && routine.options?.language === "mlir");
-  const needsRackRecipe = browserRuntime && !pinned && experiment && !canAttachRack(routine, experiment.recipe.backend);
+  const needsRackRecipe = category === "control-system" && browserRuntime && !pinned && experiment &&
+    !canAttachRack(routine, experiment.recipe.backend);
   const alternatives = needsRackRecipe ? recipes.filter(recipe => recipe.path !== path && canAttachRack(recipe, recipe.backend)) : [];
   const relatedName = experiment?.recipe.name.replace(/ · Pulse MLIR$/, " · Pulse Builder");
   const alternate = alternatives.find(recipe => recipe.name === relatedName) ??
@@ -99,12 +103,11 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
     <header className="pl-page-head">
       <div className="min-w-0">
         <h1 className="pl-page-head__title">Device</h1>
-        <p className="pl-page-head__lede">{pinned ? "Inspect the device configuration captured by this run." :
-          "Inspect the device topology and configure its control wiring."}</p>
+        {pinned && <p className="pl-page-head__lede">Inspect the device configuration captured by this run.</p>}
       </div>
       <div className="flex flex-wrap gap-2">
         {pinned && <Link className="pl-button" to={{ pathname: "/device",
-          search: runPath ? new URLSearchParams({ recipe: runPath }).toString() : "" }}>Open working device</Link>}
+          search: deviceCategorySearch(runPath ? new URLSearchParams({ recipe: runPath }).toString() : "", category) }}>Open working device</Link>}
         {(path || pinned) && <Link className="pl-button" to={runLink}>{pinned ? "Return to recorded run" : "Open in Run"}</Link>}
       </div>
     </header>
@@ -115,14 +118,16 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
     {needsRackRecipe && <p className="text-xs text-[var(--pl-fg-muted)]">
       Attaching a rack needs an experiment that still runs the scheduler.{" "}
       {alternate ? <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline"
-        to={{ pathname: "/device", search: new URLSearchParams({ recipe: alternate.path }).toString(), hash: "control-composition" }}>
+        to={{ pathname: "/device", search: deviceCategorySearch(new URLSearchParams({ recipe: alternate.path }).toString(), category),
+          hash: "control-composition" }}>
         Open {alternate.name}
       </Link> : <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline" to="/">Create a visual experiment in Compiler</Link>}
     </p>}
     {error && <div className="space-y-2">
       <p role="alert" className="text-xs text-[var(--pl-danger-fg)]">{error}</p>
       <div className="flex flex-wrap gap-2">
-        {(requested !== null || requestedRun !== null) && <Link className="pl-button" to="/device">Open workspace device</Link>}
+        {(requested !== null || requestedRun !== null) && <Link className="pl-button"
+          to={{ pathname: "/device", search: deviceCategorySearch("", category) }}>Open workspace device</Link>}
         <Link className="pl-button" to="/run#run">Choose an experiment in Run</Link>
       </div>
     </div>}
@@ -131,7 +136,7 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
       <span className="sr-only">Loading device…</span>
       {!current && <div aria-hidden="true" className="pl-skeleton h-24" />}
     </div>}
-    <WorkspaceHardwareTab workspace={workspace} experiment={experiment ?? null} run={run ?? null} recorded={Boolean(requestedRun)}
+    <WorkspaceHardwareTab category={category} workspace={workspace} experiment={experiment ?? null} run={run ?? null} recorded={Boolean(requestedRun)}
       experimentPending={loading || (!current && !error)}
       targetEditor={!requestedRun && browserRuntime && browserDeviceEditable && experiment && experiment.path === (requested ?? path) &&
         <BrowserDeviceSetup key={experiment.path} experiment={experiment} onSaved={reload} />}

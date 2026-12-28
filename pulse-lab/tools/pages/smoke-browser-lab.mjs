@@ -689,22 +689,60 @@ try {
       routine: { ...sharedRecipe.routine, source: sourcePath }, axes: [], parameters: { amplitude: 0.16, detuning_hz: 0 } } });
   }
   const device = new URL(url);
-  device.hash = "/device?" + new URLSearchParams({ recipe: python ? compositionRecipe : resetRecipe });
+  const deviceRecipe = python ? compositionRecipe : resetRecipe;
+  device.hash = "/device?" + new URLSearchParams({ recipe: deviceRecipe });
   await navigate(device.href);
-  await until(() => evaluate(`Boolean(document.querySelector('[aria-label="Browser device setup"]') &&
-    document.querySelector("#control-composition"))`), "the calibrated graph device setup and electronics composer");
+  const categoryNav = 'nav[aria-label="Device categories"]';
+  const currentCategory = `document.querySelector(${JSON.stringify(categoryNav + ' a[aria-current="page"]')})?.textContent.trim()`;
+  const shown = selector => `Boolean(document.querySelector(${JSON.stringify(selector)})?.getClientRects().length)`;
+  const quantumShown = ["#device-quantum", "#target", "#topology", '[aria-label="Browser device setup"]']
+    .map(shown).join(" && ");
+  const controlShown = ["#device-control-system", "#resources", "#control-composition"].map(shown).join(" && ");
+  const browserDeviceQuery = `new URLSearchParams(location.hash.split("?")[1]?.split("#")[0])`;
+  const selectDeviceCategory = name => until(() => evaluate(`(() => {
+    const link = [...document.querySelectorAll(${JSON.stringify(categoryNav + " a")})]
+      .find(item => item.textContent.trim() === ${JSON.stringify(name)});
+    if (!link) return false;
+    link.click();
+    return true;
+  })()`), `the Device category ${name}`);
+  await until(() => evaluate(`${currentCategory} === "Quantum" && ${quantumShown}`),
+    "the Quantum device profile, topology, and browser setup");
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll(${JSON.stringify(categoryNav + " a")})]
+    .map(link => link.textContent.trim())`), ["Quantum", "Control System"]);
+  assert(await evaluate(`!${shown("#resources")} && !${shown("#control-composition")}`),
+    "Quantum hides control resources and composition");
+  await selectDeviceCategory("Control System");
+  await until(() => evaluate(`${currentCategory} === "Control System" && ${controlShown} &&
+    ${browserDeviceQuery}.get("category") === "control-system" &&
+    ${browserDeviceQuery}.get("recipe") === ${JSON.stringify(deviceRecipe)}`),
+  "the selected Control System category preserves the working experiment");
+  assert(await evaluate(`!${shown("#target")} && !${shown("#topology")} &&
+    !${shown('[aria-label="Browser device setup"]')}`), "Control System hides the quantum profile, topology, and setup");
+  await selectDeviceCategory("Quantum");
+  await until(() => evaluate(`${currentCategory} === "Quantum" && ${quantumShown} &&
+    !${browserDeviceQuery}.has("category") && ${browserDeviceQuery}.get("recipe") === ${JSON.stringify(deviceRecipe)}`),
+  "switching back to Quantum keeps the recipe and clears the control category");
+  for (const anchor of ["resources", "adapters", "control-composition"]) {
+    const legacy = new URL(device.href);
+    legacy.hash += "#" + anchor;
+    await navigate(legacy.href);
+    await until(() => evaluate(`location.hash === ${JSON.stringify(legacy.hash)} &&
+      ${currentCategory} === "Control System" && ${controlShown}`), `the legacy ${anchor} Device link selects Control System`);
+  }
   assert(!await evaluate(`[...document.querySelectorAll("#main-content label:has(> select) > span")]
     .some(label => label.textContent.trim() === "Experiment")`), "Device keeps the route's experiment without a picker");
+  console.log("Chrome verified Device category order, exclusive panes, recipe context, and legacy control links.");
   const compose = label => evaluate(`(() => {
     const button = [...document.querySelectorAll("#control-composition button")]
-      .find(item => item.textContent.trim() === ${JSON.stringify(label)} && !item.matches(":disabled"));
+      .find(item => item.textContent.trim() === ${JSON.stringify(label)} && !item.matches(":disabled") && item.getClientRects().length);
     if (!button) return false;
     button.click();
     return true;
   })()`);
   const electronicsStatus = text => evaluate(`[...document.querySelectorAll('#control-composition [role="status"]')]
     .some(item => item.textContent.includes(${JSON.stringify(text)}))`);
-  assert(await compose("Load one-carrier feedback example"));
+  await until(() => compose("Load one-carrier feedback example"), "load the one-carrier example in Control System");
   assert(await compose("Save composition"));
   const rackPath = "devices/one-carrier-feedback.electronics.json";
   await until(() => electronicsStatus(`Saved ${rackPath}`), "saved browser electronics composition");
@@ -829,7 +867,7 @@ try {
           composition: rackPath, composition_revision: savedRack.revision });
         if (secondRate === 3 && controller === 1) {
           const rackRoute = new URL(url);
-          rackRoute.hash = "/device?" + new URLSearchParams({ recipe: path });
+          rackRoute.hash = "/device?" + new URLSearchParams({ recipe: path, category: "control-system" });
           await navigate(rackRoute.href);
           await until(() => compose("Open attached composition"), "open the mixed-rate rack in Device");
           await until(() => compose("Derive control system"), "derive the saved mixed-rate rack");
@@ -912,7 +950,7 @@ try {
       const { path, revision } = await attachShared({ name, toneCount, memory: 28, serial });
       if (!serial) {
         const rackRoute = new URL(url);
-        rackRoute.hash = "/device?" + new URLSearchParams({ recipe: path });
+        rackRoute.hash = "/device?" + new URLSearchParams({ recipe: path, category: "control-system" });
         await navigate(rackRoute.href);
         await until(() => compose("Open attached composition"), "open the shared-output rack in Device");
         await until(() => compose("Derive control system"), "derive the shared output");
@@ -1015,7 +1053,7 @@ try {
         await until(() => evaluate(`document.querySelectorAll('[aria-label="Recorded shared readout outputs"] tbody tr').length === 2`),
           "the recorded readout tones on q0 and q1");
         const device = new URL(url);
-        device.hash = "/device?" + new URLSearchParams({ recipe: path });
+        device.hash = "/device?" + new URLSearchParams({ recipe: path, category: "control-system" });
         await navigate(device.href);
         await until(() => compose("Open attached composition"), "open the shared readout composition");
         await until(() => compose("Derive control system"), "derive the shared readout timing");
@@ -1088,12 +1126,12 @@ try {
     .some(button => button.getAttribute("aria-label").includes("broadcast to q0, q1"))`), "broadcast members in the recorded instruction inspector");
   console.log("Chrome edited a visual broadcast lane and verified both carriers evolved on one physical output.");
 
-  for (const { workspace, family, checks, routine, recipePath, profilePath, active, count, levels } of [
-    { workspace: "transmon-rabi", family: "transmons", checks: 8, routine: "transmon-drive", active: "D1", count: 17, levels: 3,
+  for (const { workspace, family, routine, recipePath, profilePath, active, count, levels } of [
+    { workspace: "transmon-rabi", family: "transmons", routine: "transmon-drive", active: "D1", count: 17, levels: 3,
       recipePath: "experiments/surface17-rabi.lab.json", profilePath: "devices/surface17-system.json" },
-    { workspace: "neutral-atoms", family: "neutral-atoms", checks: 6, routine: "rydberg-rabi", active: "A0", count: 16, levels: 2,
+    { workspace: "neutral-atoms", family: "neutral-atoms", routine: "rydberg-rabi", active: "A0", count: 16, levels: 2,
       recipePath: "experiments/rydberg-chain-rabi.lab.json", profilePath: "devices/rydberg-array16-system.json" },
-    { workspace: "cat-qubits", family: "cat-qubits", checks: 2, routine: "storage-displacement", active: "C0", count: 5, levels: 20,
+    { workspace: "cat-qubits", family: "cat-qubits", routine: "storage-displacement", active: "C0", count: 5, levels: 20,
       recipePath: "experiments/cat-register-displacement.lab.json", profilePath: "devices/cat-chain5-system.json" },
   ]) {
     const defaultRun = new URL(url);
@@ -1141,7 +1179,7 @@ try {
     assert.equal((await rpc("read_file", { path: reopened.routine.options.device_profile })).text, physical.text);
 
     const device = new URL(defaultRun);
-    device.hash = "/device?" + new URLSearchParams({ recipe: recipePath, run: run.id });
+    device.hash = "/device?" + new URLSearchParams({ recipe: recipePath, run: run.id, point: "0" });
     await navigate(device.href);
     await until(() => evaluate(`(() => {
       const terms = [...document.querySelectorAll("#target dt")];
@@ -1150,11 +1188,32 @@ try {
         fact("Sweep carriers") === ${JSON.stringify(`1 of ${system.qudits.length} · ${active}`)};
     })()`), `${workspace} full Device topology and active sweep carrier`);
 
+    if (family === "transmons") {
+      const samePoint = `${browserDeviceQuery}.get("run") === ${JSON.stringify(run.id)} &&
+        ${browserDeviceQuery}.get("recipe") === ${JSON.stringify(recipePath)} && ${browserDeviceQuery}.get("point") === "0"`;
+      await selectDeviceCategory("Control System");
+      await until(() => evaluate(`${currentCategory} === "Control System" && ${shown("#resources")} &&
+        !${shown("#topology")} && !${shown("#control-composition")} && ${samePoint}`),
+      "the recorded Control System preserves the run and point and exposes captured resources");
+      await selectDeviceCategory("Quantum");
+      await until(() => evaluate(`${currentCategory} === "Quantum" && ${shown("#topology")} &&
+        !${shown("#resources")} && ${samePoint}`), "the recorded Quantum category preserves the run and point");
+    }
+
+
     const calibration = new URL(defaultRun);
     calibration.hash = "/calibration?" + new URLSearchParams({ recipe: recipePath }) + "#calibration-database";
     await navigate(calibration.href);
     await until(() => evaluate(`document.querySelectorAll('#calibration-database [aria-label="Calibration carrier graph"] button[aria-label*="Carrier "]').length === ${system.qudits.length}`),
       `${workspace} full Calibration carrier graph`);
+
+    if (family === "cat-qubits") {
+      await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await until(() => evaluate(`window.innerWidth === 390 && document.documentElement.scrollWidth <= window.innerWidth &&
+        Boolean(document.querySelector('#calibration-database [aria-label="Calibration carrier graph"]')?.getClientRects().length)`),
+      "the Calibration workspace at a 390px viewport without page overflow");
+      await page("Emulation.clearDeviceMetricsOverride");
+    }
 
     if (family === "neutral-atoms") {
       const path = "experiments/rydberg-array-transport.lab.json";
@@ -1177,20 +1236,6 @@ try {
         "the recorded parking route on the captured site map");
     }
 
-    const qec = new URL(url);
-    qec.searchParams.set("workspace", workspace);
-    qec.hash = "/qec";
-    await navigate(qec.href);
-    await until(() => evaluate(`document.querySelectorAll('table[aria-label="Simulated detector syndromes"] tbody tr').length === ${checks}`),
-      `${workspace} stock stabilizer supports`);
-    assert(await evaluate(`document.querySelector('#detector-examples [role="status"]').textContent.includes("2 detector events")`));
-    const memoryRows = 'table[aria-label="Detector event counts by check and round"] tbody tr';
-    await until(() => evaluate(`document.querySelectorAll(${JSON.stringify(memoryRows)}).length === ${checks}`),
-      `${workspace} noisy memory simulation`);
-    assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(memoryRows + " td")})].some(cell => Number(cell.textContent.trim()) > 0)`));
-    await evaluate(`document.querySelector('#detector-simulation button[aria-label="Inspect final boundary"]').click()`);
-    await until(() => evaluate(`document.querySelector('#detector-simulation button[aria-label="Inspect final boundary"]').getAttribute("aria-pressed") === "true"`),
-      `${workspace} selected final boundary`);
     const paths = (await rpc("list_files")).map(item => item.path);
     const pythonSources = paths.filter(path => path.endsWith(".py"));
     assert(pythonSources.length > paths.filter(path => path.endsWith(".mlir")).length,
@@ -1217,29 +1262,6 @@ try {
     })()`), `${workspace} Python source in Compiler Explorer`);
     assert.match((await rpc("read_file", { path: source })).text, /@pulse\.kernel/);
   }
-
-  const catQec = new URL(url);
-  catQec.searchParams.set("workspace", "cat-qubits");
-  catQec.hash = "/qec";
-  await navigate(catQec.href);
-  await until(() => evaluate(`Boolean(document.querySelector("#detector-simulation select"))`), "return to cat qubit detector simulation");
-  const customCode = {
-    version: 1, name: "Preview repetition memory", qubits: 3, memory_basis: "X",
-    checks: [{ id: "X01", basis: "X", support: [0, 1] }, { id: "X12", basis: "X", support: [1, 2] }],
-    logical: { X: [0], Z: [0, 1, 2] },
-  };
-  await evaluate(`(async () => {
-    const { browserRpc } = await import(${workspaceImport});
-    await browserRpc("create_file", { path: "qec/memory.json", text: ${JSON.stringify(JSON.stringify(customCode))} });
-  })()`);
-  await page("Page.reload");
-  await until(() => evaluate(`document.querySelector('#detector-simulation select')?.value === "workspace" &&
-    document.querySelector('table[aria-label="Detector event counts by check and round"] tbody')?.textContent.includes("X01")`),
-    "the workspace-selected custom CSS memory code after reload");
-  await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await until(() => evaluate(`window.innerWidth === 390 && document.documentElement.scrollWidth <= window.innerWidth`),
-    "the QEC workspace at a 390px viewport without page overflow");
-  await page("Emulation.clearDeviceMetricsOverride");
 
   const invalidShare = new URL(url);
   invalidShare.hash = "/run?" + new URLSearchParams({ share: "not-a-valid-bundle" });
@@ -1866,7 +1888,7 @@ def independent_register(
   await smokeBrowserWorkspaceEntry({ url, openWorkspace, rpc, evaluate, until, clickButton, downloadDirectory: profile });
   assert(!requests.some(({ method, path }) => method !== "GET" || /(?:^|\/)api(?:\/|$)/.test(path)), "The static runtime attempted a host API request");
   assert.deepEqual([...exceptions.values()], []);
-  console.log(`Chrome ran ${job.points} WebAssembly sweep points at ${base}, verified calibrated graph preview, device setup, checkpoints, seeded feedback, adaptive waits, compile-only transport inspection, and starter and custom QEC memory simulations.`);
+  console.log(`Chrome ran ${job.points} WebAssembly sweep points at ${base}, verified calibrated graph preview, device setup, checkpoints, seeded feedback, adaptive waits, compile-only transport inspection, and starter workspaces.`);
 } catch (error) {
   console.error(stderr);
   throw error;

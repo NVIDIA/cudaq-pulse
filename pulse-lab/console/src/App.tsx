@@ -12,10 +12,10 @@ import { rpc, scopedUrl } from "./pulse/rpc";
 import { usePulseWorkspace, workspaceUrl } from "./pulse/Workspace";
 import { browserRuntime } from "./pulse/runtimeMode";
 import { starterExampleTitle } from "./pulse/starterExampleTitles";
-import { showQecOverview } from "./pulse/qec/navigation";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useExperimentStore, type FontScale } from "./stores/experimentStore";
-import { NAV_TABS, SECTION_NAV, workspaceRecipeSearch } from "./config/navigation";
+import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory,
+  SECTION_NAV, workspaceRecipeSearch } from "./config/navigation";
 import CommandPalette, { ShortcutSheet, type PaletteItem } from "./design/CommandPalette";
 import Toaster from "./design/Toaster";
 import { Icon } from "./design/icons";
@@ -27,7 +27,6 @@ type SearchRecipe = { path: string; name: string; kind?: string; source?: string
 const RunWorkspace = lazy(() => import("./pulse/RunWorkspace"));
 const DeviceWorkspace = lazy(() => import("./pulse/DeviceWorkspace"));
 const CalibrationWorkspace = lazy(() => import("./pulse/CalibrationWorkspace"));
-const DecoderHealth = lazy(() => import("./pulse/DecoderHealth"));
 const CompilerTab = lazy(() => import("./components/compiler/CompilerTab"));
 const PulseAssistant = lazy(() => import("./pulse/PulseAssistant"));
 const LearnPanel = lazy(() => import("./components/common/LearnPanel"));
@@ -135,7 +134,6 @@ const AppShell = () => {
   const [motion, setMotion] = useMotionPreference();
   const undoState = useHistory();
   const starter = entries.find(entry => entry.root === workspace?.root)?.starter;
-  const detectorOverview = showQecOverview(routeParams);
   const proposalId = new URLSearchParams(search).get("proposal") ?? undefined;
   const workspaceReady = Boolean(workspace);
   const connectionLabel = error ? "Workspace unavailable" : workspace ? (browserRuntime ? "Browser CPU" : "Connected") : loading ? "Connecting" : "No workspace open";
@@ -252,12 +250,21 @@ const AppShell = () => {
         id: `nav:${tab.to}`, group: "Go to", label: tab.label, hint: tab.hint, keywords: tab.keywords, icon: tab.icon, shortcut: [String(index + 1)],
         run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe) }),
       }));
+      for (const category of DEVICE_CATEGORIES) items.push({
+        id: `device:${category.id}`, group: "Sections", label: `Device › ${category.label}`,
+        keywords: category.keywords, icon: "device",
+        run: () => navigate({ pathname: "/device",
+          search: deviceCategorySearch(pathname === "/device" ? search : workspaceRecipeSearch("/device", workspaceRecipe), category.id) }),
+      });
       for (const [route, sections] of Object.entries(SECTION_NAV)) {
         const tab = NAV_TABS.find(item => item.to === route);
-        for (const section of sections) items.push({
-          id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`, keywords: section.keywords, icon: tab?.icon,
-          run: () => navigate({ pathname: route, search: workspaceRecipeSearch(route, workspaceRecipe), hash: section.id }),
-        });
+        for (const section of sections) {
+          if (browserRuntime && section.id === "adapters") continue;
+          items.push({
+            id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`, keywords: section.keywords, icon: tab?.icon,
+            run: () => navigate({ pathname: route, search: workspaceRecipeSearch(route, workspaceRecipe), hash: section.id }),
+          });
+        }
       }
       const orderedRecipes = [...recipes].sort((left, right) =>
         Number(right.path === currentRecipe) - Number(left.path === currentRecipe));
@@ -266,7 +273,9 @@ const AppShell = () => {
         keywords: [recipe.kind, recipe.source, recipe.target].filter(Boolean).join(" "),
         run: () => {
           const target = ["/", "/device", "/calibration"].includes(pathname) ? pathname : "/run";
-          navigate({ pathname: target, search: new URLSearchParams({ recipe: recipe.path }).toString() });
+          const selection = new URLSearchParams({ recipe: recipe.path }).toString();
+          navigate({ pathname: target,
+            search: target === "/device" ? deviceCategorySearch(selection, resolveDeviceCategory(search, hash)) : selection });
         },
       });
       items.push({ id: "assistant", group: "Workspace", label: "Open experiment assistant", icon: "assistant", run: openAssistant });
@@ -305,7 +314,7 @@ const AppShell = () => {
     items.push({ id: "settings", group: "Help", label: "Open settings", icon: "settings", run: () => openSettings() });
     items.push({ id: "shortcuts", group: "Help", label: "Keyboard shortcuts", icon: "keyboard", shortcut: ["?"], run: () => setShortcutsOpen(true) });
     return items;
-  }, [workspace, recipes, entries, pathname, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
+  }, [workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
     paletteFiles, learnTerms, setLearnTopic, starter]);
 
   const assistantControl = <button ref={assistantToggle} type="button" className="pl-topbar__button"
@@ -404,8 +413,7 @@ const AppShell = () => {
         event.preventDefault();
         document.getElementById("main-content")?.focus();
       }}>Skip to main content</a>
-      {workspace ? <LayoutFrame topbar={topbar} railUtilities={railUtilities} inspector={assistantPanel}
-        detectorSimulation={detectorOverview} detectorExamples={Boolean(starter && detectorOverview)}>
+      {workspace ? <LayoutFrame topbar={topbar} railUtilities={railUtilities} inspector={assistantPanel}>
         {routeParams.has("share") && workspace.share_error && <p role="alert"
           className="mx-3 my-2 break-words rounded border border-[var(--border)] p-2 text-xs text-[var(--danger)]">
           Could not open the shared experiment. {workspace.share_error}
@@ -427,15 +435,14 @@ const AppShell = () => {
           <ControlDraftProvider key={workspace.root}>
             <Routes>
               <Route path="/" element={null} />
-              <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
-                : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision} />} />
               <Route path="/device" element={<DeviceWorkspace workspace={workspace} recipeRevision={recipeRevision} refreshWorkspace={refresh} />} />
               <Route path="/calibration" element={<CalibrationWorkspace workspace={workspace} toolchain={toolchain}
                 recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />} />
-              <Route path="/qec" element={<DecoderHealth starter={starter} workspaceRevision={recipeRevision}
-                onInterpreterSettings={() => toolchain.openSettings("qec_python")} />} />
+              <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
+                : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision} />} />
               {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
               {/* Legacy redirects */}
+              <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />
               <Route path="/compiler" element={<LegacyRoute to="/" />} />
               <Route path="/hardware" element={<LegacyRoute to="/device" anchor="#adapters" />} />
               <Route path="/topology" element={<LegacyRoute to="/device" anchor="#topology" />} />

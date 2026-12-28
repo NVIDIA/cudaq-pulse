@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { NAV_TABS } from "../config/navigation";
 import { Icon, type IconName } from "./icons";
 import { searchPalette } from "./paletteSearch";
 
@@ -117,14 +118,13 @@ export default function CommandPalette({ open, onClose, items, loading }: {
 
 const SHORTCUTS: Array<[string, string[]]> = [
   ["Open the command palette", ["⌘", "K"]],
-  ["Go to Compiler · Device · Run · Calibration · QEC", ["1", "…", "5"]],
+  ["Go to " + NAV_TABS.map(tab => tab.label).join(" · "), ["1", "…", String(NAV_TABS.length)]],
   ["Undo the last direct edit", ["⌘", "Z"]],
   ["Redo", ["⇧", "⌘", "Z"]],
   ["Compile in Compiler", ["⌘", "↵"]],
   ["Save the open source file", ["⌘", "S"]],
   ["Close a panel, dialog, or selection", ["Esc"]],
   ["Move the heatmap crosshair · Shift selects a region", ["←", "↑", "→", "↓"]],
-  ["Step QEC rounds · Space plays", ["←", "→"]],
   ["Nudge a scrubbable field · Shift ×10 · Alt ×0.1", ["↑", "↓"]],
   ["Nudge a selected timeline pulse by one grid step", ["←", "→"]],
   ["Show this list", ["?"]],

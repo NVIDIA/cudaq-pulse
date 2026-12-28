@@ -12,9 +12,12 @@ Extract the artifact and run this command from the extracted directory:
   python3 -m http.server 8850 --bind 127.0.0.1
 
 Open http://127.0.0.1:8850/cudaq-pulse/pulse-lab/ in a browser. Choose a simulated
-workspace to edit and run Pulse MLIR or Pulse Builder graphs, derive and attach
-control electronics, or inspect QEC detector rounds. The Pulse C ABI runs locally in
-WebAssembly, and the bundled Python SDK derives control wiring. Experiments are stored in the browser.
+workspace to edit and run Pulse MLIR or Pulse Builder graphs, then inspect the
+calibration results. In Device, Quantum shows the profile and topology. Open
+Control System to wire electronics and attach the rack to an experiment.
+
+The Pulse C ABI compiles and simulates locally in WebAssembly. The bundled Python
+SDK derives control wiring. The browser stores experiments.
 
 In Compiler Explorer, use the bundled Python runtime to capture a kernel or run a
 workspace script against the browser compiler. Use the native Lab for local

@@ -95,7 +95,7 @@ it("offers the related schedulable Device recipe from a concrete browser starter
     if (method === "read_recipe") return experiments.find(item => item.path === params?.path) as never;
     throw new Error(method);
   });
-  render(<MemoryRouter initialEntries={["/device"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  render(<MemoryRouter initialEntries={["/device#control-composition"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
     <DeviceWorkspace workspace={workspace} refreshWorkspace={vi.fn()} />
   </MemoryRouter>);
 
@@ -103,7 +103,7 @@ it("offers the related schedulable Device recipe from a concrete browser starter
   expect(screen.getByText(concrete.recipe.name)).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "Experiment" })).not.toBeInTheDocument();
   const open = screen.getByRole("link", { name: "Open Rabi pulse · Pulse Builder" });
-  expect(open).toHaveAttribute("href", `/device?${new URLSearchParams({ recipe: companion.path })}#control-composition`);
+  expect(open).toHaveAttribute("href", `/device?${new URLSearchParams({ recipe: companion.path, category: "control-system" })}#control-composition`);
   fireEvent.click(open);
   expect(await screen.findByText("Device source routines/visual_rabi.pulse.json")).toBeInTheDocument();
   expect(screen.getByText(companion.recipe.name)).toBeInTheDocument();

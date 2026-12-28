@@ -1,29 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import TabNav from "./TabNav";
 import SectionNav, { scrollToSection } from "./SectionNav";
-import { SECTION_NAV } from "../../config/navigation";
-import { browserRuntime } from "../../pulse/runtimeMode";
+import { DEVICE_CATEGORIES, deviceCategorySearch, resolveDeviceCategory, SECTION_NAV } from "../../config/navigation";
 
 interface LayoutFrameProps {
   children: ReactNode;
   topbar: ReactNode;
   railUtilities?: ReactNode;
   inspector?: ReactNode;
-  detectorExamples?: boolean;
-  detectorSimulation?: boolean;
 }
 
-const LayoutFrame = ({ children, topbar, railUtilities, inspector, detectorExamples, detectorSimulation }: LayoutFrameProps) => {
+const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrameProps) => {
   const { pathname, search, hash } = useLocation();
   const head = useRef<HTMLDivElement>(null);
   const focusedAnchor = useRef("");
-  const deviceHistory = pathname === "/device" && new URLSearchParams(search).has("run");
-  const sections = (SECTION_NAV[pathname] ?? []).filter(section =>
-    (section.id !== "detector-examples" || detectorExamples) &&
-    (section.id !== "detector-simulation" || detectorSimulation) &&
-    (!deviceHistory || (section.id !== "control-composition" && section.id !== "adapters")) &&
-    (!browserRuntime || section.id !== "adapters"));
+  const isDevice = pathname === "/device";
+  const deviceCategory = isDevice ? resolveDeviceCategory(search, hash) : undefined;
+  const sections = SECTION_NAV[pathname] ?? [];
+
+  useEffect(() => {
+    if (deviceCategory && !hash) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [deviceCategory, hash]);
 
   useLayoutEffect(() => {
     const element = head.current;
@@ -85,7 +83,14 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector, detectorExamp
       <div className="pl-shell__body">
         <div ref={head} className="pl-shell__head">
           {topbar}
-          {sections.length > 0 && <SectionNav sections={sections} />}
+          {isDevice ? <nav aria-label="Device categories" className="pl-sections">
+            {DEVICE_CATEGORIES.map(category => <Link key={category.id}
+              to={{ pathname, search: deviceCategorySearch(search, category.id) }}
+              aria-current={deviceCategory === category.id ? "page" : undefined}
+              data-in-view={deviceCategory === category.id || undefined} className="pl-sections__chip">
+              {category.label}
+            </Link>)}
+          </nav> : sections.length > 0 && <SectionNav sections={sections} />}
         </div>
         <div className="pl-shell__content">
           <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">{children}</main>
