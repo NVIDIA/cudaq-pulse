@@ -143,7 +143,7 @@ class _UnitChecks:
         self._warn(
             f"{fname}(): {value!r} is {what} of {_hz(float(value))}, far below the quantum "
             f"system's carriers (the lowest is {_hz(carrier)}), so it is probably not in Hz; "
-            f"frequencies are in Hz, as {value!r}e6 for {value!r} MHz"
+            f"frequencies are in Hz, as {value!s} * 1e6 for {value!s} MHz"
         )
 
     def _warn(self, message: str) -> None:
