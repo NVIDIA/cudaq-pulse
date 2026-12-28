@@ -274,6 +274,7 @@ def test_a_time_that_is_not_a_finite_float_is_an_error(expression, message):
         (np.float64(4), 4),
         (np.int64(4), 4),
         (20 * ns, 20),
+        (ns / 3, Fraction(1, 3)),
     ],
 )
 def test_time_takes_a_number_of_nanoseconds(nanoseconds, exact):

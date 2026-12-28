@@ -148,6 +148,8 @@ class Time(float):
     __array_ufunc__ = None
 
     def __new__(cls, nanoseconds: Fraction | int | float) -> Time:
+        if isinstance(nanoseconds, Time):
+            return _make(nanoseconds._n, nanoseconds._d, cls)
         kind = nanoseconds.__class__
         # A bool or a string is refused here as it is by n * pulse.ns.
         if (
