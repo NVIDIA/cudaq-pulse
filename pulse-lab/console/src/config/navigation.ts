@@ -11,22 +11,38 @@ export function workspaceRecipeSearch(to: string, recipe: string) {
   return recipe && to !== "/" ? new URLSearchParams({ recipe }).toString() : "";
 }
 
-export const DEVICE_CATEGORIES = [
-  { id: "quantum", label: "Quantum", keywords: "qubits QPU profile topology lattice calibration" },
-  { id: "control-system", label: "Control System", keywords: "control electronics wiring channels controllers adapters" },
-] as const;
+type NavigationSection = { id: string; label: string; keywords?: string };
 
-export type DeviceCategory = (typeof DEVICE_CATEGORIES)[number]["id"];
+export type DeviceCategory = "quantum" | "control-system";
+export type DeviceView = DeviceCategory | "all";
 
-export function resolveDeviceCategory(search: string, hash: string): DeviceCategory {
-  if (["#resources", "#control-composition", "#adapters"].includes(hash)) return "control-system";
-  if (["#target", "#topology"].includes(hash)) return "quantum";
-  return new URLSearchParams(search).get("category") === "control-system" ? "control-system" : "quantum";
+export const DEVICE_CATEGORIES: ReadonlyArray<{
+  id: DeviceCategory; label: string; icon: IconName; keywords: string; sections: readonly NavigationSection[];
+}> = [
+  { id: "quantum", label: "Quantum", icon: "quantum", keywords: "qubits QPU profile topology lattice calibration",
+    sections: [
+      { id: "target", label: "Device profile", keywords: "target simulator setup" },
+      { id: "topology", label: "Topology" },
+    ] },
+  { id: "control-system", label: "Control System", icon: "controlSystem",
+    keywords: "control electronics wiring channels controllers adapters",
+    sections: [
+      { id: "resources", label: "Channels", keywords: "control resources carriers drive readout" },
+      { id: "control-composition", label: "Control wiring", keywords: "electronics controller composition rack DAC ADC feedback" },
+      { id: "adapters", label: "Hardware adapters", keywords: "instrument control partner" },
+    ] },
+];
+
+export function resolveDeviceCategory(search: string, hash: string): DeviceView {
+  const selected = new URLSearchParams(search).get("category");
+  if (selected !== "quantum" && selected !== "control-system") return "all";
+  const anchor = hash.replace(/^#/, "");
+  return DEVICE_CATEGORIES.find(group => group.sections.some(section => section.id === anchor))?.id ?? selected;
 }
 
-export function deviceCategorySearch(search: string, category: DeviceCategory) {
+export function deviceCategorySearch(search: string, category: DeviceView) {
   const params = new URLSearchParams(search);
-  if (category === "quantum") params.delete("category");
+  if (category === "all") params.delete("category");
   else params.set("category", category);
   return params.toString();
 }
@@ -46,14 +62,8 @@ export function legacyQecLocation(search: string) {
   return { pathname: "/run", search: params.toString(), hash: run ? "measurements" : "run" };
 }
 
-export const SECTION_NAV: Record<string, Array<{ id: string; label: string; keywords?: string }>> = {
-  "/device": [
-    { id: "target", label: "Device profile", keywords: "target simulator setup" },
-    { id: "topology", label: "Topology" },
-    { id: "resources", label: "Channels", keywords: "control resources carriers drive readout" },
-    { id: "control-composition", label: "Control wiring", keywords: "electronics controller composition rack DAC ADC feedback" },
-    { id: "adapters", label: "Hardware adapters", keywords: "instrument control partner" },
-  ],
+export const SECTION_NAV: Record<string, NavigationSection[]> = {
+  "/device": DEVICE_CATEGORIES.flatMap(category => category.sections),
   "/calibration": [
     { id: "calibration-database", label: "Qubit calibrations", keywords: "database profile MLIR" },
     { id: "builder", label: "Sweep setup", keywords: "builder scan axes parameter" },

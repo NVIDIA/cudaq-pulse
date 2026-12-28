@@ -700,39 +700,87 @@ try {
   const controlShown = ["#device-control-system", "#resources", "#control-composition"].map(shown).join(" && ");
   const browserDeviceQuery = `new URLSearchParams(location.hash.split("?")[1]?.split("#")[0])`;
   const selectDeviceCategory = name => until(() => evaluate(`(() => {
-    const link = [...document.querySelectorAll(${JSON.stringify(categoryNav + " a")})]
-      .find(item => item.textContent.trim() === ${JSON.stringify(name)});
-    if (!link) return false;
-    link.click();
+    const option = [...document.querySelectorAll(${JSON.stringify(categoryNav + " :is(a, button)")})]
+      .find(item => item.textContent.trim() === ${JSON.stringify(name)} && item.getClientRects().length);
+    if (!option) return false;
+    option.click();
     return true;
   })()`), `the Device category ${name}`);
-  await until(() => evaluate(`${currentCategory} === "Quantum" && ${quantumShown}`),
-    "the Quantum device profile, topology, and browser setup");
+  const sameRecipe = `${browserDeviceQuery}.get("recipe") === ${JSON.stringify(deviceRecipe)}`;
+  const overview = `!${browserDeviceQuery}.has("category") && ${quantumShown} && ${controlShown} && ${sameRecipe}`;
+  const sectionFocused = id => `(() => {
+    const section = document.getElementById(${JSON.stringify(id)});
+    if (!section?.contains(document.activeElement)) return false;
+    const bounds = section.getBoundingClientRect();
+    const headerBottom = document.querySelector(".pl-shell__head")?.getBoundingClientRect().bottom ?? 0;
+    return bounds.bottom > headerBottom && bounds.top < innerHeight;
+  })()`;
+  await until(() => evaluate(overview), "both Device categories in the default overview");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#device-quantum, #device-control-system")]' +
+    '.map(section => section.getAttribute("aria-label"))'), ["Quantum", "Control System"]);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll(${JSON.stringify(categoryNav + " a")})]
-    .map(link => link.textContent.trim())`), ["Quantum", "Control System"]);
-  assert(await evaluate(`!${shown("#resources")} && !${shown("#control-composition")}`),
-    "Quantum hides control resources and composition");
+    .filter(link => ["Quantum", "Control System"].includes(link.textContent.trim()))
+    .map(link => [link.textContent.trim(), Boolean(link.querySelector("svg"))])`),
+  [["Quantum", true], ["Control System", true]], "Device category choices show their icons in overview order");
+
   await selectDeviceCategory("Control System");
   await until(() => evaluate(`${currentCategory} === "Control System" && ${controlShown} &&
-    ${browserDeviceQuery}.get("category") === "control-system" &&
-    ${browserDeviceQuery}.get("recipe") === ${JSON.stringify(deviceRecipe)}`),
-  "the selected Control System category preserves the working experiment");
+    ${browserDeviceQuery}.get("category") === "control-system" && ${sameRecipe}`),
+  "the focused Control System category preserves the working experiment");
   assert(await evaluate(`!${shown("#target")} && !${shown("#topology")} &&
-    !${shown('[aria-label="Browser device setup"]')}`), "Control System hides the quantum profile, topology, and setup");
+    !${shown('[aria-label="Browser device setup"]')}`), "Focused Control System hides the quantum profile, topology, and setup");
+
   await selectDeviceCategory("Quantum");
   await until(() => evaluate(`${currentCategory} === "Quantum" && ${quantumShown} &&
-    !${browserDeviceQuery}.has("category") && ${browserDeviceQuery}.get("recipe") === ${JSON.stringify(deviceRecipe)}`),
-  "switching back to Quantum keeps the recipe and clears the control category");
-  for (const anchor of ["resources", "adapters", "control-composition"]) {
+    ${browserDeviceQuery}.get("category") === "quantum" && ${sameRecipe}`),
+  "the focused Quantum category preserves the working experiment");
+  assert(await evaluate(`!${shown("#resources")} && !${shown("#control-composition")}`),
+    "Focused Quantum hides control resources and composition");
+  await selectDeviceCategory("Show both");
+  await until(() => evaluate(overview), "restoring both Device categories preserves the working experiment");
+
+  for (const [category, id, sectionIds] of [
+    ["Quantum", "topology", ["target", "topology"]],
+    ["Control System", "control-composition", ["resources", "control-composition"]],
+  ]) {
+    const trigger = `${categoryNav} button[aria-label="${category} sections"]`;
+    const button = `document.querySelector(${JSON.stringify(trigger)})`;
+    await until(() => evaluate(`Boolean(${button}?.getClientRects().length && ${button}.getAttribute("aria-expanded") === "false")`),
+      `the collapsed ${category} section choices`);
+    await until(() => evaluate(`new Promise(resolve => {
+      ${button}.focus();
+      requestAnimationFrame(() => resolve(document.activeElement === ${button}));
+    })`), `keyboard focus on the ${category} disclosure`);
+    const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await page("Input.dispatchKeyEvent", { type: "keyDown", ...enter, text: "\r" });
+    await page("Input.dispatchKeyEvent", { type: "keyUp", ...enter });
+    const options = `document.getElementById(${button}?.getAttribute("aria-controls"))`;
+    await until(() => evaluate(`${button}?.getAttribute("aria-expanded") === "true" && Boolean(${options}?.getClientRects().length)`),
+      `the open ${category} section choices`);
+    assert.deepEqual(await evaluate(`[...${options}.querySelectorAll("a")].map(link => link.href.split("#").at(-1))`),
+      sectionIds, `${category} lists its own sections in order`);
+    await evaluate(`[...${options}.querySelectorAll("a")].find(link => link.href.endsWith(${JSON.stringify("#" + id)})).click()`);
+    await until(() => evaluate(`location.hash.endsWith(${JSON.stringify("#" + id)}) && ${overview} &&
+      ${button}?.getAttribute("aria-expanded") === "false" && ${sectionFocused(id)}`),
+    `the ${category} dropdown scrolls to ${id} without changing the overview`);
+  }
+  await selectDeviceCategory("Quantum");
+  await until(() => evaluate(`${browserDeviceQuery}.get("category") === "quantum" && ${sameRecipe}`),
+    "the working Device is focused before reopening its primary tab");
+  await evaluate(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
+    .find(link => link.textContent.trim() === "Device").click()`);
+  await until(() => evaluate(overview), "reselecting the Device tab shows both categories and keeps the working experiment");
+  for (const id of ["resources", "adapters", "control-composition"]) {
     const legacy = new URL(device.href);
-    legacy.hash += "#" + anchor;
+    legacy.hash += "#" + id;
     await navigate(legacy.href);
-    await until(() => evaluate(`location.hash === ${JSON.stringify(legacy.hash)} &&
-      ${currentCategory} === "Control System" && ${controlShown}`), `the legacy ${anchor} Device link selects Control System`);
+    const targetReady = id === "adapters" ? "true" : sectionFocused(id);
+    await until(() => evaluate(`location.hash === ${JSON.stringify(legacy.hash)} && ${overview} && ${targetReady}`),
+      `the legacy ${id} link preserves the Device overview`);
   }
   assert(!await evaluate(`[...document.querySelectorAll("#main-content label:has(> select) > span")]
     .some(label => label.textContent.trim() === "Experiment")`), "Device keeps the route's experiment without a picker");
-  console.log("Chrome verified Device category order, exclusive panes, recipe context, and legacy control links.");
+  console.log("Chrome verified the Device overview, focused categories, section menus, recipe context, and legacy links.");
   const compose = label => evaluate(`(() => {
     const button = [...document.querySelectorAll("#control-composition button")]
       .find(item => item.textContent.trim() === ${JSON.stringify(label)} && !item.matches(":disabled") && item.getClientRects().length);
@@ -1191,6 +1239,8 @@ try {
     if (family === "transmons") {
       const samePoint = `${browserDeviceQuery}.get("run") === ${JSON.stringify(run.id)} &&
         ${browserDeviceQuery}.get("recipe") === ${JSON.stringify(recipePath)} && ${browserDeviceQuery}.get("point") === "0"`;
+      await until(() => evaluate(`${shown("#topology")} && ${shown("#resources")} &&
+        !${browserDeviceQuery}.has("category") && ${samePoint}`), "the recorded Device overview preserves the run and point");
       await selectDeviceCategory("Control System");
       await until(() => evaluate(`${currentCategory} === "Control System" && ${shown("#resources")} &&
         !${shown("#topology")} && !${shown("#control-composition")} && ${samePoint}`),
@@ -1198,14 +1248,17 @@ try {
       await selectDeviceCategory("Quantum");
       await until(() => evaluate(`${currentCategory} === "Quantum" && ${shown("#topology")} &&
         !${shown("#resources")} && ${samePoint}`), "the recorded Quantum category preserves the run and point");
+      await selectDeviceCategory("Show both");
+      await until(() => evaluate(`${shown("#topology")} && ${shown("#resources")} &&
+        !${browserDeviceQuery}.has("category") && ${samePoint}`), "restoring the recorded Device overview keeps the run and point");
     }
-
 
     const calibration = new URL(defaultRun);
     calibration.hash = "/calibration?" + new URLSearchParams({ recipe: recipePath }) + "#calibration-database";
     await navigate(calibration.href);
     await until(() => evaluate(`document.querySelectorAll('#calibration-database [aria-label="Calibration carrier graph"] button[aria-label*="Carrier "]').length === ${system.qudits.length}`),
       `${workspace} full Calibration carrier graph`);
+    assert.equal(await evaluate(shown(categoryNav)), false, "Device controls stay scoped to the Device tab");
 
     if (family === "cat-qubits") {
       await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

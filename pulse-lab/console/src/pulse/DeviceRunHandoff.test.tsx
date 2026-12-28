@@ -19,8 +19,9 @@ vi.mock("../components/controller/ControllerTab", () => ({
   </section>,
 }));
 vi.mock("../components/topology/WorkspaceHardwareTab", () => ({
-  default: ({ experiment, run }: { experiment: RecipeFile | null; run: SweepRun | null }) => <section>
+  default: ({ experiment, run, rackNotice }: { experiment: RecipeFile | null; run: SweepRun | null; rackNotice?: ReactNode }) => <section>
     <p>Device source {experiment?.recipe.routine.source}</p><p>Recorded device {run?.id}</p>
+    {rackNotice}
   </section>,
 }));
 beforeEach(() => {
@@ -103,7 +104,7 @@ it("offers the related schedulable Device recipe from a concrete browser starter
   expect(screen.getByText(concrete.recipe.name)).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "Experiment" })).not.toBeInTheDocument();
   const open = screen.getByRole("link", { name: "Open Rabi pulse · Pulse Builder" });
-  expect(open).toHaveAttribute("href", `/device?${new URLSearchParams({ recipe: companion.path, category: "control-system" })}#control-composition`);
+  expect(open).toHaveAttribute("href", `/device?${new URLSearchParams({ recipe: companion.path })}#control-composition`);
   fireEvent.click(open);
   expect(await screen.findByText("Device source routines/visual_rabi.pulse.json")).toBeInTheDocument();
   expect(screen.getByText(companion.recipe.name)).toBeInTheDocument();

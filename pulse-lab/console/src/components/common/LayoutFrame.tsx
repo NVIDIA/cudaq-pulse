@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import TabNav from "./TabNav";
 import SectionNav, { scrollToSection } from "./SectionNav";
-import { DEVICE_CATEGORIES, deviceCategorySearch, resolveDeviceCategory, SECTION_NAV } from "../../config/navigation";
+import { resolveDeviceCategory, SECTION_NAV } from "../../config/navigation";
 
 interface LayoutFrameProps {
   children: ReactNode;
@@ -17,7 +17,7 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrame
   const focusedAnchor = useRef("");
   const isDevice = pathname === "/device";
   const deviceCategory = isDevice ? resolveDeviceCategory(search, hash) : undefined;
-  const sections = SECTION_NAV[pathname] ?? [];
+  const sections = isDevice ? [] : SECTION_NAV[pathname] ?? [];
 
   useEffect(() => {
     if (deviceCategory && !hash) window.scrollTo({ top: 0, behavior: "instant" });
@@ -83,14 +83,7 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrame
       <div className="pl-shell__body">
         <div ref={head} className="pl-shell__head">
           {topbar}
-          {isDevice ? <nav aria-label="Device categories" className="pl-sections">
-            {DEVICE_CATEGORIES.map(category => <Link key={category.id}
-              to={{ pathname, search: deviceCategorySearch(search, category.id) }}
-              aria-current={deviceCategory === category.id ? "page" : undefined}
-              data-in-view={deviceCategory === category.id || undefined} className="pl-sections__chip">
-              {category.label}
-            </Link>)}
-          </nav> : sections.length > 0 && <SectionNav sections={sections} />}
+          {sections.length > 0 && <SectionNav sections={sections} />}
         </div>
         <div className="pl-shell__content">
           <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">{children}</main>

@@ -252,7 +252,7 @@ const AppShell = () => {
       }));
       for (const category of DEVICE_CATEGORIES) items.push({
         id: `device:${category.id}`, group: "Sections", label: `Device › ${category.label}`,
-        keywords: category.keywords, icon: "device",
+        keywords: category.keywords, icon: category.icon,
         run: () => navigate({ pathname: "/device",
           search: deviceCategorySearch(pathname === "/device" ? search : workspaceRecipeSearch("/device", workspaceRecipe), category.id) }),
       });

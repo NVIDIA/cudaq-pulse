@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { DeviceCategory } from "../../config/navigation";
+import type { DeviceView } from "../../config/navigation";
 import { readExperimentFile, readExperimentVisual } from "../../pulse/experimentInputs";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import type { Workspace } from "../../pulse/Workspace";
@@ -147,22 +147,24 @@ function Channels({ title, channels }: { title: string; channels: HardwareChanne
 const ghz = (value?: number) => value === undefined ? undefined : `${Number(value.toPrecision(8))} GHz`;
 const hz = (value?: number) => value === undefined ? undefined : ghz(value / 1e9);
 
-export default function WorkspaceHardwareTab({ category, workspace, experiment, run, recorded, experimentPending, targetEditor, onAttached, onAdaptersChanged }: {
-  category: DeviceCategory;
+export default function WorkspaceHardwareTab({ view, workspace, experiment, run, recorded, experimentPending, targetEditor, rackNotice, onAttached, onAdaptersChanged }: {
+  view: DeviceView;
   workspace: Workspace;
   experiment: RecipeFile | null;
   run: SweepRun | null;
   recorded: boolean;
   experimentPending?: boolean;
   targetEditor?: ReactNode;
+  rackNotice?: ReactNode;
   onAttached?: () => void;
   onAdaptersChanged?: () => void;
 }) {
   const [detail, setDetail] = useState<{ key: string; value?: RecipeHardware; error?: string }>();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [selection, setSelection] = useState<{ key: string; carriers: HardwareId[] }>();
-  const control = category === "control-system";
-  const [controlOpened, setControlOpened] = useState(control);
+  const overview = view === "all";
+  const controlVisible = view !== "quantum";
+  const [controlOpened, setControlOpened] = useState(controlVisible);
   const path = experiment?.path;
   const recipe = experiment?.recipe;
   const runId = recorded ? run?.id : undefined;
@@ -209,8 +211,8 @@ export default function WorkspaceHardwareTab({ category, workspace, experiment, 
   }, []);
 
   useEffect(() => {
-    if (control) setControlOpened(true);
-  }, [control]);
+    if (controlVisible) setControlOpened(true);
+  }, [controlVisible]);
 
   useEffect(() => {
     if (!path || !recipe) return;
@@ -225,7 +227,8 @@ export default function WorkspaceHardwareTab({ category, workspace, experiment, 
 
   return (
     <div id="device" className="min-w-0 space-y-4 scroll-mt-24" aria-label="Device configuration">
-      <div id="device-quantum" role="region" aria-label="Quantum" hidden={control} className="min-w-0 space-y-4">
+      <div id="device-quantum" role="region" aria-label="Quantum" hidden={view === "control-system"} className="min-w-0 space-y-4 scroll-mt-24">
+        {overview && <h2 className="text-base font-semibold text-[var(--pl-fg)]">Quantum</h2>}
         <section id="target" className="scroll-mt-24">
           <Panel title={recorded ? "Recorded target profile" : "Current target profile"} actions={<div className="flex flex-wrap gap-2">
             {recordedProfile && <Link className={cardLink} to={recordedProfile}>View recorded profile</Link>}
@@ -281,13 +284,14 @@ export default function WorkspaceHardwareTab({ category, workspace, experiment, 
         </section>
       </div>
 
-      {(control || controlOpened) && <div id="device-control-system" role="region" aria-label="Control System"
-        hidden={!control} className="min-w-0 space-y-4">
+      {(controlVisible || controlOpened) && <div id="device-control-system" role="region" aria-label="Control System"
+        hidden={!controlVisible} className="min-w-0 space-y-4 scroll-mt-24">
+        {overview && <h2 className="text-base font-semibold text-[var(--pl-fg)]">Control System</h2>}
         <section id="resources" className="scroll-mt-24">
           <Panel title="Control resources" actions={recordedComposition &&
             <Link className={cardLink} to={recordedComposition}>View recorded composition</Link>}>
             <div key={path} className="min-w-0 space-y-4">
-              {current?.error && <p role="alert" className={alertText}>{current.error}</p>}
+              {!overview && current?.error && <p role="alert" className={alertText}>{current.error}</p>}
               {inventory && <Facts values={{ "Resource inventory": inventory.path }} />}
               {!hasResources && <p className={muted}>The selected recipe has no inspectable device resource inventory.</p>}
               <Channels title="Device channels" channels={channels ?? []} />
@@ -302,7 +306,8 @@ export default function WorkspaceHardwareTab({ category, workspace, experiment, 
           </Panel>
         </section>
 
-        {!recorded && <section id="control-composition" className="scroll-mt-24">
+        {!recorded && <section id="control-composition" className="space-y-2 scroll-mt-24">
+          {rackNotice}
           <ControlComposer key={workspace.root} workspace={workspace} experiment={experiment}
             experimentPending={experimentPending} onAttached={onAttached}
             deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])} />

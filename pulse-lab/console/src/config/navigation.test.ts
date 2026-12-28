@@ -22,12 +22,13 @@ it("opens recorded readout from a legacy QEC bookmark", () => {
 it("resolves Device category links and legacy anchors without dropping run context", () => {
   expect(DEVICE_CATEGORIES.map(category => category.label)).toEqual(["Quantum", "Control System"]);
   const search = "recipe=experiments%2Fpulse.lab.json&run=recorded&point=4&view=measurements";
-  expect(resolveDeviceCategory(search, "")).toBe("quantum");
-  expect(resolveDeviceCategory(search, "#control-composition")).toBe("control-system");
-  expect(resolveDeviceCategory(search, "#adapters")).toBe("control-system");
+  expect(resolveDeviceCategory(search, "")).toBe("all");
+  expect(resolveDeviceCategory(search, "#control-composition")).toBe("all");
+  expect(resolveDeviceCategory(search, "#adapters")).toBe("all");
   const controls = deviceCategorySearch(search, "control-system");
   expect(controls).toBe(search + "&category=control-system");
   expect(resolveDeviceCategory(controls, "")).toBe("control-system");
   expect(resolveDeviceCategory(controls, "#topology")).toBe("quantum");
-  expect(deviceCategorySearch(controls, "quantum")).toBe(search);
+  expect(deviceCategorySearch(controls, "all")).toBe(search);
+  expect(resolveDeviceCategory(deviceCategorySearch(search, "quantum"), "")).toBe("quantum");
 });

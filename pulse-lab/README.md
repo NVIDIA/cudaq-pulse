@@ -61,7 +61,7 @@ To get started with a simulator, choose **Transmons**, **Neutral Atoms**, or **C
 Python kernels use the project's Python extension. Direct Pulse MLIR uses the project’s C ABI library. Compiler, Calibration, and Run check the selected recipe’s interpreter or library and link to its Project environment field.
 
 - **Compiler** edits workspace source, binds routines to experiments, and displays compiled MLIR and controller output. Set **System file** in the experiment dialog to attach a saved device profile.
-- **Device → Quantum** shows device profiles, carrier topology, and calibration links. **Device → Control System** shows channels and controllers, composes electronics, and configures hardware adapters in the local Lab.
+- **Device** opens an overview with **Quantum** above **Control System**. Quantum contains device profiles, topology, and calibration links. Control System contains channels, controllers, wiring, and local hardware adapters. Select a category to focus it, or use its section menu to jump within the overview. **Show both** restores the full view.
 - **Calibration** combines sweep setup, results, fits, and revision history with a qubit-by-qubit view of MLIR calibration definitions.
 - **Run** executes the selected recipe and displays the recorded schedule, readouts, and artifacts. Local Python CPU runs can retain simulated readout IQ for plotting and download. **Analyze in Calibration** opens a completed run's results.
 

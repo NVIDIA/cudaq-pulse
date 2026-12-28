@@ -4,50 +4,56 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import type { DeviceCategory } from "../../config/navigation";
+import type { DeviceView } from "../../config/navigation";
 import { rpc } from "../../pulse/rpc";
 import WorkspaceHardwareTab from "./WorkspaceHardwareTab";
 
 vi.mock("../../pulse/rpc", () => ({ rpc: vi.fn() }));
 const workspace = { name: "Lab", root: "/scratch/lab", environment: {} };
-const view = (category: DeviceCategory) =>
+const renderView = (view: DeviceView) =>
   <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <WorkspaceHardwareTab category={category} workspace={workspace} experiment={null} run={null} recorded={false} />
+    <WorkspaceHardwareTab view={view} workspace={workspace} experiment={null} run={null} recorded={false} />
   </MemoryRouter>;
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("splits device data from controls and preserves an unsaved wiring draft when switching categories", async () => {
+it("shows Quantum before Control System in the overview and preserves a wiring draft when focusing a category", async () => {
   vi.mocked(rpc).mockResolvedValue([]);
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     unobserve() {}
     disconnect() {}
   });
-  const { rerender } = render(view("quantum"));
-  const quantum = within(screen.getByRole("region", { name: "Quantum" }));
-  expect(quantum.getByRole("heading", { name: "Current target profile" })).toBeVisible();
-  expect(quantum.getByRole("heading", { name: "Device topology" })).toBeVisible();
+  const { rerender } = render(renderView("quantum"));
+  expect(screen.getByRole("heading", { name: "Current target profile" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Device topology" })).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Control electronics" })).not.toBeInTheDocument();
   expect(rpc).not.toHaveBeenCalledWith("list_files");
 
-  rerender(view("control-system"));
-  const system = within(screen.getByRole("region", { name: "Control System" }));
+  rerender(renderView("all"));
+  const quantum = screen.getByRole("region", { name: "Quantum" });
+  const controls = screen.getByRole("region", { name: "Control System" });
+  expect(quantum.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(quantum).getByRole("heading", { name: "Quantum" })).toBeVisible();
+  expect(within(controls).getByRole("heading", { name: "Control System" })).toBeVisible();
+  const system = within(controls);
   expect(system.getByRole("heading", { name: "Control resources" })).toBeVisible();
   expect(system.getByRole("heading", { name: "Control electronics" })).toBeVisible();
   expect(system.getByRole("heading", { name: "Hardware adapters" })).toBeVisible();
-  expect(screen.queryByRole("heading", { name: "Device topology" })).not.toBeInTheDocument();
+  expect(within(quantum).getByRole("heading", { name: "Device topology" })).toBeVisible();
   fireEvent.change(system.getByRole("textbox", { name: "Composition path" }), {
     target: { value: "devices/partner.electronics.json" },
   });
   await waitFor(() => expect(rpc).toHaveBeenCalledWith("list_files"));
 
-  rerender(view("quantum"));
+  rerender(renderView("quantum"));
   expect(screen.getByRole("region", { name: "Quantum" })).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Composition path" })).not.toBeInTheDocument();
-  rerender(view("control-system"));
+  rerender(renderView("control-system"));
+  expect(screen.queryByRole("heading", { name: "Device topology" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Control System" })).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Composition path" })).toHaveValue("devices/partner.electronics.json");
   expect(rpc).toHaveBeenCalledTimes(1);
 });

@@ -7,6 +7,8 @@ import type { SVGProps } from "react";
 const paths = {
   compiler: "M8 7 3 12l5 5M16 7l5 5-5 5M13.5 4.5l-3 15",
   device: "M9 3v2M15 3v2M9 19v2M15 19v2M3 9h2M3 15h2M19 9h2M19 15h2M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9.5 9.5h5v5h-5z",
+  quantum: "M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM4 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm16 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 18h12M5 16.4 11 5m2 0 6 11.4M12 12h.01",
+  controlSystem: "M5 3v5m0 4v9M12 3v10m0 4v4M19 3v2m0 4v12M3 8h4v4H3zm7 5h4v4h-4zm7-8h4v4h-4z",
   run: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10 8.5v7l6-3.5-6-3.5Z",
   calibration: "M4 20V10M10 20V4M16 20v-7M22 20H2M4 10l6-6 6 9 5-5",
   qec: "M5 5h4v4H5zM15 5h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4zM9 7h6M9 17h6M7 9v6M17 9v6",

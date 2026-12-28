@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import DeviceCategoryNavigation from "../components/topology/DeviceCategoryNavigation";
 import WorkspaceHardwareTab from "../components/topology/WorkspaceHardwareTab";
 import type { RecipeFile, RecipeSummary, SweepRun } from "../components/sweeps/sweepData";
 import { deviceCategorySearch, resolveDeviceCategory } from "../config/navigation";
@@ -25,7 +26,7 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
 }) {
   const { search, hash } = useLocation();
   const query = new URLSearchParams(search);
-  const category = resolveDeviceCategory(search, hash);
+  const view = resolveDeviceCategory(search, hash);
   const requested = query.get("recipe");
   const requestedRun = query.get("run");
   const requestedPoint = query.get("point");
@@ -55,7 +56,7 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
   const runLink = `/run?${runQuery}${anchor}`;
   const routine = experiment?.recipe.routine;
   const browserDeviceEditable = routine?.kind === "mlir" || (routine?.kind === "visual" && routine.options?.language === "mlir");
-  const needsRackRecipe = category === "control-system" && browserRuntime && !pinned && experiment &&
+  const needsRackRecipe = view !== "quantum" && browserRuntime && !pinned && experiment &&
     !canAttachRack(routine, experiment.recipe.backend);
   const alternatives = needsRackRecipe ? recipes.filter(recipe => recipe.path !== path && canAttachRack(recipe, recipe.backend)) : [];
   const relatedName = experiment?.recipe.name.replace(/ · Pulse MLIR$/, " · Pulse Builder");
@@ -107,27 +108,20 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
       </div>
       <div className="flex flex-wrap gap-2">
         {pinned && <Link className="pl-button" to={{ pathname: "/device",
-          search: deviceCategorySearch(runPath ? new URLSearchParams({ recipe: runPath }).toString() : "", category) }}>Open working device</Link>}
+          search: deviceCategorySearch(runPath ? new URLSearchParams({ recipe: runPath }).toString() : "", view) }}>Open working device</Link>}
         {(path || pinned) && <Link className="pl-button" to={runLink}>{pinned ? "Return to recorded run" : "Open in Run"}</Link>}
       </div>
     </header>
+    <DeviceCategoryNavigation recorded={Boolean(requestedRun)} />
     {experiment && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
       {pinned ? "Recorded experiment" : "Working experiment"}{" "}
       <strong className="text-[var(--pl-fg)]">{experiment.recipe.name}</strong>
-    </p>}
-    {needsRackRecipe && <p className="text-xs text-[var(--pl-fg-muted)]">
-      Attaching a rack needs an experiment that still runs the scheduler.{" "}
-      {alternate ? <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline"
-        to={{ pathname: "/device", search: deviceCategorySearch(new URLSearchParams({ recipe: alternate.path }).toString(), category),
-          hash: "control-composition" }}>
-        Open {alternate.name}
-      </Link> : <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline" to="/">Create a visual experiment in Compiler</Link>}
     </p>}
     {error && <div className="space-y-2">
       <p role="alert" className="text-xs text-[var(--pl-danger-fg)]">{error}</p>
       <div className="flex flex-wrap gap-2">
         {(requested !== null || requestedRun !== null) && <Link className="pl-button"
-          to={{ pathname: "/device", search: deviceCategorySearch("", category) }}>Open workspace device</Link>}
+          to={{ pathname: "/device", search: deviceCategorySearch("", view) }}>Open workspace device</Link>}
         <Link className="pl-button" to="/run#run">Choose an experiment in Run</Link>
       </div>
     </div>}
@@ -136,10 +130,18 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
       <span className="sr-only">Loading device…</span>
       {!current && <div aria-hidden="true" className="pl-skeleton h-24" />}
     </div>}
-    <WorkspaceHardwareTab category={category} workspace={workspace} experiment={experiment ?? null} run={run ?? null} recorded={Boolean(requestedRun)}
+    <WorkspaceHardwareTab view={view} workspace={workspace} experiment={experiment ?? null} run={run ?? null} recorded={Boolean(requestedRun)}
       experimentPending={loading || (!current && !error)}
       targetEditor={!requestedRun && browserRuntime && browserDeviceEditable && experiment && experiment.path === (requested ?? path) &&
         <BrowserDeviceSetup key={experiment.path} experiment={experiment} onSaved={reload} />}
+      rackNotice={needsRackRecipe && <p className="text-xs text-[var(--pl-fg-muted)]">
+        Attaching a rack needs an experiment that still runs the scheduler.{" "}
+        {alternate ? <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline"
+          to={{ pathname: "/device", search: deviceCategorySearch(new URLSearchParams({ recipe: alternate.path }).toString(), view),
+            hash: "control-composition" }}>
+          Open {alternate.name}
+        </Link> : <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline" to="/">Create a visual experiment in Compiler</Link>}
+      </p>}
       onAttached={reload} onAdaptersChanged={refreshWorkspace} />
   </div>;
 }

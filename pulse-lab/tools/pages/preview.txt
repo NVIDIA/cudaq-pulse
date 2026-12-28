@@ -13,8 +13,9 @@ Extract the artifact and run this command from the extracted directory:
 
 Open http://127.0.0.1:8850/cudaq-pulse/pulse-lab/ in a browser. Choose a simulated
 workspace to edit and run Pulse MLIR or Pulse Builder graphs, then inspect the
-calibration results. In Device, Quantum shows the profile and topology. Open
-Control System to wire electronics and attach the rack to an experiment.
+calibration results. In Device, the Quantum profile and topology appear above
+Control System wiring and resources. Use the category buttons to focus the view
+or their section menus to jump to a panel.
 
 The Pulse C ABI compiles and simulates locally in WebAssembly. The bundled Python
 SDK derives control wiring. The browser stores experiments.
