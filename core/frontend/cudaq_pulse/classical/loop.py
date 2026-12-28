@@ -171,6 +171,7 @@ class ParameterStore:
                 raise InvalidValueError(
                     f"read_{name}: bounds must be (low, high) with low <= high, got {bounds!r}"
                 )
+            bounds = (bounds[0], bounds[1])
 
         def read() -> float:
             value = self[name]

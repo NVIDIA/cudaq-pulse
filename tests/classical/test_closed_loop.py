@@ -172,6 +172,16 @@ def test_parameter_store_reader_is_named_live_and_clamped():
         store.reader("missing")
 
 
+def test_parameter_store_reader_keeps_the_bounds_it_checked():
+    store = ParameterStore(wait=40.0)
+    bounds = [0.0, 30.0]
+    read = store.reader("wait", bounds=bounds)
+    bounds.clear()
+    assert read() == 30.0
+    store.set("wait", 20.0)
+    assert read() == 20.0
+
+
 @pytest.mark.parametrize(
     ("bounds", "error", "message"),
     [
