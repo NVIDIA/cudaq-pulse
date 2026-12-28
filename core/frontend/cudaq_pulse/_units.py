@@ -132,6 +132,11 @@ class Time(float):
     ``float(t)`` is the time in nanoseconds, whatever unit made it. A bare
     int duration in a kernel is a number of clock cycles instead, so it
     depends on the quantum system's clock.
+    Formatting follows the same split: a spec with no presentation type and
+    no precision -- only fill, alignment and width, as tables use -- and the
+    ``s`` type format the text ``str(t)`` gives, unit included, so
+    ``f"{t:>10}"`` pads ``"20 ns"``; a spec with a numeric type or a
+    precision, ``f"{t:.1f}"``, formats the nanoseconds as a float.
     Times compare with times; comparing one with a bare number, with ``==``
     or an ordering, raises ``TypeError``: write ``t == 20 * pulse.ns`` or
     ``float(t) == 20.0``. A time never hashes like a number, so a set or dict
@@ -193,7 +198,25 @@ class Time(float):
     __str__ = __repr__
 
     def __format__(self, spec: str) -> str:
-        return repr(self) if not spec else float.__format__(self, spec)
+        # A spec of only fill, alignment and width, or ending in the ``s``
+        # type, formats the text with its unit; anything numeric (a sign,
+        # zero padding, grouping, a precision or a numeric type) formats
+        # the nanoseconds. ``=`` alignment is numeric-only, so it too
+        # falls through to float.
+        rest = spec
+        if len(rest) >= 2 and rest[1] in "<>^":
+            rest = rest[2:]
+        elif rest[:1] in ("<", ">", "^"):
+            rest = rest[1:]
+        width = rest[:-1] if rest.endswith("s") else rest
+        if rest.endswith("s"):
+            # ``s`` may carry a width and a truncating precision, as str.
+            if all(part.isdigit() or not part for part in width.split(".")):
+                return str.__format__(repr(self), spec)
+        elif width.isdigit() or not width:
+            if not (width.startswith("0") and len(width) > 1):
+                return str.__format__(repr(self), spec)
+        return float.__format__(self, spec)
 
     def __round__(self, ndigits: SupportsIndex | None = None, /) -> NoReturn:
         args = f"{self}" if ndigits is None else f"{self}, {ndigits}"
