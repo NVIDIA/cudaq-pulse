@@ -3,6 +3,7 @@
 
 """Connect a project's Python environment and CUDA-Q Pulse routines to Lab."""
 
+import ast
 import contextlib
 import importlib
 import importlib.util
@@ -124,6 +125,36 @@ def apply_control_composition(device, composition):
     if definitions := device.mlir_definitions:
         changes["mlir_definitions"] = definitions
     return device.replace(**changes)
+
+
+def visual_schedule_hints(root, routine, visual):
+    """Find candidate lines for a captured graph's generated Python source map."""
+    source = routine["source"]
+    if not visual or visual.get("source") != source:
+        return {}
+    path = _contained(root, source)
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (SyntaxError, UnicodeError):
+        return {}
+    entries = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == routine["entry"]
+    ]
+    if len(entries) != 1:
+        return {}
+    calls = {}
+    for node in ast.walk(entries[0]):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            calls.setdefault(node.func.id, []).append(node.lineno)
+    # The runner checks the exact generated path, a unique scheduled event,
+    # and a unique visual operation span before assigning an operation ID.
+    return {
+        name: {"path": source, "line": lines[0], "kind": "unique-input-operation"}
+        for name, lines in calls.items()
+        if len(lines) == 1
+    }
 
 
 def motion_rows(program, clock, *, legacy=False):
@@ -498,6 +529,7 @@ def run(request):
     action = request["action"]
     if action not in {"compile", "run"}:
         raise ValueError(f"Unknown Python operation: {action}")
+    visual = request.get("visual_source")
     sweep_axes = [axis["name"] for axis in request.get("recipe", {}).get("axes", [])]
     capture_sweep = False
     system_file = options.get("system_file")
@@ -506,7 +538,7 @@ def run(request):
         and sweep_axes
         and isinstance(system_file, str)
         and system_file.endswith(".json")
-        and not request.get("visual_source")
+        and not visual
         and not options.get("system_factory")
         and not options.get("control_composition")
     ):
@@ -515,9 +547,12 @@ def run(request):
     results = []
     warnings = []
     remaining_density_bytes = MAX_DENSITY_ARTIFACT_BYTES
+    visual_hints = visual_schedule_hints(
+        root, routine, visual or request.get("visual_schedule_source")
+    )
     capture_source = (
         (str(_contained(root, routine["source"])), routine["source"])
-        if action == "compile" and not request.get("visual_source")
+        if action == "compile" and not visual
         else None
     )
     for index, point in enumerate(request.get("points", [request["point"]])):
@@ -533,6 +568,10 @@ def run(request):
         else:
             program, symbolic, captured_mlir = entry.lower(*positional, **keyword), None, None
         schedule = scheduled(program)
+        if visual_hints:
+            for event in itertools.chain(schedule["events"], schedule["motion_events"]):
+                if hint := visual_hints.get(event["operation"]):
+                    event["source"] = hint
         result = {"point": point, "schedule": schedule, "metrics": {}}
         keep_artifacts = index == 0 or options.get("artifacts_per_point", False)
         if keep_artifacts:

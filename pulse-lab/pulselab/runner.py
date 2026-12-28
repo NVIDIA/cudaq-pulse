@@ -900,12 +900,11 @@ class RunManager:
                 "partial_results_path": str(directory / "partial-results.jsonl"),
                 "backend": recipe["backend"] if hardware else "simulator",
                 "recipe": worker_recipe,
-                **(
-                    {"visual_source": record["visual_source"]}
-                    if "lowered_routine" in record
-                    else {}
-                ),
             }
+            if "lowered_routine" in record:
+                request["visual_source"] = record["visual_source"]
+            elif not hardware and routine["kind"] == "python" and "visual_source" in record:
+                request["visual_schedule_source"] = record["visual_source"]
             response = self._run_process(
                 run_id, command, project, environment, request, timeout, hardware
             )

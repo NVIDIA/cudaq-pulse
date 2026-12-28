@@ -60,7 +60,7 @@ test("the recorded timeline uses explicit operation IDs or a unique span in the 
   assert.equal(recordedVisualOperation({source: {path: "routines/other.mlir", line: 13}}, run), null);
   assert.equal(recordedVisualOperation({operation_id: "drive"}, {...run, stale: true}), null);
   assert.equal(recordedVisualOperation({source: {path, line: 13, kind: "unique-input-operation"}}, run), null);
-  assert.equal(recordedVisualOperation({operation_id: "drive", visual_source_kind: "unique-input-operation"}, run), null);
+  assert.equal(recordedVisualOperation({operation_id: "drive", visual_source_kind: "unique-input-operation"}, run), "drive");
   const ambiguous = {...run, visualMap: {...run.visualMap, anotherDrive: run.visualMap.drive}};
   assert.equal(recordedVisualOperation({source: {path, line: 13}}, ambiguous), null);
 });

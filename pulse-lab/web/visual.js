@@ -119,8 +119,9 @@ function operationAtSourceLine(line, sourceMap) {
 }
 
 export function recordedVisualOperation(event, run) {
-  if (!event || run.stale || event.visual_source_kind === "unique-input-operation") return null;
+  if (!event || run.stale) return null;
   if (typeof event.operation_id === "string" && event.operation_id) return event.operation_id;
+  if (event.visual_source_kind === "unique-input-operation") return null;
   const path = run.visual_source?.source ?? run.recipe?.routine?.source;
   const source = event.source ?? event.location;
   if (!path || (source?.path ?? source?.file) !== path || source?.kind === "unique-input-operation") return null;
