@@ -22,7 +22,11 @@ import pytest
 from cudaq_pulse.kernel import _guard
 from cudaq_pulse.kernel.ir_builder import CompilationError
 from cudaq_pulse.quantum_systems import MicrowaveDrive, PhysicalQudit, TransmonModel
-from cudaq_pulse.quantum_systems._registry import ENV_VAR, _builtin_factories
+from cudaq_pulse.quantum_systems._registry import (
+    ENV_VAR,
+    _builtin_factories,
+    available_quantum_systems,
+)
 
 from tests._handles import Q, rebuilt
 
@@ -1239,6 +1243,21 @@ def test_the_launcher_reports_a_system_file_it_cannot_load(tmp_path: Path):
     assert run.returncode == 2 and "Traceback" not in run.stderr
     assert str(caught.value) in run.stderr
     assert "no registered quantum system" not in missing.stderr + run.stderr
+
+
+def test_the_launcher_reports_a_directory_as_quantum_system(tmp_path: Path):
+    folder = tmp_path / "lab_systems"
+    folder.mkdir()
+    spec = f"{folder}{os.sep}"
+    names = ", ".join(available_quantum_systems())
+    expected = (
+        f"{spec} is a directory, not a system file; give the path of a system file, "
+        f"such as {os.path.join(spec, 'lab.json')}, or a registered name: {names}"
+    )
+    run = _launch_module(tmp_path, "--quantum-system", spec, "-m", "launcher_probe")
+    assert run.returncode == 2 and "Traceback" not in run.stderr
+    assert expected in run.stderr
+    assert "no registered quantum system" not in run.stderr
 
 
 def test_the_environment_variable_takes_a_system_file(tmp_path: Path, monkeypatch):

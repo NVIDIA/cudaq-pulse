@@ -29,6 +29,7 @@ from .quantum_systems._registry import (
     current_quantum_system,
     make_quantum_system,
     names_system_file,
+    system_directory_error,
 )
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -102,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     if ns.module is None and ns.script is None:
         parser.error("give either a script path or -m MODULE")
     banner = ns.quantum_system
+    dir_error = system_directory_error(ns.quantum_system)
+    if dir_error is not None:
+        parser.error(dir_error)
     if names_system_file(ns.quantum_system):
         # The whole path, so a process the script starts in another directory
         # finds the file. The system read here is the one the script gets.

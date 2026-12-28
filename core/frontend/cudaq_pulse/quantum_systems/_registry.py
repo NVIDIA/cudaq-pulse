@@ -282,6 +282,19 @@ def names_system_file(spec: str) -> bool:
     return spec.lower().endswith(".json") or os.path.isfile(spec)
 
 
+def system_directory_error(spec: str) -> str | None:
+    """Error message when *spec* names a directory instead of a system file or
+    registered name; ``None`` otherwise. A registered name always wins."""
+    if spec.partition(":")[0] in _registry() or not os.path.isdir(spec):
+        return None
+    example = os.path.join(spec, "lab.json")
+    names = ", ".join(available_quantum_systems())
+    return (
+        f"{spec} is a directory, not a system file; give the path of a system file, "
+        f"such as {example}, or a registered name: {names}"
+    )
+
+
 def current_quantum_system() -> QuantumSystem:
     """The process quantum system; ``NoProcessQuantumSystemError`` if none is
     configured. A system file is read whole, with its layout, calibration and

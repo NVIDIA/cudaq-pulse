@@ -544,20 +544,24 @@ def _problem_json(problem: Problem) -> dict[str, Any]:
 def _check_system(spec: str, as_json: bool, write: Callable[[str], None]) -> int:
     """Check a registered quantum system or system file and its controller backends."""
     from ._device import QuantumSystem, quantum_system
-    from .quantum_systems._registry import names_system_file
+    from .quantum_systems._registry import names_system_file, system_directory_error
 
     problems: tuple[Problem, ...] = ()
     summary: dict[str, Any] | None = None
-    try:
-        dev = QuantumSystem.load(spec) if names_system_file(spec) else quantum_system(spec)
-    except PulseError as error:
-        problems = error.problems or (Problem(str(error), file=spec),)
-    except OSError as error:
-        problems = (Problem(f"cannot read the file: {error.strerror or error}", file=spec),)
+    dir_error = system_directory_error(spec)
+    if dir_error is not None:
+        problems = (Problem(dir_error, file=spec),)
     else:
-        summary = {"name": dev.name, "qudits": len(dev.layout), "layout": list(dev.layout)}
-        if dev.control_system is not None:
-            summary["control_system"], problems = _control_summary(dev.control_system, spec)
+        try:
+            dev = QuantumSystem.load(spec) if names_system_file(spec) else quantum_system(spec)
+        except PulseError as error:
+            problems = error.problems or (Problem(str(error), file=spec),)
+        except OSError as error:
+            problems = (Problem(f"cannot read the file: {error.strerror or error}", file=spec),)
+        else:
+            summary = {"name": dev.name, "qudits": len(dev.layout), "layout": list(dev.layout)}
+            if dev.control_system is not None:
+                summary["control_system"], problems = _control_summary(dev.control_system, spec)
     if as_json:
         import json
 
