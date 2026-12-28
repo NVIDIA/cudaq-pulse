@@ -44,10 +44,15 @@ from .ir_builder import (
     SymbolicValueError,
     is_symbolic,
 )
-from .packed_ir_builder import MAX_CUSTOM_SAMPLES
+from .packed_ir_builder import MAX_CUSTOM_SAMPLES, PackedIRBuilder
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
+
+# The builder's emit and the conversion of an op's times it calls: a wait's
+# error raised between them came before the wait was recorded.
+_EMIT = PackedIRBuilder.emit.__code__
+_TIMES = PackedIRBuilder._times.__code__
 
 _RECOVERABLE_WAVEFORMS = frozenset(
     {"square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"}
@@ -175,10 +180,32 @@ def _is_recovery_candidate(
     if (error.code, fname) not in _RECOVERABLE_OPERATIONS:
         return False
     if fname == "wait":
-        return error._pulse_rolled_back
+        return _roll_back_wait(error)
     if fname == "drive":
         return error._invalid_drive_waveform
     return True
+
+
+def _roll_back_wait(error: CompilationError) -> bool:
+    """Whether a wait's *error* was raised converting its duration's times
+    (PackedIRBuilder.emit calling _times), before the builder recorded the
+    wait. If so, the builder gives back the value id and the op count it
+    took for the wait, once, so that tracing can go on past it."""
+    if error._pulse_rolled_back:
+        return True
+    tb = error.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        frame = tb.tb_frame
+        if frame.f_code is _EMIT and tb.tb_next.tb_frame.f_code is _TIMES:
+            if frame.f_locals["kind"] != "pulse.wait":
+                return False
+            builder = frame.f_locals["self"]
+            builder._next_id = frame.f_locals["vid"]
+            builder._op_count -= 1
+            error._pulse_rolled_back = True
+            return True
+        tb = tb.tb_next
+    return False
 
 
 def unknown(
