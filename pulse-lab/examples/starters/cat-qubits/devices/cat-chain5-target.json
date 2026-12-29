@@ -1,0 +1,8488 @@
+{
+  "format": "cudaq-pulse.target/1",
+  "written_by": "cudaq-pulse target/1",
+  "system_format": "cudaq-pulse.system/1",
+  "clock_ghz": 1.0,
+  "clock_ratio": [
+    1,
+    1
+  ],
+  "layout": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "sites": [],
+  "zones": {},
+  "carrier_count": 14,
+  "carrier_ids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "qudit_frequencies_hz": [
+    4000000000.0,
+    7000000000.0,
+    4200000000.0,
+    7200000000.0,
+    4400000000.0,
+    7400000000.0,
+    4600000000.0,
+    7600000000.0,
+    4800000000.0,
+    7800000000.0,
+    6000000000.0,
+    6100000000.0,
+    6200000000.0,
+    6300000000.0
+  ],
+  "readout_frequencies_hz": [
+    4000000000.0,
+    7000000000.0,
+    4200000000.0,
+    7200000000.0,
+    4400000000.0,
+    7400000000.0,
+    4600000000.0,
+    7600000000.0,
+    4800000000.0,
+    7800000000.0,
+    8000000000.0,
+    8050000000.0,
+    8100000000.0,
+    8150000000.0
+  ],
+  "line_tones": [
+    {
+      "qudit": 0,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4000000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 7999990000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 11999970000.0
+        },
+        {
+          "transition": [
+            0,
+            4
+          ],
+          "frequency_hz": 15999940000.0
+        },
+        {
+          "transition": [
+            0,
+            5
+          ],
+          "frequency_hz": 19999900000.0
+        },
+        {
+          "transition": [
+            0,
+            6
+          ],
+          "frequency_hz": 23999850000.0
+        },
+        {
+          "transition": [
+            0,
+            7
+          ],
+          "frequency_hz": 27999790000.0
+        },
+        {
+          "transition": [
+            0,
+            8
+          ],
+          "frequency_hz": 31999720000.0
+        },
+        {
+          "transition": [
+            0,
+            9
+          ],
+          "frequency_hz": 35999640000.0
+        },
+        {
+          "transition": [
+            0,
+            10
+          ],
+          "frequency_hz": 39999550000.0
+        },
+        {
+          "transition": [
+            0,
+            11
+          ],
+          "frequency_hz": 43999450000.0
+        },
+        {
+          "transition": [
+            0,
+            12
+          ],
+          "frequency_hz": 47999340000.0
+        },
+        {
+          "transition": [
+            0,
+            13
+          ],
+          "frequency_hz": 51999220000.0
+        },
+        {
+          "transition": [
+            0,
+            14
+          ],
+          "frequency_hz": 55999090000.0
+        },
+        {
+          "transition": [
+            0,
+            15
+          ],
+          "frequency_hz": 59998950000.0
+        },
+        {
+          "transition": [
+            0,
+            16
+          ],
+          "frequency_hz": 63998800000.0
+        },
+        {
+          "transition": [
+            0,
+            17
+          ],
+          "frequency_hz": 67998640000.0
+        },
+        {
+          "transition": [
+            0,
+            18
+          ],
+          "frequency_hz": 71998470000.0
+        },
+        {
+          "transition": [
+            0,
+            19
+          ],
+          "frequency_hz": 75998290000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 3999990000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 7999970000.0
+        },
+        {
+          "transition": [
+            1,
+            4
+          ],
+          "frequency_hz": 11999940000.0
+        },
+        {
+          "transition": [
+            1,
+            5
+          ],
+          "frequency_hz": 15999900000.0
+        },
+        {
+          "transition": [
+            1,
+            6
+          ],
+          "frequency_hz": 19999850000.0
+        },
+        {
+          "transition": [
+            1,
+            7
+          ],
+          "frequency_hz": 23999790000.0
+        },
+        {
+          "transition": [
+            1,
+            8
+          ],
+          "frequency_hz": 27999720000.0
+        },
+        {
+          "transition": [
+            1,
+            9
+          ],
+          "frequency_hz": 31999640000.0
+        },
+        {
+          "transition": [
+            1,
+            10
+          ],
+          "frequency_hz": 35999550000.0
+        },
+        {
+          "transition": [
+            1,
+            11
+          ],
+          "frequency_hz": 39999450000.0
+        },
+        {
+          "transition": [
+            1,
+            12
+          ],
+          "frequency_hz": 43999340000.0
+        },
+        {
+          "transition": [
+            1,
+            13
+          ],
+          "frequency_hz": 47999220000.0
+        },
+        {
+          "transition": [
+            1,
+            14
+          ],
+          "frequency_hz": 51999090000.0
+        },
+        {
+          "transition": [
+            1,
+            15
+          ],
+          "frequency_hz": 55998950000.0
+        },
+        {
+          "transition": [
+            1,
+            16
+          ],
+          "frequency_hz": 59998800000.0
+        },
+        {
+          "transition": [
+            1,
+            17
+          ],
+          "frequency_hz": 63998640000.0
+        },
+        {
+          "transition": [
+            1,
+            18
+          ],
+          "frequency_hz": 67998470000.0
+        },
+        {
+          "transition": [
+            1,
+            19
+          ],
+          "frequency_hz": 71998290000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 3999980000.0
+        },
+        {
+          "transition": [
+            2,
+            4
+          ],
+          "frequency_hz": 7999950000.0
+        },
+        {
+          "transition": [
+            2,
+            5
+          ],
+          "frequency_hz": 11999910000.0
+        },
+        {
+          "transition": [
+            2,
+            6
+          ],
+          "frequency_hz": 15999860000.0
+        },
+        {
+          "transition": [
+            2,
+            7
+          ],
+          "frequency_hz": 19999800000.0
+        },
+        {
+          "transition": [
+            2,
+            8
+          ],
+          "frequency_hz": 23999730000.0
+        },
+        {
+          "transition": [
+            2,
+            9
+          ],
+          "frequency_hz": 27999650000.0
+        },
+        {
+          "transition": [
+            2,
+            10
+          ],
+          "frequency_hz": 31999560000.0
+        },
+        {
+          "transition": [
+            2,
+            11
+          ],
+          "frequency_hz": 35999460000.0
+        },
+        {
+          "transition": [
+            2,
+            12
+          ],
+          "frequency_hz": 39999350000.0
+        },
+        {
+          "transition": [
+            2,
+            13
+          ],
+          "frequency_hz": 43999230000.0
+        },
+        {
+          "transition": [
+            2,
+            14
+          ],
+          "frequency_hz": 47999100000.0
+        },
+        {
+          "transition": [
+            2,
+            15
+          ],
+          "frequency_hz": 51998960000.0
+        },
+        {
+          "transition": [
+            2,
+            16
+          ],
+          "frequency_hz": 55998810000.0
+        },
+        {
+          "transition": [
+            2,
+            17
+          ],
+          "frequency_hz": 59998650000.0
+        },
+        {
+          "transition": [
+            2,
+            18
+          ],
+          "frequency_hz": 63998480000.0
+        },
+        {
+          "transition": [
+            2,
+            19
+          ],
+          "frequency_hz": 67998300000.0
+        },
+        {
+          "transition": [
+            3,
+            4
+          ],
+          "frequency_hz": 3999970000.0
+        },
+        {
+          "transition": [
+            3,
+            5
+          ],
+          "frequency_hz": 7999930000.0
+        },
+        {
+          "transition": [
+            3,
+            6
+          ],
+          "frequency_hz": 11999880000.0
+        },
+        {
+          "transition": [
+            3,
+            7
+          ],
+          "frequency_hz": 15999820000.0
+        },
+        {
+          "transition": [
+            3,
+            8
+          ],
+          "frequency_hz": 19999750000.0
+        },
+        {
+          "transition": [
+            3,
+            9
+          ],
+          "frequency_hz": 23999670000.0
+        },
+        {
+          "transition": [
+            3,
+            10
+          ],
+          "frequency_hz": 27999580000.0
+        },
+        {
+          "transition": [
+            3,
+            11
+          ],
+          "frequency_hz": 31999480000.0
+        },
+        {
+          "transition": [
+            3,
+            12
+          ],
+          "frequency_hz": 35999370000.0
+        },
+        {
+          "transition": [
+            3,
+            13
+          ],
+          "frequency_hz": 39999250000.0
+        },
+        {
+          "transition": [
+            3,
+            14
+          ],
+          "frequency_hz": 43999120000.0
+        },
+        {
+          "transition": [
+            3,
+            15
+          ],
+          "frequency_hz": 47998980000.0
+        },
+        {
+          "transition": [
+            3,
+            16
+          ],
+          "frequency_hz": 51998830000.0
+        },
+        {
+          "transition": [
+            3,
+            17
+          ],
+          "frequency_hz": 55998670000.0
+        },
+        {
+          "transition": [
+            3,
+            18
+          ],
+          "frequency_hz": 59998500000.0
+        },
+        {
+          "transition": [
+            3,
+            19
+          ],
+          "frequency_hz": 63998320000.0
+        },
+        {
+          "transition": [
+            4,
+            5
+          ],
+          "frequency_hz": 3999960000.0
+        },
+        {
+          "transition": [
+            4,
+            6
+          ],
+          "frequency_hz": 7999910000.0
+        },
+        {
+          "transition": [
+            4,
+            7
+          ],
+          "frequency_hz": 11999850000.0
+        },
+        {
+          "transition": [
+            4,
+            8
+          ],
+          "frequency_hz": 15999780000.0
+        },
+        {
+          "transition": [
+            4,
+            9
+          ],
+          "frequency_hz": 19999700000.0
+        },
+        {
+          "transition": [
+            4,
+            10
+          ],
+          "frequency_hz": 23999610000.0
+        },
+        {
+          "transition": [
+            4,
+            11
+          ],
+          "frequency_hz": 27999510000.0
+        },
+        {
+          "transition": [
+            4,
+            12
+          ],
+          "frequency_hz": 31999400000.0
+        },
+        {
+          "transition": [
+            4,
+            13
+          ],
+          "frequency_hz": 35999280000.0
+        },
+        {
+          "transition": [
+            4,
+            14
+          ],
+          "frequency_hz": 39999150000.0
+        },
+        {
+          "transition": [
+            4,
+            15
+          ],
+          "frequency_hz": 43999010000.0
+        },
+        {
+          "transition": [
+            4,
+            16
+          ],
+          "frequency_hz": 47998860000.0
+        },
+        {
+          "transition": [
+            4,
+            17
+          ],
+          "frequency_hz": 51998700000.0
+        },
+        {
+          "transition": [
+            4,
+            18
+          ],
+          "frequency_hz": 55998530000.0
+        },
+        {
+          "transition": [
+            4,
+            19
+          ],
+          "frequency_hz": 59998350000.0
+        },
+        {
+          "transition": [
+            5,
+            6
+          ],
+          "frequency_hz": 3999950000.0
+        },
+        {
+          "transition": [
+            5,
+            7
+          ],
+          "frequency_hz": 7999890000.0
+        },
+        {
+          "transition": [
+            5,
+            8
+          ],
+          "frequency_hz": 11999820000.0
+        },
+        {
+          "transition": [
+            5,
+            9
+          ],
+          "frequency_hz": 15999740000.0
+        },
+        {
+          "transition": [
+            5,
+            10
+          ],
+          "frequency_hz": 19999650000.0
+        },
+        {
+          "transition": [
+            5,
+            11
+          ],
+          "frequency_hz": 23999550000.0
+        },
+        {
+          "transition": [
+            5,
+            12
+          ],
+          "frequency_hz": 27999440000.0
+        },
+        {
+          "transition": [
+            5,
+            13
+          ],
+          "frequency_hz": 31999320000.0
+        },
+        {
+          "transition": [
+            5,
+            14
+          ],
+          "frequency_hz": 35999190000.0
+        },
+        {
+          "transition": [
+            5,
+            15
+          ],
+          "frequency_hz": 39999050000.0
+        },
+        {
+          "transition": [
+            5,
+            16
+          ],
+          "frequency_hz": 43998900000.0
+        },
+        {
+          "transition": [
+            5,
+            17
+          ],
+          "frequency_hz": 47998740000.0
+        },
+        {
+          "transition": [
+            5,
+            18
+          ],
+          "frequency_hz": 51998570000.0
+        },
+        {
+          "transition": [
+            5,
+            19
+          ],
+          "frequency_hz": 55998390000.0
+        },
+        {
+          "transition": [
+            6,
+            7
+          ],
+          "frequency_hz": 3999940000.0
+        },
+        {
+          "transition": [
+            6,
+            8
+          ],
+          "frequency_hz": 7999870000.0
+        },
+        {
+          "transition": [
+            6,
+            9
+          ],
+          "frequency_hz": 11999790000.0
+        },
+        {
+          "transition": [
+            6,
+            10
+          ],
+          "frequency_hz": 15999700000.0
+        },
+        {
+          "transition": [
+            6,
+            11
+          ],
+          "frequency_hz": 19999600000.0
+        },
+        {
+          "transition": [
+            6,
+            12
+          ],
+          "frequency_hz": 23999490000.0
+        },
+        {
+          "transition": [
+            6,
+            13
+          ],
+          "frequency_hz": 27999370000.0
+        },
+        {
+          "transition": [
+            6,
+            14
+          ],
+          "frequency_hz": 31999240000.0
+        },
+        {
+          "transition": [
+            6,
+            15
+          ],
+          "frequency_hz": 35999100000.0
+        },
+        {
+          "transition": [
+            6,
+            16
+          ],
+          "frequency_hz": 39998950000.0
+        },
+        {
+          "transition": [
+            6,
+            17
+          ],
+          "frequency_hz": 43998790000.0
+        },
+        {
+          "transition": [
+            6,
+            18
+          ],
+          "frequency_hz": 47998620000.0
+        },
+        {
+          "transition": [
+            6,
+            19
+          ],
+          "frequency_hz": 51998440000.0
+        },
+        {
+          "transition": [
+            7,
+            8
+          ],
+          "frequency_hz": 3999930000.0
+        },
+        {
+          "transition": [
+            7,
+            9
+          ],
+          "frequency_hz": 7999850000.0
+        },
+        {
+          "transition": [
+            7,
+            10
+          ],
+          "frequency_hz": 11999760000.0
+        },
+        {
+          "transition": [
+            7,
+            11
+          ],
+          "frequency_hz": 15999660000.0
+        },
+        {
+          "transition": [
+            7,
+            12
+          ],
+          "frequency_hz": 19999550000.0
+        },
+        {
+          "transition": [
+            7,
+            13
+          ],
+          "frequency_hz": 23999430000.0
+        },
+        {
+          "transition": [
+            7,
+            14
+          ],
+          "frequency_hz": 27999300000.0
+        },
+        {
+          "transition": [
+            7,
+            15
+          ],
+          "frequency_hz": 31999160000.0
+        },
+        {
+          "transition": [
+            7,
+            16
+          ],
+          "frequency_hz": 35999010000.0
+        },
+        {
+          "transition": [
+            7,
+            17
+          ],
+          "frequency_hz": 39998850000.0
+        },
+        {
+          "transition": [
+            7,
+            18
+          ],
+          "frequency_hz": 43998680000.0
+        },
+        {
+          "transition": [
+            7,
+            19
+          ],
+          "frequency_hz": 47998500000.0
+        },
+        {
+          "transition": [
+            8,
+            9
+          ],
+          "frequency_hz": 3999920000.0
+        },
+        {
+          "transition": [
+            8,
+            10
+          ],
+          "frequency_hz": 7999830000.0
+        },
+        {
+          "transition": [
+            8,
+            11
+          ],
+          "frequency_hz": 11999730000.0
+        },
+        {
+          "transition": [
+            8,
+            12
+          ],
+          "frequency_hz": 15999620000.0
+        },
+        {
+          "transition": [
+            8,
+            13
+          ],
+          "frequency_hz": 19999500000.0
+        },
+        {
+          "transition": [
+            8,
+            14
+          ],
+          "frequency_hz": 23999370000.0
+        },
+        {
+          "transition": [
+            8,
+            15
+          ],
+          "frequency_hz": 27999230000.0
+        },
+        {
+          "transition": [
+            8,
+            16
+          ],
+          "frequency_hz": 31999080000.0
+        },
+        {
+          "transition": [
+            8,
+            17
+          ],
+          "frequency_hz": 35998920000.0
+        },
+        {
+          "transition": [
+            8,
+            18
+          ],
+          "frequency_hz": 39998750000.0
+        },
+        {
+          "transition": [
+            8,
+            19
+          ],
+          "frequency_hz": 43998570000.0
+        },
+        {
+          "transition": [
+            9,
+            10
+          ],
+          "frequency_hz": 3999910000.0
+        },
+        {
+          "transition": [
+            9,
+            11
+          ],
+          "frequency_hz": 7999810000.0
+        },
+        {
+          "transition": [
+            9,
+            12
+          ],
+          "frequency_hz": 11999700000.0
+        },
+        {
+          "transition": [
+            9,
+            13
+          ],
+          "frequency_hz": 15999580000.0
+        },
+        {
+          "transition": [
+            9,
+            14
+          ],
+          "frequency_hz": 19999450000.0
+        },
+        {
+          "transition": [
+            9,
+            15
+          ],
+          "frequency_hz": 23999310000.0
+        },
+        {
+          "transition": [
+            9,
+            16
+          ],
+          "frequency_hz": 27999160000.0
+        },
+        {
+          "transition": [
+            9,
+            17
+          ],
+          "frequency_hz": 31999000000.0
+        },
+        {
+          "transition": [
+            9,
+            18
+          ],
+          "frequency_hz": 35998830000.0
+        },
+        {
+          "transition": [
+            9,
+            19
+          ],
+          "frequency_hz": 39998650000.0
+        },
+        {
+          "transition": [
+            10,
+            11
+          ],
+          "frequency_hz": 3999900000.0
+        },
+        {
+          "transition": [
+            10,
+            12
+          ],
+          "frequency_hz": 7999790000.0
+        },
+        {
+          "transition": [
+            10,
+            13
+          ],
+          "frequency_hz": 11999670000.0
+        },
+        {
+          "transition": [
+            10,
+            14
+          ],
+          "frequency_hz": 15999540000.0
+        },
+        {
+          "transition": [
+            10,
+            15
+          ],
+          "frequency_hz": 19999400000.0
+        },
+        {
+          "transition": [
+            10,
+            16
+          ],
+          "frequency_hz": 23999250000.0
+        },
+        {
+          "transition": [
+            10,
+            17
+          ],
+          "frequency_hz": 27999090000.0
+        },
+        {
+          "transition": [
+            10,
+            18
+          ],
+          "frequency_hz": 31998920000.0
+        },
+        {
+          "transition": [
+            10,
+            19
+          ],
+          "frequency_hz": 35998740000.0
+        },
+        {
+          "transition": [
+            11,
+            12
+          ],
+          "frequency_hz": 3999890000.0
+        },
+        {
+          "transition": [
+            11,
+            13
+          ],
+          "frequency_hz": 7999770000.0
+        },
+        {
+          "transition": [
+            11,
+            14
+          ],
+          "frequency_hz": 11999640000.0
+        },
+        {
+          "transition": [
+            11,
+            15
+          ],
+          "frequency_hz": 15999500000.0
+        },
+        {
+          "transition": [
+            11,
+            16
+          ],
+          "frequency_hz": 19999350000.0
+        },
+        {
+          "transition": [
+            11,
+            17
+          ],
+          "frequency_hz": 23999190000.0
+        },
+        {
+          "transition": [
+            11,
+            18
+          ],
+          "frequency_hz": 27999020000.0
+        },
+        {
+          "transition": [
+            11,
+            19
+          ],
+          "frequency_hz": 31998840000.0
+        },
+        {
+          "transition": [
+            12,
+            13
+          ],
+          "frequency_hz": 3999880000.0
+        },
+        {
+          "transition": [
+            12,
+            14
+          ],
+          "frequency_hz": 7999750000.0
+        },
+        {
+          "transition": [
+            12,
+            15
+          ],
+          "frequency_hz": 11999610000.0
+        },
+        {
+          "transition": [
+            12,
+            16
+          ],
+          "frequency_hz": 15999460000.0
+        },
+        {
+          "transition": [
+            12,
+            17
+          ],
+          "frequency_hz": 19999300000.0
+        },
+        {
+          "transition": [
+            12,
+            18
+          ],
+          "frequency_hz": 23999130000.0
+        },
+        {
+          "transition": [
+            12,
+            19
+          ],
+          "frequency_hz": 27998950000.0
+        },
+        {
+          "transition": [
+            13,
+            14
+          ],
+          "frequency_hz": 3999870000.0
+        },
+        {
+          "transition": [
+            13,
+            15
+          ],
+          "frequency_hz": 7999730000.0
+        },
+        {
+          "transition": [
+            13,
+            16
+          ],
+          "frequency_hz": 11999580000.0
+        },
+        {
+          "transition": [
+            13,
+            17
+          ],
+          "frequency_hz": 15999420000.0
+        },
+        {
+          "transition": [
+            13,
+            18
+          ],
+          "frequency_hz": 19999250000.0
+        },
+        {
+          "transition": [
+            13,
+            19
+          ],
+          "frequency_hz": 23999070000.0
+        },
+        {
+          "transition": [
+            14,
+            15
+          ],
+          "frequency_hz": 3999860000.0
+        },
+        {
+          "transition": [
+            14,
+            16
+          ],
+          "frequency_hz": 7999710000.0
+        },
+        {
+          "transition": [
+            14,
+            17
+          ],
+          "frequency_hz": 11999550000.0
+        },
+        {
+          "transition": [
+            14,
+            18
+          ],
+          "frequency_hz": 15999380000.0
+        },
+        {
+          "transition": [
+            14,
+            19
+          ],
+          "frequency_hz": 19999200000.0
+        },
+        {
+          "transition": [
+            15,
+            16
+          ],
+          "frequency_hz": 3999850000.0
+        },
+        {
+          "transition": [
+            15,
+            17
+          ],
+          "frequency_hz": 7999690000.0
+        },
+        {
+          "transition": [
+            15,
+            18
+          ],
+          "frequency_hz": 11999520000.0
+        },
+        {
+          "transition": [
+            15,
+            19
+          ],
+          "frequency_hz": 15999340000.0
+        },
+        {
+          "transition": [
+            16,
+            17
+          ],
+          "frequency_hz": 3999840000.0
+        },
+        {
+          "transition": [
+            16,
+            18
+          ],
+          "frequency_hz": 7999670000.0
+        },
+        {
+          "transition": [
+            16,
+            19
+          ],
+          "frequency_hz": 11999490000.0
+        },
+        {
+          "transition": [
+            17,
+            18
+          ],
+          "frequency_hz": 3999830000.0
+        },
+        {
+          "transition": [
+            17,
+            19
+          ],
+          "frequency_hz": 7999650000.0
+        },
+        {
+          "transition": [
+            18,
+            19
+          ],
+          "frequency_hz": 3999820000.0
+        }
+      ]
+    },
+    {
+      "qudit": 0,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4000000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 1,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7000000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 14000000000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 21000000000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 7000000000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 14000000000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 7000000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 1,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7000000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 2,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4200000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 8399990000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 12599970000.0
+        },
+        {
+          "transition": [
+            0,
+            4
+          ],
+          "frequency_hz": 16799940000.0
+        },
+        {
+          "transition": [
+            0,
+            5
+          ],
+          "frequency_hz": 20999900000.0
+        },
+        {
+          "transition": [
+            0,
+            6
+          ],
+          "frequency_hz": 25199850000.0
+        },
+        {
+          "transition": [
+            0,
+            7
+          ],
+          "frequency_hz": 29399790000.0
+        },
+        {
+          "transition": [
+            0,
+            8
+          ],
+          "frequency_hz": 33599720000.0
+        },
+        {
+          "transition": [
+            0,
+            9
+          ],
+          "frequency_hz": 37799640000.0
+        },
+        {
+          "transition": [
+            0,
+            10
+          ],
+          "frequency_hz": 41999550000.0
+        },
+        {
+          "transition": [
+            0,
+            11
+          ],
+          "frequency_hz": 46199450000.0
+        },
+        {
+          "transition": [
+            0,
+            12
+          ],
+          "frequency_hz": 50399340000.0
+        },
+        {
+          "transition": [
+            0,
+            13
+          ],
+          "frequency_hz": 54599220000.0
+        },
+        {
+          "transition": [
+            0,
+            14
+          ],
+          "frequency_hz": 58799090000.0
+        },
+        {
+          "transition": [
+            0,
+            15
+          ],
+          "frequency_hz": 62998950000.0
+        },
+        {
+          "transition": [
+            0,
+            16
+          ],
+          "frequency_hz": 67198800000.0
+        },
+        {
+          "transition": [
+            0,
+            17
+          ],
+          "frequency_hz": 71398640000.0
+        },
+        {
+          "transition": [
+            0,
+            18
+          ],
+          "frequency_hz": 75598470000.0
+        },
+        {
+          "transition": [
+            0,
+            19
+          ],
+          "frequency_hz": 79798290000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 4199990000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 8399970000.0
+        },
+        {
+          "transition": [
+            1,
+            4
+          ],
+          "frequency_hz": 12599940000.0
+        },
+        {
+          "transition": [
+            1,
+            5
+          ],
+          "frequency_hz": 16799900000.0
+        },
+        {
+          "transition": [
+            1,
+            6
+          ],
+          "frequency_hz": 20999850000.0
+        },
+        {
+          "transition": [
+            1,
+            7
+          ],
+          "frequency_hz": 25199790000.0
+        },
+        {
+          "transition": [
+            1,
+            8
+          ],
+          "frequency_hz": 29399720000.0
+        },
+        {
+          "transition": [
+            1,
+            9
+          ],
+          "frequency_hz": 33599640000.0
+        },
+        {
+          "transition": [
+            1,
+            10
+          ],
+          "frequency_hz": 37799550000.0
+        },
+        {
+          "transition": [
+            1,
+            11
+          ],
+          "frequency_hz": 41999450000.0
+        },
+        {
+          "transition": [
+            1,
+            12
+          ],
+          "frequency_hz": 46199340000.0
+        },
+        {
+          "transition": [
+            1,
+            13
+          ],
+          "frequency_hz": 50399220000.0
+        },
+        {
+          "transition": [
+            1,
+            14
+          ],
+          "frequency_hz": 54599090000.0
+        },
+        {
+          "transition": [
+            1,
+            15
+          ],
+          "frequency_hz": 58798950000.0
+        },
+        {
+          "transition": [
+            1,
+            16
+          ],
+          "frequency_hz": 62998800000.0
+        },
+        {
+          "transition": [
+            1,
+            17
+          ],
+          "frequency_hz": 67198640000.0
+        },
+        {
+          "transition": [
+            1,
+            18
+          ],
+          "frequency_hz": 71398470000.0
+        },
+        {
+          "transition": [
+            1,
+            19
+          ],
+          "frequency_hz": 75598290000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 4199980000.0
+        },
+        {
+          "transition": [
+            2,
+            4
+          ],
+          "frequency_hz": 8399950000.0
+        },
+        {
+          "transition": [
+            2,
+            5
+          ],
+          "frequency_hz": 12599910000.0
+        },
+        {
+          "transition": [
+            2,
+            6
+          ],
+          "frequency_hz": 16799860000.0
+        },
+        {
+          "transition": [
+            2,
+            7
+          ],
+          "frequency_hz": 20999800000.0
+        },
+        {
+          "transition": [
+            2,
+            8
+          ],
+          "frequency_hz": 25199730000.0
+        },
+        {
+          "transition": [
+            2,
+            9
+          ],
+          "frequency_hz": 29399650000.0
+        },
+        {
+          "transition": [
+            2,
+            10
+          ],
+          "frequency_hz": 33599560000.0
+        },
+        {
+          "transition": [
+            2,
+            11
+          ],
+          "frequency_hz": 37799460000.0
+        },
+        {
+          "transition": [
+            2,
+            12
+          ],
+          "frequency_hz": 41999350000.0
+        },
+        {
+          "transition": [
+            2,
+            13
+          ],
+          "frequency_hz": 46199230000.0
+        },
+        {
+          "transition": [
+            2,
+            14
+          ],
+          "frequency_hz": 50399100000.0
+        },
+        {
+          "transition": [
+            2,
+            15
+          ],
+          "frequency_hz": 54598960000.0
+        },
+        {
+          "transition": [
+            2,
+            16
+          ],
+          "frequency_hz": 58798810000.0
+        },
+        {
+          "transition": [
+            2,
+            17
+          ],
+          "frequency_hz": 62998650000.0
+        },
+        {
+          "transition": [
+            2,
+            18
+          ],
+          "frequency_hz": 67198480000.0
+        },
+        {
+          "transition": [
+            2,
+            19
+          ],
+          "frequency_hz": 71398300000.0
+        },
+        {
+          "transition": [
+            3,
+            4
+          ],
+          "frequency_hz": 4199970000.0
+        },
+        {
+          "transition": [
+            3,
+            5
+          ],
+          "frequency_hz": 8399930000.0
+        },
+        {
+          "transition": [
+            3,
+            6
+          ],
+          "frequency_hz": 12599880000.0
+        },
+        {
+          "transition": [
+            3,
+            7
+          ],
+          "frequency_hz": 16799820000.0
+        },
+        {
+          "transition": [
+            3,
+            8
+          ],
+          "frequency_hz": 20999750000.0
+        },
+        {
+          "transition": [
+            3,
+            9
+          ],
+          "frequency_hz": 25199670000.0
+        },
+        {
+          "transition": [
+            3,
+            10
+          ],
+          "frequency_hz": 29399580000.0
+        },
+        {
+          "transition": [
+            3,
+            11
+          ],
+          "frequency_hz": 33599480000.0
+        },
+        {
+          "transition": [
+            3,
+            12
+          ],
+          "frequency_hz": 37799370000.0
+        },
+        {
+          "transition": [
+            3,
+            13
+          ],
+          "frequency_hz": 41999250000.0
+        },
+        {
+          "transition": [
+            3,
+            14
+          ],
+          "frequency_hz": 46199120000.0
+        },
+        {
+          "transition": [
+            3,
+            15
+          ],
+          "frequency_hz": 50398980000.0
+        },
+        {
+          "transition": [
+            3,
+            16
+          ],
+          "frequency_hz": 54598830000.0
+        },
+        {
+          "transition": [
+            3,
+            17
+          ],
+          "frequency_hz": 58798670000.0
+        },
+        {
+          "transition": [
+            3,
+            18
+          ],
+          "frequency_hz": 62998500000.0
+        },
+        {
+          "transition": [
+            3,
+            19
+          ],
+          "frequency_hz": 67198320000.0
+        },
+        {
+          "transition": [
+            4,
+            5
+          ],
+          "frequency_hz": 4199960000.0
+        },
+        {
+          "transition": [
+            4,
+            6
+          ],
+          "frequency_hz": 8399910000.0
+        },
+        {
+          "transition": [
+            4,
+            7
+          ],
+          "frequency_hz": 12599850000.0
+        },
+        {
+          "transition": [
+            4,
+            8
+          ],
+          "frequency_hz": 16799780000.0
+        },
+        {
+          "transition": [
+            4,
+            9
+          ],
+          "frequency_hz": 20999700000.0
+        },
+        {
+          "transition": [
+            4,
+            10
+          ],
+          "frequency_hz": 25199610000.0
+        },
+        {
+          "transition": [
+            4,
+            11
+          ],
+          "frequency_hz": 29399510000.0
+        },
+        {
+          "transition": [
+            4,
+            12
+          ],
+          "frequency_hz": 33599400000.0
+        },
+        {
+          "transition": [
+            4,
+            13
+          ],
+          "frequency_hz": 37799280000.0
+        },
+        {
+          "transition": [
+            4,
+            14
+          ],
+          "frequency_hz": 41999150000.0
+        },
+        {
+          "transition": [
+            4,
+            15
+          ],
+          "frequency_hz": 46199010000.0
+        },
+        {
+          "transition": [
+            4,
+            16
+          ],
+          "frequency_hz": 50398860000.0
+        },
+        {
+          "transition": [
+            4,
+            17
+          ],
+          "frequency_hz": 54598700000.0
+        },
+        {
+          "transition": [
+            4,
+            18
+          ],
+          "frequency_hz": 58798530000.0
+        },
+        {
+          "transition": [
+            4,
+            19
+          ],
+          "frequency_hz": 62998350000.0
+        },
+        {
+          "transition": [
+            5,
+            6
+          ],
+          "frequency_hz": 4199950000.0
+        },
+        {
+          "transition": [
+            5,
+            7
+          ],
+          "frequency_hz": 8399890000.0
+        },
+        {
+          "transition": [
+            5,
+            8
+          ],
+          "frequency_hz": 12599820000.0
+        },
+        {
+          "transition": [
+            5,
+            9
+          ],
+          "frequency_hz": 16799740000.0
+        },
+        {
+          "transition": [
+            5,
+            10
+          ],
+          "frequency_hz": 20999650000.0
+        },
+        {
+          "transition": [
+            5,
+            11
+          ],
+          "frequency_hz": 25199550000.0
+        },
+        {
+          "transition": [
+            5,
+            12
+          ],
+          "frequency_hz": 29399440000.0
+        },
+        {
+          "transition": [
+            5,
+            13
+          ],
+          "frequency_hz": 33599320000.0
+        },
+        {
+          "transition": [
+            5,
+            14
+          ],
+          "frequency_hz": 37799190000.0
+        },
+        {
+          "transition": [
+            5,
+            15
+          ],
+          "frequency_hz": 41999050000.0
+        },
+        {
+          "transition": [
+            5,
+            16
+          ],
+          "frequency_hz": 46198900000.0
+        },
+        {
+          "transition": [
+            5,
+            17
+          ],
+          "frequency_hz": 50398740000.0
+        },
+        {
+          "transition": [
+            5,
+            18
+          ],
+          "frequency_hz": 54598570000.0
+        },
+        {
+          "transition": [
+            5,
+            19
+          ],
+          "frequency_hz": 58798390000.0
+        },
+        {
+          "transition": [
+            6,
+            7
+          ],
+          "frequency_hz": 4199940000.0
+        },
+        {
+          "transition": [
+            6,
+            8
+          ],
+          "frequency_hz": 8399870000.0
+        },
+        {
+          "transition": [
+            6,
+            9
+          ],
+          "frequency_hz": 12599790000.0
+        },
+        {
+          "transition": [
+            6,
+            10
+          ],
+          "frequency_hz": 16799700000.0
+        },
+        {
+          "transition": [
+            6,
+            11
+          ],
+          "frequency_hz": 20999600000.0
+        },
+        {
+          "transition": [
+            6,
+            12
+          ],
+          "frequency_hz": 25199490000.0
+        },
+        {
+          "transition": [
+            6,
+            13
+          ],
+          "frequency_hz": 29399370000.0
+        },
+        {
+          "transition": [
+            6,
+            14
+          ],
+          "frequency_hz": 33599240000.0
+        },
+        {
+          "transition": [
+            6,
+            15
+          ],
+          "frequency_hz": 37799100000.0
+        },
+        {
+          "transition": [
+            6,
+            16
+          ],
+          "frequency_hz": 41998950000.0
+        },
+        {
+          "transition": [
+            6,
+            17
+          ],
+          "frequency_hz": 46198790000.0
+        },
+        {
+          "transition": [
+            6,
+            18
+          ],
+          "frequency_hz": 50398620000.0
+        },
+        {
+          "transition": [
+            6,
+            19
+          ],
+          "frequency_hz": 54598440000.0
+        },
+        {
+          "transition": [
+            7,
+            8
+          ],
+          "frequency_hz": 4199930000.0
+        },
+        {
+          "transition": [
+            7,
+            9
+          ],
+          "frequency_hz": 8399850000.0
+        },
+        {
+          "transition": [
+            7,
+            10
+          ],
+          "frequency_hz": 12599760000.0
+        },
+        {
+          "transition": [
+            7,
+            11
+          ],
+          "frequency_hz": 16799660000.0
+        },
+        {
+          "transition": [
+            7,
+            12
+          ],
+          "frequency_hz": 20999550000.0
+        },
+        {
+          "transition": [
+            7,
+            13
+          ],
+          "frequency_hz": 25199430000.0
+        },
+        {
+          "transition": [
+            7,
+            14
+          ],
+          "frequency_hz": 29399300000.0
+        },
+        {
+          "transition": [
+            7,
+            15
+          ],
+          "frequency_hz": 33599160000.0
+        },
+        {
+          "transition": [
+            7,
+            16
+          ],
+          "frequency_hz": 37799010000.0
+        },
+        {
+          "transition": [
+            7,
+            17
+          ],
+          "frequency_hz": 41998850000.0
+        },
+        {
+          "transition": [
+            7,
+            18
+          ],
+          "frequency_hz": 46198680000.0
+        },
+        {
+          "transition": [
+            7,
+            19
+          ],
+          "frequency_hz": 50398500000.0
+        },
+        {
+          "transition": [
+            8,
+            9
+          ],
+          "frequency_hz": 4199920000.0
+        },
+        {
+          "transition": [
+            8,
+            10
+          ],
+          "frequency_hz": 8399830000.0
+        },
+        {
+          "transition": [
+            8,
+            11
+          ],
+          "frequency_hz": 12599730000.0
+        },
+        {
+          "transition": [
+            8,
+            12
+          ],
+          "frequency_hz": 16799620000.0
+        },
+        {
+          "transition": [
+            8,
+            13
+          ],
+          "frequency_hz": 20999500000.0
+        },
+        {
+          "transition": [
+            8,
+            14
+          ],
+          "frequency_hz": 25199370000.0
+        },
+        {
+          "transition": [
+            8,
+            15
+          ],
+          "frequency_hz": 29399230000.0
+        },
+        {
+          "transition": [
+            8,
+            16
+          ],
+          "frequency_hz": 33599080000.0
+        },
+        {
+          "transition": [
+            8,
+            17
+          ],
+          "frequency_hz": 37798920000.0
+        },
+        {
+          "transition": [
+            8,
+            18
+          ],
+          "frequency_hz": 41998750000.0
+        },
+        {
+          "transition": [
+            8,
+            19
+          ],
+          "frequency_hz": 46198570000.0
+        },
+        {
+          "transition": [
+            9,
+            10
+          ],
+          "frequency_hz": 4199910000.0
+        },
+        {
+          "transition": [
+            9,
+            11
+          ],
+          "frequency_hz": 8399810000.0
+        },
+        {
+          "transition": [
+            9,
+            12
+          ],
+          "frequency_hz": 12599700000.0
+        },
+        {
+          "transition": [
+            9,
+            13
+          ],
+          "frequency_hz": 16799580000.0
+        },
+        {
+          "transition": [
+            9,
+            14
+          ],
+          "frequency_hz": 20999450000.0
+        },
+        {
+          "transition": [
+            9,
+            15
+          ],
+          "frequency_hz": 25199310000.0
+        },
+        {
+          "transition": [
+            9,
+            16
+          ],
+          "frequency_hz": 29399160000.0
+        },
+        {
+          "transition": [
+            9,
+            17
+          ],
+          "frequency_hz": 33599000000.0
+        },
+        {
+          "transition": [
+            9,
+            18
+          ],
+          "frequency_hz": 37798830000.0
+        },
+        {
+          "transition": [
+            9,
+            19
+          ],
+          "frequency_hz": 41998650000.0
+        },
+        {
+          "transition": [
+            10,
+            11
+          ],
+          "frequency_hz": 4199900000.0
+        },
+        {
+          "transition": [
+            10,
+            12
+          ],
+          "frequency_hz": 8399790000.0
+        },
+        {
+          "transition": [
+            10,
+            13
+          ],
+          "frequency_hz": 12599670000.0
+        },
+        {
+          "transition": [
+            10,
+            14
+          ],
+          "frequency_hz": 16799540000.0
+        },
+        {
+          "transition": [
+            10,
+            15
+          ],
+          "frequency_hz": 20999400000.0
+        },
+        {
+          "transition": [
+            10,
+            16
+          ],
+          "frequency_hz": 25199250000.0
+        },
+        {
+          "transition": [
+            10,
+            17
+          ],
+          "frequency_hz": 29399090000.0
+        },
+        {
+          "transition": [
+            10,
+            18
+          ],
+          "frequency_hz": 33598920000.0
+        },
+        {
+          "transition": [
+            10,
+            19
+          ],
+          "frequency_hz": 37798740000.0
+        },
+        {
+          "transition": [
+            11,
+            12
+          ],
+          "frequency_hz": 4199890000.0
+        },
+        {
+          "transition": [
+            11,
+            13
+          ],
+          "frequency_hz": 8399770000.0
+        },
+        {
+          "transition": [
+            11,
+            14
+          ],
+          "frequency_hz": 12599640000.0
+        },
+        {
+          "transition": [
+            11,
+            15
+          ],
+          "frequency_hz": 16799500000.0
+        },
+        {
+          "transition": [
+            11,
+            16
+          ],
+          "frequency_hz": 20999350000.0
+        },
+        {
+          "transition": [
+            11,
+            17
+          ],
+          "frequency_hz": 25199190000.0
+        },
+        {
+          "transition": [
+            11,
+            18
+          ],
+          "frequency_hz": 29399020000.0
+        },
+        {
+          "transition": [
+            11,
+            19
+          ],
+          "frequency_hz": 33598840000.0
+        },
+        {
+          "transition": [
+            12,
+            13
+          ],
+          "frequency_hz": 4199880000.0
+        },
+        {
+          "transition": [
+            12,
+            14
+          ],
+          "frequency_hz": 8399750000.0
+        },
+        {
+          "transition": [
+            12,
+            15
+          ],
+          "frequency_hz": 12599610000.0
+        },
+        {
+          "transition": [
+            12,
+            16
+          ],
+          "frequency_hz": 16799460000.0
+        },
+        {
+          "transition": [
+            12,
+            17
+          ],
+          "frequency_hz": 20999300000.0
+        },
+        {
+          "transition": [
+            12,
+            18
+          ],
+          "frequency_hz": 25199130000.0
+        },
+        {
+          "transition": [
+            12,
+            19
+          ],
+          "frequency_hz": 29398950000.0
+        },
+        {
+          "transition": [
+            13,
+            14
+          ],
+          "frequency_hz": 4199870000.0
+        },
+        {
+          "transition": [
+            13,
+            15
+          ],
+          "frequency_hz": 8399730000.0
+        },
+        {
+          "transition": [
+            13,
+            16
+          ],
+          "frequency_hz": 12599580000.0
+        },
+        {
+          "transition": [
+            13,
+            17
+          ],
+          "frequency_hz": 16799420000.0
+        },
+        {
+          "transition": [
+            13,
+            18
+          ],
+          "frequency_hz": 20999250000.0
+        },
+        {
+          "transition": [
+            13,
+            19
+          ],
+          "frequency_hz": 25199070000.0
+        },
+        {
+          "transition": [
+            14,
+            15
+          ],
+          "frequency_hz": 4199860000.0
+        },
+        {
+          "transition": [
+            14,
+            16
+          ],
+          "frequency_hz": 8399710000.0
+        },
+        {
+          "transition": [
+            14,
+            17
+          ],
+          "frequency_hz": 12599550000.0
+        },
+        {
+          "transition": [
+            14,
+            18
+          ],
+          "frequency_hz": 16799380000.0
+        },
+        {
+          "transition": [
+            14,
+            19
+          ],
+          "frequency_hz": 20999200000.0
+        },
+        {
+          "transition": [
+            15,
+            16
+          ],
+          "frequency_hz": 4199850000.0
+        },
+        {
+          "transition": [
+            15,
+            17
+          ],
+          "frequency_hz": 8399690000.0
+        },
+        {
+          "transition": [
+            15,
+            18
+          ],
+          "frequency_hz": 12599520000.0
+        },
+        {
+          "transition": [
+            15,
+            19
+          ],
+          "frequency_hz": 16799340000.0
+        },
+        {
+          "transition": [
+            16,
+            17
+          ],
+          "frequency_hz": 4199840000.0
+        },
+        {
+          "transition": [
+            16,
+            18
+          ],
+          "frequency_hz": 8399670000.0
+        },
+        {
+          "transition": [
+            16,
+            19
+          ],
+          "frequency_hz": 12599490000.0
+        },
+        {
+          "transition": [
+            17,
+            18
+          ],
+          "frequency_hz": 4199830000.0
+        },
+        {
+          "transition": [
+            17,
+            19
+          ],
+          "frequency_hz": 8399650000.0
+        },
+        {
+          "transition": [
+            18,
+            19
+          ],
+          "frequency_hz": 4199820000.0
+        }
+      ]
+    },
+    {
+      "qudit": 2,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4200000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 3,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7200000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 14400000000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 21600000000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 7200000000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 14400000000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 7200000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 3,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7200000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 4,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4400000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 8799990000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 13199970000.0
+        },
+        {
+          "transition": [
+            0,
+            4
+          ],
+          "frequency_hz": 17599940000.0
+        },
+        {
+          "transition": [
+            0,
+            5
+          ],
+          "frequency_hz": 21999900000.0
+        },
+        {
+          "transition": [
+            0,
+            6
+          ],
+          "frequency_hz": 26399850000.0
+        },
+        {
+          "transition": [
+            0,
+            7
+          ],
+          "frequency_hz": 30799790000.0
+        },
+        {
+          "transition": [
+            0,
+            8
+          ],
+          "frequency_hz": 35199720000.0
+        },
+        {
+          "transition": [
+            0,
+            9
+          ],
+          "frequency_hz": 39599640000.0
+        },
+        {
+          "transition": [
+            0,
+            10
+          ],
+          "frequency_hz": 43999550000.0
+        },
+        {
+          "transition": [
+            0,
+            11
+          ],
+          "frequency_hz": 48399450000.0
+        },
+        {
+          "transition": [
+            0,
+            12
+          ],
+          "frequency_hz": 52799340000.0
+        },
+        {
+          "transition": [
+            0,
+            13
+          ],
+          "frequency_hz": 57199220000.0
+        },
+        {
+          "transition": [
+            0,
+            14
+          ],
+          "frequency_hz": 61599090000.0
+        },
+        {
+          "transition": [
+            0,
+            15
+          ],
+          "frequency_hz": 65998950000.0
+        },
+        {
+          "transition": [
+            0,
+            16
+          ],
+          "frequency_hz": 70398800000.0
+        },
+        {
+          "transition": [
+            0,
+            17
+          ],
+          "frequency_hz": 74798640000.0
+        },
+        {
+          "transition": [
+            0,
+            18
+          ],
+          "frequency_hz": 79198470000.0
+        },
+        {
+          "transition": [
+            0,
+            19
+          ],
+          "frequency_hz": 83598290000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 4399990000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 8799970000.0
+        },
+        {
+          "transition": [
+            1,
+            4
+          ],
+          "frequency_hz": 13199940000.0
+        },
+        {
+          "transition": [
+            1,
+            5
+          ],
+          "frequency_hz": 17599900000.0
+        },
+        {
+          "transition": [
+            1,
+            6
+          ],
+          "frequency_hz": 21999850000.0
+        },
+        {
+          "transition": [
+            1,
+            7
+          ],
+          "frequency_hz": 26399790000.0
+        },
+        {
+          "transition": [
+            1,
+            8
+          ],
+          "frequency_hz": 30799720000.0
+        },
+        {
+          "transition": [
+            1,
+            9
+          ],
+          "frequency_hz": 35199640000.0
+        },
+        {
+          "transition": [
+            1,
+            10
+          ],
+          "frequency_hz": 39599550000.0
+        },
+        {
+          "transition": [
+            1,
+            11
+          ],
+          "frequency_hz": 43999450000.0
+        },
+        {
+          "transition": [
+            1,
+            12
+          ],
+          "frequency_hz": 48399340000.0
+        },
+        {
+          "transition": [
+            1,
+            13
+          ],
+          "frequency_hz": 52799220000.0
+        },
+        {
+          "transition": [
+            1,
+            14
+          ],
+          "frequency_hz": 57199090000.0
+        },
+        {
+          "transition": [
+            1,
+            15
+          ],
+          "frequency_hz": 61598950000.0
+        },
+        {
+          "transition": [
+            1,
+            16
+          ],
+          "frequency_hz": 65998800000.0
+        },
+        {
+          "transition": [
+            1,
+            17
+          ],
+          "frequency_hz": 70398640000.0
+        },
+        {
+          "transition": [
+            1,
+            18
+          ],
+          "frequency_hz": 74798470000.0
+        },
+        {
+          "transition": [
+            1,
+            19
+          ],
+          "frequency_hz": 79198290000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 4399980000.0
+        },
+        {
+          "transition": [
+            2,
+            4
+          ],
+          "frequency_hz": 8799950000.0
+        },
+        {
+          "transition": [
+            2,
+            5
+          ],
+          "frequency_hz": 13199910000.0
+        },
+        {
+          "transition": [
+            2,
+            6
+          ],
+          "frequency_hz": 17599860000.0
+        },
+        {
+          "transition": [
+            2,
+            7
+          ],
+          "frequency_hz": 21999800000.0
+        },
+        {
+          "transition": [
+            2,
+            8
+          ],
+          "frequency_hz": 26399730000.0
+        },
+        {
+          "transition": [
+            2,
+            9
+          ],
+          "frequency_hz": 30799650000.0
+        },
+        {
+          "transition": [
+            2,
+            10
+          ],
+          "frequency_hz": 35199560000.0
+        },
+        {
+          "transition": [
+            2,
+            11
+          ],
+          "frequency_hz": 39599460000.0
+        },
+        {
+          "transition": [
+            2,
+            12
+          ],
+          "frequency_hz": 43999350000.0
+        },
+        {
+          "transition": [
+            2,
+            13
+          ],
+          "frequency_hz": 48399230000.0
+        },
+        {
+          "transition": [
+            2,
+            14
+          ],
+          "frequency_hz": 52799100000.0
+        },
+        {
+          "transition": [
+            2,
+            15
+          ],
+          "frequency_hz": 57198960000.0
+        },
+        {
+          "transition": [
+            2,
+            16
+          ],
+          "frequency_hz": 61598810000.0
+        },
+        {
+          "transition": [
+            2,
+            17
+          ],
+          "frequency_hz": 65998650000.0
+        },
+        {
+          "transition": [
+            2,
+            18
+          ],
+          "frequency_hz": 70398480000.0
+        },
+        {
+          "transition": [
+            2,
+            19
+          ],
+          "frequency_hz": 74798300000.0
+        },
+        {
+          "transition": [
+            3,
+            4
+          ],
+          "frequency_hz": 4399970000.0
+        },
+        {
+          "transition": [
+            3,
+            5
+          ],
+          "frequency_hz": 8799930000.0
+        },
+        {
+          "transition": [
+            3,
+            6
+          ],
+          "frequency_hz": 13199880000.0
+        },
+        {
+          "transition": [
+            3,
+            7
+          ],
+          "frequency_hz": 17599820000.0
+        },
+        {
+          "transition": [
+            3,
+            8
+          ],
+          "frequency_hz": 21999750000.0
+        },
+        {
+          "transition": [
+            3,
+            9
+          ],
+          "frequency_hz": 26399670000.0
+        },
+        {
+          "transition": [
+            3,
+            10
+          ],
+          "frequency_hz": 30799580000.0
+        },
+        {
+          "transition": [
+            3,
+            11
+          ],
+          "frequency_hz": 35199480000.0
+        },
+        {
+          "transition": [
+            3,
+            12
+          ],
+          "frequency_hz": 39599370000.0
+        },
+        {
+          "transition": [
+            3,
+            13
+          ],
+          "frequency_hz": 43999250000.0
+        },
+        {
+          "transition": [
+            3,
+            14
+          ],
+          "frequency_hz": 48399120000.0
+        },
+        {
+          "transition": [
+            3,
+            15
+          ],
+          "frequency_hz": 52798980000.0
+        },
+        {
+          "transition": [
+            3,
+            16
+          ],
+          "frequency_hz": 57198830000.0
+        },
+        {
+          "transition": [
+            3,
+            17
+          ],
+          "frequency_hz": 61598670000.0
+        },
+        {
+          "transition": [
+            3,
+            18
+          ],
+          "frequency_hz": 65998500000.0
+        },
+        {
+          "transition": [
+            3,
+            19
+          ],
+          "frequency_hz": 70398320000.0
+        },
+        {
+          "transition": [
+            4,
+            5
+          ],
+          "frequency_hz": 4399960000.0
+        },
+        {
+          "transition": [
+            4,
+            6
+          ],
+          "frequency_hz": 8799910000.0
+        },
+        {
+          "transition": [
+            4,
+            7
+          ],
+          "frequency_hz": 13199850000.0
+        },
+        {
+          "transition": [
+            4,
+            8
+          ],
+          "frequency_hz": 17599780000.0
+        },
+        {
+          "transition": [
+            4,
+            9
+          ],
+          "frequency_hz": 21999700000.0
+        },
+        {
+          "transition": [
+            4,
+            10
+          ],
+          "frequency_hz": 26399610000.0
+        },
+        {
+          "transition": [
+            4,
+            11
+          ],
+          "frequency_hz": 30799510000.0
+        },
+        {
+          "transition": [
+            4,
+            12
+          ],
+          "frequency_hz": 35199400000.0
+        },
+        {
+          "transition": [
+            4,
+            13
+          ],
+          "frequency_hz": 39599280000.0
+        },
+        {
+          "transition": [
+            4,
+            14
+          ],
+          "frequency_hz": 43999150000.0
+        },
+        {
+          "transition": [
+            4,
+            15
+          ],
+          "frequency_hz": 48399010000.0
+        },
+        {
+          "transition": [
+            4,
+            16
+          ],
+          "frequency_hz": 52798860000.0
+        },
+        {
+          "transition": [
+            4,
+            17
+          ],
+          "frequency_hz": 57198700000.0
+        },
+        {
+          "transition": [
+            4,
+            18
+          ],
+          "frequency_hz": 61598530000.0
+        },
+        {
+          "transition": [
+            4,
+            19
+          ],
+          "frequency_hz": 65998350000.0
+        },
+        {
+          "transition": [
+            5,
+            6
+          ],
+          "frequency_hz": 4399950000.0
+        },
+        {
+          "transition": [
+            5,
+            7
+          ],
+          "frequency_hz": 8799890000.0
+        },
+        {
+          "transition": [
+            5,
+            8
+          ],
+          "frequency_hz": 13199820000.0
+        },
+        {
+          "transition": [
+            5,
+            9
+          ],
+          "frequency_hz": 17599740000.0
+        },
+        {
+          "transition": [
+            5,
+            10
+          ],
+          "frequency_hz": 21999650000.0
+        },
+        {
+          "transition": [
+            5,
+            11
+          ],
+          "frequency_hz": 26399550000.0
+        },
+        {
+          "transition": [
+            5,
+            12
+          ],
+          "frequency_hz": 30799440000.0
+        },
+        {
+          "transition": [
+            5,
+            13
+          ],
+          "frequency_hz": 35199320000.0
+        },
+        {
+          "transition": [
+            5,
+            14
+          ],
+          "frequency_hz": 39599190000.0
+        },
+        {
+          "transition": [
+            5,
+            15
+          ],
+          "frequency_hz": 43999050000.0
+        },
+        {
+          "transition": [
+            5,
+            16
+          ],
+          "frequency_hz": 48398900000.0
+        },
+        {
+          "transition": [
+            5,
+            17
+          ],
+          "frequency_hz": 52798740000.0
+        },
+        {
+          "transition": [
+            5,
+            18
+          ],
+          "frequency_hz": 57198570000.0
+        },
+        {
+          "transition": [
+            5,
+            19
+          ],
+          "frequency_hz": 61598390000.0
+        },
+        {
+          "transition": [
+            6,
+            7
+          ],
+          "frequency_hz": 4399940000.0
+        },
+        {
+          "transition": [
+            6,
+            8
+          ],
+          "frequency_hz": 8799870000.0
+        },
+        {
+          "transition": [
+            6,
+            9
+          ],
+          "frequency_hz": 13199790000.0
+        },
+        {
+          "transition": [
+            6,
+            10
+          ],
+          "frequency_hz": 17599700000.0
+        },
+        {
+          "transition": [
+            6,
+            11
+          ],
+          "frequency_hz": 21999600000.0
+        },
+        {
+          "transition": [
+            6,
+            12
+          ],
+          "frequency_hz": 26399490000.0
+        },
+        {
+          "transition": [
+            6,
+            13
+          ],
+          "frequency_hz": 30799370000.0
+        },
+        {
+          "transition": [
+            6,
+            14
+          ],
+          "frequency_hz": 35199240000.0
+        },
+        {
+          "transition": [
+            6,
+            15
+          ],
+          "frequency_hz": 39599100000.0
+        },
+        {
+          "transition": [
+            6,
+            16
+          ],
+          "frequency_hz": 43998950000.0
+        },
+        {
+          "transition": [
+            6,
+            17
+          ],
+          "frequency_hz": 48398790000.0
+        },
+        {
+          "transition": [
+            6,
+            18
+          ],
+          "frequency_hz": 52798620000.0
+        },
+        {
+          "transition": [
+            6,
+            19
+          ],
+          "frequency_hz": 57198440000.0
+        },
+        {
+          "transition": [
+            7,
+            8
+          ],
+          "frequency_hz": 4399930000.0
+        },
+        {
+          "transition": [
+            7,
+            9
+          ],
+          "frequency_hz": 8799850000.0
+        },
+        {
+          "transition": [
+            7,
+            10
+          ],
+          "frequency_hz": 13199760000.0
+        },
+        {
+          "transition": [
+            7,
+            11
+          ],
+          "frequency_hz": 17599660000.0
+        },
+        {
+          "transition": [
+            7,
+            12
+          ],
+          "frequency_hz": 21999550000.0
+        },
+        {
+          "transition": [
+            7,
+            13
+          ],
+          "frequency_hz": 26399430000.0
+        },
+        {
+          "transition": [
+            7,
+            14
+          ],
+          "frequency_hz": 30799300000.0
+        },
+        {
+          "transition": [
+            7,
+            15
+          ],
+          "frequency_hz": 35199160000.0
+        },
+        {
+          "transition": [
+            7,
+            16
+          ],
+          "frequency_hz": 39599010000.0
+        },
+        {
+          "transition": [
+            7,
+            17
+          ],
+          "frequency_hz": 43998850000.0
+        },
+        {
+          "transition": [
+            7,
+            18
+          ],
+          "frequency_hz": 48398680000.0
+        },
+        {
+          "transition": [
+            7,
+            19
+          ],
+          "frequency_hz": 52798500000.0
+        },
+        {
+          "transition": [
+            8,
+            9
+          ],
+          "frequency_hz": 4399920000.0
+        },
+        {
+          "transition": [
+            8,
+            10
+          ],
+          "frequency_hz": 8799830000.0
+        },
+        {
+          "transition": [
+            8,
+            11
+          ],
+          "frequency_hz": 13199730000.0
+        },
+        {
+          "transition": [
+            8,
+            12
+          ],
+          "frequency_hz": 17599620000.0
+        },
+        {
+          "transition": [
+            8,
+            13
+          ],
+          "frequency_hz": 21999500000.0
+        },
+        {
+          "transition": [
+            8,
+            14
+          ],
+          "frequency_hz": 26399370000.0
+        },
+        {
+          "transition": [
+            8,
+            15
+          ],
+          "frequency_hz": 30799230000.0
+        },
+        {
+          "transition": [
+            8,
+            16
+          ],
+          "frequency_hz": 35199080000.0
+        },
+        {
+          "transition": [
+            8,
+            17
+          ],
+          "frequency_hz": 39598920000.0
+        },
+        {
+          "transition": [
+            8,
+            18
+          ],
+          "frequency_hz": 43998750000.0
+        },
+        {
+          "transition": [
+            8,
+            19
+          ],
+          "frequency_hz": 48398570000.0
+        },
+        {
+          "transition": [
+            9,
+            10
+          ],
+          "frequency_hz": 4399910000.0
+        },
+        {
+          "transition": [
+            9,
+            11
+          ],
+          "frequency_hz": 8799810000.0
+        },
+        {
+          "transition": [
+            9,
+            12
+          ],
+          "frequency_hz": 13199700000.0
+        },
+        {
+          "transition": [
+            9,
+            13
+          ],
+          "frequency_hz": 17599580000.0
+        },
+        {
+          "transition": [
+            9,
+            14
+          ],
+          "frequency_hz": 21999450000.0
+        },
+        {
+          "transition": [
+            9,
+            15
+          ],
+          "frequency_hz": 26399310000.0
+        },
+        {
+          "transition": [
+            9,
+            16
+          ],
+          "frequency_hz": 30799160000.0
+        },
+        {
+          "transition": [
+            9,
+            17
+          ],
+          "frequency_hz": 35199000000.0
+        },
+        {
+          "transition": [
+            9,
+            18
+          ],
+          "frequency_hz": 39598830000.0
+        },
+        {
+          "transition": [
+            9,
+            19
+          ],
+          "frequency_hz": 43998650000.0
+        },
+        {
+          "transition": [
+            10,
+            11
+          ],
+          "frequency_hz": 4399900000.0
+        },
+        {
+          "transition": [
+            10,
+            12
+          ],
+          "frequency_hz": 8799790000.0
+        },
+        {
+          "transition": [
+            10,
+            13
+          ],
+          "frequency_hz": 13199670000.0
+        },
+        {
+          "transition": [
+            10,
+            14
+          ],
+          "frequency_hz": 17599540000.0
+        },
+        {
+          "transition": [
+            10,
+            15
+          ],
+          "frequency_hz": 21999400000.0
+        },
+        {
+          "transition": [
+            10,
+            16
+          ],
+          "frequency_hz": 26399250000.0
+        },
+        {
+          "transition": [
+            10,
+            17
+          ],
+          "frequency_hz": 30799090000.0
+        },
+        {
+          "transition": [
+            10,
+            18
+          ],
+          "frequency_hz": 35198920000.0
+        },
+        {
+          "transition": [
+            10,
+            19
+          ],
+          "frequency_hz": 39598740000.0
+        },
+        {
+          "transition": [
+            11,
+            12
+          ],
+          "frequency_hz": 4399890000.0
+        },
+        {
+          "transition": [
+            11,
+            13
+          ],
+          "frequency_hz": 8799770000.0
+        },
+        {
+          "transition": [
+            11,
+            14
+          ],
+          "frequency_hz": 13199640000.0
+        },
+        {
+          "transition": [
+            11,
+            15
+          ],
+          "frequency_hz": 17599500000.0
+        },
+        {
+          "transition": [
+            11,
+            16
+          ],
+          "frequency_hz": 21999350000.0
+        },
+        {
+          "transition": [
+            11,
+            17
+          ],
+          "frequency_hz": 26399190000.0
+        },
+        {
+          "transition": [
+            11,
+            18
+          ],
+          "frequency_hz": 30799020000.0
+        },
+        {
+          "transition": [
+            11,
+            19
+          ],
+          "frequency_hz": 35198840000.0
+        },
+        {
+          "transition": [
+            12,
+            13
+          ],
+          "frequency_hz": 4399880000.0
+        },
+        {
+          "transition": [
+            12,
+            14
+          ],
+          "frequency_hz": 8799750000.0
+        },
+        {
+          "transition": [
+            12,
+            15
+          ],
+          "frequency_hz": 13199610000.0
+        },
+        {
+          "transition": [
+            12,
+            16
+          ],
+          "frequency_hz": 17599460000.0
+        },
+        {
+          "transition": [
+            12,
+            17
+          ],
+          "frequency_hz": 21999300000.0
+        },
+        {
+          "transition": [
+            12,
+            18
+          ],
+          "frequency_hz": 26399130000.0
+        },
+        {
+          "transition": [
+            12,
+            19
+          ],
+          "frequency_hz": 30798950000.0
+        },
+        {
+          "transition": [
+            13,
+            14
+          ],
+          "frequency_hz": 4399870000.0
+        },
+        {
+          "transition": [
+            13,
+            15
+          ],
+          "frequency_hz": 8799730000.0
+        },
+        {
+          "transition": [
+            13,
+            16
+          ],
+          "frequency_hz": 13199580000.0
+        },
+        {
+          "transition": [
+            13,
+            17
+          ],
+          "frequency_hz": 17599420000.0
+        },
+        {
+          "transition": [
+            13,
+            18
+          ],
+          "frequency_hz": 21999250000.0
+        },
+        {
+          "transition": [
+            13,
+            19
+          ],
+          "frequency_hz": 26399070000.0
+        },
+        {
+          "transition": [
+            14,
+            15
+          ],
+          "frequency_hz": 4399860000.0
+        },
+        {
+          "transition": [
+            14,
+            16
+          ],
+          "frequency_hz": 8799710000.0
+        },
+        {
+          "transition": [
+            14,
+            17
+          ],
+          "frequency_hz": 13199550000.0
+        },
+        {
+          "transition": [
+            14,
+            18
+          ],
+          "frequency_hz": 17599380000.0
+        },
+        {
+          "transition": [
+            14,
+            19
+          ],
+          "frequency_hz": 21999200000.0
+        },
+        {
+          "transition": [
+            15,
+            16
+          ],
+          "frequency_hz": 4399850000.0
+        },
+        {
+          "transition": [
+            15,
+            17
+          ],
+          "frequency_hz": 8799690000.0
+        },
+        {
+          "transition": [
+            15,
+            18
+          ],
+          "frequency_hz": 13199520000.0
+        },
+        {
+          "transition": [
+            15,
+            19
+          ],
+          "frequency_hz": 17599340000.0
+        },
+        {
+          "transition": [
+            16,
+            17
+          ],
+          "frequency_hz": 4399840000.0
+        },
+        {
+          "transition": [
+            16,
+            18
+          ],
+          "frequency_hz": 8799670000.0
+        },
+        {
+          "transition": [
+            16,
+            19
+          ],
+          "frequency_hz": 13199490000.0
+        },
+        {
+          "transition": [
+            17,
+            18
+          ],
+          "frequency_hz": 4399830000.0
+        },
+        {
+          "transition": [
+            17,
+            19
+          ],
+          "frequency_hz": 8799650000.0
+        },
+        {
+          "transition": [
+            18,
+            19
+          ],
+          "frequency_hz": 4399820000.0
+        }
+      ]
+    },
+    {
+      "qudit": 4,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4400000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 5,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7400000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 14800000000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 22200000000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 7400000000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 14800000000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 7400000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 5,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7400000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 6,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4600000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 9199990000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 13799970000.0
+        },
+        {
+          "transition": [
+            0,
+            4
+          ],
+          "frequency_hz": 18399940000.0
+        },
+        {
+          "transition": [
+            0,
+            5
+          ],
+          "frequency_hz": 22999900000.0
+        },
+        {
+          "transition": [
+            0,
+            6
+          ],
+          "frequency_hz": 27599850000.0
+        },
+        {
+          "transition": [
+            0,
+            7
+          ],
+          "frequency_hz": 32199790000.0
+        },
+        {
+          "transition": [
+            0,
+            8
+          ],
+          "frequency_hz": 36799720000.0
+        },
+        {
+          "transition": [
+            0,
+            9
+          ],
+          "frequency_hz": 41399640000.0
+        },
+        {
+          "transition": [
+            0,
+            10
+          ],
+          "frequency_hz": 45999550000.0
+        },
+        {
+          "transition": [
+            0,
+            11
+          ],
+          "frequency_hz": 50599450000.0
+        },
+        {
+          "transition": [
+            0,
+            12
+          ],
+          "frequency_hz": 55199340000.0
+        },
+        {
+          "transition": [
+            0,
+            13
+          ],
+          "frequency_hz": 59799220000.0
+        },
+        {
+          "transition": [
+            0,
+            14
+          ],
+          "frequency_hz": 64399090000.0
+        },
+        {
+          "transition": [
+            0,
+            15
+          ],
+          "frequency_hz": 68998950000.0
+        },
+        {
+          "transition": [
+            0,
+            16
+          ],
+          "frequency_hz": 73598800000.0
+        },
+        {
+          "transition": [
+            0,
+            17
+          ],
+          "frequency_hz": 78198640000.0
+        },
+        {
+          "transition": [
+            0,
+            18
+          ],
+          "frequency_hz": 82798470000.0
+        },
+        {
+          "transition": [
+            0,
+            19
+          ],
+          "frequency_hz": 87398290000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 4599990000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 9199970000.0
+        },
+        {
+          "transition": [
+            1,
+            4
+          ],
+          "frequency_hz": 13799940000.0
+        },
+        {
+          "transition": [
+            1,
+            5
+          ],
+          "frequency_hz": 18399900000.0
+        },
+        {
+          "transition": [
+            1,
+            6
+          ],
+          "frequency_hz": 22999850000.0
+        },
+        {
+          "transition": [
+            1,
+            7
+          ],
+          "frequency_hz": 27599790000.0
+        },
+        {
+          "transition": [
+            1,
+            8
+          ],
+          "frequency_hz": 32199720000.0
+        },
+        {
+          "transition": [
+            1,
+            9
+          ],
+          "frequency_hz": 36799640000.0
+        },
+        {
+          "transition": [
+            1,
+            10
+          ],
+          "frequency_hz": 41399550000.0
+        },
+        {
+          "transition": [
+            1,
+            11
+          ],
+          "frequency_hz": 45999450000.0
+        },
+        {
+          "transition": [
+            1,
+            12
+          ],
+          "frequency_hz": 50599340000.0
+        },
+        {
+          "transition": [
+            1,
+            13
+          ],
+          "frequency_hz": 55199220000.0
+        },
+        {
+          "transition": [
+            1,
+            14
+          ],
+          "frequency_hz": 59799090000.0
+        },
+        {
+          "transition": [
+            1,
+            15
+          ],
+          "frequency_hz": 64398950000.0
+        },
+        {
+          "transition": [
+            1,
+            16
+          ],
+          "frequency_hz": 68998800000.0
+        },
+        {
+          "transition": [
+            1,
+            17
+          ],
+          "frequency_hz": 73598640000.0
+        },
+        {
+          "transition": [
+            1,
+            18
+          ],
+          "frequency_hz": 78198470000.0
+        },
+        {
+          "transition": [
+            1,
+            19
+          ],
+          "frequency_hz": 82798290000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 4599980000.0
+        },
+        {
+          "transition": [
+            2,
+            4
+          ],
+          "frequency_hz": 9199950000.0
+        },
+        {
+          "transition": [
+            2,
+            5
+          ],
+          "frequency_hz": 13799910000.0
+        },
+        {
+          "transition": [
+            2,
+            6
+          ],
+          "frequency_hz": 18399860000.0
+        },
+        {
+          "transition": [
+            2,
+            7
+          ],
+          "frequency_hz": 22999800000.0
+        },
+        {
+          "transition": [
+            2,
+            8
+          ],
+          "frequency_hz": 27599730000.0
+        },
+        {
+          "transition": [
+            2,
+            9
+          ],
+          "frequency_hz": 32199650000.0
+        },
+        {
+          "transition": [
+            2,
+            10
+          ],
+          "frequency_hz": 36799560000.0
+        },
+        {
+          "transition": [
+            2,
+            11
+          ],
+          "frequency_hz": 41399460000.0
+        },
+        {
+          "transition": [
+            2,
+            12
+          ],
+          "frequency_hz": 45999350000.0
+        },
+        {
+          "transition": [
+            2,
+            13
+          ],
+          "frequency_hz": 50599230000.0
+        },
+        {
+          "transition": [
+            2,
+            14
+          ],
+          "frequency_hz": 55199100000.0
+        },
+        {
+          "transition": [
+            2,
+            15
+          ],
+          "frequency_hz": 59798960000.0
+        },
+        {
+          "transition": [
+            2,
+            16
+          ],
+          "frequency_hz": 64398810000.0
+        },
+        {
+          "transition": [
+            2,
+            17
+          ],
+          "frequency_hz": 68998650000.0
+        },
+        {
+          "transition": [
+            2,
+            18
+          ],
+          "frequency_hz": 73598480000.0
+        },
+        {
+          "transition": [
+            2,
+            19
+          ],
+          "frequency_hz": 78198300000.0
+        },
+        {
+          "transition": [
+            3,
+            4
+          ],
+          "frequency_hz": 4599970000.0
+        },
+        {
+          "transition": [
+            3,
+            5
+          ],
+          "frequency_hz": 9199930000.0
+        },
+        {
+          "transition": [
+            3,
+            6
+          ],
+          "frequency_hz": 13799880000.0
+        },
+        {
+          "transition": [
+            3,
+            7
+          ],
+          "frequency_hz": 18399820000.0
+        },
+        {
+          "transition": [
+            3,
+            8
+          ],
+          "frequency_hz": 22999750000.0
+        },
+        {
+          "transition": [
+            3,
+            9
+          ],
+          "frequency_hz": 27599670000.0
+        },
+        {
+          "transition": [
+            3,
+            10
+          ],
+          "frequency_hz": 32199580000.0
+        },
+        {
+          "transition": [
+            3,
+            11
+          ],
+          "frequency_hz": 36799480000.0
+        },
+        {
+          "transition": [
+            3,
+            12
+          ],
+          "frequency_hz": 41399370000.0
+        },
+        {
+          "transition": [
+            3,
+            13
+          ],
+          "frequency_hz": 45999250000.0
+        },
+        {
+          "transition": [
+            3,
+            14
+          ],
+          "frequency_hz": 50599120000.0
+        },
+        {
+          "transition": [
+            3,
+            15
+          ],
+          "frequency_hz": 55198980000.0
+        },
+        {
+          "transition": [
+            3,
+            16
+          ],
+          "frequency_hz": 59798830000.0
+        },
+        {
+          "transition": [
+            3,
+            17
+          ],
+          "frequency_hz": 64398670000.0
+        },
+        {
+          "transition": [
+            3,
+            18
+          ],
+          "frequency_hz": 68998500000.0
+        },
+        {
+          "transition": [
+            3,
+            19
+          ],
+          "frequency_hz": 73598320000.0
+        },
+        {
+          "transition": [
+            4,
+            5
+          ],
+          "frequency_hz": 4599960000.0
+        },
+        {
+          "transition": [
+            4,
+            6
+          ],
+          "frequency_hz": 9199910000.0
+        },
+        {
+          "transition": [
+            4,
+            7
+          ],
+          "frequency_hz": 13799850000.0
+        },
+        {
+          "transition": [
+            4,
+            8
+          ],
+          "frequency_hz": 18399780000.0
+        },
+        {
+          "transition": [
+            4,
+            9
+          ],
+          "frequency_hz": 22999700000.0
+        },
+        {
+          "transition": [
+            4,
+            10
+          ],
+          "frequency_hz": 27599610000.0
+        },
+        {
+          "transition": [
+            4,
+            11
+          ],
+          "frequency_hz": 32199510000.0
+        },
+        {
+          "transition": [
+            4,
+            12
+          ],
+          "frequency_hz": 36799400000.0
+        },
+        {
+          "transition": [
+            4,
+            13
+          ],
+          "frequency_hz": 41399280000.0
+        },
+        {
+          "transition": [
+            4,
+            14
+          ],
+          "frequency_hz": 45999150000.0
+        },
+        {
+          "transition": [
+            4,
+            15
+          ],
+          "frequency_hz": 50599010000.0
+        },
+        {
+          "transition": [
+            4,
+            16
+          ],
+          "frequency_hz": 55198860000.0
+        },
+        {
+          "transition": [
+            4,
+            17
+          ],
+          "frequency_hz": 59798700000.0
+        },
+        {
+          "transition": [
+            4,
+            18
+          ],
+          "frequency_hz": 64398530000.0
+        },
+        {
+          "transition": [
+            4,
+            19
+          ],
+          "frequency_hz": 68998350000.0
+        },
+        {
+          "transition": [
+            5,
+            6
+          ],
+          "frequency_hz": 4599950000.0
+        },
+        {
+          "transition": [
+            5,
+            7
+          ],
+          "frequency_hz": 9199890000.0
+        },
+        {
+          "transition": [
+            5,
+            8
+          ],
+          "frequency_hz": 13799820000.0
+        },
+        {
+          "transition": [
+            5,
+            9
+          ],
+          "frequency_hz": 18399740000.0
+        },
+        {
+          "transition": [
+            5,
+            10
+          ],
+          "frequency_hz": 22999650000.0
+        },
+        {
+          "transition": [
+            5,
+            11
+          ],
+          "frequency_hz": 27599550000.0
+        },
+        {
+          "transition": [
+            5,
+            12
+          ],
+          "frequency_hz": 32199440000.0
+        },
+        {
+          "transition": [
+            5,
+            13
+          ],
+          "frequency_hz": 36799320000.0
+        },
+        {
+          "transition": [
+            5,
+            14
+          ],
+          "frequency_hz": 41399190000.0
+        },
+        {
+          "transition": [
+            5,
+            15
+          ],
+          "frequency_hz": 45999050000.0
+        },
+        {
+          "transition": [
+            5,
+            16
+          ],
+          "frequency_hz": 50598900000.0
+        },
+        {
+          "transition": [
+            5,
+            17
+          ],
+          "frequency_hz": 55198740000.0
+        },
+        {
+          "transition": [
+            5,
+            18
+          ],
+          "frequency_hz": 59798570000.0
+        },
+        {
+          "transition": [
+            5,
+            19
+          ],
+          "frequency_hz": 64398390000.0
+        },
+        {
+          "transition": [
+            6,
+            7
+          ],
+          "frequency_hz": 4599940000.0
+        },
+        {
+          "transition": [
+            6,
+            8
+          ],
+          "frequency_hz": 9199870000.0
+        },
+        {
+          "transition": [
+            6,
+            9
+          ],
+          "frequency_hz": 13799790000.0
+        },
+        {
+          "transition": [
+            6,
+            10
+          ],
+          "frequency_hz": 18399700000.0
+        },
+        {
+          "transition": [
+            6,
+            11
+          ],
+          "frequency_hz": 22999600000.0
+        },
+        {
+          "transition": [
+            6,
+            12
+          ],
+          "frequency_hz": 27599490000.0
+        },
+        {
+          "transition": [
+            6,
+            13
+          ],
+          "frequency_hz": 32199370000.0
+        },
+        {
+          "transition": [
+            6,
+            14
+          ],
+          "frequency_hz": 36799240000.0
+        },
+        {
+          "transition": [
+            6,
+            15
+          ],
+          "frequency_hz": 41399100000.0
+        },
+        {
+          "transition": [
+            6,
+            16
+          ],
+          "frequency_hz": 45998950000.0
+        },
+        {
+          "transition": [
+            6,
+            17
+          ],
+          "frequency_hz": 50598790000.0
+        },
+        {
+          "transition": [
+            6,
+            18
+          ],
+          "frequency_hz": 55198620000.0
+        },
+        {
+          "transition": [
+            6,
+            19
+          ],
+          "frequency_hz": 59798440000.0
+        },
+        {
+          "transition": [
+            7,
+            8
+          ],
+          "frequency_hz": 4599930000.0
+        },
+        {
+          "transition": [
+            7,
+            9
+          ],
+          "frequency_hz": 9199850000.0
+        },
+        {
+          "transition": [
+            7,
+            10
+          ],
+          "frequency_hz": 13799760000.0
+        },
+        {
+          "transition": [
+            7,
+            11
+          ],
+          "frequency_hz": 18399660000.0
+        },
+        {
+          "transition": [
+            7,
+            12
+          ],
+          "frequency_hz": 22999550000.0
+        },
+        {
+          "transition": [
+            7,
+            13
+          ],
+          "frequency_hz": 27599430000.0
+        },
+        {
+          "transition": [
+            7,
+            14
+          ],
+          "frequency_hz": 32199300000.0
+        },
+        {
+          "transition": [
+            7,
+            15
+          ],
+          "frequency_hz": 36799160000.0
+        },
+        {
+          "transition": [
+            7,
+            16
+          ],
+          "frequency_hz": 41399010000.0
+        },
+        {
+          "transition": [
+            7,
+            17
+          ],
+          "frequency_hz": 45998850000.0
+        },
+        {
+          "transition": [
+            7,
+            18
+          ],
+          "frequency_hz": 50598680000.0
+        },
+        {
+          "transition": [
+            7,
+            19
+          ],
+          "frequency_hz": 55198500000.0
+        },
+        {
+          "transition": [
+            8,
+            9
+          ],
+          "frequency_hz": 4599920000.0
+        },
+        {
+          "transition": [
+            8,
+            10
+          ],
+          "frequency_hz": 9199830000.0
+        },
+        {
+          "transition": [
+            8,
+            11
+          ],
+          "frequency_hz": 13799730000.0
+        },
+        {
+          "transition": [
+            8,
+            12
+          ],
+          "frequency_hz": 18399620000.0
+        },
+        {
+          "transition": [
+            8,
+            13
+          ],
+          "frequency_hz": 22999500000.0
+        },
+        {
+          "transition": [
+            8,
+            14
+          ],
+          "frequency_hz": 27599370000.0
+        },
+        {
+          "transition": [
+            8,
+            15
+          ],
+          "frequency_hz": 32199230000.0
+        },
+        {
+          "transition": [
+            8,
+            16
+          ],
+          "frequency_hz": 36799080000.0
+        },
+        {
+          "transition": [
+            8,
+            17
+          ],
+          "frequency_hz": 41398920000.0
+        },
+        {
+          "transition": [
+            8,
+            18
+          ],
+          "frequency_hz": 45998750000.0
+        },
+        {
+          "transition": [
+            8,
+            19
+          ],
+          "frequency_hz": 50598570000.0
+        },
+        {
+          "transition": [
+            9,
+            10
+          ],
+          "frequency_hz": 4599910000.0
+        },
+        {
+          "transition": [
+            9,
+            11
+          ],
+          "frequency_hz": 9199810000.0
+        },
+        {
+          "transition": [
+            9,
+            12
+          ],
+          "frequency_hz": 13799700000.0
+        },
+        {
+          "transition": [
+            9,
+            13
+          ],
+          "frequency_hz": 18399580000.0
+        },
+        {
+          "transition": [
+            9,
+            14
+          ],
+          "frequency_hz": 22999450000.0
+        },
+        {
+          "transition": [
+            9,
+            15
+          ],
+          "frequency_hz": 27599310000.0
+        },
+        {
+          "transition": [
+            9,
+            16
+          ],
+          "frequency_hz": 32199160000.0
+        },
+        {
+          "transition": [
+            9,
+            17
+          ],
+          "frequency_hz": 36799000000.0
+        },
+        {
+          "transition": [
+            9,
+            18
+          ],
+          "frequency_hz": 41398830000.0
+        },
+        {
+          "transition": [
+            9,
+            19
+          ],
+          "frequency_hz": 45998650000.0
+        },
+        {
+          "transition": [
+            10,
+            11
+          ],
+          "frequency_hz": 4599900000.0
+        },
+        {
+          "transition": [
+            10,
+            12
+          ],
+          "frequency_hz": 9199790000.0
+        },
+        {
+          "transition": [
+            10,
+            13
+          ],
+          "frequency_hz": 13799670000.0
+        },
+        {
+          "transition": [
+            10,
+            14
+          ],
+          "frequency_hz": 18399540000.0
+        },
+        {
+          "transition": [
+            10,
+            15
+          ],
+          "frequency_hz": 22999400000.0
+        },
+        {
+          "transition": [
+            10,
+            16
+          ],
+          "frequency_hz": 27599250000.0
+        },
+        {
+          "transition": [
+            10,
+            17
+          ],
+          "frequency_hz": 32199090000.0
+        },
+        {
+          "transition": [
+            10,
+            18
+          ],
+          "frequency_hz": 36798920000.0
+        },
+        {
+          "transition": [
+            10,
+            19
+          ],
+          "frequency_hz": 41398740000.0
+        },
+        {
+          "transition": [
+            11,
+            12
+          ],
+          "frequency_hz": 4599890000.0
+        },
+        {
+          "transition": [
+            11,
+            13
+          ],
+          "frequency_hz": 9199770000.0
+        },
+        {
+          "transition": [
+            11,
+            14
+          ],
+          "frequency_hz": 13799640000.0
+        },
+        {
+          "transition": [
+            11,
+            15
+          ],
+          "frequency_hz": 18399500000.0
+        },
+        {
+          "transition": [
+            11,
+            16
+          ],
+          "frequency_hz": 22999350000.0
+        },
+        {
+          "transition": [
+            11,
+            17
+          ],
+          "frequency_hz": 27599190000.0
+        },
+        {
+          "transition": [
+            11,
+            18
+          ],
+          "frequency_hz": 32199020000.0
+        },
+        {
+          "transition": [
+            11,
+            19
+          ],
+          "frequency_hz": 36798840000.0
+        },
+        {
+          "transition": [
+            12,
+            13
+          ],
+          "frequency_hz": 4599880000.0
+        },
+        {
+          "transition": [
+            12,
+            14
+          ],
+          "frequency_hz": 9199750000.0
+        },
+        {
+          "transition": [
+            12,
+            15
+          ],
+          "frequency_hz": 13799610000.0
+        },
+        {
+          "transition": [
+            12,
+            16
+          ],
+          "frequency_hz": 18399460000.0
+        },
+        {
+          "transition": [
+            12,
+            17
+          ],
+          "frequency_hz": 22999300000.0
+        },
+        {
+          "transition": [
+            12,
+            18
+          ],
+          "frequency_hz": 27599130000.0
+        },
+        {
+          "transition": [
+            12,
+            19
+          ],
+          "frequency_hz": 32198950000.0
+        },
+        {
+          "transition": [
+            13,
+            14
+          ],
+          "frequency_hz": 4599870000.0
+        },
+        {
+          "transition": [
+            13,
+            15
+          ],
+          "frequency_hz": 9199730000.0
+        },
+        {
+          "transition": [
+            13,
+            16
+          ],
+          "frequency_hz": 13799580000.0
+        },
+        {
+          "transition": [
+            13,
+            17
+          ],
+          "frequency_hz": 18399420000.0
+        },
+        {
+          "transition": [
+            13,
+            18
+          ],
+          "frequency_hz": 22999250000.0
+        },
+        {
+          "transition": [
+            13,
+            19
+          ],
+          "frequency_hz": 27599070000.0
+        },
+        {
+          "transition": [
+            14,
+            15
+          ],
+          "frequency_hz": 4599860000.0
+        },
+        {
+          "transition": [
+            14,
+            16
+          ],
+          "frequency_hz": 9199710000.0
+        },
+        {
+          "transition": [
+            14,
+            17
+          ],
+          "frequency_hz": 13799550000.0
+        },
+        {
+          "transition": [
+            14,
+            18
+          ],
+          "frequency_hz": 18399380000.0
+        },
+        {
+          "transition": [
+            14,
+            19
+          ],
+          "frequency_hz": 22999200000.0
+        },
+        {
+          "transition": [
+            15,
+            16
+          ],
+          "frequency_hz": 4599850000.0
+        },
+        {
+          "transition": [
+            15,
+            17
+          ],
+          "frequency_hz": 9199690000.0
+        },
+        {
+          "transition": [
+            15,
+            18
+          ],
+          "frequency_hz": 13799520000.0
+        },
+        {
+          "transition": [
+            15,
+            19
+          ],
+          "frequency_hz": 18399340000.0
+        },
+        {
+          "transition": [
+            16,
+            17
+          ],
+          "frequency_hz": 4599840000.0
+        },
+        {
+          "transition": [
+            16,
+            18
+          ],
+          "frequency_hz": 9199670000.0
+        },
+        {
+          "transition": [
+            16,
+            19
+          ],
+          "frequency_hz": 13799490000.0
+        },
+        {
+          "transition": [
+            17,
+            18
+          ],
+          "frequency_hz": 4599830000.0
+        },
+        {
+          "transition": [
+            17,
+            19
+          ],
+          "frequency_hz": 9199650000.0
+        },
+        {
+          "transition": [
+            18,
+            19
+          ],
+          "frequency_hz": 4599820000.0
+        }
+      ]
+    },
+    {
+      "qudit": 6,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4600000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 7,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7600000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 15200000000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 22800000000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 7600000000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 15200000000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 7600000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 7,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7600000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 8,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4800000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 9599990000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 14399970000.0
+        },
+        {
+          "transition": [
+            0,
+            4
+          ],
+          "frequency_hz": 19199940000.0
+        },
+        {
+          "transition": [
+            0,
+            5
+          ],
+          "frequency_hz": 23999900000.0
+        },
+        {
+          "transition": [
+            0,
+            6
+          ],
+          "frequency_hz": 28799850000.0
+        },
+        {
+          "transition": [
+            0,
+            7
+          ],
+          "frequency_hz": 33599790000.0
+        },
+        {
+          "transition": [
+            0,
+            8
+          ],
+          "frequency_hz": 38399720000.0
+        },
+        {
+          "transition": [
+            0,
+            9
+          ],
+          "frequency_hz": 43199640000.0
+        },
+        {
+          "transition": [
+            0,
+            10
+          ],
+          "frequency_hz": 47999550000.0
+        },
+        {
+          "transition": [
+            0,
+            11
+          ],
+          "frequency_hz": 52799450000.0
+        },
+        {
+          "transition": [
+            0,
+            12
+          ],
+          "frequency_hz": 57599340000.0
+        },
+        {
+          "transition": [
+            0,
+            13
+          ],
+          "frequency_hz": 62399220000.0
+        },
+        {
+          "transition": [
+            0,
+            14
+          ],
+          "frequency_hz": 67199090000.0
+        },
+        {
+          "transition": [
+            0,
+            15
+          ],
+          "frequency_hz": 71998950000.0
+        },
+        {
+          "transition": [
+            0,
+            16
+          ],
+          "frequency_hz": 76798800000.0
+        },
+        {
+          "transition": [
+            0,
+            17
+          ],
+          "frequency_hz": 81598640000.0
+        },
+        {
+          "transition": [
+            0,
+            18
+          ],
+          "frequency_hz": 86398470000.0
+        },
+        {
+          "transition": [
+            0,
+            19
+          ],
+          "frequency_hz": 91198290000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 4799990000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 9599970000.0
+        },
+        {
+          "transition": [
+            1,
+            4
+          ],
+          "frequency_hz": 14399940000.0
+        },
+        {
+          "transition": [
+            1,
+            5
+          ],
+          "frequency_hz": 19199900000.0
+        },
+        {
+          "transition": [
+            1,
+            6
+          ],
+          "frequency_hz": 23999850000.0
+        },
+        {
+          "transition": [
+            1,
+            7
+          ],
+          "frequency_hz": 28799790000.0
+        },
+        {
+          "transition": [
+            1,
+            8
+          ],
+          "frequency_hz": 33599720000.0
+        },
+        {
+          "transition": [
+            1,
+            9
+          ],
+          "frequency_hz": 38399640000.0
+        },
+        {
+          "transition": [
+            1,
+            10
+          ],
+          "frequency_hz": 43199550000.0
+        },
+        {
+          "transition": [
+            1,
+            11
+          ],
+          "frequency_hz": 47999450000.0
+        },
+        {
+          "transition": [
+            1,
+            12
+          ],
+          "frequency_hz": 52799340000.0
+        },
+        {
+          "transition": [
+            1,
+            13
+          ],
+          "frequency_hz": 57599220000.0
+        },
+        {
+          "transition": [
+            1,
+            14
+          ],
+          "frequency_hz": 62399090000.0
+        },
+        {
+          "transition": [
+            1,
+            15
+          ],
+          "frequency_hz": 67198950000.0
+        },
+        {
+          "transition": [
+            1,
+            16
+          ],
+          "frequency_hz": 71998800000.0
+        },
+        {
+          "transition": [
+            1,
+            17
+          ],
+          "frequency_hz": 76798640000.0
+        },
+        {
+          "transition": [
+            1,
+            18
+          ],
+          "frequency_hz": 81598470000.0
+        },
+        {
+          "transition": [
+            1,
+            19
+          ],
+          "frequency_hz": 86398290000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 4799980000.0
+        },
+        {
+          "transition": [
+            2,
+            4
+          ],
+          "frequency_hz": 9599950000.0
+        },
+        {
+          "transition": [
+            2,
+            5
+          ],
+          "frequency_hz": 14399910000.0
+        },
+        {
+          "transition": [
+            2,
+            6
+          ],
+          "frequency_hz": 19199860000.0
+        },
+        {
+          "transition": [
+            2,
+            7
+          ],
+          "frequency_hz": 23999800000.0
+        },
+        {
+          "transition": [
+            2,
+            8
+          ],
+          "frequency_hz": 28799730000.0
+        },
+        {
+          "transition": [
+            2,
+            9
+          ],
+          "frequency_hz": 33599650000.0
+        },
+        {
+          "transition": [
+            2,
+            10
+          ],
+          "frequency_hz": 38399560000.0
+        },
+        {
+          "transition": [
+            2,
+            11
+          ],
+          "frequency_hz": 43199460000.0
+        },
+        {
+          "transition": [
+            2,
+            12
+          ],
+          "frequency_hz": 47999350000.0
+        },
+        {
+          "transition": [
+            2,
+            13
+          ],
+          "frequency_hz": 52799230000.0
+        },
+        {
+          "transition": [
+            2,
+            14
+          ],
+          "frequency_hz": 57599100000.0
+        },
+        {
+          "transition": [
+            2,
+            15
+          ],
+          "frequency_hz": 62398960000.0
+        },
+        {
+          "transition": [
+            2,
+            16
+          ],
+          "frequency_hz": 67198810000.0
+        },
+        {
+          "transition": [
+            2,
+            17
+          ],
+          "frequency_hz": 71998650000.0
+        },
+        {
+          "transition": [
+            2,
+            18
+          ],
+          "frequency_hz": 76798480000.0
+        },
+        {
+          "transition": [
+            2,
+            19
+          ],
+          "frequency_hz": 81598300000.0
+        },
+        {
+          "transition": [
+            3,
+            4
+          ],
+          "frequency_hz": 4799970000.0
+        },
+        {
+          "transition": [
+            3,
+            5
+          ],
+          "frequency_hz": 9599930000.0
+        },
+        {
+          "transition": [
+            3,
+            6
+          ],
+          "frequency_hz": 14399880000.0
+        },
+        {
+          "transition": [
+            3,
+            7
+          ],
+          "frequency_hz": 19199820000.0
+        },
+        {
+          "transition": [
+            3,
+            8
+          ],
+          "frequency_hz": 23999750000.0
+        },
+        {
+          "transition": [
+            3,
+            9
+          ],
+          "frequency_hz": 28799670000.0
+        },
+        {
+          "transition": [
+            3,
+            10
+          ],
+          "frequency_hz": 33599580000.0
+        },
+        {
+          "transition": [
+            3,
+            11
+          ],
+          "frequency_hz": 38399480000.0
+        },
+        {
+          "transition": [
+            3,
+            12
+          ],
+          "frequency_hz": 43199370000.0
+        },
+        {
+          "transition": [
+            3,
+            13
+          ],
+          "frequency_hz": 47999250000.0
+        },
+        {
+          "transition": [
+            3,
+            14
+          ],
+          "frequency_hz": 52799120000.0
+        },
+        {
+          "transition": [
+            3,
+            15
+          ],
+          "frequency_hz": 57598980000.0
+        },
+        {
+          "transition": [
+            3,
+            16
+          ],
+          "frequency_hz": 62398830000.0
+        },
+        {
+          "transition": [
+            3,
+            17
+          ],
+          "frequency_hz": 67198670000.0
+        },
+        {
+          "transition": [
+            3,
+            18
+          ],
+          "frequency_hz": 71998500000.0
+        },
+        {
+          "transition": [
+            3,
+            19
+          ],
+          "frequency_hz": 76798320000.0
+        },
+        {
+          "transition": [
+            4,
+            5
+          ],
+          "frequency_hz": 4799960000.0
+        },
+        {
+          "transition": [
+            4,
+            6
+          ],
+          "frequency_hz": 9599910000.0
+        },
+        {
+          "transition": [
+            4,
+            7
+          ],
+          "frequency_hz": 14399850000.0
+        },
+        {
+          "transition": [
+            4,
+            8
+          ],
+          "frequency_hz": 19199780000.0
+        },
+        {
+          "transition": [
+            4,
+            9
+          ],
+          "frequency_hz": 23999700000.0
+        },
+        {
+          "transition": [
+            4,
+            10
+          ],
+          "frequency_hz": 28799610000.0
+        },
+        {
+          "transition": [
+            4,
+            11
+          ],
+          "frequency_hz": 33599510000.0
+        },
+        {
+          "transition": [
+            4,
+            12
+          ],
+          "frequency_hz": 38399400000.0
+        },
+        {
+          "transition": [
+            4,
+            13
+          ],
+          "frequency_hz": 43199280000.0
+        },
+        {
+          "transition": [
+            4,
+            14
+          ],
+          "frequency_hz": 47999150000.0
+        },
+        {
+          "transition": [
+            4,
+            15
+          ],
+          "frequency_hz": 52799010000.0
+        },
+        {
+          "transition": [
+            4,
+            16
+          ],
+          "frequency_hz": 57598860000.0
+        },
+        {
+          "transition": [
+            4,
+            17
+          ],
+          "frequency_hz": 62398700000.0
+        },
+        {
+          "transition": [
+            4,
+            18
+          ],
+          "frequency_hz": 67198530000.0
+        },
+        {
+          "transition": [
+            4,
+            19
+          ],
+          "frequency_hz": 71998350000.0
+        },
+        {
+          "transition": [
+            5,
+            6
+          ],
+          "frequency_hz": 4799950000.0
+        },
+        {
+          "transition": [
+            5,
+            7
+          ],
+          "frequency_hz": 9599890000.0
+        },
+        {
+          "transition": [
+            5,
+            8
+          ],
+          "frequency_hz": 14399820000.0
+        },
+        {
+          "transition": [
+            5,
+            9
+          ],
+          "frequency_hz": 19199740000.0
+        },
+        {
+          "transition": [
+            5,
+            10
+          ],
+          "frequency_hz": 23999650000.0
+        },
+        {
+          "transition": [
+            5,
+            11
+          ],
+          "frequency_hz": 28799550000.0
+        },
+        {
+          "transition": [
+            5,
+            12
+          ],
+          "frequency_hz": 33599440000.0
+        },
+        {
+          "transition": [
+            5,
+            13
+          ],
+          "frequency_hz": 38399320000.0
+        },
+        {
+          "transition": [
+            5,
+            14
+          ],
+          "frequency_hz": 43199190000.0
+        },
+        {
+          "transition": [
+            5,
+            15
+          ],
+          "frequency_hz": 47999050000.0
+        },
+        {
+          "transition": [
+            5,
+            16
+          ],
+          "frequency_hz": 52798900000.0
+        },
+        {
+          "transition": [
+            5,
+            17
+          ],
+          "frequency_hz": 57598740000.0
+        },
+        {
+          "transition": [
+            5,
+            18
+          ],
+          "frequency_hz": 62398570000.0
+        },
+        {
+          "transition": [
+            5,
+            19
+          ],
+          "frequency_hz": 67198390000.0
+        },
+        {
+          "transition": [
+            6,
+            7
+          ],
+          "frequency_hz": 4799940000.0
+        },
+        {
+          "transition": [
+            6,
+            8
+          ],
+          "frequency_hz": 9599870000.0
+        },
+        {
+          "transition": [
+            6,
+            9
+          ],
+          "frequency_hz": 14399790000.0
+        },
+        {
+          "transition": [
+            6,
+            10
+          ],
+          "frequency_hz": 19199700000.0
+        },
+        {
+          "transition": [
+            6,
+            11
+          ],
+          "frequency_hz": 23999600000.0
+        },
+        {
+          "transition": [
+            6,
+            12
+          ],
+          "frequency_hz": 28799490000.0
+        },
+        {
+          "transition": [
+            6,
+            13
+          ],
+          "frequency_hz": 33599370000.0
+        },
+        {
+          "transition": [
+            6,
+            14
+          ],
+          "frequency_hz": 38399240000.0
+        },
+        {
+          "transition": [
+            6,
+            15
+          ],
+          "frequency_hz": 43199100000.0
+        },
+        {
+          "transition": [
+            6,
+            16
+          ],
+          "frequency_hz": 47998950000.0
+        },
+        {
+          "transition": [
+            6,
+            17
+          ],
+          "frequency_hz": 52798790000.0
+        },
+        {
+          "transition": [
+            6,
+            18
+          ],
+          "frequency_hz": 57598620000.0
+        },
+        {
+          "transition": [
+            6,
+            19
+          ],
+          "frequency_hz": 62398440000.0
+        },
+        {
+          "transition": [
+            7,
+            8
+          ],
+          "frequency_hz": 4799930000.0
+        },
+        {
+          "transition": [
+            7,
+            9
+          ],
+          "frequency_hz": 9599850000.0
+        },
+        {
+          "transition": [
+            7,
+            10
+          ],
+          "frequency_hz": 14399760000.0
+        },
+        {
+          "transition": [
+            7,
+            11
+          ],
+          "frequency_hz": 19199660000.0
+        },
+        {
+          "transition": [
+            7,
+            12
+          ],
+          "frequency_hz": 23999550000.0
+        },
+        {
+          "transition": [
+            7,
+            13
+          ],
+          "frequency_hz": 28799430000.0
+        },
+        {
+          "transition": [
+            7,
+            14
+          ],
+          "frequency_hz": 33599300000.0
+        },
+        {
+          "transition": [
+            7,
+            15
+          ],
+          "frequency_hz": 38399160000.0
+        },
+        {
+          "transition": [
+            7,
+            16
+          ],
+          "frequency_hz": 43199010000.0
+        },
+        {
+          "transition": [
+            7,
+            17
+          ],
+          "frequency_hz": 47998850000.0
+        },
+        {
+          "transition": [
+            7,
+            18
+          ],
+          "frequency_hz": 52798680000.0
+        },
+        {
+          "transition": [
+            7,
+            19
+          ],
+          "frequency_hz": 57598500000.0
+        },
+        {
+          "transition": [
+            8,
+            9
+          ],
+          "frequency_hz": 4799920000.0
+        },
+        {
+          "transition": [
+            8,
+            10
+          ],
+          "frequency_hz": 9599830000.0
+        },
+        {
+          "transition": [
+            8,
+            11
+          ],
+          "frequency_hz": 14399730000.0
+        },
+        {
+          "transition": [
+            8,
+            12
+          ],
+          "frequency_hz": 19199620000.0
+        },
+        {
+          "transition": [
+            8,
+            13
+          ],
+          "frequency_hz": 23999500000.0
+        },
+        {
+          "transition": [
+            8,
+            14
+          ],
+          "frequency_hz": 28799370000.0
+        },
+        {
+          "transition": [
+            8,
+            15
+          ],
+          "frequency_hz": 33599230000.0
+        },
+        {
+          "transition": [
+            8,
+            16
+          ],
+          "frequency_hz": 38399080000.0
+        },
+        {
+          "transition": [
+            8,
+            17
+          ],
+          "frequency_hz": 43198920000.0
+        },
+        {
+          "transition": [
+            8,
+            18
+          ],
+          "frequency_hz": 47998750000.0
+        },
+        {
+          "transition": [
+            8,
+            19
+          ],
+          "frequency_hz": 52798570000.0
+        },
+        {
+          "transition": [
+            9,
+            10
+          ],
+          "frequency_hz": 4799910000.0
+        },
+        {
+          "transition": [
+            9,
+            11
+          ],
+          "frequency_hz": 9599810000.0
+        },
+        {
+          "transition": [
+            9,
+            12
+          ],
+          "frequency_hz": 14399700000.0
+        },
+        {
+          "transition": [
+            9,
+            13
+          ],
+          "frequency_hz": 19199580000.0
+        },
+        {
+          "transition": [
+            9,
+            14
+          ],
+          "frequency_hz": 23999450000.0
+        },
+        {
+          "transition": [
+            9,
+            15
+          ],
+          "frequency_hz": 28799310000.0
+        },
+        {
+          "transition": [
+            9,
+            16
+          ],
+          "frequency_hz": 33599160000.0
+        },
+        {
+          "transition": [
+            9,
+            17
+          ],
+          "frequency_hz": 38399000000.0
+        },
+        {
+          "transition": [
+            9,
+            18
+          ],
+          "frequency_hz": 43198830000.0
+        },
+        {
+          "transition": [
+            9,
+            19
+          ],
+          "frequency_hz": 47998650000.0
+        },
+        {
+          "transition": [
+            10,
+            11
+          ],
+          "frequency_hz": 4799900000.0
+        },
+        {
+          "transition": [
+            10,
+            12
+          ],
+          "frequency_hz": 9599790000.0
+        },
+        {
+          "transition": [
+            10,
+            13
+          ],
+          "frequency_hz": 14399670000.0
+        },
+        {
+          "transition": [
+            10,
+            14
+          ],
+          "frequency_hz": 19199540000.0
+        },
+        {
+          "transition": [
+            10,
+            15
+          ],
+          "frequency_hz": 23999400000.0
+        },
+        {
+          "transition": [
+            10,
+            16
+          ],
+          "frequency_hz": 28799250000.0
+        },
+        {
+          "transition": [
+            10,
+            17
+          ],
+          "frequency_hz": 33599090000.0
+        },
+        {
+          "transition": [
+            10,
+            18
+          ],
+          "frequency_hz": 38398920000.0
+        },
+        {
+          "transition": [
+            10,
+            19
+          ],
+          "frequency_hz": 43198740000.0
+        },
+        {
+          "transition": [
+            11,
+            12
+          ],
+          "frequency_hz": 4799890000.0
+        },
+        {
+          "transition": [
+            11,
+            13
+          ],
+          "frequency_hz": 9599770000.0
+        },
+        {
+          "transition": [
+            11,
+            14
+          ],
+          "frequency_hz": 14399640000.0
+        },
+        {
+          "transition": [
+            11,
+            15
+          ],
+          "frequency_hz": 19199500000.0
+        },
+        {
+          "transition": [
+            11,
+            16
+          ],
+          "frequency_hz": 23999350000.0
+        },
+        {
+          "transition": [
+            11,
+            17
+          ],
+          "frequency_hz": 28799190000.0
+        },
+        {
+          "transition": [
+            11,
+            18
+          ],
+          "frequency_hz": 33599020000.0
+        },
+        {
+          "transition": [
+            11,
+            19
+          ],
+          "frequency_hz": 38398840000.0
+        },
+        {
+          "transition": [
+            12,
+            13
+          ],
+          "frequency_hz": 4799880000.0
+        },
+        {
+          "transition": [
+            12,
+            14
+          ],
+          "frequency_hz": 9599750000.0
+        },
+        {
+          "transition": [
+            12,
+            15
+          ],
+          "frequency_hz": 14399610000.0
+        },
+        {
+          "transition": [
+            12,
+            16
+          ],
+          "frequency_hz": 19199460000.0
+        },
+        {
+          "transition": [
+            12,
+            17
+          ],
+          "frequency_hz": 23999300000.0
+        },
+        {
+          "transition": [
+            12,
+            18
+          ],
+          "frequency_hz": 28799130000.0
+        },
+        {
+          "transition": [
+            12,
+            19
+          ],
+          "frequency_hz": 33598950000.0
+        },
+        {
+          "transition": [
+            13,
+            14
+          ],
+          "frequency_hz": 4799870000.0
+        },
+        {
+          "transition": [
+            13,
+            15
+          ],
+          "frequency_hz": 9599730000.0
+        },
+        {
+          "transition": [
+            13,
+            16
+          ],
+          "frequency_hz": 14399580000.0
+        },
+        {
+          "transition": [
+            13,
+            17
+          ],
+          "frequency_hz": 19199420000.0
+        },
+        {
+          "transition": [
+            13,
+            18
+          ],
+          "frequency_hz": 23999250000.0
+        },
+        {
+          "transition": [
+            13,
+            19
+          ],
+          "frequency_hz": 28799070000.0
+        },
+        {
+          "transition": [
+            14,
+            15
+          ],
+          "frequency_hz": 4799860000.0
+        },
+        {
+          "transition": [
+            14,
+            16
+          ],
+          "frequency_hz": 9599710000.0
+        },
+        {
+          "transition": [
+            14,
+            17
+          ],
+          "frequency_hz": 14399550000.0
+        },
+        {
+          "transition": [
+            14,
+            18
+          ],
+          "frequency_hz": 19199380000.0
+        },
+        {
+          "transition": [
+            14,
+            19
+          ],
+          "frequency_hz": 23999200000.0
+        },
+        {
+          "transition": [
+            15,
+            16
+          ],
+          "frequency_hz": 4799850000.0
+        },
+        {
+          "transition": [
+            15,
+            17
+          ],
+          "frequency_hz": 9599690000.0
+        },
+        {
+          "transition": [
+            15,
+            18
+          ],
+          "frequency_hz": 14399520000.0
+        },
+        {
+          "transition": [
+            15,
+            19
+          ],
+          "frequency_hz": 19199340000.0
+        },
+        {
+          "transition": [
+            16,
+            17
+          ],
+          "frequency_hz": 4799840000.0
+        },
+        {
+          "transition": [
+            16,
+            18
+          ],
+          "frequency_hz": 9599670000.0
+        },
+        {
+          "transition": [
+            16,
+            19
+          ],
+          "frequency_hz": 14399490000.0
+        },
+        {
+          "transition": [
+            17,
+            18
+          ],
+          "frequency_hz": 4799830000.0
+        },
+        {
+          "transition": [
+            17,
+            19
+          ],
+          "frequency_hz": 9599650000.0
+        },
+        {
+          "transition": [
+            18,
+            19
+          ],
+          "frequency_hz": 4799820000.0
+        }
+      ]
+    },
+    {
+      "qudit": 8,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 4800000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 9,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7800000000.0
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": 15600000000.0
+        },
+        {
+          "transition": [
+            0,
+            3
+          ],
+          "frequency_hz": 23400000000.0
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": 7800000000.0
+        },
+        {
+          "transition": [
+            1,
+            3
+          ],
+          "frequency_hz": 15600000000.0
+        },
+        {
+          "transition": [
+            2,
+            3
+          ],
+          "frequency_hz": 7800000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 9,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7800000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 10,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 6000000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 10,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 8000000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 11,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 6100000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 11,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 8050000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 12,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 6200000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 12,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 8100000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 13,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 6300000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 13,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 8150000000.0
+        }
+      ]
+    }
+  ],
+  "own_carrier": false,
+  "derived_numeric": {
+    "qudit_frequencies_hz": [],
+    "readout_frequencies_hz": [],
+    "line_tones": []
+  },
+  "line_grids": [
+    {
+      "role": "drive",
+      "qudit": 0,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 1,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 2,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 3,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 4,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 5,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 6,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 7,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 8,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 9,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 10,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 11,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 12,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 13,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 0,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 1,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 2,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 3,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 4,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 5,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 6,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 7,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 8,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 9,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 10,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 11,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 12,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 13,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    }
+  ],
+  "control_system": {
+    "drive_lanes": 4,
+    "readout_lanes": 2,
+    "max_concurrent_drives": null,
+    "max_concurrent_readouts": null,
+    "readout_latency_cycles": 0,
+    "line_switch_penalty_cycles": 0,
+    "reference_clock_ghz": null,
+    "controllers": [],
+    "line_owners": [],
+    "links": []
+  },
+  "calibration_definitions": {},
+  "gate_calibrations": [
+    {
+      "qudit": 0,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 1,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 1,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 1,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 2,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 2,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 2,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 3,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 3,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 3,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 4,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 4,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 4,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 5,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 5,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 5,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 6,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 6,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 6,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 7,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 7,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 7,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 8,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 8,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 8,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 9,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 9,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 9,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 10,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 11,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 12,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 50.0,
+        "sigma_ns": 12.5,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 25.0,
+        "sigma_ns": 6.25,
+        "amplitude": 0.8359191004702692,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    }
+  ],
+  "coupling_lines": [
+    {
+      "controller": null,
+      "qudits": [
+        0,
+        1
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    },
+    {
+      "controller": null,
+      "qudits": [
+        2,
+        3
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    },
+    {
+      "controller": null,
+      "qudits": [
+        4,
+        5
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    },
+    {
+      "controller": null,
+      "qudits": [
+        6,
+        7
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    },
+    {
+      "controller": null,
+      "qudits": [
+        8,
+        9
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    }
+  ],
+  "move_lines": []
+}

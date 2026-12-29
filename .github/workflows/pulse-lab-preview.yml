@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Pulse Lab branch preview
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      browser_only:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulse-lab-preview-${{ inputs.browser_only && 'docs' || 'standalone' }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: pulse-lab
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Install and test the Lab
+        run: |
+          python3 --version
+          cmake --version
+          npm ci --prefix pulse-lab/console
+          npm --prefix pulse-lab/console run test:run -- --no-cache
+          node --test pulse-lab/tests/test_visual_timing.mjs
+          (cd pulse-lab && python3 -B -m unittest discover -s tests)
+
+      - name: Restore the installed browser engine
+        id: engine-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pulse-engine/install
+          key: pulse-lab-engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pulse-lab/tools/pages/build-browser-engine.sh') }}
+
+      - name: Build and check the pinned WebAssembly engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: bash pulse-lab/tools/pages/build-browser-engine.sh "$RUNNER_TEMP/pulse-engine"
+
+      - name: Check the installed engine and both visual lowerers
+        run: |
+          install="$RUNNER_TEMP/pulse-engine/install"
+          node "$install/share/pulse-lab/browser-smoke/browser-engine-smoke.mjs" \
+            "$install/lib/pulse_engine.mjs"
+          node pulse-lab/tools/pages/check-visual-lowerings.mjs "$install/lib/pulse_engine.mjs"
+
+      - name: Cache the verified browser engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pulse-engine/install
+          key: ${{ steps.engine-cache.outputs.cache-primary-key }}
+
+      - name: Prepare browser Python from the pinned SDK
+        run: |
+          sdk_repository="$RUNNER_TEMP/pulse-engine/cudaq-pulse"
+          pulse_revision="$(sed -n 's/^pulse_revision=//p' pulse-lab/tools/pages/build-browser-engine.sh)"
+          if ! git -C "$sdk_repository" cat-file -e "$pulse_revision^{commit}" 2>/dev/null; then
+            git -c init.defaultBranch=main init --quiet "$sdk_repository"
+            git -C "$sdk_repository" fetch --no-tags --depth=1 https://github.com/NVIDIA/cudaq-pulse.git "$pulse_revision"
+          fi
+          python3 pulse-lab/tools/pages/prepare-browser-python.py --fetch \
+            --pulse-repo "$sdk_repository" --output "$RUNNER_TEMP/pulse-browser-python"
+
+      - name: Stage the static preview and test it in Chrome
+        run: |
+          python3 pulse-lab/tools/pages/stage-browser-lab.py \
+            --engine-install "$RUNNER_TEMP/pulse-engine/install" \
+            --python-runtime "$RUNNER_TEMP/pulse-browser-python" \
+            --docs-html "$RUNNER_TEMP/pulse-lab-preview/cudaq-pulse" \
+            --require-provenance
+          node pulse-lab/tools/pages/smoke-browser-lab.mjs \
+            "$RUNNER_TEMP/pulse-lab-preview/cudaq-pulse/pulse-lab" \
+            --require-provenance --require-python
+          cp pulse-lab/tools/pages/preview.txt "$RUNNER_TEMP/pulse-lab-preview/README.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pulse-lab-preview
+          path: ${{ runner.temp }}/pulse-lab-preview
+          include-hidden-files: true
+          if-no-files-found: error
+
+  stock-qec:
+    if: inputs.browser_only != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: pulse-lab
+      - name: Exercise the pinned stock CUDA-Q QEC decoder
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/pulse-qec"
+          pulse_qec_python="$RUNNER_TEMP/pulse-qec/bin/python"
+          "$pulse_qec_python" -m pip install --no-deps --require-hashes \
+            -r pulse-lab/tools/stock-qec-cu13-py312.txt
+          pulse_qec_site="$("$pulse_qec_python" -c 'import sysconfig; print(sysconfig.get_path("platlib"))')"
+          export LD_LIBRARY_PATH="$pulse_qec_site/nvidia/cu13/lib:$pulse_qec_site/cuquantum/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          "$pulse_qec_python" -I -B pulse-lab/tools/check-stock-qec-sdk.py
+
+  native-acceptance:
+    if: inputs.browser_only != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/mlir-toolchain
+      - name: Install native build dependencies
+        run: uv sync --locked --only-group build
+      - name: Fetch the pinned native SDK
+        run: |
+          pulse_revision="$(sed -n 's/^pulse_revision=//p' pulse-lab/tools/pages/build-browser-engine.sh)"
+          git init --quiet "$RUNNER_TEMP/pulse-native-sdk"
+          git -C "$RUNNER_TEMP/pulse-native-sdk" fetch --no-tags --depth=1 \
+            "https://github.com/$GITHUB_REPOSITORY.git" "$pulse_revision"
+      - name: Run the Lab against the native Python and C SDKs
+        run: |
+          export PATH="$PWD/.venv/bin:$PATH"
+          mlir_prefix="$(python tools/fetch-mlir-toolchain.py --print-prefix)"
+          python -B pulse-lab/tools/check-pinned-native-sdk.py \
+            --pulse-repository "$RUNNER_TEMP/pulse-native-sdk" \
+            --work-dir "$RUNNER_TEMP/pulse-native-check" \
+            --mlir-dir "$mlir_prefix/lib/cmake/mlir" --acceptance

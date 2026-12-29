@@ -1,0 +1,64 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.0.0+unknown",
+  "name": "atom_array:1",
+  "model": {
+    "kind": "neutral_atom",
+    "c6_hz_um6": 862690000000.0
+  },
+  "attribution": "Illustrative values of the order the public literature reports for arrays of 87Rb atoms in optical tweezers: the van der Waals C6 of the 70S Rydberg level, sites 5 um apart, a 2 MHz Rabi rate at amplitude 1, a Rydberg lifetime of 150 us, a ground-Rydberg T2* of 4 us and imaging errors of 2 % and 1 %. Not a device.",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": null,
+      "anharmonicity_hz": null,
+      "t1_us": 150.0,
+      "t2_star_us": 4.0,
+      "label": "A0",
+      "drive": {
+        "kind": "drive",
+        "amplitude_scale_rad_per_ns": 0.012566370614359173
+      },
+      "readout": {
+        "kind": "fluorescence",
+        "error_1to0": 0.02,
+        "error_0to1": 0.01
+      },
+      "t2_echo_us": null,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 300.0,
+          "sigma_ns": 150.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 3.141592653589793
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 150.0,
+          "sigma_ns": 75.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 1.5707963267948966
+        }
+      ],
+      "site": 0
+    }
+  ],
+  "couplings": [],
+  "residual_zz": [],
+  "sites": [
+    [
+      0.0,
+      0.0
+    ]
+  ],
+  "layout": [
+    0
+  ],
+  "clock_ghz": 1.0
+}

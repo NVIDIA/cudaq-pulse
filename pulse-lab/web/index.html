@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>CUDA-Q Pulse Lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/visual.css">
+  <link rel="stylesheet" href="/instrument.css">
+  <link rel="stylesheet" href="/editor.css">
+  <link rel="stylesheet" href="/compiler-output.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to workspace</a>
+  <header class="app-header">
+    <div class="identity">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <div><h1><b>CUDA-Q</b> Pulse Lab</h1><span id="project-name">Local workspace</span></div>
+    </div>
+    <div class="app-actions">
+      <details class="header-menu" id="files-menu">
+        <summary class="button subtle" title="Project files">Files <span aria-hidden="true">⌄</span></summary>
+        <section class="menu-panel" aria-label="Project files">
+          <header class="panel-header"><h2>Project files</h2><button type="button" id="refresh-workspace" class="button small">Refresh</button></header>
+          <div id="file-tree" class="file-tree"><p class="quiet">Loading project…</p></div>
+        </section>
+      </details>
+      <details class="header-menu" id="history-menu">
+        <summary class="button subtle" title="Run history">Runs <span aria-hidden="true">⌄</span></summary>
+        <section class="menu-panel" aria-label="Run history">
+          <header class="panel-header"><h2>Run history</h2></header>
+          <div id="run-history" class="run-list"><p class="quiet">No saved runs</p></div>
+        </section>
+      </details>
+      <details class="header-menu environment-menu">
+        <summary class="button subtle environment" id="environment"><i aria-hidden="true"></i><span>Connecting</span></summary>
+        <div id="environment-details" class="menu-panel environment-details"></div>
+      </details>
+      <button type="button" id="toggle-theme" class="button subtle icon-button" aria-label="Switch to light appearance">☼</button>
+    </div>
+    <nav class="tabs workspace-tabs" aria-label="Workbench views">
+      <button type="button" id="program-tab" data-view="source" aria-pressed="true">Compiler</button>
+      <button type="button" data-view="controller" aria-pressed="false">Controller</button>
+      <button type="button" data-view="experiment" aria-pressed="false">Sweeps</button>
+    </nav>
+  </header>
+  <main id="workspace" class="workspace">
+    <div class="workspace-content">
+      <section id="experiment-view" class="view sweeps-view" hidden>
+        <nav class="view-sections" aria-label="Sweep sections">
+          <a href="#recipe">Sweep Builder</a>
+          <a href="#result-title">Results</a>
+          <a href="#sweep-inspector" id="sweep-point-link" hidden>Selected point</a>
+          <button type="button" id="sweep-analysis-link" hidden>Analysis &amp; calibration</button>
+        </nav>
+        <div class="view-header">
+          <div class="view-title">
+            <h2 id="experiment-name">Experiment</h2><p class="quiet" id="experiment-routine"></p>
+          </div>
+          <a class="button result-jump" href="#result-title">Results ↓</a>
+        </div>
+        <section id="hardware-confirm" class="panel confirmation" aria-label="Review hardware run" hidden></section>
+        <div class="sweep-layout">
+          <form id="recipe" class="panel recipe">
+            <header class="panel-header"><h3>Sweep setup</h3><button type="submit" id="save-recipe" class="button small" disabled>Save recipe</button></header>
+            <label class="recipe-picker"><span>Experiment</span><select id="experiment-select" aria-label="Active experiment" disabled><option>Loading experiments…</option></select></label>
+            <div id="recipe-fields" class="recipe-fields"><p class="quiet">Loading recipe…</p></div>
+            <div class="recipe-actions">
+              <button type="button" id="run" class="button primary">Run simulation</button>
+              <button type="button" id="validate" class="button">Validate</button>
+              <button type="button" id="compile" class="button">Compile</button>
+            </div>
+            <p class="inline-status" id="recipe-feedback" role="status" hidden></p>
+          </form>
+          <div class="sweep-output">
+            <section class="panel result-panel" aria-labelledby="result-title">
+              <header class="panel-header"><div><h3 id="result-title">Sweep results</h3><p id="result-reference" class="quiet"></p></div><div class="view-actions">
+                <label class="compact-field" id="metric-control" hidden>Metric <select id="result-metric"></select></label>
+                <label class="compact-field" id="compare-control" hidden>Compare <select id="compare-run"></select></label>
+              </div></header>
+              <div id="run-progress" class="progress-line" hidden><progress></progress><span></span><button type="button" id="cancel-run" class="button small">Cancel</button></div>
+              <div id="result-body"></div>
+            </section>
+            <div id="sweep-inspector"></div>
+          </div>
+        </div>
+      </section>
+      <div id="visual-home"><section id="visual-view" class="view" aria-label="Visual pulse program editor" hidden></section></div>
+      <section id="source-view" class="view compiler-view">
+        <div class="view-header compiler-heading">
+          <div class="view-title"><h2>Compiler Explorer</h2><p class="quiet">Build pulse sequences or edit source, then compile against a saved experiment.</p></div>
+        </div>
+        <div class="panel compiler-toolbar" aria-label="Compiler controls">
+          <button type="button" id="compile-source" class="button primary" disabled>Compile</button>
+          <button type="button" id="cancel-compile" class="button small" hidden>Cancel</button>
+          <label class="compiler-auto" title="Compile the current draft after edits settle"><input type="checkbox" id="auto-compile" disabled> Auto</label>
+          <label class="compact-field compiler-recipe">Experiment <select id="compiler-recipe" disabled><option>Loading experiments…</option></select></label>
+          <label class="compact-field">Point <input type="number" id="compiler-point" aria-label="Compile sweep point (1-based)" min="1" value="1" step="1" disabled></label>
+          <span id="compiler-meta" class="quiet"></span>
+          <button type="button" id="compiler-controller" class="button small" hidden>Open in Controller</button>
+          <span class="quiet compiler-shortcut"><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd></span>
+        </div>
+        <section id="recipe-registration" class="panel confirmation" aria-label="Create experiment from source" hidden></section>
+        <div class="source-split compiler-split" id="source-split">
+          <div class="compiler-left" id="compiler-left">
+            <section id="compiler-builder" class="compiler-builder" aria-label="Pulse Builder">
+              <div class="compiler-builder-tools">
+                <h3>Pulse Builder</h3>
+                <button type="button" class="button subtle small" data-view="visual">Expand</button>
+                <button type="button" id="toggle-builder" class="button subtle small" aria-expanded="true" aria-controls="compiler-visual-slot">Collapse</button>
+              </div>
+              <div id="compiler-visual-slot" class="compiler-visual-slot"></div>
+            </section>
+            <div id="builder-resize" class="splitter row-splitter" role="separator" aria-orientation="horizontal" aria-label="Resize builder and source editor" aria-valuenow="43" aria-valuemin="24" aria-valuemax="65" tabindex="0"></div>
+            <section class="panel source-panel" aria-label="Source editor">
+              <header class="panel-header compiler-editor-header">
+                <label class="compact-field source-choice">Source <select id="compiler-file" aria-label="Source file" disabled><option>Select a project file</option></select></label>
+                <div class="view-actions" data-source-editor-tools>
+                  <button type="button" id="register-routine" class="button small" disabled>New experiment</button>
+                  <button type="button" id="reload-file" class="button small" disabled>Reload</button>
+                  <button type="button" id="save-file" class="button small" disabled>Save</button>
+                </div>
+              </header>
+              <div class="editor-wrap">
+                <div aria-hidden="true" id="line-numbers" class="line-numbers"></div>
+                <textarea id="editor" spellcheck="false" aria-label="Source file contents" autocapitalize="off" autocomplete="off" wrap="off" disabled></textarea>
+              </div>
+              <p class="inline-status" id="file-feedback" role="status" hidden></p>
+              <footer class="editor-status"><span id="source-path" class="quiet mono">Select a project file</span><span id="editor-location" class="quiet mono"></span></footer>
+            </section>
+          </div>
+          <div id="source-resize" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize source and output" aria-valuenow="50" aria-valuemin="28" aria-valuemax="72" tabindex="0"></div>
+          <section class="panel output-panel" aria-label="Compiler output">
+            <div id="compilation-output"></div>
+          </section>
+        </div>
+      </section>
+      <section id="controller-view" class="view" hidden>
+        <div class="view-header">
+          <div class="view-title"><h2>Controller</h2><p class="quiet" id="controller-origin"></p></div>
+          <div class="view-actions"><button type="button" id="step-back" class="button" aria-label="Previous instruction">←</button><button type="button" id="step-next" class="button" aria-label="Next instruction">→</button></div>
+        </div>
+        <section class="panel timeline-panel" aria-labelledby="timeline-title">
+          <header class="panel-header"><h3 id="timeline-title">Scheduled channels</h3></header>
+          <div id="timeline"></div>
+        </section>
+        <div class="controller-layout">
+          <section class="panel" aria-labelledby="instruction-title">
+            <header class="panel-header"><h3 id="instruction-title">Scheduled instructions</h3></header>
+            <div id="instruction-list"></div>
+          </section>
+          <div class="controller-details">
+            <div id="controller-inspector"></div>
+            <section class="panel" aria-labelledby="artifacts-title">
+              <header class="panel-header"><h3 id="artifacts-title">Recorded artifacts</h3></header>
+              <div id="artifact-list"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <section class="panel inspection-panel" id="inspector-section" aria-labelledby="inspection-title" hidden>
+    <header class="panel-header"><h3 id="inspection-title">Selection</h3><button type="button" class="button small" data-show-controller>View in Controller</button></header>
+    <div id="inspection"><p class="quiet">Select an instruction or a sweep point.</p></div>
+  </section>
+  <button type="button" class="button assistant-trigger" data-side="agent" aria-controls="agent-drawer" aria-expanded="false"><span aria-hidden="true">✦</span><span class="assistant-label">Assistant</span></button>
+  <aside class="assistant-drawer" id="agent-drawer" aria-labelledby="agent-title" hidden>
+    <header class="panel-header"><h2 id="agent-title"><span aria-hidden="true">✦</span> Experiment assistant</h2><button type="button" id="close-agent" class="button subtle icon-button" aria-label="Close assistant">×</button></header>
+    <section class="side-content" id="agent-section">
+      <p id="agent-context" class="mono quiet"></p>
+      <div id="agent-messages" class="agent-messages" aria-live="polite"></div>
+      <form id="agent-form">
+        <label for="agent-prompt">Ask about this experiment</label>
+        <textarea id="agent-prompt" required rows="3" placeholder="Narrow the detuning sweep around this point…"></textarea>
+        <div class="agent-actions"><button type="submit" id="send-agent" class="button primary">Ask assistant</button></div>
+      </form>
+      <details class="agent-external">
+        <summary>Review a proposal from MCP</summary>
+        <form id="proposal-form">
+          <label for="proposal-id">Proposal ID</label>
+          <input type="text" id="proposal-id" spellcheck="false" required>
+          <button type="submit" class="button small">Open proposal</button>
+        </form>
+      </details>
+    </section>
+  </aside>
+  <footer class="status">
+    <span class="mono" id="status-project">Pulse Lab</span><span id="status-message" role="status">Connecting to the lab service…</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,95 @@
+{
+  "title": "Spin Qubit Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Linux workstation with real-time sequencer",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 12840, "avgLatencyUs": 95, "packetSizeBytes": 2048, "lastCall": "3ms ago" }
+    },
+    {
+      "id": "fpga",
+      "name": "FPGA Sequencer",
+      "type": "fpga",
+      "description": "Xilinx UltraScale+ gate-voltage sequencer",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 620800, "avgLatencyUs": 0.6, "packetSizeBytes": 512, "lastCall": "20μs ago" }
+    },
+    {
+      "id": "dac-array",
+      "name": "DC DAC Array",
+      "type": "dac",
+      "description": "24-channel, 20-bit, 1 MS/s gate-voltage DAC",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 620800, "avgLatencyUs": 0.05, "packetSizeBytes": 192, "lastCall": "20μs ago" }
+    },
+    {
+      "id": "rf-reflectometry",
+      "name": "RF Reflectometry",
+      "type": "rf",
+      "description": "300–900 MHz dispersive gate sensor",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 310400, "avgLatencyUs": 0.3, "packetSizeBytes": 4096, "lastCall": "40μs ago" }
+    },
+    {
+      "id": "bias-tee",
+      "name": "Bias Tees",
+      "type": "mixer",
+      "description": "DC+RF combining per gate line",
+      "status": "online",
+      "row": 3,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (passive)" }
+    },
+    {
+      "id": "cryo-mux",
+      "name": "Cryo-CMOS Mux",
+      "type": "fpga",
+      "description": "4K-stage CMOS multiplexer (Horse Ridge II)",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 310400, "avgLatencyUs": 0.02, "packetSizeBytes": 64, "lastCall": "40μs ago" }
+    },
+    {
+      "id": "fridge",
+      "name": "Dilution Fridge",
+      "type": "fridge",
+      "description": "15 mK base temperature",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 18, "avgLatencyUs": 6000, "packetSizeBytes": 64, "lastCall": "2s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Si/SiGe QPU",
+      "type": "qpu",
+      "description": "12-dot silicon quantum processor",
+      "status": "online",
+      "row": 6,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "fpga", "direction": "bidirectional", "protocol": "PCIe 4.0", "active": true },
+    { "from": "fpga", "to": "dac-array", "direction": "down", "protocol": "JESD204B", "active": true },
+    { "from": "fpga", "to": "rf-reflectometry", "direction": "bidirectional", "protocol": "SPI + Digitizer", "active": true },
+    { "from": "dac-array", "to": "bias-tee", "direction": "down", "protocol": "Filtered DC", "active": true },
+    { "from": "rf-reflectometry", "to": "bias-tee", "direction": "down", "protocol": "RF (300–900 MHz)", "active": true },
+    { "from": "bias-tee", "to": "cryo-mux", "direction": "down", "protocol": "DC+RF Lines", "active": true },
+    { "from": "cryo-mux", "to": "fridge", "direction": "down", "protocol": "Bond Wires", "active": true },
+    { "from": "fridge", "to": "qpu", "direction": "bidirectional", "protocol": "Gate Electrodes", "active": true }
+  ]
+}

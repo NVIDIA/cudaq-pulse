@@ -141,14 +141,68 @@ def test_a_missing_pair_is_reported_by_its_full_label(cal, lookup):
         getattr(cal, lookup)("X2D4")
 
 
-def test_a_missing_key_that_is_not_a_string_is_named_and_is_still_a_key_error(cal):
-    with pytest.raises(KeyError) as info:
-        cal.value("qudits", 4, "ec")  # type: ignore[arg-type]
-    assert str(info.value) == (
-        "calibration 'transmon_surface17' has no qudits/4/ec: there is no 4 under qudits"
-    )
+def test_a_path_through_a_leaf_value_reports_not_a_group(cal):
     with pytest.raises(pulse.NotFoundError, match="qudits/D4/ec/value is a value, not a group$"):
-        cal.entry("qudits", "D4", "ec", "value", 0)  # type: ignore[arg-type]
+        cal.entry("qudits", "D4", "ec", "value", "extra")
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "expected"),
+    [
+        (
+            "value",
+            ("qudits", ["D4"]),
+            "a calibration key is a str, got list ['D4']; "
+            "give each key as its own argument: value('qudits', 'D4', 'ec')",
+        ),
+        (
+            "value",
+            ("qudits", 4, "ec"),
+            "a calibration key is a str, got int 4; "
+            "give each key as its own argument: value('qudits', 'D4', 'ec')",
+        ),
+        (
+            "entry",
+            (["qudits"],),
+            "a calibration key is a str, got list ['qudits']; "
+            "give each key as its own argument: value('qudits', 'D4', 'ec')",
+        ),
+        (
+            "idle_flux",
+            (["D1"],),
+            "a qudit label is a str, such as 'D1', got list ['D1']",
+        ),
+        (
+            "circuit",
+            (["D1"],),
+            "a qudit label is a str, such as 'D1', got list ['D1']",
+        ),
+        (
+            "charge_coupling_hz",
+            ({"Z1": "D1"},),
+            "a pair is a str, such as 'Z1-D1', got dict {'Z1': 'D1'}",
+        ),
+        (
+            "pair",
+            (["Z1-D1"],),
+            "a pair is a str, such as 'Z1-D1', got list ['Z1-D1']",
+        ),
+        (
+            "exchange_hz",
+            (["Z1-D1"],),
+            "a pair is a str, such as 'Z1-D1', got list ['Z1-D1']",
+        ),
+        (
+            "idle_zz_hz",
+            (["Z1-D1"],),
+            "a pair is a str, such as 'Z1-D1', got list ['Z1-D1']",
+        ),
+    ],
+)
+def test_a_non_string_calibration_key_is_refused(cal, method, args, expected):
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        getattr(cal, method)(*args)
+    assert str(info.value) == expected
 
 
 def test_a_path_that_stops_above_a_value_is_reported_as_before(cal):

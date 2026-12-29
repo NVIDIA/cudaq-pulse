@@ -1,0 +1,242 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.instrument-chart {
+  padding: 12px 14px;
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.instrument-tools,
+.instrument-legend,
+.instrument-select,
+.instrument-readout {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.instrument-tools {
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.instrument-select,
+.instrument-legend {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.instrument-select { gap: 6px; }
+.instrument-legend { justify-content: flex-start; }
+
+.instrument-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  --mark-color: var(--accent);
+}
+
+.instrument-key::before {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 7px;
+  border: 1px solid var(--mark-color);
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--mark-color) 25%, var(--sunken));
+}
+
+.instrument-key[data-mark="observed"] { --mark-color: var(--blue); }
+.instrument-key[data-mark="residual"] { --mark-color: var(--orange); }
+.instrument-key[data-mark="comparison"] { --mark-color: var(--ink); }
+.instrument-key[data-mark="readout"], .pulse-event[data-mark="readout"] { --mark-color: var(--blue); }
+.instrument-key[data-mark="control"], .pulse-event[data-mark="control"] { --mark-color: var(--purple); }
+.instrument-key[data-mark="timing"], .pulse-event[data-mark="timing"] { --mark-color: var(--dim); }
+.instrument-key[data-mark="quadrature"] { --mark-color: var(--blue); }
+.chart-block .instrument-key[data-mark="observed"] { --mark-color: var(--accent); }
+.instrument-key[data-mark="observed"]::before,
+.instrument-key[data-mark="residual"]::before,
+.instrument-key[data-mark="comparison"]::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mark-color);
+}
+
+.instrument-key[data-mark="heatmap"]::before {
+  width: 18px;
+  border: 1px solid #b8d6e6;
+  border-left: 6px solid #162d46;
+  border-right: 6px solid #b8d6e6;
+  background: #537bae;
+}
+
+.instrument-key[data-mark="fit"]::before, .instrument-key[data-mark="quadrature"]::before {
+  height: 0;
+  border-width: 0 0 2px;
+}
+
+.instrument-key[data-mark="conditional"]::before,
+.instrument-key[data-mark="quadrature"]::before { border-style: dashed; }
+.instrument-key[data-mark="conditional"] { --mark-color: var(--dim); }
+
+.instrument-readout {
+  align-content: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.instrument-readout-item {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 6px;
+  overflow-wrap: anywhere;
+}
+
+.instrument-readout-item strong {
+  color: var(--ink);
+  font: 600 11px var(--mono);
+  max-width: 100%;
+}
+
+.instrument-chart .chart-controls { padding: 0; }
+.instrument-chart .chart-controls select { min-height: 27px; }
+.instrument-chart .result-data { margin: 0; }
+.instrument-chart canvas, .waveform-viewer canvas {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--sunken);
+}
+.instrument-chart.chart-block canvas { height: clamp(254px, 39vh, 390px); cursor: crosshair; }
+.instrument-chart.fit-chart canvas { height: clamp(254px, 34vh, 320px); }
+
+.timeline-instrument { display: grid; min-width: 0; gap: 8px; padding: 10px 12px 12px; }
+.timeline-scroll {
+  overflow: auto;
+  max-height: 370px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--sunken);
+}
+
+.timeline-instrument .timeline-playback {
+  --lane-width: clamp(77px, 13vw, 142px);
+  width: var(--timeline-width, 100%);
+  min-width: 100%;
+  padding: 0;
+  gap: 0;
+}
+
+.timeline-instrument .channel-lane {
+  grid-template-columns: var(--lane-width) minmax(0, 1fr);
+  gap: 0;
+  padding-right: 15px;
+  border-bottom: 1px solid var(--border);
+}
+
+.timeline-instrument .channel-lane:last-child { border-bottom: 0; }
+.timeline-instrument .channel-lane > .lane-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: block;
+  align-self: stretch;
+  align-content: center;
+  overflow: hidden;
+  padding: 7px 9px;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font: 11px var(--mono);
+}
+
+.timeline-instrument .timeline-ruler { position: sticky; top: 0; z-index: 4; background: var(--surface); }
+.timeline-instrument .timeline-ruler > .lane-label { color: var(--dim); }
+.timeline-instrument .time-ruler {
+  position: relative;
+  display: block;
+  height: 25px;
+}
+.timeline-instrument .time-ruler > span { position: absolute; top: 6px; transform: translateX(-50%); }
+.timeline-instrument .time-ruler > span:first-child { transform: none; padding-left: 5px; }
+.timeline-instrument .time-ruler > span:last-child { transform: translateX(-100%); }
+
+.timeline-instrument .channel-track {
+  --lane-row: 25px;
+  height: calc(4px + var(--lane-row) * var(--lane-tiers, 1));
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), var(--border) calc(25% - 1px), var(--border) 25%);
+}
+
+.timeline-playhead {
+  pointer-events: none;
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--accent);
+  z-index: 1;
+}
+
+.timeline-instrument .pulse-event {
+  top: calc(4px + var(--event-tier, 0) * var(--lane-row));
+  left: clamp(0px, var(--event-start), calc(100% - 8px));
+  width: max(8px, var(--event-span));
+  height: 20px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--mark-color, var(--accent)) 72%, var(--border));
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--mark-color, var(--accent)) 25%, var(--sunken));
+  font-size: 11px;
+}
+
+.timeline-instrument .pulse-event[data-instant="true"] {
+  color: transparent;
+  width: 8px;
+  padding: 0;
+  background: color-mix(in srgb, var(--mark-color, var(--accent)) 60%, var(--sunken));
+}
+.timeline-instrument .pulse-event[data-conditional="true"] { border-style: dashed; }
+.timeline-instrument .pulse-event:hover { filter: brightness(1.25); z-index: 2; }
+.timeline-instrument .pulse-event[aria-pressed="true"] { border-color: var(--ink); z-index: 2; box-shadow: 0 0 0 1px var(--sunken); }
+.timeline-untimed { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-height: 100px; overflow: auto; padding: 6px; }
+.timeline-untimed > span { color: var(--dim); font-size: 11px; margin-inline-end: 4px; }
+.timeline-instrument .timeline-untimed .pulse-event { position: static; width: auto; height: auto; min-height: 23px; }
+
+.waveform-viewer { padding: 10px; border-radius: 3px; }
+.waveform-viewer .instrument-tools h3 { color: var(--ink); font-size: 13px; }
+.waveform-viewer .instrument-select { max-width: 100%; }
+.waveform-viewer .instrument-select select { font-family: var(--mono); }
+.waveform-body { display: grid; gap: 8px; }
+.waveform-key { padding-inline: 3px; }
+.waveform-unit { margin-inline-start: auto; }
+.waveform-viewer canvas { height: clamp(168px, 25vh, 242px); cursor: crosshair; }
+.waveform-plot { position: relative; }
+.waveform-cursor { position: absolute; width: 1px; background: var(--accent); pointer-events: none; }
+.waveform-sample-values { min-height: 17px; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--dim); font-size: 11px; }
+.waveform-viewer .result-data { margin: 0; }
+
+@media (max-width: 650px) {
+  .instrument-chart, .timeline-instrument { padding-inline: 8px; }
+  .timeline-instrument .timeline-playback { --lane-width: 78px; }
+  .timeline-instrument .channel-lane > .lane-label { padding-inline: 5px; }
+  .timeline-instrument .time-ruler > span:nth-child(2n) { display: none; }
+  .waveform-viewer { margin-inline: 6px; }
+}

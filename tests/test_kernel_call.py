@@ -1241,6 +1241,21 @@ def test_the_launcher_reports_a_system_file_it_cannot_load(tmp_path: Path):
     assert "no registered quantum system" not in missing.stderr + run.stderr
 
 
+def test_the_launcher_reports_a_directory_as_quantum_system(tmp_path: Path):
+    folder = tmp_path / "lab_systems"
+    folder.mkdir()
+    spec = f"{folder}{os.sep}"
+    names = ", ".join(sorted(_builtin_factories()))
+    expected = (
+        f"{spec} is a directory, not a system file; give the path of a system file, "
+        f"such as {os.path.join(spec, 'lab.json')}, or a registered name: {names}"
+    )
+    run = _launch_module(tmp_path, "--quantum-system", spec, "-m", "launcher_probe")
+    assert run.returncode == 2 and "Traceback" not in run.stderr
+    assert expected in run.stderr
+    assert "no registered quantum system" not in run.stderr
+
+
 def test_the_environment_variable_takes_a_system_file(tmp_path: Path, monkeypatch):
     path = _system_file(tmp_path)
     monkeypatch.setenv(ENV_VAR, str(path))

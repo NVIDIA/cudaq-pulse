@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "Rydberg Rabi pulse \u00b7 Pulse MLIR",
+  "target": "atom_array:1",
+  "backend": "simulator",
+  "routine": {
+    "kind": "mlir",
+    "source": "routines/pulse.mlir",
+    "entry": "main",
+    "options": {
+      "concrete": true,
+      "clock_ghz": 1.0,
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        2
+      ],
+      "population_level": 1,
+      "dt_ns": 0.1,
+      "target_profile": "devices/system.json",
+      "drive_frequencies_hz": [
+        0
+      ],
+      "drive_scale_rad_per_ns": [
+        0.012566370614359173
+      ],
+      "t1_ns": [
+        150000.0
+      ],
+      "t2_ns": [
+        4000.0
+      ],
+      "anharmonicity_hz": [
+        0
+      ],
+      "qudit_frequency_hz": [
+        0
+      ],
+      "thermal_populations": [
+        0
+      ]
+    }
+  },
+  "axes": [],
+  "shots": 1
+}

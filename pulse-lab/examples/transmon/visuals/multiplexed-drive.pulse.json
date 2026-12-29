@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "name": "multiplexed_drive",
+  "label": "Multiplexed drive and readout",
+  "channels": [
+    {"id": "drive_a", "kind": "drive", "carrier": 0},
+    {"id": "drive_b", "kind": "drive", "carrier": 1},
+    {"id": "readout_a", "kind": "readout", "carrier": 0}
+  ],
+  "parameters": [
+    {"name": "amplitude", "type": "float", "unit": "", "default": 0.12},
+    {"name": "detuning_hz", "type": "float", "unit": "Hz", "default": 1000000}
+  ],
+  "operations": [
+    {"id": "detune", "kind": "frequency", "channel": "drive_a", "hz": "detuning_hz"},
+    {"id": "overlap", "kind": "parallel", "channels": ["drive_a", "drive_b"], "body": [
+      {"id": "prepare_a", "kind": "gaussian", "channel": "drive_a", "duration_ns": 32, "amplitude": "amplitude", "sigma_ns": 8},
+      {"id": "delay_b", "kind": "wait", "channel": "drive_b", "duration_ns": 16},
+      {"id": "prepare_b", "kind": "square", "channel": "drive_b", "duration_ns": 32, "amplitude": 0.08}
+    ]},
+    {"id": "align_readout", "kind": "sync", "channels": ["drive_a", "drive_b", "readout_a"]},
+    {"id": "readout", "kind": "measure", "channel": "readout_a", "result": "read_a"}
+  ]
+}

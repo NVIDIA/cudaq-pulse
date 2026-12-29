@@ -1474,7 +1474,9 @@ class PackedIRBuilder:
 
         dtype = "f64" if value.op == "div" else expected_dtype
         if value.op in ("floordiv", "mod"):
-            dtype = "i64"
+            from ._rounding import division_dtype
+
+            dtype = division_dtype(value, expected_dtype)
         if value.op == "neg":
             operand = yield value.lhs, dtype
             result = self._next_id

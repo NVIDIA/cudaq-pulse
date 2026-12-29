@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "name": "visual_active_reset",
+  "label": "Measurement-conditioned active reset",
+  "channels": [
+    {"id": "drive_q0", "kind": "drive", "carrier": 0},
+    {"id": "readout_q0", "kind": "readout", "carrier": 0}
+  ],
+  "parameters": [],
+  "operations": [
+    {"id": "prepare", "kind": "calibrated_gate", "channel": "drive_q0", "gate": "X90"},
+    {"id": "align_prepare", "kind": "sync", "channels": ["drive_q0", "readout_q0"]},
+    {"id": "read_initial", "kind": "measure", "channel": "readout_q0", "result": "initial"},
+    {"id": "align_correction", "kind": "sync", "channels": ["drive_q0", "readout_q0"]},
+    {"id": "correct_if_excited", "kind": "conditional", "condition": "initial", "body": [
+      {"id": "correction", "kind": "calibrated_gate", "channel": "drive_q0", "gate": "X"}
+    ], "else_body": [
+      {"id": "idle_ground", "kind": "wait", "channel": "drive_q0", "duration_ns": 8}
+    ]},
+    {"id": "align_verify", "kind": "sync", "channels": ["drive_q0", "readout_q0"]},
+    {"id": "verify_reset", "kind": "measure", "channel": "readout_q0", "result": "verification"}
+  ]
+}

@@ -122,6 +122,10 @@ class UnitError(PulseError, TypeError):
     something other than a time."""
 
 
+def _complex_error(text: str) -> UnitError:
+    return UnitError(f"{text} is not a time: a time has no imaginary part")
+
+
 class Time(float):
     """A wall-clock time: a float of nanoseconds holding its exact value.
 
@@ -132,6 +136,11 @@ class Time(float):
     ``float(t)`` is the time in nanoseconds, whatever unit made it. A bare
     int duration in a kernel is a number of clock cycles instead, so it
     depends on the quantum system's clock.
+    Formatting follows the same split: a spec with no presentation type and
+    no precision -- only fill, alignment and width, as tables use -- and the
+    ``s`` type format the text ``str(t)`` gives, unit included, so
+    ``f"{t:>10}"`` pads ``"20 ns"``; a spec with a numeric type or a
+    precision, ``f"{t:.1f}"``, formats the nanoseconds as a float.
     Times compare with times; comparing one with a bare number, with ``==``
     or an ordering, raises ``TypeError``: write ``t == 20 * pulse.ns`` or
     ``float(t) == 20.0``. A time never hashes like a number, so a set or dict
@@ -193,7 +202,25 @@ class Time(float):
     __str__ = __repr__
 
     def __format__(self, spec: str) -> str:
-        return repr(self) if not spec else float.__format__(self, spec)
+        # A spec of only fill, alignment and width, or ending in the ``s``
+        # type, formats the text with its unit; anything numeric (a sign,
+        # zero padding, grouping, a precision or a numeric type) formats
+        # the nanoseconds. ``=`` alignment is numeric-only, so it too
+        # falls through to float.
+        rest = spec
+        if len(rest) >= 2 and rest[1] in "<>^":
+            rest = rest[2:]
+        elif rest[:1] in ("<", ">", "^"):
+            rest = rest[1:]
+        width = rest[:-1] if rest.endswith("s") else rest
+        if rest.endswith("s"):
+            # ``s`` may carry a width and a truncating precision, as str.
+            if all(part.isdigit() or not part for part in width.split(".")):
+                return str.__format__(repr(self), spec)
+        elif width.isdigit() or not width:
+            if not (width.startswith("0") and len(width) > 1):
+                return str.__format__(repr(self), spec)
+        return float.__format__(self, spec)
 
     def __round__(self, ndigits: SupportsIndex | None = None, /) -> NoReturn:
         args = f"{self}" if ndigits is None else f"{self}, {ndigits}"
@@ -224,6 +251,8 @@ class Time(float):
             a, b = self._n, self._d
             g, h = math.gcd(a, d), math.gcd(n, b)
             return _make((a // g) * (n // h), (b // h) * (d // g))
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} * {other!r}")
         numpy = sys.modules.get("numpy")
         if numpy is not None and isinstance(other, numpy.ndarray):
             raise UnitError(
@@ -252,6 +281,8 @@ class Time(float):
             if n == 0:
                 raise ZeroDivisionError(f"{self} / {other!r} divides a time by zero")
             return _make(*_reduced(self._n * d, self._d * n))
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} / {other!r}")
         if _is_array(other):
             raise UnitError(
                 f"{self} / a NumPy array would hold bare numbers, not times; divide by "
@@ -277,6 +308,8 @@ class Time(float):
             return self
         if _is_number(other):
             raise _mixed(self, "+", other)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} + {other!r}")
         if _is_array(other):
             raise _with_array(f"{self} + a NumPy array", "add to its elements", "t + x * pulse.ns")
         return NotImplemented
@@ -286,6 +319,8 @@ class Time(float):
             return self
         if _is_number(other):
             raise _mixed(other, "+", self)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{other!r} + {self}")
         if _is_array(other):
             raise _with_array(f"a NumPy array + {self}", "add to its elements", "x * pulse.ns + t")
         return NotImplemented
@@ -296,6 +331,8 @@ class Time(float):
             return _make(*_reduced(self._n * d - other._n * b, b * d))
         if _is_number(other):
             raise _mixed(self, "-", other)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{self} - {other!r}")
         if _is_array(other):
             raise _with_array(
                 f"{self} - a NumPy array", "subtract its elements", "t - x * pulse.ns"
@@ -305,6 +342,8 @@ class Time(float):
     def __rsub__(self, other: Any) -> Any:
         if _is_number(other):
             raise _mixed(other, "-", self)
+        if isinstance(other, numbers.Complex) and not isinstance(other, numbers.Real):
+            raise _complex_error(f"{other!r} - {self}")
         if _is_array(other):
             raise _with_array(
                 f"a NumPy array - {self}", "subtract from its elements", "x * pulse.ns - t"

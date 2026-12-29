@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from typing import Any
 
-from .ir_builder import CompilationError, ParameterExpression
+from .ir_builder import CompilationError, ParameterExpression, parameter_names
 from .packed_ir_builder import _BINARY_OP, _NUM_BINARY, _NUMERIC_TYPE, _header
 
 # OpCodes
@@ -24,11 +24,21 @@ _NUM_MAX = 61
 # END
 
 
+def division_dtype(value: ParameterExpression, expected_dtype: str) -> str:
+    """The type the module divides a ``//`` or a ``%`` in: i64, the only one
+    it has them for. In floats Python divides, so parameters are static."""
+    if expected_dtype == "f64" and parameter_names(value):
+        value._not_concrete("the operator //" if value.op == "floordiv" else "the operator %")
+    return "i64"
+
+
 def rounding_steps(b: Any, value: ParameterExpression) -> Generator[Any, int, int]:
     """The record of *value*, a ``ceil`` or a ``max``, in floats, its
     operands' ids asked of the builder's expression walk; else the error
     of an operation the module cannot write (``**`` among them)."""
     if value.op == "pow":
+        if parameter_names(value):
+            value._not_concrete("the operator **")
         raise CompilationError(
             "symbolic exponentiation is not supported; specialize that value before compilation",
             code="symbolic_parameter",

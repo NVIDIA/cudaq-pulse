@@ -358,16 +358,25 @@ def test_a_register_of_what_is_not_a_qudit_handle_is_refused(items, message):
 
 
 @pytest.mark.parametrize(
-    ("index", "kind"), [("a", "str"), (1.0, "float"), (None, "NoneType"), ([0, "a"], "str")]
+    ("index", "kind"),
+    [
+        ("a", "str"),
+        (1.0, "float"),
+        (None, "NoneType"),
+        ([0, "a"], "str"),
+        (True, "bool"),
+        ([True, 0], "bool"),
+    ],
 )
 def test_a_register_indexed_by_what_is_not_an_index_says_what_it_takes(index, kind):
     handles = pulse.quantum_system("transmon_surface17").qudits
     for indexed in (pulse.Register([handles[0], handles[1]]), handles):
         with pytest.raises(pulse.InvalidTypeError) as info:
             indexed[index]
-        assert str(info.value) == (
-            f"a register is indexed by an int, a slice or a list of ints, got {kind}"
-        )
+        expected = f"a register is indexed by an int, a slice or a list of ints, got {kind}"
+        if kind == "str":
+            expected += "; to find a qudit by its label, use qs.qudit('a')"
+        assert str(info.value) == expected
 
 
 def test_registers_of_a_systems_qudits_index_as_before():

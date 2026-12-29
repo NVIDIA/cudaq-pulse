@@ -1,0 +1,301 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* NVIDIA Retro Theme - 1990s corporate website aesthetic */
+[data-theme="nvidia-retro"] {
+  --bg: #c0c0c0;
+  --panel: #d4d0c8;
+  --text: #000000;
+  --muted: #4d4d4d;
+  --accent: #76b900;
+  --accent-2: #0000ff;
+  --border: #6b6b6b;
+  --grid: rgba(0, 0, 0, 0.06);
+  --danger: #990000;
+
+  --accent-text: #355500;
+  --nvidia-green: #76b900;
+  --nvidia-green-dark: #3d6000;
+  --surface-elevated: #ffffff;
+
+  font-family: Arial, Helvetica, "MS Sans Serif", sans-serif;
+  letter-spacing: normal;
+  color-scheme: light;
+
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+}
+
+/* Sharp corners everywhere */
+[data-theme="nvidia-retro"] .rounded-md,
+[data-theme="nvidia-retro"] .rounded-lg,
+[data-theme="nvidia-retro"] .rounded-xl,
+[data-theme="nvidia-retro"] .rounded-full {
+  border-radius: 0;
+}
+
+/* Win95 beveled panel borders */
+[data-theme="nvidia-retro"] [class*="border-\\[var\\(--border\\)\\]"] {
+  border-width: 2px;
+  border-style: outset;
+  border-color: #dfdfdf;
+  box-shadow: none;
+}
+
+/* Header: white bar with green accent stripe */
+[data-theme="nvidia-retro"] header {
+  background: #d4d0c8 !important;
+  border-bottom: 3px solid var(--nvidia-green) !important;
+}
+
+/* Buttons: raised 3D beveled */
+[data-theme="nvidia-retro"] button {
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: bold;
+  font-size: 0.75rem;
+  letter-spacing: normal;
+  text-transform: none;
+  background: #d4d0c8;
+  color: #000;
+  border: 2px outset #dfdfdf;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+[data-theme="nvidia-retro"] button:hover {
+  background-color: #e8e8e0 !important;
+  color: #000 !important;
+}
+
+[data-theme="nvidia-retro"] button:active {
+  border-style: inset;
+  padding: 3px 7px 1px 9px;
+}
+
+/* Links: classic blue underlined */
+[data-theme="nvidia-retro"] a {
+  color: #0000ff;
+  text-decoration: underline;
+}
+
+[data-theme="nvidia-retro"] a:visited {
+  color: #551a8b;
+}
+
+[data-theme="nvidia-retro"] a:hover {
+  color: #ff0000;
+}
+
+/* Inputs & selects: sunken 3D inset */
+[data-theme="nvidia-retro"] input[type="number"],
+[data-theme="nvidia-retro"] input[type="text"],
+[data-theme="nvidia-retro"] input[type="range"],
+[data-theme="nvidia-retro"] select {
+  border-radius: 0;
+  border: 2px inset #808080;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #ffffff;
+  color: #000;
+  font-size: 0.8125rem;
+}
+
+[data-theme="nvidia-retro"] input:focus,
+[data-theme="nvidia-retro"] select:focus {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
+  border-color: #808080;
+}
+
+/* Tables: classic single-pixel borders */
+[data-theme="nvidia-retro"] table {
+  border-collapse: collapse;
+  border: 1px solid #000;
+}
+
+[data-theme="nvidia-retro"] th {
+  text-transform: none;
+  font-size: 0.75rem;
+  font-weight: bold;
+  letter-spacing: normal;
+  background: #d4d0c8;
+  border: 1px solid #000;
+  padding: 2px 6px;
+}
+
+[data-theme="nvidia-retro"] td {
+  border: 1px solid #808080;
+  background: #ffffff;
+  padding: 2px 6px;
+}
+
+/* Scrollbars: Windows 95 style */
+[data-theme="nvidia-retro"] ::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+
+[data-theme="nvidia-retro"] ::-webkit-scrollbar-track {
+  background: #c0c0c0;
+  border: 1px inset #808080;
+}
+
+[data-theme="nvidia-retro"] ::-webkit-scrollbar-thumb {
+  background: #d4d0c8;
+  border: 2px outset #dfdfdf;
+  border-radius: 0;
+}
+
+[data-theme="nvidia-retro"] ::-webkit-scrollbar-thumb:hover {
+  background: #e0dcd4;
+}
+
+[data-theme="nvidia-retro"] ::-webkit-scrollbar-button {
+  display: block;
+  background: #d4d0c8;
+  border: 2px outset #dfdfdf;
+  width: 16px;
+  height: 16px;
+}
+
+/* Headings: clean sans-serif with HR-style underline */
+[data-theme="nvidia-retro"] h1,
+[data-theme="nvidia-retro"] h2,
+[data-theme="nvidia-retro"] h3 {
+  font-family: "Times New Roman", Times, Georgia, serif;
+  color: #000;
+}
+
+[data-theme="nvidia-retro"] h1::after,
+[data-theme="nvidia-retro"] h2::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 2px;
+  border-top: 1px solid #808080;
+  border-bottom: 1px solid #dfdfdf;
+  margin-top: 4px;
+}
+
+[data-theme="nvidia-retro"] canvas {
+  border-radius: 0;
+  border: 2px inset #808080;
+}
+
+/* Override green accents for light background */
+[data-theme="nvidia-retro"] .bg-green-500,
+[data-theme="nvidia-retro"] .bg-green-400 {
+  background-color: var(--nvidia-green) !important;
+}
+
+/* Selection: classic Windows highlight */
+[data-theme="nvidia-retro"] ::selection {
+  background: #0000aa;
+  color: #ffffff;
+}
+
+/* Focus: dotted outline like Windows 95 */
+[data-theme="nvidia-retro"] *:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
+}
+
+[data-theme="nvidia-retro"] *:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Horizontal rules match classic HTML */
+[data-theme="nvidia-retro"] hr {
+  border: none;
+  height: 2px;
+  border-top: 1px solid #808080;
+  border-bottom: 1px solid #dfdfdf;
+}
+
+/* Nav tabs: raised buttons in a toolbar */
+[data-theme="nvidia-retro"] nav a,
+[data-theme="nvidia-retro"] nav button {
+  border: 2px outset #dfdfdf;
+  background: #d4d0c8;
+  color: #000;
+  text-decoration: none;
+}
+
+[data-theme="nvidia-retro"] nav a:hover,
+[data-theme="nvidia-retro"] nav button:hover {
+  background: #e8e8e0 !important;
+  color: #000 !important;
+}
+
+[data-theme="nvidia-retro"] nav a.active,
+[data-theme="nvidia-retro"] nav a[aria-current="page"] {
+  border-style: inset;
+  background: #c0c0c0;
+}
+
+/* Animated pulse override for status indicators */
+[data-theme="nvidia-retro"] .animate-pulse {
+  animation: none;
+}
+
+/* Monaco / code areas: white bg with monospace */
+[data-theme="nvidia-retro"] .monaco-editor,
+[data-theme="nvidia-retro"] pre,
+[data-theme="nvidia-retro"] code {
+  font-family: "Courier New", Courier, monospace !important;
+}
+
+/* ADA: Darker status/data colors for 4.5:1 contrast on #c0c0c0 mid-gray.
+   These override the shared _light-overrides.css -700 variants which pass on
+   #f5f5f5 but not on this theme's darker gray background. */
+[data-theme="nvidia-retro"] .text-emerald-400 {
+  color: #0a5020 !important;
+}
+
+[data-theme="nvidia-retro"] .text-green-400,
+[data-theme="nvidia-retro"] .text-green-500 {
+  color: #166534 !important;
+}
+
+[data-theme="nvidia-retro"] .text-amber-400,
+[data-theme="nvidia-retro"] .text-amber-200,
+[data-theme="nvidia-retro"] .text-amber-300,
+[data-theme="nvidia-retro"] .text-amber-300\/80,
+[data-theme="nvidia-retro"] .text-amber-400\/80 {
+  color: #7a3000 !important;
+}
+
+[data-theme="nvidia-retro"] .text-rose-400 {
+  color: #950e2c !important;
+}
+
+[data-theme="nvidia-retro"] .text-red-400 {
+  color: #991b1b !important;
+}
+
+[data-theme="nvidia-retro"] .text-blue-400,
+[data-theme="nvidia-retro"] .text-blue-500 {
+  color: #1e40af !important;
+}
+
+[data-theme="nvidia-retro"] .text-cyan-400 {
+  color: #164e63 !important;
+}
+
+[data-theme="nvidia-retro"] .text-purple-400 {
+  color: #6b21a8 !important;
+}
+
+[data-theme="nvidia-retro"] .text-pink-400 {
+  color: #831843 !important;
+}
+
+[data-theme="nvidia-retro"] .text-yellow-400 {
+  color: #713f12 !important;
+}
+
+[data-theme="nvidia-retro"] .text-teal-400 {
+  color: #134e4a !important;
+}

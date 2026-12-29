@@ -1,0 +1,38 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pl-gantt { border-bottom: 1px solid var(--pl-line); background: var(--pl-surface-1); }
+.pl-gantt__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.3rem 0.75rem; font-size: var(--pl-text-2xs); color: var(--pl-fg-muted); }
+.pl-gantt__toggle { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--pl-text-xs); font-weight: var(--pl-weight-semibold); color: var(--pl-fg); }
+.pl-gantt__toggle::before { content: ""; width: 0.4em; height: 0.4em; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform var(--pl-dur-fast) var(--pl-ease-standard); }
+.pl-gantt__toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.pl-gantt__meta { color: var(--pl-fg-subtle); }
+.pl-gantt__hint { margin-left: auto; font-family: var(--pl-font-mono); color: var(--pl-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pl-gantt__body { display: grid; gap: 2px; padding: 0.25rem 0.75rem 0.5rem; max-height: 9rem; overflow-y: auto; }
+.pl-gantt__lane { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; }
+.pl-gantt__lane-name { font-family: var(--pl-font-mono); font-size: 10px; color: var(--pl-fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-gantt__track { position: relative; height: 28px; border-radius: var(--pl-radius-xs); background: var(--pl-surface-0); background-image: linear-gradient(90deg, var(--pl-grid-line) 1px, transparent 1px); background-size: 10% 100%; }
+.pl-gantt__bar-item {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--tone) 75%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--tone) 22%, var(--pl-surface-1));
+  transition: background-color var(--pl-dur-fast) var(--pl-ease-standard), box-shadow var(--pl-dur-fast) var(--pl-ease-standard), transform var(--pl-dur-fast) var(--pl-ease-spring);
+}
+.pl-gantt__bar-item.is-instant { width: 0; padding: 0; border: 0; border-left: 2px solid var(--tone); border-radius: 0; background: transparent; overflow: visible; }
+.pl-gantt__bar-item:hover, .pl-gantt__bar-item.is-linked { background: color-mix(in srgb, var(--tone) 45%, var(--pl-surface-1)); box-shadow: 0 0 0 2px var(--tone); z-index: 1; }
+.pl-gantt__bar-item.is-linked { transform: scaleY(1.15); }
+.pl-gantt__label { font-family: var(--pl-font-mono); font-size: 10px; white-space: nowrap; color: var(--pl-fg); pointer-events: none; }
+.pl-gantt__bar-item.is-instant .pl-gantt__label { display: none; }
+
+/* Monaco line decorations for the linked output line. */
+.pl-mlir-link { background: color-mix(in srgb, var(--pl-accent) 5%, transparent); }
+.pl-mlir-link-gutter { background: var(--pl-accent); width: 3px !important; margin-left: 3px; }

@@ -1,0 +1,158 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.source-panel {
+  --editor-background: #1e1e1e;
+  --code-comment: #8eae78;
+  --code-string: #dfa38c;
+  --code-attribute: #d1a9ec;
+  --code-symbol: #9fdbf8;
+  --code-number: #bad39d;
+  --code-keyword: #cda1db;
+  --code-type: #75cab8;
+  --code-operation: #e0d5a5;
+}
+
+:root[data-theme="light"] .source-panel {
+  --editor-background: #fbfbfa;
+  --code-comment: #4d672b;
+  --code-string: #943418;
+  --code-attribute: #733d8e;
+  --code-symbol: #145675;
+  --code-number: #386122;
+  --code-keyword: #78338f;
+  --code-type: #156858;
+  --code-operation: #715414;
+}
+
+.source-panel:has(> .source-find) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+
+.source-panel > .source-find {
+  grid-row: 2;
+}
+
+.source-panel > .has-source-highlight {
+  grid-row: 3;
+}
+
+.source-panel > #file-feedback {
+  grid-row: 4;
+}
+
+.source-panel > .editor-status {
+  grid-row: 5;
+}
+
+.editor-visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.source-find {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--rail);
+}
+
+.source-find input {
+  flex: 1 1 150px;
+  min-width: 5.5rem;
+}
+
+.source-find button {
+  flex: none;
+  padding-inline: 6px;
+  min-width: 24px;
+}
+
+.editor-find-count {
+  flex: none;
+  padding-inline: 3px;
+}
+
+.has-source-highlight {
+  background-color: var(--editor-background);
+}
+
+.has-source-highlight > :is(.source-highlight, #editor) {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.has-source-highlight > :is(.line-numbers, #editor),
+.source-highlight > pre {
+  padding: 9px 8px;
+  font: 13px/1.6 var(--mono);
+  letter-spacing: normal;
+  font-variant-ligatures: none;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.has-source-highlight .line-numbers {
+  grid-column: 1;
+  grid-row: 1;
+  background: var(--editor-background);
+}
+
+.source-highlight {
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+
+.source-highlight > pre {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  color: var(--ink);
+}
+
+.has-source-highlight > #editor {
+  z-index: 1;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.has-source-highlight > #editor::selection {
+  color: transparent;
+  background-color: color-mix(in srgb, var(--blue) 27%, transparent);
+}
+
+.source-highlight ::highlight(pulse-source-find) {
+  color: var(--accent-on);
+  background-color: var(--accent);
+}
+
+.editor-token-comment { color: var(--code-comment); }
+.editor-token-string { color: var(--code-string); }
+.editor-token-attribute { color: var(--code-attribute); }
+.editor-token-symbol { color: var(--code-symbol); }
+.editor-token-number { color: var(--code-number); }
+.editor-token-keyword { color: var(--code-keyword); }
+.editor-token-type { color: var(--code-type); }
+.editor-token-operation { color: var(--code-operation); }
+
+@media (max-width: 360px) {
+  .source-find { flex-wrap: wrap; }
+}
+
+@media (forced-colors: active) {
+  .source-highlight { visibility: hidden; }
+  .has-source-highlight > #editor { color: CanvasText; background: Canvas; }
+  .has-source-highlight > #editor::selection { color: HighlightText; background-color: Highlight; }
+}

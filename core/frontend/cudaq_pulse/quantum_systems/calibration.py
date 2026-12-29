@@ -43,6 +43,12 @@ def _shipped_file(name: str) -> str:
     return os.path.join(_SHIPPED, name + ".json")
 
 
+def _require_str(value: Any, what: str, hint: str = "") -> str:
+    if not isinstance(value, str):
+        raise InvalidTypeError(f"{what}, got {type(value).__name__} {value!r}{hint}")
+    return value
+
+
 def _read(path: str) -> Any:
     import json
 
@@ -153,17 +159,21 @@ class Calibration:
 
     def entry(self, *path: str) -> Mapping[str, Any]:
         """The leaf at *path* with its provenance, e.g. ``entry("qudits", "D4", "ec")``."""
+        for key in path:
+            _require_str(
+                key,
+                "a calibration key is a str",
+                "; give each key as its own argument: value('qudits', 'D4', 'ec')",
+            )
         node: Any = self._data
         try:
             for key in path:
                 node = node[key]
         except (KeyError, TypeError):
-            # Walk again to say where the path leaves the calibration. A key
-            # that is not a string is named as well.
-            names = [str(key) for key in path]
+            # Walk again to say where the path leaves the calibration.
             node, why = self._data, "it could not be read"
             for depth, key in enumerate(path):
-                above = "/".join(names[:depth])
+                above = "/".join(path[:depth])
                 if not isinstance(node, Mapping):
                     why = f"{above} is a value, not a group"
                     break
@@ -173,7 +183,7 @@ class Calibration:
                     break
                 node = node[key]
             raise NotFoundError(
-                f"calibration {self.name!r} has no {'/'.join(names)}: {why}"
+                f"calibration {self.name!r} has no {'/'.join(path)}: {why}"
             ) from None
         if not (isinstance(node, Mapping) and "value" in node):
             raise NotFoundError(f"{'/'.join(path)} is not a calibrated value")
@@ -242,6 +252,7 @@ class Calibration:
         """The circuit of *qudit*, for flux in flux quanta."""
         from .transmon_model import TransmonCircuit
 
+        _require_str(qudit, "a qudit label is a str, such as 'D1'")
         if qudit not in self.flux_qudits:
             raise NotFoundError(f"calibration {self.name!r} has no circuit for qudit {qudit!r}")
         q = self._data["qudits"][qudit]
@@ -251,6 +262,7 @@ class Calibration:
 
     def idle_flux(self, qudit: str) -> float:
         """The flux at which *qudit* idles: its calibrated sweet spot."""
+        _require_str(qudit, "a qudit label is a str, such as 'D1'")
         if qudit not in self._data["qudits"]:
             raise NotFoundError(f"calibration {self.name!r} has no idle flux for qudit {qudit!r}")
         return _SWEET_SPOT_FLUX[self._data["qudits"][qudit]["sweet_spot_idle"]]
@@ -262,6 +274,7 @@ class Calibration:
 
     def charge_coupling_hz(self, pair: str) -> float:
         """g_c of *pair* (``"X2-D4"``): the system-wide charge coupling."""
+        _require_str(pair, "a pair is a str, such as 'Z1-D1'")
         if pair not in self._couplings()["idle_exchange"]:
             raise NotFoundError(f"calibration {self.name!r} has no coupling for pair {pair!r}")
         couplings = self._couplings()

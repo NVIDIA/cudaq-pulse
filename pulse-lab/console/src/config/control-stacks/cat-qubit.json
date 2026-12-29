@@ -1,0 +1,117 @@
+{
+  "title": "Cat Qubit Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Linux workstation running stabilization loop",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 14200, "avgLatencyUs": 110, "packetSizeBytes": 2048, "lastCall": "2ms ago" }
+    },
+    {
+      "id": "fpga-ctrl",
+      "name": "Control FPGA",
+      "type": "fpga",
+      "description": "Xilinx RFSoC for pump & readout sequencing",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 780600, "avgLatencyUs": 0.7, "packetSizeBytes": 512, "lastCall": "30μs ago" }
+    },
+    {
+      "id": "pump-awg",
+      "name": "Parametric Pump AWG",
+      "type": "dac",
+      "description": "2 GS/s AWG for two-photon drive",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 780600, "avgLatencyUs": 0.1, "packetSizeBytes": 256, "lastCall": "30μs ago" }
+    },
+    {
+      "id": "readout-dac",
+      "name": "Readout DAC",
+      "type": "dac",
+      "description": "1 GS/s DAC for ancilla dispersive readout",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 390300, "avgLatencyUs": 0.12, "packetSizeBytes": 256, "lastCall": "60μs ago" }
+    },
+    {
+      "id": "mixer-pump",
+      "name": "IQ Mixer (Pump)",
+      "type": "mixer",
+      "description": "Upconversion to cavity 2ω frequency",
+      "status": "online",
+      "row": 3,
+      "col": 0,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (analog)" }
+    },
+    {
+      "id": "mixer-readout",
+      "name": "IQ Mixer (Readout)",
+      "type": "mixer",
+      "description": "Up/downconversion for ancilla readout",
+      "status": "online",
+      "row": 3,
+      "col": 2,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (analog)" }
+    },
+    {
+      "id": "hemt",
+      "name": "HEMT Amp",
+      "type": "amplifier",
+      "description": "4K cryogenic amplifier for readout chain",
+      "status": "online",
+      "row": 4,
+      "col": 2,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (analog)" }
+    },
+    {
+      "id": "adc",
+      "name": "ADC",
+      "type": "adc",
+      "description": "1 GS/s digitizer for readout demod",
+      "status": "online",
+      "row": 4,
+      "col": 0,
+      "metrics": { "calls": 390300, "avgLatencyUs": 0.15, "packetSizeBytes": 8192, "lastCall": "60μs ago" }
+    },
+    {
+      "id": "fridge",
+      "name": "Dilution Fridge",
+      "type": "fridge",
+      "description": "15 mK base temperature",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 22, "avgLatencyUs": 5500, "packetSizeBytes": 64, "lastCall": "1.5s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "3D Cavity Array",
+      "type": "qpu",
+      "description": "8 high-Q cavities + transmon ancillas",
+      "status": "online",
+      "row": 6,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "fpga-ctrl", "direction": "bidirectional", "protocol": "PCIe 4.0", "active": true },
+    { "from": "fpga-ctrl", "to": "pump-awg", "direction": "down", "protocol": "JESD204B", "active": true },
+    { "from": "fpga-ctrl", "to": "readout-dac", "direction": "down", "protocol": "JESD204B", "active": true },
+    { "from": "fpga-ctrl", "to": "adc", "direction": "up", "protocol": "JESD204B", "active": true },
+    { "from": "pump-awg", "to": "mixer-pump", "direction": "down", "protocol": "Analog", "active": true },
+    { "from": "readout-dac", "to": "mixer-readout", "direction": "down", "protocol": "Analog", "active": true },
+    { "from": "mixer-readout", "to": "hemt", "direction": "up", "protocol": "RF", "active": true },
+    { "from": "mixer-pump", "to": "fridge", "direction": "down", "protocol": "μWave (Pump)", "active": true },
+    { "from": "hemt", "to": "fridge", "direction": "up", "protocol": "Coax", "active": true },
+    { "from": "fridge", "to": "qpu", "direction": "bidirectional", "protocol": "μWave", "active": true }
+  ]
+}

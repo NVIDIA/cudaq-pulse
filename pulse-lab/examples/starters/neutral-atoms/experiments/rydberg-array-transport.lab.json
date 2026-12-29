@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "Atom transport · Schedule inspection",
+  "target": "atom_array:16",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/rydberg-array-transport.pulse.json",
+    "entry": "rydberg_array_transport",
+    "options": {
+      "language": "mlir",
+      "compile_only": true,
+      "target_profile": "devices/rydberg-array16-transport-target.json"
+    }
+  },
+  "axes": []
+}

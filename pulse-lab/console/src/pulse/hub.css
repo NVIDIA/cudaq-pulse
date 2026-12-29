@@ -1,0 +1,39 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pl-starter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-lg);
+  background: var(--pl-surface-1);
+  box-shadow: var(--pl-shadow-1);
+  transition: transform var(--pl-dur-base) var(--pl-ease-spring), border-color var(--pl-dur-fast) var(--pl-ease-standard), box-shadow var(--pl-dur-base) var(--pl-ease-standard);
+}
+.pl-starter:hover { transform: translateY(-2px); border-color: var(--pl-line-strong); box-shadow: var(--pl-shadow-2); }
+.pl-starter__art {
+  width: 100%;
+  height: auto;
+  margin: -0.25rem -0.25rem 0.25rem;
+  border-radius: var(--pl-radius-md);
+  background: radial-gradient(120% 90% at 50% 100%, var(--pl-accent-soft), transparent 70%), var(--pl-surface-0);
+  border: 1px solid var(--pl-line);
+}
+.pl-starter__experiment { display: inline-flex; width: fit-content; align-items: center; gap: 0.35rem; padding: 0.15rem 0.5rem; border-radius: var(--pl-radius-pill); background: var(--pl-surface-3); font-size: var(--pl-text-xs); font-weight: var(--pl-weight-medium); color: var(--pl-fg); }
+.pl-art-edge { stroke: var(--pl-line-strong); stroke-width: 1.5; }
+.pl-art-node { fill: var(--pl-surface-2); stroke: var(--pl-sig-drive); stroke-width: 1.5; }
+.pl-art-hot .pl-art-node { fill: color-mix(in srgb, var(--pl-sig-drive) 35%, var(--pl-surface-1)); }
+.pl-art-wave { fill: none; stroke: var(--pl-sig-drive); stroke-width: 2; stroke-linecap: round; }
+.pl-art-trap { fill: none; stroke: var(--pl-line-strong); stroke-width: 1; stroke-dasharray: 2 2; }
+.pl-art-atom { fill: var(--pl-sig-probe); }
+.pl-art-hot .pl-art-atom { fill: var(--pl-sig-acquire); }
+.pl-art-blockade { fill: color-mix(in srgb, var(--pl-sig-acquire) 14%, transparent); stroke: var(--pl-sig-acquire); stroke-width: 1; stroke-dasharray: 4 3; }
+.pl-art-lobe { fill: color-mix(in srgb, var(--pl-sig-probe) 10%, transparent); stroke: var(--pl-sig-probe); stroke-width: 1.2; }
+.pl-art-fringe { stroke: var(--pl-sig-x); stroke-width: 3; stroke-linecap: round; }
+.pl-art-fringe.is-negative { stroke: var(--pl-sig-z); }
+.pl-starter:hover .pl-art-hot { animation: pl-pop var(--pl-dur-slow) var(--pl-ease-spring); transform-origin: center; transform-box: fill-box; }

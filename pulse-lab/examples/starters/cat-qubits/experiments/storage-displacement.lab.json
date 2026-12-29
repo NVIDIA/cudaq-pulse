@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "name": "Storage-mode displacement",
+  "target": "cat_chain:5",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "programs/storage-displacement.pulse.json",
+    "options": {
+      "language": "python",
+      "metric_qudit": 0,
+      "metric_level": 0,
+      "sample_rate_ghz": 1,
+      "system_file": "devices/cat-chain5-system.json",
+      "target_profile": "devices/cat-chain5-target.json",
+      "device_profile": "devices/cat-chain5-system.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "drive_amplitude",
+      "label": "Storage drive amplitude",
+      "start": 0,
+      "stop": 0.7,
+      "count": 7
+    }
+  ]
+}

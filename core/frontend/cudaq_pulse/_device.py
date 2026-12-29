@@ -395,9 +395,13 @@ class Register(Sequence[Qudit]):
             if index.__class__ is int:
                 qudit = self._qudits[index]
                 return qudit
+            if isinstance(index, bool):
+                raise _not_an_index(index)
             if isinstance(index, slice):
                 return _register(self._qudits[index])
             if isinstance(index, Sequence) and not isinstance(index, str):
+                if any(isinstance(i, bool) for i in index):
+                    raise _not_an_index(index)
                 return _register([self._qudits[i] for i in index])
             qudit = self._qudits[index]
         except IndexError:
@@ -500,10 +504,15 @@ def _out_of_range(index: Any, n: int, owner: str) -> IndexOutOfRangeError:
 def _not_an_index(index: Any) -> InvalidTypeError:
     wrong = index
     if isinstance(index, Sequence) and not isinstance(index, str):
-        wrong = next((i for i in index if not hasattr(i, "__index__")), index)
-    return InvalidTypeError(
+        wrong = next(
+            (i for i in index if isinstance(i, bool) or not hasattr(i, "__index__")), index
+        )
+    message = (
         f"a register is indexed by an int, a slice or a list of ints, got {type(wrong).__name__}"
     )
+    if isinstance(wrong, str):
+        message += f"; to find a qudit by its label, use qs.qudit({wrong!r})"
+    return InvalidTypeError(message)
 
 
 class QuantumSystem:

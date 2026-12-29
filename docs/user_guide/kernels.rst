@@ -842,9 +842,9 @@ A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and
 :ref:`waveform-lengths`). Any other use that needs its value while tracing,
-such as ``abs``, ``min``, ``math.sin``, ``//``, a comparison, a ``range``
-bound or the length of a ``custom`` waveform, makes it static, so each new
-value compiles the kernel again. The first such use warns once per kernel and
+such as ``abs``, ``min``, ``math.sin``, ``//``, ``%``, ``**``, a comparison, a
+``range`` bound or the length of a ``custom`` waveform, makes it static, so each
+new value compiles the kernel again. The first such use warns once per kernel and
 argument with a ``cudaq_pulse.PulseWarning`` (also a ``RuntimeWarning``)
 that names the argument, the operation and the kernel line, and suggests
 computing the value on the host, annotating the argument as ``int``, or

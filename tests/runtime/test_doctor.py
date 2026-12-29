@@ -377,6 +377,36 @@ def test_system_reports_a_good_or_unreadable_file(tmp_path):
     assert output.startswith(f"{tmp_path / 'absent.json'}: error: cannot read the file: ")
 
 
+def test_system_reports_a_directory(tmp_path):
+    import json
+    import os
+
+    from cudaq_pulse.quantum_systems._registry import available_quantum_systems
+
+    folder = tmp_path / "lab_systems"
+    folder.mkdir()
+    spec = f"{folder}{os.sep}"
+    names = ", ".join(available_quantum_systems())
+    message = (
+        f"{spec} is a directory, not a system file; give the path of a system file, "
+        f"such as {os.path.join(spec, 'lab.json')}, or a registered name: {names}"
+    )
+
+    code, output = _run("--system", spec)
+    assert code == 1
+    assert output == f"{spec}: error: {message}\n{spec}: 1 problem\n"
+    assert "QuantumSystem.load" not in output
+
+    code, output = _run("--system", spec, "--json")
+    assert code == 1
+    report = json.loads(output)
+    assert report["file"] == spec
+    assert report["ok"] is False and report["quantum_system"] is None
+    assert len(report["problems"]) == 1
+    assert report["problems"][0]["message"] == message
+    assert report["problems"][0]["file"] == spec
+
+
 def test_system_says_one_qudit_in_the_singular(tmp_path):
     path = tmp_path / "lab.json"
     path.write_text('{"name": "transmon_surface17", "layout": [4]}')

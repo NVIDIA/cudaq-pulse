@@ -68,6 +68,15 @@ def _fraction_text(value: Fraction) -> str:
     return str(value.numerator) if value.denominator == 1 else f"{value}"
 
 
+def _check_measured_mapping(measured: Any) -> Mapping[Wire | Port, float]:
+    if not isinstance(measured, Mapping):
+        raise InvalidTypeError(
+            "System.measured maps a Wire or a readout Port to its measured latency in ns, "
+            f"got {type(measured).__name__} {measured!r}"
+        )
+    return measured
+
+
 def _objects(name: str, value: Any, kind: type) -> tuple[Any, ...]:
     """*value* as a tuple of *kind* objects, from the list or tuple given.
 
@@ -205,7 +214,9 @@ class System:
                 raise InvalidTypeError(f"System.wires holds Wire objects, got {short(wire)}")
         inside = [p for p in everything if isinstance(p, Wire)]
         self._wires = tuple(dict.fromkeys([*given, *inside]))
-        self._measured = MappingProxyType(dict(measured or {}))
+        self._measured = MappingProxyType(
+            {} if measured is None else dict(_check_measured_mapping(measured))
+        )
         self._explained: list[str] = []
         self._check_clocks(everything)
         self._control_system = self._derive(everything)
@@ -246,7 +257,7 @@ class System:
             parts=self._parts,
             lines=self._lines,
             wires=self._wires,
-            measured={**self._measured, **measured},
+            measured={**self._measured, **_check_measured_mapping(measured)},
         )
 
     def name_of(self, part: Any) -> str:

@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# CPU-only stock decoder acceptance for Linux CPython 3.12.
+# Install with pip --no-deps --require-hashes. Each pin covers x86_64 and ARM64.
+
+astpretty==3.0.0 \
+    --hash=sha256:15bfd47593667169485a1fa7938b8de9445b11057d6f2b6e214b2f70667f94b6
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+charset-normalizer==3.5.3 \
+    --hash=sha256:e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6 \
+    --hash=sha256:70f65dd0c2ed79ea2d9776096e9c7d25e398c2c03eb31877753598d201d91784 \
+    --hash=sha256:26c6ad87bb79628954b52f8f7b9e18ab5cd9667546712ded9689fb7677e630d6 \
+    --hash=sha256:d4e7ecaa25f0dae672ac783c2e5aa9054a62e011749d64ff47b887af360a3e82 \
+    --hash=sha256:96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+cuda-quantum-cu13==0.17.0 \
+    --hash=sha256:209ff826c3f243ffb1b27408c2f4a98b108eec0aa5cb0b9170cb027c698c71eb \
+    --hash=sha256:5a61d70bd435b025c7af49c6dac2df4df968aaf63111c724861f7a33ee357b42
+cudaq-core==0.17.0 \
+    --hash=sha256:d0e4718bb37f219e0003e0e1f4d490d7449d731df3c945af690709c9eb7c80dd \
+    --hash=sha256:40b957958a96c5cb58e46c1b7fb6b3dcf7c858f8d4b18c1010fa9783c3fbcd2a
+cudaq-qec-cu13==0.9.1 \
+    --hash=sha256:fc9dfafcfe421fb1fd3746b3e4efa48f0f42ed6fa34902f2bbf1cba07091d16c \
+    --hash=sha256:67f3fc28b39476677d2bea65aacdf529ae3d4d69dd0a180e1991576f0a626733
+custabilizer-cu13==0.5.0 \
+    --hash=sha256:c1a29ed723ef0b193af21817654e72572f106f9a48317bd2b164a2ce1d2865b7 \
+    --hash=sha256:1e7f7016dad0ef123da9a8d1d43e998ff9b8f69b802a4769a51daed089e37764
+idna==3.22 \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+numpy==2.3.5 \
+    --hash=sha256:8b973c57ff8e184109db042c842423ff4f60446239bd585a5131cc47f06f789d \
+    --hash=sha256:0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28
+nvidia-cuda-runtime==13.5.76 \
+    --hash=sha256:d991289d836cc657fa16b7362da7a494a1b56d354f50d422ed42a4d29940ad19 \
+    --hash=sha256:9b23c3a1cfd00e47ab730c5f74c5ae75521feb803bf4e65b7870e8b6bbff5f13
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+scipy==1.16.3 \
+    --hash=sha256:0553371015692a898e1aa858fed67a3576c34edefa6b7ebdb4e9dde49ce5c203 \
+    --hash=sha256:72d1717fd3b5e6ec747327ce9bda32d5463f472c9dce9f54499e81fbd50245a1
+urllib3==2.8.1 \
+    --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435

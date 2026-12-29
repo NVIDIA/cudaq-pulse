@@ -1017,8 +1017,12 @@ after its release. [zizmor](https://docs.zizmor.sh/) audits the workflows
   progress, so only the newest commit of `main` builds wheels; a tag's run
   and a manual run are never cancelled by another run.
 - `gpu-tests.yml`: the GPU tests, called by `ci.yml` and `wheels.yml`.
-- `docs.yml`: Sphinx with warnings as errors; deploys `main` to GitHub Pages
-  once Pages takes its source from GitHub Actions, and warns until then.
+- `docs.yml`: builds Sphinx with warnings as errors and tests the browser Lab.
+  The combined site deploys from `main` on the first merge of Pulse Lab, at
+  08:37 UTC nightly, and on manual dispatch. Maintainers can select **Actions →
+  docs → Run workflow** and choose `main` to publish on demand. A dispatch on a
+  topic branch uploads a preview artifact. Pages must use GitHub Actions as
+  its source for deployment.
 - `property-nightly.yml`: the property tests (every test file that imports
   hypothesis) with random examples, the slow physics checks (`nightly`),
   the perf guard, and check-pulse at every test level on the platforms and
@@ -1037,14 +1041,14 @@ after its release. [zizmor](https://docs.zizmor.sh/) audits the workflows
 
 ### Which jobs a change runs
 
-`ci.yml`, `docs.yml` and `sanitizers.yml` each start with a `changes` job
+`ci.yml` and `sanitizers.yml` each start with a `changes` job
 that classes the change by the paths it touches (`tools/ci-changes.py`):
 
 | The change touches | Class | What runs |
 | --- | --- | --- |
 | `core/mlir`, `core/runtime`, `cmake/`, `packaging/`, `test/`, `.github/workflows` or `.github/actions`; an input of the native build in any directory (a C or C++ source or header, a CMake file, `tools/mlir-toolchain.lock.json`, `tools/fetch-mlir-toolchain.py`, `tests/runtime/fake_cudensitymat/`, `pyproject.toml`, `uv.lock`); or a path the tool does not name | native | every job |
 | anything else in `core/frontend`, `tests/`, `examples/`, `challenges/`, `benchmarks/`, `tools/`; `pyrightconfig.json`, `.pre-commit-config.yaml` | python | every job but `old-compilers` |
-| `docs/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint, the docs build and `test-docs`, one job with the tests that read these files |
+| `docs/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint and `test-docs`, one job with the tests that read these files |
 | only files no test reads (`CITATION.cff`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, issue templates) | none | lint |
 
 A change takes the widest class of its paths. A path the tool does not name
@@ -1070,11 +1074,10 @@ a job the change does not need ran, and when the classifier did not succeed
 or its answers are not each `true` or `false`. A job's `if:` in `ci.yml` and
 its line in the tool's plan say the same condition, and
 `tests/test_ci_changes.py` fails when they differ: a new job, or a changed
-condition, is written in both. Require `ci-ok` on `main`, with `docs (build)`
-and `sanitizers (address+undefined)`, whose skipped runs count as passed:
-unless its run is cancelled, each is skipped only when the classifier
-succeeded and answered that the change cannot reach it, and otherwise runs,
-with a first step that fails unless the classifier succeeded and answered.
+condition, is written in both. Require `ci-ok` on `main`. The
+`sanitizers (address+undefined)` job is skipped when the classifier succeeds
+and shows the change cannot reach it. Otherwise its first check after
+checkout requires a successful classifier answer.
 
 ### GPU CI
 

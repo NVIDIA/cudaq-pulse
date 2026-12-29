@@ -669,6 +669,36 @@ def test_with_measured_merges_into_the_measured_values():
     assert later.control_system.controllers[1].peer_latency_cycles == {0: 51, 2: 16}
 
 
+@pytest.mark.parametrize("bad", [[1], [], "x", 5])
+def test_measured_must_be_a_mapping_in_system_and_with_measured(bad):
+    system, _, _ = _system()
+    expected = (
+        "System.measured maps a Wire or a readout Port to its measured latency in ns, "
+        f"got {type(bad).__name__} {bad!r}"
+    )
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        System(parts=system.parts, lines=system.lines, wires=system.wires, measured=bad)
+    assert str(info.value) == expected
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        system.with_measured(bad)
+    assert str(info.value) == expected
+
+
+def test_with_measured_refuses_none_while_system_accepts_it():
+    system, _, _ = _system()
+    assert (
+        System(parts=system.parts, lines=system.lines, wires=system.wires, measured=None).measured
+        == {}
+    )
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        system.with_measured(None)  # type: ignore[arg-type]
+    assert str(info.value) == (
+        "System.measured maps a Wire or a readout Port to its measured latency in ns, "
+        "got NoneType None"
+    )
+
+
 # ---- one controller, one count of tones and its own memory ---------------------
 
 

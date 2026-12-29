@@ -1,0 +1,86 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.device-category-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-2);
+}
+
+.device-category {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--pl-line-input);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-1);
+}
+
+.device-category[data-selected] {
+  border-color: var(--pl-accent);
+  background: var(--pl-surface-2);
+}
+
+.device-category__select,
+.device-category__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--pl-touch-target);
+  border-radius: inherit;
+  color: var(--pl-fg);
+}
+
+.device-category__select {
+  gap: var(--pl-space-2);
+  padding: 0 var(--pl-space-3);
+  font-size: var(--pl-text-sm);
+  font-weight: var(--pl-weight-semibold);
+}
+
+.device-category__select svg { color: var(--pl-accent-fg); }
+
+.device-category__toggle {
+  inline-size: var(--pl-touch-target);
+  border-inline-start: 1px solid var(--pl-line);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--pl-fg-muted);
+}
+
+.device-category__select:hover,
+.device-category__toggle:hover,
+.device-category__toggle[aria-expanded="true"] {
+  background: var(--pl-surface-2);
+  color: var(--pl-fg);
+}
+
+.device-category__toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.device-category__links {
+  position: absolute;
+  z-index: var(--pl-z-sticky);
+  inset-inline-start: 0;
+  inset-block-start: calc(100% + var(--pl-space-1));
+  min-inline-size: max(100%, 10rem);
+  padding: var(--pl-space-1);
+  list-style: none;
+  border: 1px solid var(--pl-line-input);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-1);
+}
+
+.device-category__links a {
+  display: flex;
+  align-items: center;
+  min-height: var(--pl-touch-target);
+  padding: var(--pl-space-1) var(--pl-space-2);
+  border-radius: var(--pl-radius-sm);
+  color: var(--pl-fg);
+  font-size: var(--pl-text-sm);
+}
+
+.device-category__links a:hover { background: var(--pl-surface-2); }

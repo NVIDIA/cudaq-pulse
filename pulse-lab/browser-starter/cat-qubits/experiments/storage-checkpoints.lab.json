@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "name": "Ideal storage oscillator · Number and Parity",
+  "target": "cat_chain:1",
+  "backend": "simulator",
+  "routine": {
+    "kind": "mlir",
+    "source": "routines/storage-checkpoints.mlir",
+    "entry": "main",
+    "options": {
+      "clock_ghz": 1,
+      "qudit_count": 1,
+      "carriers": [
+        0
+      ],
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        8
+      ],
+      "population_level": 0,
+      "drive_frequencies_hz": [
+        4000000000.0
+      ],
+      "qudit_frequency_hz": [
+        4000000000.0
+      ],
+      "drive_scale_rad_per_ns": [
+        0.12566370614359174
+      ],
+      "visual_observations": [
+        {
+          "carrier": 0,
+          "operator": "number",
+          "metric": "vacuum_number"
+        },
+        {
+          "carrier": 0,
+          "operator": "parity",
+          "metric": "vacuum_parity"
+        },
+        {
+          "carrier": 0,
+          "operator": "number",
+          "metric": "driven_number"
+        },
+        {
+          "carrier": 0,
+          "operator": "parity",
+          "metric": "driven_parity"
+        },
+        {
+          "carrier": 0,
+          "operator": "number",
+          "metric": "restored_number"
+        },
+        {
+          "carrier": 0,
+          "operator": "parity",
+          "metric": "restored_parity"
+        }
+      ],
+      "concrete": true,
+      "target_profile": "devices/system.json"
+    }
+  },
+  "axes": [],
+  "shots": 1
+}

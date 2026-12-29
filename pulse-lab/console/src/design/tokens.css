@@ -1,0 +1,265 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Phosphor — the Pulse Lab design system.
+ *
+ * Every color, size and duration in the console resolves through these custom properties.
+ * Components keep using the legacy names (--bg, --panel, --text, --muted, --accent, --border, --danger),
+ * which are mapped onto the Phosphor scale at the bottom of each theme block.
+ *
+ * Every foreground token clears WCAG AA (4.5:1) on all four surfaces in all three themes.
+ * On --pl-surface-1, dark: fg 15.3 · fg-muted 7.9 · fg-subtle 5.9 · accent-fg 11.8 · danger-fg 8.0 · warning-fg 11.0.
+ * Light: fg 18.2 · fg-muted 8.0 · fg-subtle 5.8 · accent-fg 6.4 · danger-fg 6.6 · warning-fg 6.4.
+ */
+
+:root {
+  /* Spacing — 4 px grid. */
+  --pl-space-0: 0;
+  --pl-space-px: 1px;
+  --pl-space-0-5: 0.125rem;
+  --pl-space-1: 0.25rem;
+  --pl-space-1-5: 0.375rem;
+  --pl-space-2: 0.5rem;
+  --pl-space-2-5: 0.625rem;
+  --pl-space-3: 0.75rem;
+  --pl-space-4: 1rem;
+  --pl-space-5: 1.25rem;
+  --pl-space-6: 1.5rem;
+  --pl-space-8: 2rem;
+  --pl-space-10: 2.5rem;
+  --pl-space-12: 3rem;
+
+  /* Radii. */
+  --pl-radius-xs: 3px;
+  --pl-radius-sm: 5px;
+  --pl-radius-md: 7px;
+  --pl-radius-lg: 11px;
+  --pl-radius-pill: 999px;
+
+  /* Type — minor-third scale on a 14 px base (root size already tracks the Text size setting). */
+  --pl-font-ui: "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --pl-font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, "Cascadia Code", Consolas, monospace;
+  --pl-text-2xs: 0.6875rem;  /* 11 */
+  --pl-text-xs: 0.75rem;     /* 12 */
+  --pl-text-sm: 0.8125rem;   /* 13 */
+  --pl-text-base: 0.875rem;  /* 14 */
+  --pl-text-md: 1rem;        /* 16 */
+  --pl-text-lg: 1.1875rem;   /* 19 */
+  --pl-text-xl: 1.4375rem;   /* 23 */
+  --pl-text-2xl: 1.75rem;    /* 28 */
+  --pl-leading-tight: 1.2;
+  --pl-leading-snug: 1.35;
+  --pl-leading-normal: 1.5;
+  --pl-weight-regular: 400;
+  --pl-weight-medium: 500;
+  --pl-weight-semibold: 600;
+  --pl-weight-bold: 700;
+  --pl-measure: 68ch;
+
+  /* Motion — every duration collapses to 0 under prefers-reduced-motion (see base.css). */
+  --pl-dur-instant: 60ms;
+  --pl-dur-fast: 120ms;
+  --pl-dur-base: 180ms;
+  --pl-dur-slow: 280ms;
+  --pl-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --pl-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --pl-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --pl-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Layout. */
+  --pl-rail-width: 4.75rem;
+  --pl-topbar-height: 3.25rem;
+  --pl-content-max: 104rem;
+  --pl-control-height: 2rem;
+  --pl-touch-target: 2.75rem;
+
+  /* Z layers. */
+  --pl-z-sticky: 30;
+  --pl-z-overlay: 40;
+  --pl-z-palette: 60;
+  --pl-z-toast: 70;
+}
+
+/* ------------------------------------------------------------------ Dark (default) */
+[data-theme="nvidia"] {
+  color-scheme: dark;
+  --pl-surface-0: #0c0e10;
+  --pl-surface-1: #131619;
+  --pl-surface-2: #1a1e22;
+  --pl-surface-3: #23292e;
+  --pl-surface-inverse: #e8ecef;
+  --pl-line: #2a3137;
+  --pl-line-strong: #3b444b;
+  --pl-line-input: #66717a;
+  --pl-fg: #e8ecef;
+  --pl-fg-muted: #a3adb4;
+  --pl-fg-subtle: #8b959c;
+  --pl-fg-on-inverse: #0c0e10;
+
+  --pl-accent: #76b900;
+  --pl-accent-hover: #87cf06;
+  --pl-accent-fg: #a2e43c;
+  --pl-accent-soft: rgba(118, 185, 0, 0.14);
+  --pl-accent-line: rgba(118, 185, 0, 0.45);
+  --pl-on-accent: #0c0e10;
+
+  --pl-success-fg: #5ee08f;
+  --pl-success-soft: rgba(94, 224, 143, 0.13);
+  --pl-warning-fg: #f7c248;
+  --pl-warning-soft: rgba(247, 194, 72, 0.13);
+  --pl-warning-fill: #f2b01e;
+  --pl-danger-fg: #ff8a80;
+  --pl-danger-soft: rgba(255, 138, 128, 0.13);
+  --pl-danger-fill: #e5484d;
+  --pl-info-fg: #7cc0ff;
+  --pl-info-soft: rgba(124, 192, 255, 0.13);
+
+  /* Signal palette — one hue per channel role, identical across timeline, wiring, Gantt, MLIR. */
+  --pl-sig-drive: #a6e35f;
+  --pl-sig-probe: #5ec9f3;
+  --pl-sig-acquire: #c3a3ff;
+  --pl-sig-control: #f5c451;
+  --pl-sig-wait: #7d878e;
+  --pl-sig-feedback: #ff9b6e;
+  --pl-sig-x: #ff8fa3;
+  --pl-sig-z: #79b8ff;
+
+  --pl-grid-line: rgba(232, 236, 239, 0.06);
+  --pl-shadow-1: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 1px 2px rgba(0, 0, 0, 0.4);
+  --pl-shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --pl-shadow-3: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --pl-focus: 0 0 0 2px var(--pl-surface-0), 0 0 0 4px var(--pl-accent);
+  --pl-scrim: rgba(4, 6, 8, 0.66);
+}
+
+/* ------------------------------------------------------------------ Light */
+[data-theme="nvidia-light"] {
+  color-scheme: light;
+  --pl-surface-0: #f3f5f6;
+  --pl-surface-1: #ffffff;
+  --pl-surface-2: #f8fafb;
+  --pl-surface-3: #eceff2;
+  --pl-surface-inverse: #14191c;
+  --pl-line: #d8dde1;
+  --pl-line-strong: #b9c1c7;
+  --pl-line-input: #7f8990;
+  --pl-fg: #10161a;
+  --pl-fg-muted: #48525a;
+  --pl-fg-subtle: #5d676e;
+  --pl-fg-on-inverse: #f3f5f6;
+
+  --pl-accent: #76b900;
+  --pl-accent-hover: #6aa700;
+  --pl-accent-fg: #3d6a00;
+  --pl-accent-soft: rgba(118, 185, 0, 0.14);
+  --pl-accent-line: rgba(80, 130, 0, 0.5);
+  --pl-on-accent: #0c0e10;
+
+  --pl-success-fg: #13703a;
+  --pl-success-soft: rgba(19, 112, 58, 0.1);
+  --pl-warning-fg: #8a5200;
+  --pl-warning-soft: rgba(196, 122, 0, 0.12);
+  --pl-warning-fill: #f2b01e;
+  --pl-danger-fg: #b42318;
+  --pl-danger-soft: rgba(180, 35, 24, 0.09);
+  --pl-danger-fill: #d92d20;
+  --pl-info-fg: #1d5fb8;
+  --pl-info-soft: rgba(29, 95, 184, 0.1);
+
+  --pl-sig-drive: #3b7208;
+  --pl-sig-probe: #08668f;
+  --pl-sig-acquire: #7349cc;
+  --pl-sig-control: #855600;
+  --pl-sig-wait: #5d676e;
+  --pl-sig-feedback: #a8421a;
+  --pl-sig-x: #c2334f;
+  --pl-sig-z: #1f62c4;
+
+  --pl-grid-line: rgba(16, 22, 26, 0.07);
+  --pl-shadow-1: 0 1px 2px rgba(16, 22, 26, 0.06);
+  --pl-shadow-2: 0 8px 24px rgba(16, 22, 26, 0.1);
+  --pl-shadow-3: 0 24px 64px rgba(16, 22, 26, 0.18);
+  --pl-focus: 0 0 0 2px var(--pl-surface-1), 0 0 0 4px #3d6a00;
+  --pl-scrim: rgba(16, 22, 26, 0.42);
+}
+
+/* ------------------------------------------------------------------ Retro (kept as an opt-in) */
+[data-theme="nvidia-retro"] {
+  color-scheme: light;
+  --pl-font-ui: Arial, Helvetica, "MS Sans Serif", sans-serif;
+  --pl-radius-xs: 0;
+  --pl-radius-sm: 0;
+  --pl-radius-md: 0;
+  --pl-radius-lg: 0;
+  --pl-surface-0: #c0c0c0;
+  --pl-surface-1: #d4d0c8;
+  --pl-surface-2: #ffffff;
+  --pl-surface-3: #e4e0d8;
+  --pl-surface-inverse: #000080;
+  --pl-line: #808080;
+  --pl-line-strong: #404040;
+  --pl-line-input: #666666;
+  --pl-fg: #000000;
+  --pl-fg-muted: #383838;
+  --pl-fg-subtle: #333333;
+  --pl-fg-on-inverse: #ffffff;
+  --pl-accent: #76b900;
+  --pl-accent-hover: #6aa700;
+  --pl-accent-fg: #1d3300;
+  --pl-accent-soft: rgba(0, 0, 128, 0.12);
+  --pl-accent-line: #000080;
+  --pl-on-accent: #000000;
+  --pl-success-fg: #003300;
+  --pl-success-soft: rgba(0, 90, 0, 0.12);
+  --pl-warning-fg: #6b4000;
+  --pl-warning-soft: rgba(107, 64, 0, 0.12);
+  --pl-warning-fill: #ffcc00;
+  --pl-danger-fg: #8b0000;
+  --pl-danger-soft: rgba(139, 0, 0, 0.1);
+  --pl-danger-fill: #c00000;
+  --pl-info-fg: #000080;
+  --pl-info-soft: rgba(0, 0, 128, 0.1);
+  --pl-sig-drive: #1f4f00;
+  --pl-sig-probe: #00466a;
+  --pl-sig-acquire: #5a2ca0;
+  --pl-sig-control: #5c3a00;
+  --pl-sig-wait: #444444;
+  --pl-sig-feedback: #7a2600;
+  --pl-sig-x: #a00030;
+  --pl-sig-z: #0040a0;
+  --pl-grid-line: rgba(0, 0, 0, 0.08);
+  --pl-shadow-1: inset -1px -1px 0 #404040, inset 1px 1px 0 #ffffff;
+  --pl-shadow-2: 2px 2px 0 #000000;
+  --pl-shadow-3: 4px 4px 0 #000000;
+  --pl-focus: 0 0 0 1px #000000, 0 0 0 3px #ffff00;
+  --pl-scrim: rgba(0, 0, 0, 0.35);
+}
+
+/* ------------------------------------------------------------------ Legacy variable bridge */
+[data-theme] {
+  --bg: var(--pl-surface-0);
+  --panel: var(--pl-surface-1);
+  --text: var(--pl-fg);
+  --muted: var(--pl-fg-muted);
+  --accent: var(--pl-accent);
+  --accent-2: var(--pl-sig-probe);
+  --accent-text: var(--pl-accent-fg);
+  --border: var(--pl-line);
+  --grid: var(--pl-grid-line);
+  --danger: var(--pl-danger-fg);
+  --surface-elevated: var(--pl-surface-2);
+  --nvidia-green: var(--pl-accent);
+  --nvidia-green-dark: var(--pl-accent-hover);
+  --nvidia-blue: var(--pl-sig-probe);
+  --nvidia-purple: var(--pl-sig-acquire);
+  --glow-green: var(--pl-accent-soft);
+  --glow-blue: rgba(94, 201, 243, 0.2);
+  --control-feedback: var(--pl-sig-feedback);
+  --shadow-sm: var(--pl-shadow-1);
+  --shadow-md: var(--pl-shadow-2);
+  --shadow-lg: var(--pl-shadow-3);
+  font-family: var(--pl-font-ui);
+}

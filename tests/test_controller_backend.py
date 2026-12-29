@@ -92,6 +92,13 @@ def test_a_backend_object_pickles_with_its_controller():
 def test_anything_else_is_refused():
     with pytest.raises(InvalidTypeError, match="installed backend's name or a backend"):
         controller(3)
+    for bad in ("", "  "):
+        with pytest.raises(
+            pulse.InvalidValueError,
+            match="names an installed backend, or is None for none",
+        ):
+            controller(bad)
+    assert controller("text").backend == "text"
 
 
 def test_a_system_file_names_it_and_load_gives_it_back(tmp_path):
