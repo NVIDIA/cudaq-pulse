@@ -214,9 +214,10 @@ const SweepBuilder = ({
   const runLabel = hardware ? "Review hardware run" : executionOnly ? "Run experiment" : calibration ? "Run calibration" : "Run sweep";
   const compilerLink = `/?${new URLSearchParams({ recipe: record.path })}`;
   const calibrationLink = `/calibration?${new URLSearchParams({ recipe: record.path })}#builder`;
-  const calibrationResults = calibration && run ? new URLSearchParams({ recipe: record.path, run: run.id }) : undefined;
+  const resultSearch = run ? new URLSearchParams({ recipe: record.path, run: run.id }) : undefined;
   const selectedPoint = search.get("point");
-  if (selectedPoint !== null && search.get("run") === run?.id) calibrationResults?.set("point", selectedPoint);
+  if (selectedPoint !== null && search.get("run") === run?.id) resultSearch?.set("point", selectedPoint);
+  const composition = recipe.routine.options?.control_composition;
 
   return (
     <Panel title={compilerBound ? recipe.name : executionOnly ? "Execute experiment" : calibration ? "Calibration setup" : "Sweep Builder"} actions={executionOnly
@@ -337,6 +338,9 @@ const SweepBuilder = ({
           {executionOnly && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span>Program</span><span className="min-w-0 break-all font-mono text-[var(--text)]">{recipe.routine.source}</span>
           </div>}
+          {executionOnly && typeof composition === "string" && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span>Control composition</span><span className="min-w-0 break-all font-mono text-[var(--text)]">{composition}</span>
+          </div>}
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>Total points</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{points?.toLocaleString() ?? "—"}</span></div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span>Backend</span>
@@ -349,17 +353,22 @@ const SweepBuilder = ({
           {run && (
             <div className="mt-2 space-y-2 border-t border-[var(--border)] pt-2">
               {earlierRun && <p className="text-[var(--muted)]" role="status">The recorded run used an earlier saved recipe.</p>}
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>{run.status}</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{completed} / {run.point_count} ({percent}%)</span></div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <span>{executionOnly && (run.action === "compile" ? "Compile · " : "Run · ")}{run.status}</span>
+                <span className="min-w-0 break-words font-mono text-[var(--text)]">{completed} / {run.point_count} ({percent}%)</span>
+              </div>
               <progress aria-label={calibration ? "Calibration progress" : "Sweep progress"}
                 max={Math.max(1, run.point_count)} value={completed} className="block w-full" />
               {executionOnly && run.error && !localError && !error && (
                 <p role="alert" className="break-words text-[var(--danger)]">{run.error}</p>
               )}
-              {executionOnly && (run.status === "succeeded" || completed > 0) && <Link className="inline-block text-[var(--accent)] hover:underline"
-                to={{ pathname: "/run", search: new URLSearchParams({ recipe: record.path, run: run.id }).toString(), hash: "results" }}>Inspect results</Link>}
-              {calibrationResults && run.action === "run" && (run.status === "succeeded" || completed > 0) &&
+              {executionOnly && resultSearch && (run.status === "succeeded" || completed > 0) && <Link className="inline-block text-[var(--accent)] hover:underline"
+                to={{ pathname: "/run", search: resultSearch.toString(), hash: "results" }}>
+                {run.action === "compile" ? "Inspect compile output" : "Inspect results"}
+              </Link>}
+              {calibration && resultSearch && run.action === "run" && (run.status === "succeeded" || completed > 0) &&
                 <Link className="inline-block text-[var(--accent)] hover:underline"
-                  to={{ pathname: "/calibration", search: calibrationResults.toString(), hash: "heatmap" }}>View calibration results</Link>}
+                  to={{ pathname: "/calibration", search: resultSearch.toString(), hash: "heatmap" }}>View calibration results</Link>}
             </div>
           )}
         </div>

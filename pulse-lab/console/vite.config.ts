@@ -44,7 +44,21 @@ export default defineConfig({
         return [{ tag: "script", injectTo: "head-prepend", children: `
 (() => {
   const route = location.hash.slice(1).split(/[?#]/)[0];
-  if ((route && route !== "/" && route !== "/compiler") || new URLSearchParams(location.search).get("workspace") === "") return;
+  const workspace = new URLSearchParams(location.search).get("workspace") ?? "transmon-rabi";
+  if ((route && route !== "/" && route !== "/compiler") || !workspace) return;
+  const family = new Map([
+    ["transmon-rabi", "transmons"],
+    ["neutral-atoms", "neutral-atoms"],
+    ["cat-qubits", "cat-qubits"],
+  ]).get(workspace);
+  if (family) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "fetch";
+    link.href = "./starter/packs/" + family + ".json";
+    link.crossOrigin = "";
+    document.head.append(link);
+  }
   for (const href of ${JSON.stringify(preloadJs)}) {
     const link = document.createElement("link");
     link.rel = "modulepreload";

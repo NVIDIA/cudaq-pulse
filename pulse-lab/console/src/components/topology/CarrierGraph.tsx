@@ -144,18 +144,25 @@ export default function CarrierGraph({
           : <span className="flex min-h-8 min-w-0 flex-1 items-center justify-center font-mono text-xs">{carrierLabel(id)}</span>}
       </div> },
       style: { width: 76, padding: 0, borderRadius: "var(--pl-radius-md)",
-        background: active ? "var(--pl-accent-soft)" : "var(--pl-surface-1)",
+        background: active ? "color-mix(in srgb, var(--pl-accent) 14%, var(--pl-surface-1))" : "var(--pl-surface-1)",
         borderColor: active || inSweep ? "var(--pl-accent)" : "var(--pl-line-strong)", color: active ? "var(--pl-accent-fg)" : "var(--pl-fg)",
         boxShadow: active ? "0 0 0 2px var(--pl-accent-soft), 0 0 14px var(--pl-accent-soft)" : "var(--pl-shadow-1)" },
     };
   });
-  const edges: Edge<HardwareId[]>[] = pairs.map((coupling, index) => ({
-    id: `coupling-${index}`, source: nodeId(coupling.carriers[0]), target: nodeId(coupling.carriers[1]),
-    data: coupling.carriers, type: "straight", interactionWidth: 18,
-    ariaLabel: `${coupling.carriers.map(carrierLabel).join("–")}${coupling.name ? ` · ${coupling.name}` : ""}`,
-    style: { stroke: isPair(coupling.carriers) ? "var(--pl-accent)" : "var(--pl-fg-subtle)",
-      strokeWidth: isPair(coupling.carriers) ? 3 : 1.5, cursor: onSelect ? "pointer" : undefined },
-  }));
+  const nodeY = new Map(nodes.map(node => [node.id, node.position.y]));
+  const edges: Edge<HardwareId[]>[] = pairs.map((coupling, index) => {
+    const first = nodeId(coupling.carriers[0]);
+    const second = nodeId(coupling.carriers[1]);
+    // The default handles leave at the bottom and enter at the top. Draw
+    // these undirected edges top to bottom without changing the selected pair.
+    const [source, target] = nodeY.get(first)! <= nodeY.get(second)! ? [first, second] : [second, first];
+    return {
+      id: `coupling-${index}`, source, target, data: coupling.carriers, type: "straight", interactionWidth: 18,
+      ariaLabel: `${coupling.carriers.map(carrierLabel).join("–")}${coupling.name ? ` · ${coupling.name}` : ""}`,
+      style: { stroke: isPair(coupling.carriers) ? "var(--pl-accent)" : "var(--pl-fg-subtle)",
+        strokeWidth: isPair(coupling.carriers) ? 3 : 1.5, cursor: onSelect ? "pointer" : undefined },
+    };
+  });
 
   useEffect(() => {
     if (!container.current || typeof ResizeObserver === "undefined") return;

@@ -103,6 +103,13 @@ it("shows which Run axes are saved, which results are older, and the first recor
     expect(screen.getByRole("button", { name: "Run experiment" })).toBeEnabled();
     const point = await screen.findByRole("combobox", { name: "Point" });
     expect(point).toHaveValue("0");
+    fireEvent.change(point, { target: { value: "1" } });
+    const inspect = screen.getByRole("link", { name: "Inspect results" });
+    expect(inspect).toHaveAttribute("href", `/run?${new URLSearchParams({
+      recipe: saved.path, run: slicedRun.id, point: "1",
+    })}#results`);
+    fireEvent.click(inspect);
+    expect(point).toHaveValue("1");
     fireEvent.change(screen.getByRole("combobox", { name: "Bias" }), { target: { value: "1" } });
     await waitFor(() => expect(point).toHaveDisplayValue("Select a point"));
     expect(within(point).getByRole("option", { name: /^3 ·/ })).toBeInTheDocument();

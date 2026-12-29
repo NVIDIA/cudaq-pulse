@@ -30,7 +30,7 @@ function wordScore(words: string[], term: string, weight: number) {
 
 export function searchPalette<T extends SearchItem>(items: T[], query: string) {
   const text = normalize(query);
-  const subject = text.replace(/^(?:how (?:do|can) i|where (?:do|can) i(?: find| see)?|show me|take me to) /, "");
+  const subject = text.replace(/^(?:how (?:do|can) i|where (?:do|can) i(?: find| see)?|show(?: me)?|take me to) /, "");
   const needle = subject === text ? text : subject.replace(/\b(?:a|an|the) (?=\p{L})/gu, "");
   if (!needle) return items.slice(0, 60);
   const terms = [...new Set(needle.split(" "))];

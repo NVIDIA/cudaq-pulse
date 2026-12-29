@@ -76,14 +76,14 @@ export const SECTION_NAV: Record<string, NavigationSection[]> = {
   "/device": DEVICE_CATEGORIES.flatMap(category => category.sections),
   "/calibration": [
     { id: "calibration-database", label: "Calibration database", keywords: "qudit qubit database profile MLIR" },
-    { id: "builder", label: "Run calibration", keywords: "builder scan axes parameter sweep" },
+    { id: "builder", label: "Run calibration", keywords: "builder scan axes parameter sweep change pulse duration amplitude detuning" },
     { id: "heatmap", label: "Calibration results", keywords: "heatmap plot" },
     { id: "optimizer", label: "Fits" },
     { id: "archive", label: "Saved calibrations", keywords: "revisions approvals archive" },
     { id: "queue", label: "Calibration history" },
   ],
   "/run": [
-    { id: "run", label: "Run experiment", keywords: "execute experiment" },
+    { id: "run", label: "Run experiment", keywords: "execute experiment current code source program" },
     { id: "results", label: "Results", keywords: "recorded outputs heatmap plot population IQ I/Q waveform density matrix readout" },
   ],
 };

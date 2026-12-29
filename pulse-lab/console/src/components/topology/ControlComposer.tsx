@@ -197,6 +197,9 @@ function DerivedSystem({ preview, document, experiment }: {
         <dd>{card.value}{card.detail && <span className="control-summary__detail">{card.detail}</span>}</dd>
       </div>)}
     </dl>
+    {!document.wires.length && <p className={controlMuted}>
+      Feedback wires: 0. The timing derivation includes local readout and classification delays.
+    </p>}
     {controllers && controllers.length > 1 && <RackControllers controllers={controllers} experiment={experiment} />}
     {controllers && <>
       <DerivedOutputs controllers={controllers} role="drive" />
@@ -454,6 +457,13 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
     dismissStarter();
     void work("save", async () => {
       if (!isCompositionPath(destination)) throw new Error("Save to a project-relative path ending in .electronics.json.");
+      if (eligible && experiment && destination === attached) {
+        try {
+          await rpc<CompositionPreview>("preview_control_composition", { document, recipe_path: experiment.path });
+        } catch (cause) {
+          throw new Error(`The attached composition could not be updated. ${errorText(cause)} Use a new composition path to save this draft.`);
+        }
+      }
       const text = JSON.stringify(document, null, 2) + "\n";
       const existing = saved?.path === destination ? saved.revision : undefined;
       const written = await rpc<TextFile>(existing ? "write_file" : "create_file", {
@@ -528,8 +538,15 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
   }
 
   const listed = [...new Set([...(files ?? []), ...(attached ? [attached] : [])])].sort();
-  return <Panel title="Control electronics" actions={<LearnButton topic="pulse_lab_wire_ports" compact />}>
+  return <Panel title="Control electronics" actions={<div className="flex flex-wrap gap-2">
+    <LearnButton topic="pulse_lab_control" compact />
+    <LearnButton topic="pulse_lab_wire_ports" compact />
+  </div>}>
     <fieldset className="min-w-0 space-y-4" disabled={Boolean(pending)}>
+      {!experimentPending && experiment && <p className={`${controlMuted} break-words`}>
+        {attached ? <>Experiment wiring · <code>{attached}</code></> : "This experiment uses its target profile’s wiring."}
+        {document.parts.length > 0 && destination !== attached && <> Editing a separate composition · <code>{destination}</code></>}
+      </p>}
       {canPreload && !filesError && (starterError
         ? <p role="alert" className={controlMuted}>Could not load starter wiring. {starterError}</p>
         : hasStarterFile === false
@@ -662,6 +679,9 @@ export default function ControlComposer({ workspace, experiment, experimentPendi
           download={destination.split("/").pop() || "control.electronics.json"}>Download composition</a>}
         <button type="button" className={controlPrimary} disabled={experimentPending || !document.lines.length} onClick={validate}>Derive control system</button>
         {eligible && attached !== destination && <button type="button" className={controlButton} disabled={!isSaved} onClick={attach}>Attach to experiment</button>}
+        {eligible && destination === attached && !isSaved && <p className={`${controlMuted} basis-full`}>
+          Saving here validates the wiring and updates the working experiment. Choose a new composition path to keep a separate draft.
+        </p>}
         {attachmentHint ? <div className="basis-full">{attachmentHint}</div> : browserRuntime && experiment && !eligible &&
           <p className={`${controlMuted} basis-full`}>To attach this wiring, open an editable simulator experiment.</p>}
         {eligible && attached !== destination && !isSaved && <p className={`${controlMuted} basis-full`}>

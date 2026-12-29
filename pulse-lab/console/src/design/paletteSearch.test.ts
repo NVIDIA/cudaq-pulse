@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { expect, it } from "vitest";
+import { SECTION_NAV } from "../config/navigation";
 import { searchPalette } from "./paletteSearch";
 
 const items = [
@@ -38,4 +39,14 @@ it("matches common first-use questions and prioritizes a specific I/Q example", 
   expect(searchPalette([tour, ...items], "How do I start?")[0]).toBe(tour);
   expect(searchPalette(items, "Where can I find the control wiring?")[0]).toBe(items[4]);
   expect(searchPalette([results, recording], "I/Q plot")[0]).toBe(recording);
+});
+
+it("finds experiment actions and plots from common descriptions", () => {
+  const sections = [
+    ...SECTION_NAV["/run"].map(section => ({ ...section, label: `Run › ${section.label}`, group: "Sections" })),
+    ...SECTION_NAV["/calibration"].map(section => ({ ...section, label: `Calibration › ${section.label}`, group: "Sections" })),
+  ];
+  expect(searchPalette(sections, "run current code")[0]?.id).toBe("run");
+  expect(searchPalette(sections, "change pulse duration")[0]?.id).toBe("builder");
+  expect(searchPalette(sections, "show heatmap").map(section => section.id)).toEqual(expect.arrayContaining(["results", "heatmap"]));
 });

@@ -133,6 +133,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
   }, [controller.value]);
 
   const routine = run?.recipe?.routine;
+  const composition = routine?.options?.control_composition;
   const language = routine?.kind === "visual" ? routine.options?.language : routine?.kind;
   const sdkSimulation = run?.execution?.mode === "simulator" && language === "python";
   const snapshotsLoading = loading || Boolean(pointKey && !pointState);
@@ -165,7 +166,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
             <option value="" disabled>{loading ? "Loading runs…" : "Select a run"}</option>
             {runId && !runs.some(item => item.id === runId) && <option value={runId}>{runId.slice(0, 12)}</option>}
             {runs.map(item => <option key={item.id} value={item.id}>
-              {item.recipe?.name ?? item.recipe_path ?? "Run"} · {statusLabel(item.status)} · {item.id.slice(0, 8)}
+              {item.recipe?.name ?? item.recipe_path ?? "Run"} · {item.action === "compile" ? "Compile" : "Run"} · {statusLabel(item.status)} · {item.id.slice(0, 8)}
             </option>)}
           </select>
         </label>
@@ -185,10 +186,17 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
           disabled={loading || (!run && !runs.length)}>Refresh</button>
       </div>
       {run && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--pl-fg-muted)]">
+        {run.action === "compile" && <span>Compile output</span>}
         <span className="pl-badge">{statusLabel(run.status)}</span>
         {run.execution?.backend ?? run.execution?.mode}
         {points.length > 1 && <span>{run.completed_points ?? points.length} of {run.point_count ?? points.length} points recorded</span>}
       </div>}
+      {run?.action === "compile" && <p className="text-xs text-[var(--pl-fg-muted)]">
+        Choose Run experiment to simulate the saved experiment and generate results.
+      </p>}
+      {typeof composition === "string" && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
+        Recorded control composition <code>{composition}</code>
+      </p>}
       {statusError && <p role="alert" className="break-words text-xs text-[var(--pl-danger-fg)]">{statusError}</p>}
       {pointMissing && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">This point has no recorded result. Select another point to view its outputs.</p>}
       {plotPointPicker && points.length > 1 && pointSummary && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
@@ -214,7 +222,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
       {source && <Link className={linkStyle} to={source.href}>Open captured source</Link>}
     </div>
 
-    {run && !pointMissing && <section id="measurements" aria-labelledby="recorded-readout-title" className="scroll-mt-24 space-y-2">
+    {run && !pointMissing && (run.action !== "compile" || hasReadout) && <section id="measurements" aria-labelledby="recorded-readout-title" className="scroll-mt-24 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="recorded-readout-title" className="pl-section-title">Readout</h3>
         {hasReadout && <LearnButton topic="pulse_lab_readout_counts" compact />}
