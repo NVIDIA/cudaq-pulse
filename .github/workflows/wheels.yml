@@ -498,7 +498,7 @@ jobs:
             echo "::error::final release tag $TAG is not on main"
             exit 1
           fi
-          python3 tools/release-notes.py "$version" > /dev/null
+          python3 tools/release-notes.py --github "$version" > /dev/null
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::release $TAG already exists; release assets are write-once"
             exit 1
@@ -554,8 +554,9 @@ jobs:
           PRERELEASE: ${{ needs.release-meta.outputs.prerelease }}
           VERSION: ${{ needs.release-meta.outputs.version }}
         run: |
-          # The notes are the changelog's section for this version.
-          python3 tools/release-notes.py "$VERSION" > "$RUNNER_TEMP/notes.md"
+          # The notes are the changelog's section for this version, or a
+          # summary that links to it when GitHub would refuse its length.
+          python3 tools/release-notes.py --github "$VERSION" > "$RUNNER_TEMP/notes.md"
           flags=(--draft --verify-tag --title "cudaq-pulse ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md")
           [[ "$PRERELEASE" == true ]] && flags+=(--prerelease)
           gh release create "$TAG" "${flags[@]}"
