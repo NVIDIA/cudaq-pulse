@@ -67,7 +67,9 @@ _WHERE = "call()"
 # OpCodes
 # A call of a definition by name: [name length, values, lines, measurements,
 # readouts, value ids, (line, result) id pairs, measurement ids, name words].
+# BEGIN GENERATED packed-schema
 _CALL_DEFINITION = 59
+# END
 
 
 def _signature(name: str, text: str, lines: tuple[tuple[bool, bool], ...]) -> tuple[Any, ...]:

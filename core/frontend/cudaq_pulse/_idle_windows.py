@@ -36,7 +36,9 @@ if TYPE_CHECKING:
 __all__ = ["IdleWindow", "IdleWindows"]
 
 # The kind of each numbered op, as the packed buffer's site record gives it.
+# BEGIN GENERATED packed-schema
 _SITE_KINDS = {"d": 0, "r": 1, "w": 2, "s": 3, "f": 4}
+# END
 
 _LETTERS = {
     "pulse.drive": "d",
@@ -1240,9 +1242,22 @@ class _Event:
     iteration of each loop around it, and where it lies: ``path`` holds
     (loop, copy, trips) per loop around it, outermost first, ``arms`` the
     (branch, arm) pairs around it. A sync is an instant where its lines
-    meet; ``lines`` holds them."""
+    meet; ``lines`` holds them. ``name`` is the op's own name: a probe is of
+    the kind ``"readout"``, since it measures its qudit as a readout does."""
 
-    __slots__ = ("site", "kind", "line", "tone", "start", "end", "shifts", "path", "arms", "lines")
+    __slots__ = (
+        "site",
+        "name",
+        "kind",
+        "line",
+        "tone",
+        "start",
+        "end",
+        "shifts",
+        "path",
+        "arms",
+        "lines",
+    )
 
     def __init__(
         self,
@@ -1258,7 +1273,8 @@ class _Event:
         lines: tuple[int, ...] = (),
     ) -> None:
         self.site = site
-        self.kind = kind
+        self.name = kind
+        self.kind = "readout" if kind == "probe" else kind
         self.line = line
         self.tone = tone
         self.start = start
@@ -1407,7 +1423,7 @@ def numbered(items: list[Any]) -> list[Any]:
 
 # ---------------------------------------------------------------- gaps and their idle parts
 
-_PLAYS = ("drive", "readout", "probe")
+_PLAYS = ("drive", "readout")
 # What the program orders with whatever is written on the qudit's line in
 # a gap: what uses the qudit's tone, and a sync of its line.
 _CHAINED = ("tone", "frame", "frequency", "sync")
@@ -3444,5 +3460,5 @@ def _before(gap: Gap, part: tuple[int, int], log: list[Site]) -> str | None:
             # A pulse on a coupling line, which the module lists as a
             # readout with no tone and the record of the trace does not hold.
             return "drive() on a coupling line"
-        return f"{ending.kind}()"
+        return f"{ending.name}()"
     return log[ending.site].describe()
