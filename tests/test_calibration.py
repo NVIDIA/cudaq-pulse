@@ -76,6 +76,41 @@ def test_measurement_runs_and_provenance(cal):
 
 
 @pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (
+            lambda: Calibration.load(None),  # type: ignore[arg-type]
+            "Calibration.load takes a shipped calibration's name or the path of a calibration "
+            "file, got NoneType",
+        ),
+        (
+            lambda: Calibration.load(5),  # type: ignore[arg-type]
+            "Calibration.load takes a shipped calibration's name or the path of a calibration "
+            "file, got int",
+        ),
+        (
+            lambda: Calibration.load(b"transmon_surface17"),  # type: ignore[arg-type]
+            "Calibration.load takes a shipped calibration's name or the path of a calibration "
+            "file, got bytes",
+        ),
+        (
+            lambda: Calibration.load(measurement_run=["2022-main"]),  # type: ignore[arg-type]
+            "measurement_run must be a str or None, got list",
+        ),
+        (
+            lambda: Calibration.load(measurement_run=5),  # type: ignore[arg-type]
+            "measurement_run must be a str or None, got int",
+        ),
+    ],
+    ids=["source-none", "source-int", "source-bytes", "run-list", "run-int"],
+)
+def test_calibration_load_refuses_invalid_argument_types(call, message):
+    with pytest.raises(pulse.InvalidTypeError, match=f"^{re.escape(message)}$"):
+        call()
+    assert Calibration.load(_SHIPPED_SURFACE17).measurement_run == "2022-main"
+
+
+@pytest.mark.parametrize(
     ("read", "path", "message"),
     [
         ("entry", ("qudits", "D44", "ec"), "qudits/D44/ec: there is no 'D44' under qudits"),

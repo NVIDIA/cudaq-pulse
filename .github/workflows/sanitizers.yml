@@ -79,6 +79,13 @@ jobs:
   # run of this check means the sanitizers were not needed, unless the run
   # was cancelled.
   sanitizers:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-4'
+        || format('sanitizers-sanitizers-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: sanitizers (${{ matrix.name }})
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false') }}
     needs: changes

@@ -28,8 +28,10 @@ __tracebackhide__ = _hide
 # index, result] and [line, result line, cycles, n, n qudits, n from-sites,
 # n to-sites].
 # OpCodes
+# BEGIN GENERATED packed-schema
 _ALLOC_MOVE = 52
 _MOVE = 53
+# END
 
 
 def _extend_tracer() -> None:

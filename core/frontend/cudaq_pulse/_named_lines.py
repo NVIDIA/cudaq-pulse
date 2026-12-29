@@ -622,11 +622,18 @@ def machine_model(model: Any) -> Any:
             return clocks
 
         def clocked_module(
-            self: Any, module: Any, target: Any, clocks: Any, max_duration_cycles: int | None
+            self: Any,
+            module: Any,
+            target: Any,
+            clocks: Any,
+            max_duration_cycles: int | None,
+            used_links: Sequence[int] = (),
         ) -> Any:
             from .compiler import _MachineModel
 
-            fine = _MachineModel._clocked_module(self, module, target, clocks, max_duration_cycles)
+            fine = _MachineModel._clocked_module(
+                self, module, target, clocks, max_duration_cycles, used_links
+            )
             _broadcast_entries(self._system, module, target)
             return fine
 

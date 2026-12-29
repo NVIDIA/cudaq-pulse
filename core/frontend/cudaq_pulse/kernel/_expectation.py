@@ -36,9 +36,11 @@ __all__: list[str] = []
 # [lines n, (in, out, line type) per line, number, the operator's name: its
 # length in bytes, then the bytes eight to a word; where a qudit it names has
 # no line yet, the count and indices of the qudits it names]
+# BEGIN GENERATED packed-schema
 _EXPECTATION = 49
 
 _LINE_TYPE_CODES = {"drive_line": 0, "readout_line": 1}
+# END
 _WORD = struct.Struct("=q")
 
 _ONLY_SIMULATED = (

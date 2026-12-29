@@ -17,9 +17,11 @@ from .packed_ir_builder import _BINARY_OP, _NUM_BINARY, _NUMERIC_TYPE, _header
 # OpCodes
 # 59 is kept for kernel calls' definitions.
 # ceil of a float: [result, operand].
-_NUM_CEIL = 60
 # the larger of two floats: [result, lhs, rhs].
+# BEGIN GENERATED packed-schema
+_NUM_CEIL = 60
 _NUM_MAX = 61
+# END
 
 
 def rounding_steps(b: Any, value: ParameterExpression) -> Generator[Any, int, int]:

@@ -7,12 +7,12 @@ from __future__ import annotations
 import re
 import sys
 import sysconfig
-from types import SimpleNamespace
 
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse import InvalidValueError, viz
+from cudaq_pulse.compiler import ScheduledEvent
 
 from tests._handles import Q
 from tests._tools import import_module
@@ -193,14 +193,34 @@ def test_each_line_of_a_qudit_with_a_named_line_is_labelled_by_its_own_line(
     assert [t.get_text() for t in ax.get_yticklabels()] == expected
 
 
-def test_an_empty_schedule_plots_an_empty_axis():
+def test_an_empty_schedule_plots_an_empty_axis(tmp_path):
     (ax,) = viz.plot_schedule([]).axes
     assert len(ax.patches) == 0
     assert ax.get_xlim() == pytest.approx((-2.0, 105.0))
+    path = tmp_path / "empty.png"
+    viz.save_schedule([], path)
+    assert path.read_bytes().startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        ([1, 2], "item 0 is int"),
+        ([None], "item 0 is NoneType"),
+        ([ScheduledEvent("wait", 0, 0, 0, 4), "bad", None], "item 1 is str"),
+    ],
+)
+def test_a_schedule_list_names_the_first_item_that_is_not_an_event(events, message, tmp_path):
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.plot_schedule(events)
+    path = tmp_path / "schedule.png"
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.save_schedule(events, path)
+    assert not path.exists()
 
 
 def test_an_unscheduled_event_is_an_error():
-    event = SimpleNamespace(kind="wait", line=0, start_cycles=None, duration_cycles=None)
+    event = ScheduledEvent("wait", 0, 0, None, None)
     with pytest.raises(InvalidValueError, match="not scheduled"):
         viz.plot_schedule([event])
 
