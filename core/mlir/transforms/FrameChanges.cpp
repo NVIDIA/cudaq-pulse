@@ -1022,6 +1022,13 @@ public:
             }
           }
         }
+      } else if ((time = nextPulse(change->getResult(0), depth))) {
+        // At the next drive or readout in a loop inside, in its first
+        // round, as where that round is peeled off: with no value to wait
+        // for, the change holds no line past where the line reaches it.
+        // The start of a round can be another line's (a line of the loop
+        // that keeps its own period).
+        source = change;
       } else if (std::optional<Time> reached = lineLater(change, line, depth)) {
         // One that retimes, whose line a loop carries and is free later
         // than its round starts: made there, as the rounds written out

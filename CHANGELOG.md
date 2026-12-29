@@ -3903,6 +3903,16 @@ once per release, from the pull requests merged since the last one
 
 ### Fixed
 
+- **A tone change before a loop that plays its tone is placed at that loop's
+  first pulse.** A frame change whose tone is free at no one time, and whose
+  next drive or readout is in a loop inside, was placed at the start of the
+  round, and that start came from the round's earliest op on any line: in a
+  kept loop where a readout line keeps its own period, the change landed on
+  that line's round, millions of cycles before the loop, and the walked
+  `s1312` case was refused for its stated period. It is now made at the
+  first round's pulse that plays with it, where the round peeled off puts
+  it, so `s1312` schedules alike skipped and walked (#1591).
+
 - **Example 06 drives the transitions of its qudit.** `sideband_modulation`
   in `examples/06_phase_frequency_control.py` set its tone to 5.0 and
   5.15 GHz, more than 1 GHz from both transitions of the qudit it runs on,
