@@ -36,7 +36,18 @@ _BUFFERS = ("modeled", "eliminated")
 def two_photon_exchange(a: Any, b: Any) -> Any:
     """``a^2 b^dagger``: two storage photons become one buffer photon, the
     operator of the coupling between a cat's storage *a* and its buffer *b*
-    under ``CatModel`` (the simulator adds the Hermitian conjugate)."""
+    under ``CatModel`` (the simulator adds the Hermitian conjugate).
+
+    Example::
+
+        import numpy as np
+        from cudaq_pulse.quantum_systems.cat import two_photon_exchange
+
+        a_s = np.diag(np.sqrt(np.arange(1, 3)), 1)
+        a_b = np.diag(np.sqrt(np.arange(1, 2)), 1)
+        op = two_photon_exchange(np.kron(a_s, np.eye(2)), np.kron(np.eye(3), a_b))
+        print(op.shape)  # (6, 6)
+    """
     return a @ a @ b.conj().T
 
 
