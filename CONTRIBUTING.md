@@ -538,7 +538,7 @@ build across eight advisory shards on a push to `main` or a manual run
 (`gh workflow run sanitizers.yml --ref <branch>`). The sweep and the thread
 build are informational until the MLIR toolchain is built with the sanitizers
 too. Each shard uses `--shard` to select its share of the tests outside the
-`gpu` and `slow` markers, runs them with two workers and fails after 75
+`gpu` and `slow` markers, runs them with two workers and fails after 90
 minutes. A test of a raw time or memory limit skips itself under a sanitizer
 runtime, which multiplies both (`skip_raw_limit` and `under_sanitizers` in
 `tests/_tools.py`; the child limits of `tests/_child.py` and the timings of
