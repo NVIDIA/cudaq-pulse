@@ -61,6 +61,23 @@ def test_a_waveform_duration_compiles_once_without_a_warning():
     assert k.runtime_parameters == ("width",)
 
 
+@pytest.mark.parametrize(
+    ("signed", "plain"), [("+x", "x"), ("-+x", "-x"), ("+(2 * x + 0.1)", "2 * x + 0.1")]
+)
+def test_a_unary_plus_keeps_the_argument_a_runtime_parameter(signed, plain):
+    source = (
+        "def k(q, x: float):\n"
+        "    d = get_drive_line(q)\n"
+        "    shift_phase(d.tone, {})\n"
+        "    drive(d, square(40, 0.1))\n"
+    )
+    k = _exec_kernel(source.format(signed))
+    assert _lower_three(k, 0.1) == ([], 1)
+    assert k.runtime_parameters == ("x",)
+    expected = _exec_kernel(source.format(plain))
+    assert k.lower(Q[0], 0.1).mlir() == expected.lower(Q[0], 0.1).mlir()
+
+
 def test_a_waveform_duration_through_floor_division_still_warns_once():
     @pulse.kernel
     def k(q, width: float):

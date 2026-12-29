@@ -359,6 +359,9 @@ class _SymbolicNumber(_UndecidableComparisons):
     def __neg__(self) -> ParameterExpression:
         return ParameterExpression("neg", self)
 
+    def __pos__(self) -> _SymbolicNumber:
+        return self
+
     def cast(self, dtype: str) -> ParameterExpression:
         if dtype not in ("i64", "f64"):
             raise InternalError(f"unsupported symbolic cast to {dtype}")
