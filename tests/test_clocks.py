@@ -46,6 +46,11 @@ def test_a_config_clock_must_be_a_positive_number(bad):
         ladder_target(4, clock_ghz=bad)
 
 
+@pytest.mark.parametrize("declared", [np.int64(2), np.int32(2), np.float32(2.0)])
+def test_a_config_clock_accepts_numpy_numbers(declared):
+    assert ladder_target(4, clock_ghz=declared).clock_ghz == 2.0
+
+
 def test_the_program_clock_comes_from_controllers_that_divide_evenly():
     assert _clocks.program_clock_ghz(None, {}, 2.0) == 2.0
     assert _clocks.program_clock_ghz(None, {"a": 2.0, "b": 1.0, "c": 0.5}, 9.0) == 2.0
