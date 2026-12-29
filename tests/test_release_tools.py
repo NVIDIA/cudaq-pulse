@@ -281,6 +281,42 @@ def test_release_notes_reject_an_empty_section():
         _load("release-notes").release_notes("0.1.0rc1", "## [0.1.0] - Unreleased\n\n## [0.0.1]\n")
 
 
+def test_a_github_release_takes_notes_that_fit_unchanged(monkeypatch):
+    tool = _load("release-notes")
+    notes = tool.release_notes("0.2.0rc1", _CHANGELOG)
+    monkeypatch.setattr(tool, "_GITHUB_BODY_LIMIT", len(notes))
+    assert tool.github_body("0.2.0rc1", _CHANGELOG) == notes
+    monkeypatch.setattr(tool, "_GITHUB_BODY_LIMIT", len(notes) - 1)
+    assert tool.github_body("0.2.0rc1", _CHANGELOG) != notes
+
+
+def test_a_github_release_links_to_notes_that_are_too_long(tmp_path, monkeypatch, capsys):
+    tool = _load("release-notes")
+    entries = "".join(f"- Entry {k}.\n  More of it.\n" for k in range(6000))
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        f"# Changelog\n\n## [0.2.0] - Unreleased\n\n### Added\n\n{entries}"
+        "\n### Fixed\n\n- One.\n\n## [0.1.0] - 2026-11-02\n\n- First thing.\n"
+    )
+    monkeypatch.setattr(tool, "_CHANGELOG", changelog)
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", "--github", "0.2.0rc1"])
+    assert tool.main() == 0
+    body, error = capsys.readouterr()
+    assert error == ""
+    assert len(body) <= 125_000
+    assert "https://github.com/NVIDIA/cudaq-pulse/blob/v0.2.0rc1/CHANGELOG.md?plain=1#L3)" in body
+    assert body.endswith("- Added: 6000 entries\n- Fixed: 1 entry\n")
+    # Without --github the command still prints the whole section.
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", "0.2.0rc1"])
+    assert tool.main() == 0
+    assert capsys.readouterr().out == tool.release_notes("0.2.0rc1", changelog.read_text())
+
+
+def test_a_github_release_still_needs_a_dated_section():
+    with pytest.raises(ValueError, match="must be dated"):
+        _load("release-notes").github_body("0.2.0", _CHANGELOG)
+
+
 def _pull(number, title, login="dev", merged_at="2026-12-01T10:00:00Z", labels=(), kind="User"):
     return {
         "number": number,

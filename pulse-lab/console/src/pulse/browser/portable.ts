@@ -52,6 +52,7 @@ export function portableExperiment(value: unknown): PortableExperiment {
 }
 
 export const shareLinkLimit = 6000;
+export const starterExampleShare = "starter-example";
 const shareEncoder = new TextEncoder();
 const shareDecoder = new TextDecoder("utf-8", { fatal: true });
 

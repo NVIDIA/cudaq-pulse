@@ -21,7 +21,7 @@ export function workspaceRecipeSearch(to: string, recipe: string, compilerRecipe
   return params.toString();
 }
 
-type NavigationSection = { id: string; label: string; keywords?: string };
+type NavigationSection = { id: string; label: string; keywords?: string; aliases?: readonly string[] };
 
 export type DeviceCategory = "quantum" | "control-system";
 export type DeviceView = DeviceCategory | "all";
@@ -77,13 +77,16 @@ export const SECTION_NAV: Record<string, NavigationSection[]> = {
   "/calibration": [
     { id: "calibration-database", label: "Calibration database", keywords: "qudit qubit database profile MLIR" },
     { id: "builder", label: "Run calibration", keywords: "builder scan axes parameter sweep change pulse duration amplitude detuning" },
-    { id: "heatmap", label: "Calibration results", keywords: "heatmap plot" },
+    { id: "heatmap", label: "Calibration results", keywords: "heatmap plot chart", aliases: ["heatmap", "heatmap plot", "calibration chart"] },
     { id: "optimizer", label: "Fits" },
     { id: "archive", label: "Saved calibrations", keywords: "revisions approvals archive" },
     { id: "queue", label: "Calibration history" },
   ],
   "/run": [
-    { id: "run", label: "Run experiment", keywords: "execute experiment current code source program" },
-    { id: "results", label: "Results", keywords: "recorded outputs heatmap plot population IQ I/Q waveform density matrix readout" },
+    { id: "run", label: "Run experiment", keywords: "execute experiment current code source program", aliases: ["run pulse experiment"] },
+    { id: "results", label: "Results", keywords: "recorded outputs heatmap plot population IQ I/Q waveform density matrix readout",
+      aliases: ["heatmap", "heatmap plot", "sweep chart"] },
+    { id: "recorded-run", label: "Recorded runs and inputs", keywords: "recorded inputs captured source snapshots result colleague shared",
+      aliases: ["recorded inputs", "colleague result"] },
   ],
 };

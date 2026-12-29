@@ -256,6 +256,28 @@ def test_a_missing_reader_names_the_sweep():
     assert sweep.returned.shape == (2, 10)
 
 
+def test_a_selection_of_no_members_reads_as_arrays_of_no_entries():
+    sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.16], shots_count=10, seed=11)
+    masked = sweep[sweep.level_population(1) > 1]
+    for none in (masked, sweep[2:], sweep[[]], masked[:1], pickle.loads(pickle.dumps(masked))):
+        assert none.shape == (0,) and len(none) == 0 and list(none) == []
+        assert repr(none) == "<SweepResult of 0 members, shape (0,), qudits (0,), dims (3,)>"
+        assert none.qudits == (0,) and none.dims == (3,)
+        assert none.level_population(1).shape == (0,)
+        assert none.level_populations().shape == (0, 3)
+        assert none.density_matrix.shape == (0, 3, 3)
+        assert none.returned.shape == (0, 10)
+        with pytest.raises(pulse.InvalidValueError, match="got level 7"):
+            none.level_population(7)
+        with pytest.raises(AttributeError, match="SweepResult"):
+            none.level_populaton(1)
+    assert masked.leakage().shape == (0,)
+    grid = pulse.simulate(chevron, _qubit(), np.array([[0.05], [0.1]]), np.array([0.0, 1e6, 2e6]))
+    assert grid[:0].shape == (0, 3)
+    assert grid[:0].level_populations().shape == (0, 3, 3)
+    assert grid[:, :0].level_population(1).shape == (2, 0)
+
+
 def test_shots_are_drawn_from_each_member_s_own_seed():
     q = _qubit()
     amplitudes = [0.05, 0.16, 0.3]

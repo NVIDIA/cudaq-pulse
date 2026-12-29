@@ -1292,7 +1292,10 @@ Release notes come from `CHANGELOG.md`, not from the commit history:
 pre-release uses the section of the release it precedes. The section is
 written once per release (step 1 above), not by each pull request; the top
 section, `## [X.Y.Z] - Unreleased`, is the only undated one, so everything in
-it reaches the release notes.
+it reaches the release notes. GitHub refuses a release body over 125,000
+characters: `wheels.yml` passes `--github`, which prints a longer section as
+the number of entries under each heading and a link to the section at the
+release's tag.
 
 Before anything is released, the `release-meta` job checks the tag with
 `tools/release-meta.py`: it must name a version `X.Y.Z`, `X.Y.Z.postN` or
