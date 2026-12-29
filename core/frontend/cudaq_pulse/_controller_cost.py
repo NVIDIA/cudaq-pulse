@@ -160,19 +160,57 @@ class FunctionCost:
         """Clock cycles of the longest path on a processor: ``cycles_per_op``
         by class, and a loop's counter and jump as one ``loop`` per
         iteration if the processor *loops*, else nothing (unrolled)."""
-        from ._op_tables import _COUNTED
+        return _processor_cost(self, cycles_per_op, loops, 0, 0)[2]
 
-        overhead = self.iteration_count
-        ops = self.ops
-        total = 0
-        for kind in _COUNTED:
-            n = getattr(ops, kind)
-            if kind == "add" or kind == "branch":
-                n -= overhead
-            total += n * getattr(cycles_per_op, kind)
-        if loops:
-            total += overhead * cycles_per_op.loop
-        return total
+
+def _processor_cost(
+    cost: FunctionCost,
+    cycles_per_op: OpCycles,
+    loops: bool,
+    argument_bytes: int,
+    result_bytes: int,
+) -> tuple[int, int, int, bool]:
+    """Stored operations, state bytes, elapsed cycles and unrolling of a summary."""
+    from ._native import classical_cost_metrics
+    from ._op_tables import _COUNTED, OpCounts, OpCycles
+
+    if type(cost.ops) is OpCounts and type(cycles_per_op) is OpCycles:
+        try:
+            metrics = classical_cost_metrics(
+                cost.ops._values(),
+                cycles_per_op._values(),
+                cost.iteration_count,
+                cost.size,
+                cost.unrolled_size,
+                cost.local_count,
+                argument_bytes,
+                result_bytes,
+                cost.loop_count > 0,
+                bool(loops),
+            )
+        except (TypeError, OverflowError):
+            metrics = None
+        if metrics is not None:
+            operations, state_low, state_high, cycle_low, cycle_high, unrolled = metrics
+            state = (state_high << 64) | state_low
+            cycles = (cycle_high << 64) | cycle_low
+            return operations, state, cycles, unrolled
+
+    # OpCounts and OpCycles also accept arbitrary-size Python integers, and
+    # callers can explicitly construct summaries whose loop counts disagree.
+    overhead = cost.iteration_count
+    total = 0
+    for kind in _COUNTED:
+        count = getattr(cost.ops, kind)
+        if kind in ("add", "branch"):
+            count -= overhead
+        total += count * getattr(cycles_per_op, kind)
+    if loops:
+        total += overhead * cycles_per_op.loop
+    unrolled = not loops and cost.loop_count > 0
+    operations = cost.unrolled_size if unrolled else cost.size
+    state = argument_bytes + result_bytes + register_bytes(cost.local_count)
+    return operations, state, total, unrolled
 
 
 @dataclass
@@ -852,8 +890,8 @@ def _message_bytes(function: Any) -> tuple[int, int]:
     )
 
 
-def _function_cost(function: Any) -> tuple[FunctionCost, int, int, int]:
-    """*function*'s cost and its state, request and answer bytes."""
+def _function_cost(function: Any) -> tuple[FunctionCost, int, int]:
+    """*function*'s cost and its argument and result payload bytes."""
     from ._op_tables import OpCounts
 
     if function.implementation is None:
@@ -880,10 +918,7 @@ def _function_cost(function: Any) -> tuple[FunctionCost, int, int, int]:
         )
     else:
         cost = analyze_callable(function.implementation, _value_lengths(function))
-    args_bytes = _payload_bytes(function.args)
-    results_bytes = _payload_bytes(function.results)
-    state = args_bytes + results_bytes + register_bytes(cost.local_count)
-    return cost, state, _HEADER_BYTES + args_bytes, _HEADER_BYTES + results_bytes
+    return cost, _payload_bytes(function.args), _payload_bytes(function.results)
 
 
 def function_usage(processor: Processor, function: Any) -> FunctionUsage:
@@ -900,18 +935,19 @@ def function_usage(processor: Processor, function: Any) -> FunctionUsage:
                 f" has no single cost; ask for one version's, e.g."
                 f" processor.usage({function.name}.specialize({example}))"
             )
-    cost, state, request, answer = _function_cost(function)
-    unrolled = not processor.loops and cost.loop_count > 0
-    cycles = cost.processor_cycles(processor.cycles_per_op, processor.loops)
+    cost, arguments, results = _function_cost(function)
+    operations, state, cycles, unrolled = _processor_cost(
+        cost, processor.cycles_per_op, processor.loops, arguments, results
+    )
     clock = processor.clock_ghz
     return FunctionUsage(
         function=function.name,
         link=_link_key(function),
-        op_count=cost.unrolled_size if unrolled else cost.size,
+        op_count=operations,
         unrolled=unrolled,
         state_bytes=state,
-        request_bytes=request,
-        answer_bytes=answer,
+        request_bytes=_HEADER_BYTES + arguments,
+        answer_bytes=_HEADER_BYTES + results,
         compute_cycles=cycles,
         compute_ns=None if clock is None else cycles / clock,
         max_latency_ns=function.max_latency_ns,
@@ -1271,10 +1307,10 @@ def _system_label(index: int, controller: Controller) -> str:
 def _function_usage(
     fn: Any, processor: Processor, clock: float, calls: int, label: str, found: _Found
 ) -> FunctionUsage:
-    cost, state, request, answer = _function_cost(fn)
-    unrolled = not processor.loops and cost.loop_count > 0
-    ops = cost.unrolled_size if unrolled else cost.size
-    cycles = cost.processor_cycles(processor.cycles_per_op, processor.loops)
+    cost, arguments, results = _function_cost(fn)
+    ops, state, cycles, unrolled = _processor_cost(
+        cost, processor.cycles_per_op, processor.loops, arguments, results
+    )
     compute_ns = cycles / clock
     row = FunctionUsage(
         function=fn.name,
@@ -1282,8 +1318,8 @@ def _function_usage(
         op_count=ops,
         unrolled=unrolled,
         state_bytes=state,
-        request_bytes=request,
-        answer_bytes=answer,
+        request_bytes=_HEADER_BYTES + arguments,
+        answer_bytes=_HEADER_BYTES + results,
         compute_cycles=cycles,
         compute_ns=compute_ns,
         max_latency_ns=fn.max_latency_ns,

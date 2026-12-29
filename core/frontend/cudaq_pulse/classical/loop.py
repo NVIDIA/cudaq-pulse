@@ -91,10 +91,15 @@ class ParameterStore:
         print(len(store.history))  # 4
     """
 
+    #: The number of parameter changes committed so far.
+    version: int
+    #: Every committed change in order.
+    history: list[Update]
+
     def __init__(self, values: Mapping[str, float] | None = None, /, **named: float) -> None:
         self._values: dict[str, float] = {}
         self.version = 0
-        self.history: list[Update] = []
+        self.history = []
         for name, value in {**(values or {}), **named}.items():
             self.set(name, value)
 
@@ -243,8 +248,11 @@ class EstimateLog:
         print(len(EstimateLog.from_json(log.to_json())))  # 3
     """
 
+    #: All estimates in recording order.
+    entries: list[Estimate]
+
     def __init__(self) -> None:
-        self.entries: list[Estimate] = []
+        self.entries = []
 
     def record(
         self,

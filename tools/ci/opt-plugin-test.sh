@@ -57,6 +57,9 @@ for key, value in {
     "CUDAQ_PULSE_SOURCE_DIR": root,
     "LLVM_TOOLS_BINARY_DIR": llvm_tools,
     "CUDAQ_PULSE_EXAMPLE_PLUGIN": plugin,
+    # CMake tests are separate executables and are absent from the tools wheel.
+    "CUDAQ_PULSE_CAPI_TEST": "",
+    "CUDAQ_PULSE_CAPI_MODULE_TEST": "",
     # The tools wheel has no frontend: a PYTHONPATH without the built package
     # makes test/Python unsupported (its lit.local.cfg); check-pulse-python
     # runs those tests in a CMake build.

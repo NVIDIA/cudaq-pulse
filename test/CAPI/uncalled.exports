@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Inherited exports without a direct C test call. Remove an entry when adding
+# coverage. New exports need a C test rather than an entry in this list.
+cqp_definition_from_kernel
+cqp_evaluate_classical_cost
+cqp_export_controller_v1_with_role
+cqp_export_controller_v2_with_role
+cqp_module_amplitude_argument
+cqp_module_apply_loaded_line_delays
+cqp_module_bind
+cqp_module_bind_classical_call
+cqp_module_check_coupling_voltage
+cqp_module_check_drive_frequency_offset
+cqp_module_check_drive_slew
+cqp_module_check_pulse_memory
+cqp_module_lower_selects
+cqp_module_next_classical_call
+cqp_module_rebind_amplitude
+cqp_module_resolve_definitions
+cqp_module_run_passes
+cqp_module_schedule_with_placed
+cqp_module_set_attributes
+cqp_module_simulate_gpu
+cqp_module_specialize
+cqp_module_specialize_placed
+cqp_module_swap_definitions
+cqp_module_swap_placed
+cqp_module_without_coupling_lines
+cqp_wire_decode_response
+cqp_wire_encode_response
