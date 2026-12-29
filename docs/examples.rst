@@ -84,7 +84,8 @@ comes before the six use cases and is not one of them. Run first:
 
    .. grid-item-card:: ``17_ghz_state_prep.py``
 
-      N-qubit GHZ state preparation using echoed cross-resonance CNOTs
+      Calibrate echoed cross-resonance CNOTs on a connected three-qubit path
+      and check the GHZ populations and coherence in a two-level simulation.
 
       Source: :example:`17_ghz_state_prep.py <17_ghz_state_prep.py>`
 

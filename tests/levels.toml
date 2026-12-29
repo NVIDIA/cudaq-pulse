@@ -232,6 +232,7 @@
 "tests/test_controller_detector_paths.py::test_generated_programs_are_checked_alike_by_every_form_of_the_check" = "generated programs: the three forms of the detector check against a search of every pair"
 "tests/test_controller_detector_paths.py::test_generated_loops_in_step_are_checked_alike_by_every_form_of_the_check" = "generated loops beside each other: the three forms of the detector check against a search of every pair"
 "tests/test_transmon_model.py::test_golden" = "the sweep over all golden vectors of the transmon model"
+"tests/test_examples.py::test_example_runs[17_ghz_state_prep.py]" = "calibrate two cross-resonance gates and simulate the three-qubit GHZ state"
 "tests/test_examples.py::test_example_runs[24_pipelined_calibration.py]" = "a slow example"
 "tests/test_examples.py::test_example_runs[25_precompiled_branches.py]" = "a slow example"
 "tests/test_examples.py::test_example_runs[26_drift_following.py]" = "a slow example"

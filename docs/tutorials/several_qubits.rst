@@ -860,9 +860,11 @@ On transmons:
   as-early-as-possible and resource-constrained schedules of one kernel.
 - :example:`18_per_kernel_schedules.py` gives each kernel of a stabilizer
   cycle its own scheduling policy.
-- :example:`02_two_qubit_cross_resonance.py` and
-  :example:`17_ghz_state_prep.py` build two-qubit gates and a GHZ state.
-  Their amplitudes are illustrative, not calibrated for this system.
+- :example:`02_two_qubit_cross_resonance.py` builds an illustrative two-qubit
+  gate; its pulse amplitudes are not calibrated for this system.
+- :example:`17_ghz_state_prep.py` calibrates cross-resonance pulses on the
+  connected path 0 to 10 to 1 in the two-level model, then checks the
+  populations and coherence of the three-qubit GHZ state.
 
 On cat qubits:
 

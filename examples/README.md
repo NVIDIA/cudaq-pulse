@@ -36,7 +36,7 @@ comes before the six use cases and is not one of them.
 | [`07_multi_qubit_sync.py`](07_multi_qubit_sync.py) | `sync` barriers and registers of qudit handles | CPU |
 | [`16_visualization.py`](16_visualization.py) | Schedule timelines; plots with the `[viz]` extra | CPU |
 | [`02_two_qubit_cross_resonance.py`](02_two_qubit_cross_resonance.py) | CNOT by echoed cross-resonance | CPU |
-| [`17_ghz_state_prep.py`](17_ghz_state_prep.py) | GHZ state preparation with cross-resonance CNOTs | CPU |
+| [`17_ghz_state_prep.py`](17_ghz_state_prep.py) | Three-qubit GHZ preparation with calibrated cross-resonance CNOTs | CPU, simulates |
 
 ## Bring up control electronics
 
