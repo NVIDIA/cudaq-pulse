@@ -189,7 +189,8 @@ const AppShell = () => {
   const [recipes, setRecipes] = useState<SearchRecipe[]>([]);
   const [motion, setMotion] = useMotionPreference();
   const undoState = useHistory();
-  const starter = entries.find(entry => entry.root === workspace?.root)?.starter;
+  const workspaceEntry = entries.find(entry => entry.root === workspace?.root);
+  const starter = workspaceEntry?.starter;
   const hasStarterIq = browserRuntime && starter === "transmons";
   const proposalId = routeParams.get("proposal") ?? undefined;
   const workspaceReady = Boolean(workspace);
@@ -574,7 +575,8 @@ const AppShell = () => {
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
                 : legacyRunAnchors.has(hash)
                   ? <Navigate replace to={{ pathname, search, hash: hash === "#readout" ? "measurements" : "recorded-run" }} />
-                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision} starter={starter} />} />
+                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision}
+                    starter={starter} workspaceId={workspaceEntry?.id} />} />
               {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
               {/* Legacy redirects */}
               <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />

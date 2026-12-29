@@ -13,8 +13,8 @@ import { StarterIqRecordingButton } from "./StarterIqRecording";
 
 const deviceLink = "inline-block rounded border border-[var(--border)] px-2 py-1 text-xs hover:border-[var(--accent)]";
 
-export default function RunWorkspace({ toolchain, recipeRevision, starter }: {
-  toolchain: ToolchainAccess; recipeRevision?: number; starter?: string;
+export default function RunWorkspace({ toolchain, recipeRevision, starter, workspaceId }: {
+  toolchain: ToolchainAccess; recipeRevision?: number; starter?: string; workspaceId?: string;
 }) {
   const [search] = useSearchParams();
   const navigate = useNavigate();
@@ -82,7 +82,8 @@ export default function RunWorkspace({ toolchain, recipeRevision, starter }: {
         }
         const nearbyRuns = browserRuntime ? selection.runs.filter(item =>
           item.id === run?.id || (item.action === "run" && item.recipe_path === recipe?.path)) : selection.runs;
-        return <RecordedController {...selection} runs={nearbyRuns} plotPointPicker={Boolean(run?.action === "run" && run.recipe.axes.length)}
+        return <RecordedController {...selection} runs={nearbyRuns} workspaceId={workspaceId}
+          plotPointPicker={Boolean(run?.action === "run" && run.recipe.axes.length)}
           actions={
           <div className="flex flex-wrap gap-2">
             {device && <Link className={deviceLink} to={`/device?${device}`}>

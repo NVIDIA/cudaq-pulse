@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
+import { rememberWorkspaceRunPoint } from "../../pulse/Workspace";
 import LearnButton from "../common/LearnButton";
 import RecordedAcquisitionWindows from "./RecordedAcquisitionWindows";
 import RecordedDensityMatrix from "./RecordedDensityMatrix";
@@ -79,10 +80,13 @@ export interface RecordedSelection {
   selectRun: (id: string) => void;
   refresh: () => void;
   plotPointPicker?: boolean;
+  workspaceId?: string;
   actions?: ReactNode;
 }
 
-export default function RecordedController({ run, runs, loading, selectRun, refresh, plotPointPicker = false, actions }: RecordedSelection) {
+export default function RecordedController({
+  run, runs, loading, selectRun, refresh, plotPointPicker = false, workspaceId, actions,
+}: RecordedSelection) {
   const location = useLocation();
   const navigate = useNavigate();
   const search = new URLSearchParams(location.search);
@@ -110,6 +114,11 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
   const pointState = pointKey && pointSnapshot?.key === pointKey ? pointSnapshot : undefined;
   const point = pointState?.point;
   const pointMissing = run && requestedPoint !== null && !pointSummary;
+  useEffect(() => {
+    if (!workspaceId || !runId || pointMissing) return;
+    const query = new URLSearchParams(location.search);
+    if (query.get("run") === runId) rememberWorkspaceRunPoint(workspaceId, query);
+  }, [workspaceId, runId, pointMissing, location.search]);
   const metrics = Object.entries(point?.metrics ?? pointSummary?.metrics ?? {});
   const runOnly = !points.length && requestedPoint === null;
   const names = getArtifacts(point?.artifacts ?? (runOnly ? run?.artifacts : undefined));

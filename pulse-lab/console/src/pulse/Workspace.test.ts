@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, expect, it, vi } from "vitest";
-import { workspaceUrl } from "./Workspace";
+import { rememberWorkspaceRunPoint, workspaceUrl } from "./Workspace";
 
 const runtime = vi.hoisted(() => ({ browser: true }));
 vi.mock("./runtimeMode", () => ({
@@ -14,7 +14,7 @@ const starter = { id: "neutral-atoms", starter: "neutral-atoms" };
 const project = { id: "saved project" };
 const hosted = "/cudaq-pulse/pulse-lab/";
 
-beforeEach(() => { runtime.browser = true; });
+beforeEach(() => { runtime.browser = true; sessionStorage.clear(); });
 
 it("opens either kind of workspace in Compiler from the launcher", () => {
   expect(workspaceUrl(starter)).toBe(hosted + "?workspace=neutral-atoms#/");
@@ -41,4 +41,17 @@ it("can preview a new browser starter from Run and keeps native Run separate", (
 it("falls back to Compiler from a workspace-specific artifact page", () => {
   const from = { pathname: "/artifact", search: "?id=old", hash: "" };
   expect(workspaceUrl(starter, from)).toBe(hosted + "?workspace=neutral-atoms#/");
+});
+
+it("resumes a selected point within its own browser workspace", () => {
+  const from = { pathname: "/run", search: "?run=other&point=0", hash: "#results" };
+  rememberWorkspaceRunPoint(starter.id, new URLSearchParams({
+    run: "saved-run", recipe: "experiment.lab.json", point: "75", view: "measurements", ignored: "setting",
+  }));
+  expect(workspaceUrl(starter, from)).toBe(
+    hosted + "?workspace=neutral-atoms#/run?recipe=experiment.lab.json&run=saved-run&point=75&view=measurements#recorded-run",
+  );
+  expect(workspaceUrl(project, from)).toBe(hosted + "?workspace=saved+project#/run");
+  rememberWorkspaceRunPoint(starter.id, new URLSearchParams({ run: "saved-run" }));
+  expect(workspaceUrl(starter, from)).toBe(hosted + "?workspace=neutral-atoms#/run?preview=starter");
 });
