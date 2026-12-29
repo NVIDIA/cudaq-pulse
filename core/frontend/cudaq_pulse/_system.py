@@ -732,18 +732,21 @@ class UpdateBus:
                     f"UpdateBus.{name} is a sequence of carrier indices, got {given!r}"
                 )
             qudits = tuple(given)
-            if any(isinstance(q, bool) or not isinstance(q, int) or q < 0 for q in qudits):
-                raise InvalidValueError(
-                    f"UpdateBus.{name} holds carrier indices (ints >= 0), got {list(qudits)}"
-                )
+            for q in qudits:
+                wrong_type = isinstance(q, bool) or not isinstance(q, int)
+                if wrong_type or q < 0:
+                    raise (InvalidTypeError if wrong_type else InvalidValueError)(
+                        f"UpdateBus.{name} holds carrier indices (ints >= 0), got {list(qudits)}"
+                    )
             if len(set(qudits)) != len(qudits):
                 raise InvalidValueError(f"UpdateBus.{name} lists a carrier twice: {list(qudits)}")
             object.__setattr__(self, name, qudits)
         if not self.drive_lines and not self.readout_lines:
             raise InvalidValueError("UpdateBus lists no lines")
         cycles = self.cycles_per_update
-        if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles < 1:
-            raise InvalidValueError(
+        wrong_type = isinstance(cycles, bool) or not isinstance(cycles, int)
+        if wrong_type or cycles < 1:
+            raise (InvalidTypeError if wrong_type else InvalidValueError)(
                 f"UpdateBus.cycles_per_update must be an int of at least 1, got {cycles!r}"
             )
 
@@ -794,6 +797,8 @@ def _update_buses(value: Any) -> tuple[UpdateBus, ...]:
         if isinstance(item, Mapping):
             try:
                 item = UpdateBus(**item)
+            except InvalidTypeError as error:
+                raise InvalidTypeError(f"Controller.update_buses[{index}]: {error}") from None
             except TypeError as error:
                 raise InvalidValueError(f"Controller.update_buses[{index}]: {error}") from None
         elif not isinstance(item, UpdateBus):

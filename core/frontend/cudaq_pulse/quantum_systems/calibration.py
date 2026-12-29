@@ -54,6 +54,17 @@ def _read(path: str) -> Any:
 _SWEET_SPOT_FLUX = {"upper": 0.0, "lower": 0.5}
 
 
+def _source_path(source: Any) -> str:
+    if isinstance(source, (str, os.PathLike)):
+        path = os.fspath(source)
+        if isinstance(path, str):
+            return path
+    raise InvalidTypeError(
+        "Calibration.load takes a shipped calibration's name or the path of a calibration file, "
+        f"got {type(source).__name__}"
+    )
+
+
 class Calibration:
     """One measurement run of a calibration file; see the module docstring.
 
@@ -108,7 +119,11 @@ class Calibration:
         measurement_run: str | None = None,
     ) -> Calibration:
         """A shipped calibration by name, or a calibration file by path."""
-        path = name = os.fspath(source)
+        path = name = _source_path(source)
+        if measurement_run is not None and not isinstance(measurement_run, str):
+            raise InvalidTypeError(
+                f"measurement_run must be a str or None, got {type(measurement_run).__name__}"
+            )
         stem, suffix = os.path.splitext(os.path.basename(path))
         digest = None
         if not suffix and os.path.isfile(_shipped_file(name)):

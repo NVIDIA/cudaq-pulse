@@ -115,6 +115,8 @@ def _plot_schedule(
     *,
     interactive: bool,
 ) -> Figure:
+    from ..compiler import ScheduledEvent, ScheduledKernel
+
     program = None
     per_controller = set()
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
@@ -122,8 +124,6 @@ def _plot_schedule(
         names = {}
         line_labels: dict[int, str] = {}
     else:
-        from ..compiler import ScheduledKernel
-
         if not isinstance(schedule, ScheduledKernel):
             raise InvalidTypeError(
                 "plot_schedule() takes a scheduled kernel or its events, "
@@ -143,7 +143,12 @@ def _plot_schedule(
     link_label = {v: k for k, v in names.items()}
     # Rows are lines, then the links of classical calls.
     spans: list[tuple[str, _Row, int, int]] = []
-    for ev in events:
+    for index, ev in enumerate(events):
+        if not isinstance(ev, ScheduledEvent):
+            raise InvalidTypeError(
+                "plot_schedule() takes a scheduled kernel or its events; "
+                f"item {index} is {type(ev).__name__}"
+            )
         if ev.start_cycles is None or ev.duration_cycles is None:
             raise InvalidValueError(
                 "the module is not scheduled; lower the kernel with its float arguments"

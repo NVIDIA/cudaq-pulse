@@ -475,6 +475,20 @@ def _touching(events: Sequence[Mapping[str, Any]]) -> set[int]:
     return found
 
 
+def _with_next_rounds(nodes: list[Any], touching: set[int]) -> set[int]:
+    """*touching* (``_touching``) with each drive of a loop's summarized
+    round whose copy in the round before touches a drive: the walk lists no
+    round after the summarized one, so a round's last drive that touches
+    only the next round's first is found touching only in that copy."""
+    for node in nodes:
+        if type(node) is int:
+            continue
+        size = node.end - node.begin
+        touching.update(i + size for i in range(node.begin - size, node.begin) if i in touching)
+        _with_next_rounds(node.body, touching)
+    return touching
+
+
 def _materialized(
     nodes: list[Any],
     events: Sequence[Mapping[str, Any]],
@@ -509,7 +523,7 @@ def _materialized(
     if steps is None:
         steps = {}
     if touching is None:
-        touching = _touching(events)
+        touching = _with_next_rounds(nodes, _touching(events))
     for node in nodes:
         if type(node) is int:
             event = events[node]

@@ -7819,9 +7819,9 @@ private:
     }
     // The rounds the runs that fit hold.
     int64_t rounds = copies * n;
-    // Backward, an op kept at its forward start (pinned) is where the
-    // forward pass started it: the jump stops short of the first round
-    // whose forward start is off the line the paces have it on.
+    // Backward, a pinned op stays at its forward start. The checking
+    // round can itself leave out nested iterations, so also compare
+    // their recorded forward starts before relying on that check.
     if (sign < 0 && !pinned.empty() && rounds >= 1) [[unlikely]] {
       llvm::SmallVector<int64_t, 2> saved = iteration;
       llvm::SmallVector<int64_t, 2> key(saved.begin(), saved.begin() + depth);
@@ -7838,7 +7838,9 @@ private:
           if (at.size() <= depth ||
               !std::equal(key.begin(), key.end(), at.begin()) || at[depth] >= k)
             break;
-          if (at[depth] < k - rounds)
+          const bool nested = at.size() > depth + 1;
+          const int64_t first = k - rounds - (nested ? 1 : 0);
+          if (at[depth] < first)
             continue;
           iteration.assign(at.begin(), at.end());
           iteration[depth] = k;
@@ -7852,6 +7854,13 @@ private:
             off = true;
           else
             off = it->start != onLine;
+          if (off && nested) {
+            // Split after the known non-affine round. A shorter jump
+            // could still rely on a check that skips this nested pin.
+            iteration = std::move(saved);
+            jumpSplit = Regroup{loop, at[depth] + 1};
+            return std::nullopt;
+          }
           if (off) {
             rounds = std::min(rounds, k - at[depth] - 1);
             shortOf = true;
@@ -14853,6 +14862,8 @@ private:
               k = jump->check + 1;
               continue;
             }
+            if (jumpSplit) [[unlikely]]
+              break;
             if (std::exchange(jumpPastNever, false)) [[unlikely]]
               return tooLong(loop);
             // A loop whose jump over runs could not be made no longer looks
@@ -17504,9 +17515,10 @@ static mlir::Attribute propertiesBesideTiming(mlir::Operation *op) {
 
 /// Take the round written out just before `loop` into it, where that round
 /// is the loop's body with the loop's arguments, each op one period of the
-/// loop earlier (any period, for a loop of one round), and nothing else
-/// reads what it makes. Only a body of ops without regions or readouts,
-/// that does not read the loop's index, is looked at. Whether it was.
+/// loop earlier (one period a line, any, for a loop of one round), and
+/// nothing else reads what it makes. Only a body of ops without regions or
+/// readouts, that does not read the loop's index, is looked at. Whether it
+/// was.
 static bool takeRoundBack(mlir::scf::ForOp loop, size_t level) {
   if (!loop->getDiscardableAttrDictionary().empty() ||
       !loop.getInductionVar().use_empty())
@@ -17621,6 +17633,21 @@ static bool takeRoundBack(mlir::scf::ForOp loop, size_t level) {
     if (*trips > 1 ? apart != pb[level] : apart <= 0)
       return false;
     moved[k] = {*sc, apart};
+  }
+  // A loop of one round takes each op's own period: the ops on one line
+  // must have moved by one (pulse-verify).
+  if (*trips == 1) {
+    pulse::AllocationTracer trace;
+    llvm::DenseMap<mlir::Operation *, int64_t> ofLine;
+    for (auto [k, b] : llvm::enumerate(body)) {
+      if (!pulse::startCycles(b) || b->getNumOperands() == 0 ||
+          !isLineType(b->getOperand(0).getType()))
+        continue;
+      auto [it, inserted] =
+          ofLine.try_emplace(trace(b->getOperand(0)), moved[k].second);
+      if (!inserted && it->second != moved[k].second)
+        return false;
+    }
   }
   for (auto [k, b] : llvm::enumerate(body)) {
     if (!pulse::startCycles(b))
