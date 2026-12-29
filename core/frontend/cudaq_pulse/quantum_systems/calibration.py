@@ -295,6 +295,12 @@ class Calibration:
     ) -> float:
         """The 0-1 exchange J_qq of *pair* with its qubits at these 0-1
         frequencies; at their idle points by default."""
+        from .._named_values import _real
+
+        if auxiliary_hz is not None:
+            auxiliary_hz = _real("exchange_hz()", "auxiliary_hz", auxiliary_hz)
+        if data_hz is not None:
+            data_hz = _real("exchange_hz()", "data_hz", data_hz)
         coupled = self.pair(pair)
         flux_a = (
             self.idle_flux(coupled.b.label)
@@ -317,12 +323,18 @@ class Calibration:
     def detuning_for_flux(self, qudit: str, flux: float) -> float:
         """The 0-1 detuning (Hz) from the idle point that a flux of *flux*
         flux quanta tunes *qudit* to."""
+        from .._named_values import _real
+
+        flux = _real("detuning_for_flux()", "flux", flux)
         circuit = self.circuit(qudit)
         return circuit.f01_hz(flux) - circuit.f01_hz(self.idle_flux(qudit))
 
     def flux_for_detuning(self, qudit: str, detuning_hz: float) -> float:
         """The flux (flux quanta, in [0, 1/2]) that detunes *qudit* by
         *detuning_hz* from its idle point."""
+        from .._named_values import _real
+
+        detuning_hz = _real("flux_for_detuning()", "detuning_hz", detuning_hz)
         circuit = self.circuit(qudit)
         return circuit.flux_for_f01(circuit.f01_hz(self.idle_flux(qudit)) + detuning_hz)
 

@@ -426,6 +426,10 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
           <BrowserPythonCompile ref={setPythonCompiler} path={compiler.path} paths={compiler.paths} source={sourceText}
             loading={compiler.loading} compiling={busy} visible={active && pythonSource}
             toolsHost={pythonToolsHost} reportHost={pythonReportHost}
+            onJump={line => {
+              if (compact) selectCompactPane("source");
+              setLocalJump({ line, sequence: ++jumpCounter.current });
+            }}
             onRunScript={compact ? () => selectCompactPane("output") : undefined} />
         </Suspense>}
       </header>

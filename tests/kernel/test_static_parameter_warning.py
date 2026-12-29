@@ -159,6 +159,28 @@ def test_floor_division_remainder_and_power_give_pythons_value(expression, theta
     assert computed.lower(Q[0], theta).mlir() == expected.lower(Q[0]).mlir()
 
 
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("expression", ["amp * on", "on * amp", "amp + on", "amp - on", "on - amp"])
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_static_argument_computes_with_a_bool_as_a_runtime_one_does(expression, on):
+    source = (
+        "def k(q{}):\n"
+        "    d = get_drive_line(q)\n"
+        "    shift_phase(d.tone, {})\n"
+        "    drive(d, square({}, 0.1))\n"
+    )
+    runtime = _exec_kernel(source.format(", amp: float, on: bool", expression, "40"))
+    runtime.lower(Q[0], 0.1, on)
+    assert runtime.runtime_parameters == ("amp",)
+    static = _exec_kernel(
+        source.format(", amp: float, on: bool", expression, "40 if amp < 0.5 else 80")
+    )
+    value = eval(expression, {"amp": 0.1, "on": on})
+    expected = _exec_kernel(source.format("", repr(value), "40"))
+    assert static.lower(Q[0], 0.1, on).mlir() == expected.lower(Q[0]).mlir()
+    assert static.runtime_parameters == ()
+
+
 def test_a_structural_use_names_the_line_and_suggests_int_or_a_fixed_value():
     k = _exec_kernel(
         "def k(q, n: float):\n"

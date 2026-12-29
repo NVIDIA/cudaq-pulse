@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+export const transmonRabiChevronRecipe = "experiments/surface17-chevron.lab.json";
+
 const titles: Record<string, string> = {
   "transmon-drive": "Rabi sweep",
   "transmon-ramsey": "Ramsey fringe",

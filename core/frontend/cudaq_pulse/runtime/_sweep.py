@@ -278,6 +278,16 @@ def _stacked(values: list[Any], shape: tuple[int, ...]) -> Any:
     return out.reshape(shape)
 
 
+def _emptied(one: Any, shape: tuple[int, ...]) -> Any:
+    """What a reader gives a sweep of no members, of *shape*: *one*, what it
+    gives a sweep of one member, without that member."""
+    if isinstance(one, dict):
+        return {key: _emptied(value, shape) for key, value in one.items()}
+    if isinstance(one, SweepResult):
+        return SweepResult([], shape, one._first)
+    return one[:0].reshape((*shape, *one.shape[1:]))
+
+
 # The error for *index*, which NumPy refused with *refused* for a sweep of
 # *shape*.
 def _bad_index(index: Any, shape: tuple[int, ...], refused: IndexError) -> PulseError:
@@ -337,7 +347,9 @@ class SweepResult:
       array where they are numbers or arrays of one shape, an array of
       objects otherwise (``records`` with shots, ``branches``).
 
-    ``qudits`` and ``dims`` are those of every member.
+    ``qudits`` and ``dims`` are those of every member. A selection that
+    takes no member, as a mask may, keeps both, and its readers return
+    arrays of no entries.
 
     Example::
 
@@ -353,14 +365,22 @@ class SweepResult:
         sweep[16].level_population(1)  # member 16 alone: amplitude 0.16
     """
 
-    __slots__ = ("_indices", "_members", "shape")
+    __slots__ = ("_first", "_indices", "_members", "shape")
 
     shape: tuple[int, ...]
 
-    def __init__(self, members: list[SimulationResult], shape: tuple[int, ...]) -> None:
+    def __init__(
+        self,
+        members: list[SimulationResult],
+        shape: tuple[int, ...],
+        first: SimulationResult | None = None,
+    ) -> None:
         # A member's callback can refer back to the sweep through its globals.
         # An object array hides that cycle from Python's garbage collector.
         self._members = tuple(members)
+        # What every member shares is read of the first: for a selection of no
+        # members, *first*, the first of the sweep it was taken from.
+        self._first: Any = members[0] if members else first
         self._indices = np.arange(len(members)).reshape(shape)
         self.shape = tuple(shape)
 
@@ -387,21 +407,25 @@ class SweepResult:
         except IndexError as refused:
             raise _bad_index(index, self.shape, refused) from None
         if isinstance(found, np.ndarray):
-            return SweepResult([self._members[k] for k in found.flat], found.shape)
+            return SweepResult([self._members[k] for k in found.flat], found.shape, self._first)
         return self._members[found]
 
     def _each(self, read: Callable[[SimulationResult], Any]) -> Any:
+        if not self._members:
+            return _emptied(_stacked([read(self._first)], (1,)), self.shape)
         return _stacked([read(m) for m in self._members], self.shape)
 
     @property
     def qudits(self) -> tuple[int, ...]:
         """The qudits every member models (``SimulationResult.qudits``)."""
-        return self._members[0].qudits
+        found: tuple[int, ...] = self._first.qudits
+        return found
 
     @property
     def dims(self) -> tuple[int, ...]:
         """The levels of each qudit, in every member (``SimulationResult.dims``)."""
-        return self._members[0].dims
+        found: tuple[int, ...] = self._first.dims
+        return found
 
     @property
     def density_matrix(self) -> npt.NDArray[np.complex128]:
@@ -443,11 +467,11 @@ class SweepResult:
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)
-        members = self._members
+        member = self._first
         try:
-            first = getattr(members[0], name)
+            first = getattr(member, name)
         except AttributeError as error:
-            if error.obj is not members[0] or error.name != name:
+            if error.obj is not member or error.name != name:
                 raise
             raise AttributeError(
                 f"{type(self).__name__!r} object has no attribute {name!r}", name=name, obj=self
@@ -468,7 +492,7 @@ class SweepResult:
         return sorted(set(super().__dir__()) | {n for n in dir(SimulationResult) if n[0] != "_"})
 
     def __reduce__(self) -> tuple[Any, ...]:
-        return SweepResult, (list(self._members), self.shape)
+        return SweepResult, (list(self._members), self.shape, self._first)
 
     def __repr__(self) -> str:
         return (

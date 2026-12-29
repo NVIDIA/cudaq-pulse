@@ -1248,7 +1248,7 @@ try {
   assert.equal(broadcastLine.broadcast, true);
   assert.deepEqual(broadcastLine.qudits, broadcastDrive.qudits);
   await until(() => evaluate(`document.querySelector('#envelopes select[aria-label="Recorded waveform envelope"]') &&
-    [...document.querySelectorAll('#recorded-run dt')].some(term => term.textContent === "population") && ${noProgramPanels}`),
+    document.querySelector('#recorded-run [data-metric="population"]') && ${noProgramPanels}`),
     "the broadcast population and waveform in recorded outputs");
   console.log("Chrome edited a visual broadcast lane and verified both carriers evolved on one physical output.");
 
@@ -1366,7 +1366,7 @@ try {
     const populations = run.results.map(point => point.metrics.population);
     assert(Math.max(...populations) - Math.min(...populations) > 0.01, `${workspace} sweep response`);
     await until(() => evaluate(`document.querySelector('#results [aria-label="2D sweep heatmap"]')?.getClientRects().length &&
-      [...document.querySelectorAll('#recorded-run dt')].some(term => term.textContent === "population") && ${noProgramPanels}`),
+      document.querySelector('#recorded-run [data-metric="population"]') && ${noProgramPanels}`),
     `${workspace} renders its population heatmap and recorded metric in Run`);
     assert(await evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)} &&
       document.querySelectorAll('#run [data-command="run"]').length === 1 &&
