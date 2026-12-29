@@ -81,6 +81,43 @@ it("repaints the selection overlay without rasterizing the sweep again", () => {
   }
 });
 
+it("reuses the raster for linked points in one slice and redraws for a new slice or result", () => {
+  const raster = { setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() };
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+    return this.getAttribute("aria-label") === "2D sweep heatmap" ? raster as unknown as CanvasRenderingContext2D : null;
+  } as typeof HTMLCanvasElement.prototype.getContext);
+  try {
+    const axes = ["amplitude", "detuning", "phase"].map(name => ({ name, values: [0, 1] }));
+    const results = Array.from({ length: 8 }, (_, index) => ({
+      index, point: { amplitude: index % 2, detuning: Math.floor(index / 2) % 2, phase: Math.floor(index / 4) },
+      metrics: { population: [0, 1, 0.4, 0.6][index % 4] },
+    }));
+    const partial: SweepRun = {
+      id: "volume", status: "running", action: "run", recipe_path: "experiments/volume.lab.json", recipe_revision: "r1",
+      recipe: { name: "Volume", target: "device", routine: { kind: "mlir", source: "volume.mlir", entry: "run" }, axes },
+      point_count: 8, completed_points: 7, results: results.slice(0, 7),
+    };
+    const select = vi.fn();
+    const view = (run: SweepRun, index: number) => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <SweepResults run={run} runs={[run]} experimentMode initialPoint={index} onPointSelect={select} />
+    </MemoryRouter>;
+    const { rerender } = render(view(partial, 0));
+    expect(raster.fillRect).toHaveBeenCalledTimes(4);
+    rerender(view(partial, 1));
+    expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("1");
+    expect(raster.fillRect).toHaveBeenCalledTimes(4);
+    rerender(view(partial, 5));
+    expect(screen.getByRole("combobox", { name: "phase" })).toHaveValue("1");
+    expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("5");
+    expect(raster.fillRect).toHaveBeenCalledTimes(7);
+    rerender(view({ ...partial, status: "succeeded", completed_points: 8, results }, 7));
+    expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("7");
+    expect(raster.fillRect).toHaveBeenCalledTimes(11);
+  } finally {
+    context.mockRestore();
+  }
+});
+
 it("selects a heatmap region from two corner clicks without dragging", () => {
   const select = vi.fn();
   render(<Heatmap {...projection} heatmapData={heatmap} selectedIndex={null} onSelect={select} controls={null} />);

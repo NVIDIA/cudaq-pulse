@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
@@ -22,6 +22,7 @@ const input = "w-full min-w-0 max-w-full rounded border border-[var(--border)] b
 const filterField = "grid min-w-0 max-w-full gap-1 break-words";
 const button = "rounded border border-[var(--border)] px-2 py-1 hover:border-[var(--accent)] disabled:opacity-50";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+const noPoints: SweepPoint[] = [];
 
 interface ResultProps {
   run: SweepRun | null;
@@ -221,9 +222,9 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
 }
 
 function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, onPointSelect, onCalibrationChange }: ResultProps) {
-  const axes = sweepAxes(run);
-  const points = run?.results ?? [];
-  const metrics = getMetrics(points);
+  const axes = useMemo(() => sweepAxes(run), [run]);
+  const points = run?.results ?? noPoints;
+  const metrics = useMemo(() => getMetrics(points), [points]);
   const [chosenMetric, setMetric] = useState("");
   const linked = points.find(point => point.index === initialPoint);
   const [localIndex, setLocalIndex] = useState<number | null>(linked?.index ?? null);
@@ -241,23 +242,33 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   const projectedY = axes.find(axis => axis.name === projection?.[1]);
   const [baseX, baseY] = projectedX && projectedY ? [projectedX, projectedY] : axes;
   const [xAxis, yAxis] = transposed && baseY ? [baseY, baseX] : [baseX, baseY];
-  const plottedAxes = [xAxis, yAxis].filter((axis): axis is SweepAxis => Boolean(axis));
-  const fixedAxes = axes.filter(axis => axis !== xAxis && axis !== yAxis).map(axis => ({ axis, values: axisValues(axis, points) }))
-    .filter(({ values }) => values.length > 0);
-  const sliceValues = Object.fromEntries(fixedAxes.map(({ axis, values }) => {
+  const fixedAxes = useMemo(() => axes.filter(axis => axis !== xAxis && axis !== yAxis)
+    .map(axis => ({ axis, values: axisValues(axis, points) })).filter(({ values }) => values.length > 0),
+    [axes, points, xAxis, yAxis]);
+  const sliceValues = useMemo(() => Object.fromEntries(fixedAxes.map(({ axis, values }) => {
     const value = slices[axis.name];
     return [axis.name, value !== undefined && values.includes(value) ? value : values[0]];
-  }));
+  })), [fixedAxes, slices]);
   const sliceKey = JSON.stringify(sliceValues);
-  const visible = matchingPoints(run, sliceValues);
+  const visible = useMemo(() => matchingPoints(run, sliceValues), [run, sliceValues]);
   const selectedPoint = visible.find(point => point.index === selectedIndex) ?? (visible.length === 1 ? visible[0] : null);
-  const values = metricValues(visible, metric, comparison);
-  const heatmap = buildHeatmap(xAxis, yAxis, visible, values);
+  const values = useMemo(() => metricValues(visible, metric, comparison), [visible, metric, comparison]);
+  const heatmap = useMemo(() => buildHeatmap(xAxis, yAxis, visible, values), [xAxis, yAxis, visible, values]);
   const metricLabel = comparison ? "Δ " + metric : metric;
   const linkedReadout = Boolean(onPointSelect);
   useEffect(() => {
-    if (linked && linkedReadout) setSlices(current => ({ ...current, ...displayPoint(linked) }));
-  }, [linked, linkedReadout]);
+    if (!linked || !linkedReadout || !fixedAxes.length) return;
+    const coordinates = displayPoint(linked);
+    setSlices(current => {
+      const changed = fixedAxes.flatMap(({ axis, values }) => {
+        const bound = current[axis.name];
+        const active = values.includes(bound) ? bound : values[0];
+        const next = coordinates[axis.name];
+        return values.includes(next) && next !== active ? [[axis.name, next] as const] : [];
+      });
+      return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;
+    });
+  }, [fixedAxes, linked, linkedReadout]);
 
   function project(horizontal: string, vertical: string) {
     if (selectedPoint) setSlices(current => ({ ...current, ...displayPoint(selectedPoint) }));
@@ -279,11 +290,14 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
     return () => { active = false; };
   }, [run?.id, run?.status, comparisonChoice]);
 
-  const pointChoices = visible.map(point => ({
-    index: point.index,
-    label: (point.index + 1) + " · " + plottedAxes.map(axis =>
-      `${axis.label || axis.name} ${formatValue(displayPoint(point)[axis.name])}`).join(" / "),
-  }));
+  const pointOptions = useMemo(() => {
+    const plottedAxes = [xAxis, yAxis].filter((axis): axis is SweepAxis => Boolean(axis));
+    return visible.map(point => {
+      const coordinates = displayPoint(point);
+      const label = plottedAxes.map(axis => `${axis.label || axis.name} ${formatValue(coordinates[axis.name])}`).join(" / ");
+      return <option key={point.index} value={point.index}>{point.index + 1} · {label}</option>;
+    });
+  }, [visible, xAxis, yAxis]);
   let result: ReactNode;
   if (!run || !points.length) {
     result = <p className="text-xs text-[var(--muted)]">{run ? run.error || "Waiting for recorded results."
@@ -316,11 +330,11 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
             {metrics.map(metric => <option key={metric}>{metric}</option>)}
           </select>
         </label>}
-        {pointChoices.length > 1 && (
+        {pointOptions.length > 1 && (
           <label className={filterField}>Point
             <select className={input} value={selectedPoint?.index ?? ""} onChange={event => setSelectedIndex(event.target.value === "" ? null : Number(event.target.value))}>
               <option value="">Select a point</option>
-              {pointChoices.map(choice => <option key={choice.index} value={choice.index}>{choice.label}</option>)}
+              {pointOptions}
             </select>
           </label>
         )}
