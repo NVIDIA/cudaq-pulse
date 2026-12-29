@@ -90,7 +90,7 @@ class Cycles(float):
                 f"{float(self)!r} {other!r}: a float parameter is a number of cycles, "
                 "and mixes with a time only multiplied by one (tau * pulse.ns)"
             )
-        return isinstance(other, (int, float)) and other.__class__ is not bool
+        return isinstance(other, (int, float))
 
     def __add__(self, other: Any) -> Any:
         return self._keep(float.__add__(self, other)) if self._with(other) else NotImplemented
