@@ -258,6 +258,21 @@ def anchored_charge_coupling_hz(
 
     J_2 is nearly linear in g_c, so a few fixed-point steps converge to
     machine precision.
+
+    Example::
+
+        from cudaq_pulse.quantum_systems import Calibration
+        from cudaq_pulse.quantum_systems.transmon_model import anchored_charge_coupling_hz
+
+        cal = Calibration.load("transmon_surface17")
+        measured = cal.entry("coupling", "overrides", "X2-D4", "g_11_20")
+        g_c = anchored_charge_coupling_hz(
+            cal.circuit("D4"),
+            cal.circuit("X2"),
+            measured["value"],
+            measured["at_interaction_frequency_hz"],
+        )
+        print(f"{g_c / 1e6:.3f} MHz")
     """
     g_c = g_11_20_hz / math.sqrt(2.0)
     for _ in range(8):
