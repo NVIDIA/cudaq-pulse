@@ -362,7 +362,17 @@ class Register(Sequence[Qudit]):
     __slots__ = ("_qudits",)
 
     def __init__(self, qudits: Sequence[Qudit]) -> None:
-        qudits = tuple(qudits)
+        if isinstance(qudits, Qudit):
+            raise InvalidTypeError(
+                "a Register takes a sequence of Qudit handles, not one Qudit; "
+                "pass [q] or take a slice like qs.qudits[i:j]"
+            )
+        try:
+            qudits = tuple(qudits)
+        except TypeError:
+            raise InvalidTypeError(
+                f"a Register takes a sequence of Qudit handles, got {type(qudits).__name__}"
+            ) from None
         for position, qudit in enumerate(qudits):
             if not isinstance(qudit, Qudit):
                 raise InvalidTypeError(
