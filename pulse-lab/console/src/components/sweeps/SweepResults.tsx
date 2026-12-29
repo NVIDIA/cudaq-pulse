@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "re
 import { Link } from "react-router-dom";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
+import { recordedMetricLabel } from "../../pulse/simulationModel";
 import LearnButton from "../common/LearnButton";
 import Panel from "../common/Panel";
 import RecordedMeasurements from "../controller/RecordedMeasurements";
@@ -81,7 +82,8 @@ function PointDetails({ run, point, calibration }: { run: SweepRun; point: Sweep
       className={button + " text-xs"}>{calibration ? "Inspect in Run" : "Inspect execution"}</Link>}>
       <div className="space-y-3 text-xs">
         <Parameters heading="Parameters" values={displayPoint(recorded)} />
-        <Parameters heading="Recorded metrics" values={recorded.metrics} />
+        <Parameters heading="Recorded metrics" values={Object.fromEntries(Object.entries(recorded.metrics)
+          .map(([name, value]) => [recordedMetricLabel(name, run.simulation_model), value]))} />
         {!calibration && hasReadout && <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">Readout and feedback</h3>
@@ -262,7 +264,8 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
     ?? (!linkedReadout && visible.length === 1 ? visible[0] : null), [visible, selectedIndex, linkedReadout]);
   const values = useMemo(() => metricValues(visible, metric, comparison), [visible, metric, comparison]);
   const heatmap = useMemo(() => buildHeatmap(xAxis, yAxis, visible, values), [xAxis, yAxis, visible, values]);
-  const metricLabel = comparison ? "Δ " + metric : metric;
+  const observable = recordedMetricLabel(metric, run?.simulation_model);
+  const metricLabel = comparison ? "Δ " + observable : observable;
   useEffect(() => {
     if (!linked || !linkedReadout || !fixedAxes.length) return;
     const coordinates = displayPoint(linked);
@@ -338,7 +341,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
       <div className="flex flex-wrap items-end gap-2">
         {metrics.length > 0 && <label className={filterField}>Metric
           <select className={input} value={metric} onChange={event => setMetric(event.target.value)}>
-            {metrics.map(metric => <option key={metric}>{metric}</option>)}
+            {metrics.map(metric => <option key={metric} value={metric}>{recordedMetricLabel(metric, run?.simulation_model)}</option>)}
           </select>
         </label>}
         {pointOptions.length > 1 && (

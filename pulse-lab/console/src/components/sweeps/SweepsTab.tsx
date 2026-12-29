@@ -65,6 +65,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const [hardware, setHardware] = useState<HardwarePreflight | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [scopeError, setScopeError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const displayedRecord = useRef(record);
@@ -188,9 +189,13 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     if (busy) return;
     setBusy(true);
     setError(null);
+    setScopeError(null);
     setMessage(null);
     try { await action(); }
-    catch (exception) { setError(messageOf(exception)); }
+    catch (exception) {
+      setError(messageOf(exception));
+      if (exception instanceof PulseRpcError && exception.code === "simulation_scope") setScopeError(messageOf(exception));
+    }
     finally { setBusy(false); }
   }
 
@@ -262,8 +267,11 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     if (!record || !matchesRequestedRecipe || conflicted || unsavedSource) return;
     void work(async () => {
       if (action === "validate") {
-        const result = await rpc<{ point_count: number }>("validate", { recipe });
-        setMessage(result.point_count.toLocaleString() + " planned point" + (result.point_count === 1 ? "" : "s"));
+        const result = await rpc<{ point_count: number; scope_check?: "first_point" }>("validate", { recipe });
+        const count = result.point_count;
+        const planned = `${count.toLocaleString()} planned point${count === 1 ? "" : "s"}`;
+        const coverage = result.scope_check === "first_point" ? (count === 1 ? " · CPU scope checked" : " · CPU scope checked at the first point") : "";
+        setMessage(planned + coverage);
       } else if (action === "save") {
         if (!draft || experimentMode) return;
         // Other tabs can open this recipe while a save is pending. Remove only the submitted draft.
@@ -347,7 +355,8 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
                   await submit("run", hardware.approval);
                 });
               }}
-              onDismissHardware={() => setHardware(null)} message={message} error={error} />
+              onDismissHardware={() => setHardware(null)} message={message} error={error}
+              scopeError={Boolean(error && error === scopeError)} />
           ) : <Panel title={calibration ? "Calibration setup" : compilerBound ? "Experiment setup" : recipes.length ? "Choose an experiment" : "Saved experiments"}
             actions={!busy && (compilerBound || !recipes.length) && <Link className="text-xs text-[var(--accent)]" to="/">Open Compiler</Link>}>
             <div className="space-y-2">

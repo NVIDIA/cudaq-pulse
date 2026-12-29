@@ -10,6 +10,7 @@ import re
 import sys
 import types
 from contextlib import contextmanager
+from difflib import get_close_matches
 from itertools import pairwise
 
 WAVEFORM_SHAPES = {
@@ -30,6 +31,7 @@ WAVEFORM_ALGEBRA = {
 }
 WAVEFORM_NAMES = WAVEFORM_SHAPES.keys() | WAVEFORM_ALGEBRA.keys() | {"custom_samples"}
 TONE_OPERATIONS = {"set_phase", "shift_phase", "set_frequency", "shift_frequency"}
+SEQUENCE_OPERATIONS = TONE_OPERATIONS | {"drive", "readout", "wait", "sync"}
 
 RESERVED = (
     WAVEFORM_NAMES
@@ -779,6 +781,37 @@ def synchronizes(operation, ports, readouts):
     return len(lines & ports) == 1 and len(lines & readouts) == 1
 
 
+def unsupported_sequence_statement(stmt):
+    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+        callee = stmt.value.func
+        if isinstance(callee, ast.Name):
+            if callee.id in SEQUENCE_OPERATIONS:
+                require(
+                    False, callee, f"Check '{callee.id}' arguments for the browser Pulse kernel."
+                )
+            candidates = get_close_matches(callee.id, sorted(SEQUENCE_OPERATIONS), n=2, cutoff=0.8)
+            suggestion = f" Did you mean '{candidates[0]}'?" if len(candidates) == 1 else ""
+            require(
+                False,
+                callee,
+                f"The browser Pulse kernel does not recognize '{callee.id}'.{suggestion} "
+                "Use the local Pulse Lab for SDK operations outside the browser subset.",
+            )
+        if isinstance(callee, ast.Attribute) and isinstance(callee.value, ast.Name):
+            require(
+                False,
+                callee,
+                f"'{callee.value.id}.{callee.attr}' is unsupported in a browser Pulse kernel. "
+                "Use the local Pulse Lab for SDK operations outside the browser subset.",
+            )
+    require(
+        False,
+        stmt,
+        "Use drives, readout, waits, synchronization, tone updates or bounded for-range loops. "
+        "Use the local Pulse Lab for SDK operations outside the browser subset.",
+    )
+
+
 def sequence(
     statements,
     ports,
@@ -915,14 +948,7 @@ def sequence(
                 calibration_number(value, bindings, 1e12, "frequency in Hz")
             events += 1
         else:
-            require(
-                False,
-                stmt,
-                (
-                    "Use drives, readout, waits, synchronization, tone updates or bounded "
-                    "for-range loops. Use the native Pulse Lab for other operations."
-                ),
-            )
+            unsupported_sequence_statement(stmt)
         require(
             events <= 256 and cycles <= 65536,
             stmt,

@@ -120,3 +120,33 @@ it("offers the Amplitude Rabi lesson from the in-Lab experiment guide", () => {
   expect(lesson).toHaveAttribute("target", "_blank");
   fireEvent.click(topic.getByRole("button", { name: "Close learn panel" }));
 });
+
+it("gives a classroom prediction, a step-by-step run, and an expected result", () => {
+  render(<CompilerLearn />);
+  fireEvent.click(screen.getByRole("button", { name: "Learn about Compiler source and artifacts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read a Rabi chevron in class" }));
+  const topic = within(screen.getByRole("dialog", { name: "Read a Rabi chevron in class" }));
+  expect(topic.getByText(/about 10 minutes/)).toBeVisible();
+  expect(topic.getByText(/ground and excited states/)).toBeVisible();
+  expect(topic.getByText(/Predict which will excite D1 more/)).toBeVisible();
+  expect(topic.getByText("0.87")).toBeVisible();
+  expect(topic.getByRole("link", { name: "Calibration learning path" })).toHaveAttribute(
+    "href", "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-calibration",
+  );
+  fireEvent.click(topic.getByRole("button", { name: "Close learn panel" }));
+});
+
+it.each([
+  ["QEC 101", "Quantum error correction (QEC) with CUDA-Q Academic", "QEC 101 learning path", "track-qec"],
+  ["QAOA", "QAOA and circuit algorithms with CUDA-Q Academic", "QAOA for Max-Cut learning path", "track-qaoa"],
+])("links the %s search to the appropriate Academic track", (query, title, label, track) => {
+  render(<CompilerLearn />);
+  fireEvent.click(screen.getByRole("button", { name: "Learn about Compiler source and artifacts" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a Learn topic" }), { target: { value: query } });
+  fireEvent.click(screen.getByRole("button", { name: title }));
+  const topic = within(screen.getByRole("dialog", { name: title }));
+  expect(topic.getByRole("link", { name: label })).toHaveAttribute(
+    "href", `https://nvidia.github.io/cuda-q-academic/learningpath.html?track=${track}`,
+  );
+  fireEvent.click(topic.getByRole("button", { name: "Close learn panel" }));
+});

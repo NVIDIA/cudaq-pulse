@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, expect, it, vi } from "vitest";
-import { rememberWorkspaceRunPoint, workspaceUrl } from "./Workspace";
+import { rememberWorkspaceRunPoint, workspaceRecordingUrl, workspaceUrl } from "./Workspace";
+import { workspaceFormat } from "./workspaceTransfer";
 
 const runtime = vi.hoisted(() => ({ browser: true }));
 vi.mock("./runtimeMode", () => ({
@@ -54,4 +55,11 @@ it("resumes a selected point within its own browser workspace", () => {
   expect(workspaceUrl(project, from)).toBe(hosted + "?workspace=saved+project#/run");
   rememberWorkspaceRunPoint(starter.id, new URLSearchParams({ run: "saved-run" }));
   expect(workspaceUrl(starter, from)).toBe(hosted + "?workspace=neutral-atoms#/run?preview=starter");
+});
+
+it("opens a transferred recording at the original point in its new workspace", () => {
+  expect(workspaceRecordingUrl(project, {
+    format: workspaceFormat, name: "Recorded Rabi experiment", default_recipe: "experiments/rabi.lab.json",
+    files: [], opening_run: { id: "17b42c0c-5071-4d49-b744-cbf35c752504", point: 0 },
+  })).toBe(hosted + "?workspace=saved+project#/run?run=17b42c0c-5071-4d49-b744-cbf35c752504&recipe=experiments%2Frabi.lab.json&point=0#recorded-run");
 });

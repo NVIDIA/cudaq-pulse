@@ -177,6 +177,25 @@ print("Saved visual calibration complete")
     return result?.querySelector("pre")?.innerText.includes("Python output before failure") &&
       alert?.innerText.includes("Python diagnostic probe") && alert?.innerText.includes(${JSON.stringify(errorPath)});
   })()`), "Python stdout and a source-path traceback");
+  await clickButton("Jump to line 2");
+  await until(() => evaluate(`Boolean(document.activeElement?.closest(".pulse-compiler-source") ||
+    document.querySelector('button[aria-controls="compiler-left-pane"][aria-pressed="true"]'))`),
+  "the user error returning focus to the Python source");
+
+  const typoPath = "routines/browser-python-operation-typo.py";
+  const correct = (await rpc("read_file", { path: "routines/browser-python-drive.py" })).text;
+  const typo = correct.replace(/\bdrive(?=\()/, "drvie");
+  assert.notEqual(typo, correct, "The diagnostic fixture misspells a kernel drive call");
+  const typoLine = typo.slice(0, typo.indexOf("drvie")).split("\n").length;
+  await rpc("create_file", { path: typoPath, text: typo });
+  await navigate(sourceRoute(typoPath));
+  await until(() => evaluate(`document.querySelector('.pulse-compiler-source button[aria-pressed=true]')?.title ===
+    ${JSON.stringify(typoPath)} && Boolean(document.querySelector('button[data-command="compile"]:enabled'))`),
+  "the kernel with a misspelled browser Pulse operation");
+  await clickButton("Compile");
+  await until(() => evaluate(`Array.from(document.querySelectorAll('#compiler-output [role=alert]')).some(alert =>
+    alert.textContent.includes(${JSON.stringify(`Line ${typoLine}.`)}) && alert.textContent.includes("'drvie'") &&
+    alert.textContent.includes("Did you mean 'drive'?"))`), "a compiler diagnostic naming the mistyped operation and its source line");
 
   const loopPath = "routines/browser-python-script-cancel.py";
   await rpc("create_file", { path: loopPath, text: "while True:\n    pass\n" });
@@ -188,5 +207,5 @@ print("Saved visual calibration complete")
   await clickButton("Cancel Python script");
   await until(() => evaluate(`[...document.querySelectorAll("button")].some(button =>
     button.textContent === "Run Python script" && !button.disabled)`), "the Python worker to terminate");
-  console.log("Chrome ran Python with workspace MLIR and a saved visual calibration, verified captured inputs and compiler artifacts, and checked tracebacks and cancellation.");
+  console.log("Chrome ran Python with workspace MLIR and a saved visual calibration, verified artifacts, and checked source-line tracebacks, typo suggestions, and cancellation.");
 }

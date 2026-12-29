@@ -5,7 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import Panel from "../../components/common/Panel";
 import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
-import { type WorkspaceEntry, type WorkspacePage, workspaceUrl } from "../Workspace";
+import { type WorkspaceEntry, type WorkspacePage, workspaceRecordingUrl, workspaceUrl } from "../Workspace";
 import WorkspaceDownload from "../WorkspaceDownload";
 import { workspaceBundleFromFile, type WorkspaceBundle } from "../workspaceTransfer";
 
@@ -94,7 +94,8 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
         payload: source?.kind === "bundle" ? source.payload : undefined,
         bundle: source?.kind === "workspace" ? source.bundle : undefined,
       });
-      window.location.assign(workspaceUrl(entry, currentPage));
+      const recording = source.kind === "workspace" && workspaceRecordingUrl(entry, source.bundle);
+      window.location.assign(recording || workspaceUrl(entry, currentPage));
     } catch (cause) { setImportError(messageOf(cause)); }
     finally { setBusy(false); }
   }
