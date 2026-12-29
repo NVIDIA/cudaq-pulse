@@ -160,6 +160,18 @@ def test_a_selector_that_returns_a_list_replaces_each_part():
     assert shared.cores[1].out.tones is shared.cores[1].tones
 
 
+@pytest.mark.parametrize("select", ["tones", None])
+def test_replace_requires_a_callable_selector(select):
+    with pytest.raises(pulse.InvalidTypeError, match="lambda") as exc:
+        replace(AWGCore(), select, Tones(8))
+    assert repr(select) in str(exc.value)
+
+
+def test_replace_passes_on_errors_from_the_selector():
+    with pytest.raises(AttributeError, match="tonse"):
+        replace(AWGCore(), lambda c: c.tonse, Tones(8))  # type: ignore[attr-defined]
+
+
 def test_the_selector_must_pick_a_part_the_object_owns():
     awg = FourCoreAWG()
     with pytest.raises(pulse.InvalidValueError, match="not a part FourCoreAWG owns"):

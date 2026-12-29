@@ -867,6 +867,10 @@ def replace[T](obj: T, select: Callable[[T], Any], new: Any) -> T:
     *obj* owns, of *new*'s type. A part beside a replaced one that uses a
     part inside it uses the part at the same place in *new*; one that uses
     a part *new* has no counterpart for is an ``InvalidValueError``."""
+    if not callable(select):
+        raise InvalidTypeError(
+            f"replace expects a function of the object, such as lambda c: c.tones, got {select!r}"
+        )
     picked = select(obj)
     several = isinstance(picked, list | tuple)
     spots = list(picked) if several else [picked]
