@@ -45,6 +45,7 @@
 #include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
 #include "cudaq-pulse/Analysis/ClassicalTiming.h"
+#include "cudaq-pulse/Analysis/DiagnosticCode.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 
 #include "llvm/ADT/SetVector.h"
@@ -1041,15 +1042,17 @@ static bool checkDeadline(classical::SubmitOp submit,
       classical::ceilCycles(callable.getDeadlineNs()->convertToDouble(), clock);
   if (due <= limit)
     return true;
-  submit.emitError("'") << callable.getSymName()
-                        << "' cannot meet its deadline: its answer is due "
-                        << due << " cycles after the submission starts, but "
-                        << "the deadline is " << limit << " (slack "
-                        << limit - due << "); raise deadline_ns, lower "
-                        << (classical::waitTimeoutNs(submit)
-                                ? "the timeout of the wait that takes it"
-                                : "max_latency_ns")
-                        << " or use a faster link";
+  cudaq_pulse::withFailureCode(submit.emitError("'"),
+                               cudaq_pulse::PassFailure::Timing)
+      << callable.getSymName()
+      << "' cannot meet its deadline: its answer is due " << due
+      << " cycles after the submission starts, but "
+      << "the deadline is " << limit << " (slack " << limit - due
+      << "); raise deadline_ns, lower "
+      << (classical::waitTimeoutNs(submit)
+              ? "the timeout of the wait that takes it"
+              : "max_latency_ns")
+      << " or use a faster link";
   return false;
 }
 
@@ -1150,7 +1153,8 @@ static bool checkReaction(classical::SubmitOp submit,
   }
   if (!bound || *bound <= limit)
     return true;
-  auto diagnostic = submit.emitError("'")
+  auto diagnostic = cudaq_pulse::withFailureCode(
+                        submit.emitError("'"), cudaq_pulse::PassFailure::Timing)
                     << callable.getSymName() << "' cannot react in time: ";
   if (depth) {
     diagnostic << "in iteration (";
@@ -1872,7 +1876,10 @@ static mlir::LogicalResult checkClassicalCalls(mlir::ModuleOp module,
     int64_t request = classical::requestBytes(callable);
     int64_t answer = classical::answerBytes(callable);
     if (request > link.slotBytes || answer > link.slotBytes) {
-      callable.emitError(request > link.slotBytes ? "a request" : "an answer")
+      cudaq_pulse::withFailureCode(callable.emitError(request > link.slotBytes
+                                                          ? "a request"
+                                                          : "an answer"),
+                                   cudaq_pulse::PassFailure::ControlSystem)
           << " of '" << callable.getSymName() << "' takes "
           << std::max(request, answer) << " bytes, but a slot of link "
           << callable.getDevice() << " holds " << link.slotBytes;

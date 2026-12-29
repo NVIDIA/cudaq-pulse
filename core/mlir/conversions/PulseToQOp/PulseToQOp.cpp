@@ -1427,15 +1427,18 @@ struct PulseToQOpPass
           << " is not supported by the simulator yet; only iq is";
       return signalPassFailure();
     }
+    const bool boundedClassical =
+        module->hasAttr("pulse.bounded_classical_window");
     Operation *unanswered = nullptr;
-    module.walk([&](Operation *op) {
-      if (op->getName().getStringRef() == "classical.wait" &&
-          !op->hasAttr("classical.answers")) {
-        unanswered = op;
-        return WalkResult::interrupt();
-      }
-      return WalkResult::advance();
-    });
+    if (!boundedClassical)
+      module.walk([&](Operation *op) {
+        if (op->getName().getStringRef() == "classical.wait" &&
+            !op->hasAttr("classical.answers")) {
+          unanswered = op;
+          return WalkResult::interrupt();
+        }
+        return WalkResult::advance();
+      });
     if (unanswered) {
       unanswered->emitError(
           "a program with classical calls evolves in intervals between their "
@@ -1526,6 +1529,15 @@ struct PulseToQOpPass
         driveOrder.push_back(occurrence.op);
       list.push_back(occurrence);
     };
+    if (boundedClassical)
+      walker.onSubmit = [&](const pulse::Occurrence &occurrence) {
+        if (!occurrence.op->hasAttr("classical.bound") &&
+            (!windowEnd || occurrence.startCycles / clockGHz < *windowEnd)) {
+          unanswered = occurrence.op;
+          return true;
+        }
+        return false;
+      };
     walker.onReadout = [&](const pulse::Occurrence &occurrence,
                            const pulse::MeasurementKey &key) {
       measurementEndNs[key] =
@@ -1540,6 +1552,14 @@ struct PulseToQOpPass
       module->setAttr(
           pulse::kWalkFailureAttr,
           b.getStringAttr(pulse::walkFailure(walker.error, walker.errorOp)));
+      return signalPassFailure();
+    }
+    if (unanswered) {
+      unanswered->emitError("a classical call inside the CPU window needs "
+                            "its answer bound");
+      module->setAttr(pulse::kInvalidValueAttr,
+                      b.getStringAttr("a classical call inside the CPU window "
+                                      "needs its answer bound"));
       return signalPassFailure();
     }
     // The pulses on coupling lines of this path, from the walk that reports
@@ -1723,10 +1743,6 @@ struct PulseToQOpPass
           continue;
         append(first, second, strength * 2.0 * M_PI * 1.0e-9);
       }
-      // Couplings that state their own operator, beside the exchange.
-      if (auto terms =
-              module->getAttrOfType<DenseF64ArrayAttr>("pulse.operator_terms"))
-        return appendOperatorTerms(module, terms, ops, allProducts);
       return success();
     };
     // An exchange coupling g (a^dagger b + a b^dagger) between qudits whose
@@ -1769,6 +1785,12 @@ struct PulseToQOpPass
     if (failed(appendInteractions("pulse.coupling_pairs",
                                   "pulse.coupling_strength_hz", exchange)))
       return signalPassFailure();
+
+    // Custom coupling operators are independent of the model's exchange.
+    if (auto terms =
+            module->getAttrOfType<DenseF64ArrayAttr>("pulse.operator_terms"))
+      if (failed(appendOperatorTerms(module, terms, ops, allProducts)))
+        return signalPassFailure();
 
     // The static terms of the quantum system, each between simulated
     // qudits. A zz term of rate zeta, E11 - E10 - E01 + E00 = zeta, is
