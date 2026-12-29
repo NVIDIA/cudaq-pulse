@@ -15,6 +15,7 @@
 #include "mlir/Pass/PassManager.h"
 
 #include <functional>
+#include <thread>
 
 #include "cudaq-pulse/Dialect/Pulse/PulseDialect.h.inc"
 #include "cudaq-pulse/Dialect/Pulse/PulseEnums.h.inc"
@@ -328,8 +329,11 @@ mlir::LogicalResult pulse::checkCalls(mlir::ModuleOp module) {
   auto checkCopy = [&](bool report) {
     // The quiet check gives the copy's warnings, the program's, and keeps
     // its errors; the check that reports gives the errors only.
+    const auto owner = std::this_thread::get_id();
     mlir::ScopedDiagnosticHandler quiet(
-        module.getContext(), [report](mlir::Diagnostic &diagnostic) {
+        module.getContext(), [owner, report](mlir::Diagnostic &diagnostic) {
+          if (std::this_thread::get_id() != owner)
+            return mlir::failure();
           bool warning =
               diagnostic.getSeverity() == mlir::DiagnosticSeverity::Warning;
           return mlir::success(report ? warning : !warning);

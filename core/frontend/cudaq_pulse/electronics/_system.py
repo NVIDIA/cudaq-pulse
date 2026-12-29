@@ -531,34 +531,38 @@ class System:
             )
 
         # Every wire's latency, measured or derived, against its bound.
-        wire_ns: dict[Wire, tuple[float, str, Input | None]] = {}
-        # The input whose bit a wire from a part carries: the input, or its
-        # discriminator; the first input where several use one.
-        reads: dict[int, Input] = {}
+        wire_ns: dict[Wire, tuple[float, str, list[Input]]] = {}
+        # The inputs whose bits a wire from a part carries: the input, or
+        # each input that uses the discriminator. Those that read a line set
+        # the wire's latency, the slowest of them.
+        reads: dict[int, list[Input]] = {}
         for i in all_inputs:
-            reads.setdefault(id(i), i)
-            reads.setdefault(id(i.discriminator), i)
+            reads.setdefault(id(i), []).append(i)
+            reads.setdefault(id(i.discriminator), []).append(i)
         for wire in self._wires:
-            reader = reads.get(id(wire.source))
-            if reader is None:
+            readers = reads.get(id(wire.source))
+            if readers is None:
                 raise InvalidValueError(
                     f"wire {self._wire_text(wire)}: its source {self._named(wire.source)} is the "
                     "discriminator of no Input among the system's parts, so no readout gives it "
                     "a bit; start the wire from the Input, or add the Input that uses it"
                 )
+            readers = [i for i in readers if id(i) in by_input] or readers
             link = wire.via.latency_ns if wire.via is not None else 0.0
             # The bound counts the return line as its stages derive it; a
             # wire not measured uses what a measured round trip leaves it.
-            bound, bound_text = local(reader, derived=True)
+            bound, bound_text = max(
+                (local(i, derived=True) for i in readers), key=lambda found: found[0]
+            )
             bound += link
             measured = self._measured_value(wire, f"latency of wire {self._wire_text(wire)}")
             if measured is None:
-                base, base_text = local(reader)
+                base, base_text = max((local(i) for i in readers), key=lambda found: found[0])
                 derived = base + link
                 wire_ns[wire] = (
                     derived,
                     f"{_ns(derived)} derived ({base_text} + link {link:g}), not measured",
-                    reader,
+                    readers,
                 )
                 continue
             derived = bound
@@ -574,7 +578,7 @@ class System:
                     measured,
                     f"measured {_ns(measured)}, {_ns(measured - derived)} above the "
                     f"{_ns(derived)} derived ({parts_text})",
-                    reader,
+                    readers,
                 )
 
         outputs = [p for p in everything if isinstance(p, Output) and id(p) in by_output]
@@ -583,9 +587,9 @@ class System:
         # The wires whose bit an input of each sequencer reads, in order.
         wires_from: dict[int, list[Wire]] = {}
         for wire in self._wires:
-            reader = wire_ns[wire][2]
-            if reader is not None and id(reader) in by_input:
-                wires_from.setdefault(id(reader.sequencer), []).append(wire)
+            read = [i for i in wire_ns[wire][2] if id(i) in by_input]
+            for sequencer in dict.fromkeys(id(i.sequencer) for i in read):
+                wires_from.setdefault(sequencer, []).append(wire)
         # Each sequencer's outputs and inputs, grouped once.
         outs_of: dict[int, list[Output]] = {}
         ins_of: dict[int, list[Input]] = {}
@@ -812,7 +816,7 @@ class System:
                 peers: dict[int, int] = {}
                 wire_lines: list[str] = []
                 for wire in wires_from.get(id(seq), ()):
-                    used, text, reader = wire_ns[wire]
+                    used, text, _readers = wire_ns[wire]
                     target = wire.target
                     if isinstance(target, Output):
                         target = target.sequencer
@@ -845,8 +849,8 @@ class System:
                     )
             controllers.append(Controller(**kw))
 
-        for wire, (_used, text, reader) in wire_ns.items():
-            if reader is None or id(reader) not in by_input:
+        for wire, (_used, text, readers) in wire_ns.items():
+            if not any(id(i) in by_input for i in readers):
                 explained.append(
                     f"wire {self._wire_text(wire)}: {text}; its source reads no line, not lowered"
                 )

@@ -55,6 +55,13 @@ jobs:
   # and its first step fails (tools/ci-ok.py), so that a skipped run of this
   # check means the pages were not needed, unless the run was cancelled.
   build:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-4'
+        || format('docs-build-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: docs (build)
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false') }}
     needs: changes

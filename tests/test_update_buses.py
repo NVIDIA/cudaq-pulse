@@ -387,6 +387,24 @@ def test_a_bad_bus_is_refused(buses, error, message):
         Controller(update_buses=buses)
 
 
+@pytest.mark.parametrize(
+    ("bus", "field"),
+    [
+        ({"drive_lines": 0}, "drive_lines"),
+        ({"drive_lines": [0.5]}, "drive_lines"),
+        ({"drive_lines": ["q0"]}, "drive_lines"),
+        ({"readout_lines": [True]}, "readout_lines"),
+        ({"drive_lines": [0], "cycles_per_update": "8"}, "cycles_per_update"),
+        ({"drive_lines": [0], "cycles_per_update": True}, "cycles_per_update"),
+    ],
+)
+def test_a_bus_field_of_the_wrong_type_is_refused_even_in_a_mapping(bus, field):
+    with pytest.raises(pulse.InvalidTypeError, match=field):
+        UpdateBus(**bus)
+    with pytest.raises(pulse.InvalidTypeError, match=rf"update_buses\[1\]: UpdateBus\.{field}"):
+        Controller(update_buses=[{"drive_lines": [7]}, bus])
+
+
 # ── Spacing ─────────────────────────────────────────────────────────────────
 
 SPACED = Controller(

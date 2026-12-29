@@ -903,7 +903,8 @@ def replace[T](obj: T, select: Callable[[T], Any], new: Any) -> T:
                 f"the selector picked {address_text(homes[id(old)][0]) or short(old)} twice; "
                 "pick each part once"
             )
-        _check_swap(type(old).__name__, old, part)
+        address, _ = homes.get(id(old), ((), None))
+        _check_swap(address_text(address) or type(old).__name__, old, part)
         swaps[id(old)] = part
     addresses = {homes[key][0] for key in swaps if key in homes}
     for address in addresses:
