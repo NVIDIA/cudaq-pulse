@@ -465,6 +465,49 @@ def test_a_qudit_is_not_idle_while_its_own_readout_runs(schedule, start, end):
     assert windows[0].result == _OPEN
 
 
+@pulse.kernel
+def own_probe(a, b):
+    da, ra, db = get_drive_line(a), get_readout_line(a), get_drive_line(b)
+    drive(da, square(40, 0.1))
+    drive(db, square(800, 0.1))
+    wait(ra, 200)
+    p = probe(ra, square(300, 0.05))
+    acquire(p, 0, square(300, 1.0))
+    sync(da, ra, db)
+    drive(da, square(40, 0.1))
+
+
+def test_a_qudit_is_not_idle_while_its_own_probe_runs():
+    # The probe runs on ra from 200 to 500; the qudit is idle around it.
+    windows = _windows(own_probe, Q[0], Q[1], qudits=[Q[0]])
+    assert _spans(windows) == [(0, 40, 200, 1), (0, 500, 800, 1)]
+    assert windows[0].before == "probe()"
+    program = pulse.compile(own_probe, schedule="asap").replace_idle(_rule(threshold=100))
+    played = [
+        (e.start, e.end)
+        for e in program.lower(Q[0], Q[1]).schedule
+        if e.kind == "drive" and e.duration_cycles == 40
+    ]
+    assert played == [(0, 40), (100, 140), (630, 670), (800, 840)]
+
+
+@pulse.kernel
+def only_a_probe(a):
+    da, ra = get_drive_line(a), get_readout_line(a)
+    drive(da, square(40, 0.1))
+    sync(da, ra)
+    p = probe(ra, square(300, 0.05))
+    acquire(p, 0, square(300, 1.0))
+    sync(da, ra)
+    drive(da, square(40, 0.1))
+
+
+def test_a_gap_a_probe_takes_whole_is_no_window():
+    program = _compiled(only_a_probe).lower(Q[0])
+    assert program.idle_windows == ()
+    assert program.schedule == pulse.compile(only_a_probe).lower(Q[0]).schedule
+
+
 def test_a_written_wait_is_an_operation_and_no_window():
     assert _windows(written_wait, Q[0], Q[1]) == ()
 

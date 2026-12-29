@@ -250,26 +250,9 @@ def _run(code: str, env: dict | None = None, timeout: int = 600) -> str:
     return run.stdout.splitlines()[-1]
 
 
-# Under rcp on two lanes, the rotation after a hold is refused at 12 rounds
-# (at 9 to 15; accepted at 24 and more): its rounds of three are scheduled
-# with the ops of a line moving by different periods, which pulse-verify
-# refuses.
-# The same loop written with its lines in place (three rounds a round, no
-# permutation) is refused alike, before this fix as after it.
-_REFUSED_IN_PLACE_TOO = {("rotation_of_three_after_a_hold", "rcp", 2)}
-
-
 def _cases() -> list:
     return [
-        pytest.param(
-            name,
-            policy,
-            limits,
-            id=f"{policy}-limits{index}-{name}",
-            marks=[pytest.mark.xfail(reason="refused with lines in place too", strict=True)]
-            if (name, policy, limits.get("max_drives")) in _REFUSED_IN_PLACE_TOO
-            else [],
-        )
+        pytest.param(name, policy, limits, id=f"{policy}-limits{index}-{name}")
         for index, (policy, limits) in enumerate(POLICIES)
         for name in sorted(CASES)
     ]

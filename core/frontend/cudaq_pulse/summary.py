@@ -37,8 +37,8 @@ if TYPE_CHECKING:
 __all__ = ["summary"]
 
 _PLAYED = ("drive", "readout")
-# What holds a line's tones and waveforms: a probe (pulse.probe) plays on its
-# readout line as a readout does.
+# What plays on a line and holds its tones and waveforms: a probe (pulse.probe)
+# plays on its readout line as a readout does.
 _SHAPED = ("drive", "readout", "probe")
 
 
@@ -106,19 +106,19 @@ def _duration(lowered: ScheduledKernel) -> int:
     return round(float(length) * lowered.quantum_system.clock_ghz)
 
 
-def _rolled(lowered: ScheduledKernel) -> tuple[list[tuple[str, int]], list[list[Any]], list[Any]]:
+def _rolled(lowered: ScheduledKernel) -> tuple[list[tuple[str, int]], list[list[int]], list[Any]]:
     """The lines as (role, qudit); by line [pulses, busy cycles] over the
-    whole program; and the loops in program order, each with what one round
-    takes."""
+    whole program, then the same of its readouts alone; and the loops in
+    program order, each with what one round takes."""
     module = lowered._concrete() if lowered.rescheduled or lowered.carriers else lowered._module
     with lowered._lock:
         lines, tree = module.site_tree()
-    spans: list[list[int]] = [[0, 0] for _ in lines]
     loops: list[dict[str, Any]] = []
 
-    def walk(nodes: Sequence[Any], around: tuple[int, ...]) -> dict[int, list[int]]:
-        # By line, [pulses, busy cycles] of one pass over *nodes*.
-        took: dict[int, list[int]] = {}
+    def walk(nodes: Sequence[Any], around: tuple[int, ...]) -> dict[Any, list[int]]:
+        # By line, and by (line, "readout"), [pulses, busy cycles] of one
+        # pass over *nodes*.
+        took: dict[Any, list[int]] = {}
         for node in nodes:
             kind = node[0]
             if kind == "for":
@@ -134,29 +134,30 @@ def _rolled(lowered: ScheduledKernel) -> tuple[list[tuple[str, int]], list[list[
                 loops.append(loop)
                 inner = walk(node[2], (*around, index))
                 loop["round"] = inner
-                for line, (count, busy) in inner.items():
-                    mine = took.setdefault(line, [0, 0])
+                for key, (count, busy) in inner.items():
+                    mine = took.setdefault(key, [0, 0])
                     mine[0] += count * node[1]
                     mine[1] += busy * node[1]
             elif kind == "if":
                 arms = [walk(node[1], around), walk(node[2], around)]
-                for line in set(arms[0]) | set(arms[1]):
+                for key in set(arms[0]) | set(arms[1]):
                     count, busy = max(
-                        (arm.get(line, [0, 0]) for arm in arms), key=lambda found: found[1]
+                        (arm.get(key, [0, 0]) for arm in arms), key=lambda found: found[1]
                     )
-                    mine = took.setdefault(line, [0, 0])
+                    mine = took.setdefault(key, [0, 0])
                     mine[0] += count
                     mine[1] += busy
-            elif kind in ("drive", "readout", "wait"):
+            elif kind == "wait" or kind in _SHAPED:
                 _, _, line, _, start, duration, shifts, _ = node
                 if start is None or duration is None or None in shifts or line < 0:
                     raise UnsupportedError(
                         "summary: the program is not scheduled without its arguments' values"
                     )
                 if kind != "wait":
-                    mine = took.setdefault(line, [0, 0])
-                    mine[0] += 1
-                    mine[1] += duration
+                    for key in (line, (line, "readout")) if kind == "readout" else (line,):
+                        mine = took.setdefault(key, [0, 0])
+                        mine[0] += 1
+                        mine[1] += duration
                 end = start + duration
                 for depth, index in enumerate(around):
                     loop = loops[index]
@@ -174,8 +175,10 @@ def _rolled(lowered: ScheduledKernel) -> tuple[list[tuple[str, int]], list[list[
         return took
 
     whole = walk(tree, ())
-    for line, (count, busy) in whole.items():
-        spans[line][0], spans[line][1] = count, busy
+    none = (0, 0)
+    spans = [
+        [*whole.get(line, none), *whole.get((line, "readout"), none)] for line in range(len(lines))
+    ]
     return [(str(role), int(qudit)) for role, qudit in lines], spans, loops
 
 
@@ -363,8 +366,9 @@ def _summary(lowered: ScheduledKernel, error: ControllerLimitError | None = None
         for line, (role, qudit) in enumerate(roles):
             if role == "readout" and owners[line] == index and qudit in controller.detectors:
                 mine = held.setdefault(controller.detectors[qudit], [0, 0])
-                mine[0] += spans[line][0]
-                mine[1] += spans[line][1]
+                # A probe holds no detector: its acquisition windows do.
+                mine[0] += spans[line][2]
+                mine[1] += spans[line][3]
         for detector, (count, busy) in sorted(held.items()):
             detector_rows.append(
                 {
