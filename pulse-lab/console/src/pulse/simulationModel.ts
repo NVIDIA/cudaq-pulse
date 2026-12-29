@@ -47,11 +47,30 @@ export function capturedSimulationModel(
   };
 }
 
-export function recordedMetricLabel(metric: string, model?: SimulationModel) {
-  if (metric !== "population" || !model) return metric;
-  const mode = model.populationMode === undefined
+function observedMode(model: SimulationModel) {
+  return model.populationMode === undefined
     ? (model.modes.length === 1 ? model.modes[0] : undefined)
     : model.modes.find(row => row.id === model.populationMode);
+}
+
+function populationIdentity(model: SimulationModel): string | undefined {
+  const mode = observedMode(model);
+  if (mode) return JSON.stringify(["level", mode.id, model.populationIndex]);
+  if (model.populationMode !== undefined || model.modes.length < 2 ||
+      model.modes.some(({ levels }) => !levels || !natural(levels))) return;
+  // A flattened basis index denotes a different state when mode order or
+  // the modeled level counts change.
+  return JSON.stringify(["basis", model.populationIndex, model.modes.map(({ id, levels }) => [id, levels])]);
+}
+
+export function hasComparablePopulation(first: SimulationModel, second: SimulationModel) {
+  const identity = populationIdentity(first);
+  return identity !== undefined && identity === populationIdentity(second);
+}
+
+export function recordedMetricLabel(metric: string, model?: SimulationModel) {
+  if (metric !== "population" || !model) return metric;
+  const mode = observedMode(model);
   return mode ? `${mode.label} |${model.populationIndex}⟩ population` : `Basis state ${model.populationIndex} population`;
 }
 

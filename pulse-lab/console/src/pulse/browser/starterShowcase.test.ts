@@ -148,6 +148,32 @@ it("offers the short starter link only when the saved program and its profiles m
   }
 });
 
+it("rechecks stock inputs when the short link is reopened in the same tab", async () => {
+  const path = "experiments/surface17-chevron.lab.json";
+  const originalHash = location.hash;
+  const stockHash = "/run?share=starter-example";
+  const saved = mock.stored.get(profileKey);
+  try {
+    location.hash = stockHash;
+    await expect(browserRpc("workspace", {})).resolves.toMatchObject({ default_recipe: path });
+
+    location.hash = "/";
+    await browserRpc("workspace", {});
+    edit(profileKey);
+    const edited = mock.stored.get(profileKey);
+
+    location.hash = stockHash;
+    await expect(browserRpc("workspace", {})).resolves.toMatchObject({
+      default_recipe: expect.stringMatching(/^experiments\/shared-/),
+    });
+    expect(mock.stored.get(profileKey)).toEqual(edited);
+  } finally {
+    mock.stored.set(profileKey, saved);
+    location.hash = originalHash;
+    await browserRpc("workspace", {});
+  }
+});
+
 it("exports one immutable recording with the selected point and excludes unrelated workspace files", async () => {
   const { id } = await initialRun();
   await vi.waitFor(async () => {
@@ -198,6 +224,38 @@ it("binds prototype-named axes and preserves Cartesian point order and display u
     ]);
   } finally {
     mock.stored.delete("file/" + path);
+  }
+});
+
+it("suppresses population deltas for different recorded levels and keeps other comparable metrics", async () => {
+  const path = "experiments/population-comparison.lab.json";
+  const key = "file/" + path;
+  const experiment = { ...JSON.parse(recipe), axes: [] };
+  const run = async (level: number, population: number, expectation: number) => {
+    experiment.routine.options.population_level = level;
+    mock.stored.set(key, { path, text: JSON.stringify(experiment), revision: String(level) });
+    vi.mocked(runEngine).mockResolvedValueOnce([{ metrics: { population, expectation } }]);
+    const { id } = await browserRpc("submit", { path, action: "run" }) as { id: string };
+    await vi.waitFor(async () => {
+      await expect(browserRpc("get_run", { id })).resolves.toMatchObject({ status: "succeeded" });
+    });
+    return id;
+  };
+  try {
+    const first = await run(0, 0.875, 0.5);
+    const differentLevel = await run(1, 0.125, 0.25);
+    const sameLevel = await run(0, 0.75, 0.25);
+    await expect(browserRpc("compare_runs", { first, second: differentLevel })).resolves.toEqual({
+      matched_points: 1,
+      points: [{ index: 0, point: {}, delta: { expectation: 0.25 } }],
+      population_warning: expect.stringContaining("same recorded qudit level or basis state"),
+    });
+    await expect(browserRpc("compare_runs", { first, second: sameLevel })).resolves.toEqual({
+      matched_points: 1,
+      points: [{ index: 0, point: {}, delta: { population: 0.125, expectation: 0.25 } }],
+    });
+  } finally {
+    mock.stored.delete(key);
   }
 });
 

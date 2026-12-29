@@ -103,6 +103,7 @@ export interface SweepRun {
 export interface Comparison {
   matched_points: number;
   points: Array<{ point: Coordinates; delta: Record<string, number> }>;
+  population_warning?: string;
 }
 
 export interface Fit {

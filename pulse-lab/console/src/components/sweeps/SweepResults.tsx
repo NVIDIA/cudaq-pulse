@@ -265,7 +265,8 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   const values = useMemo(() => metricValues(visible, metric, comparison), [visible, metric, comparison]);
   const heatmap = useMemo(() => buildHeatmap(xAxis, yAxis, visible, values), [xAxis, yAxis, visible, values]);
   const observable = recordedMetricLabel(metric, run?.simulation_model);
-  const metricLabel = comparison ? "Δ " + observable : observable;
+  const populationWarning = metric === "population" ? comparison?.population_warning : undefined;
+  const metricLabel = comparison && !populationWarning ? "Δ " + observable : observable;
   useEffect(() => {
     if (!linked || !linkedReadout || !fixedAxes.length) return;
     const coordinates = displayPoint(linked);
@@ -316,6 +317,8 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
     else if (run?.status === "succeeded" && run.action === "compile") message = "Compilation recorded a schedule. Run the experiment to collect data.";
     else if (run) message = "This run recorded no results.";
     result = <p className="text-xs text-[var(--muted)]">{message}</p>;
+  } else if (populationWarning) {
+    result = null;
   } else if (axes.length === 1) {
     result = values.size > 0 ? <Suspense fallback={<div className="h-60" role="status">Loading sweep plot…</div>}>
       <LineResults run={run} points={visible} values={values} metric={metricLabel}
@@ -393,6 +396,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
       </div>
     )}
     {comparison && <p className="text-[var(--muted)]">{comparison.matched_points} matching points · selected run − comparison run</p>}
+    {populationWarning && <p className="text-xs text-[var(--muted)]" role="status">{populationWarning}</p>}
     {compareError && <p className="text-[var(--danger)]" role="alert">{compareError}</p>}
     </>
   );

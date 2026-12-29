@@ -6,7 +6,7 @@ import type { RecordedSourceInput } from "../../components/controller/recordedTy
 import { PulseRpcError, workspaceId } from "../rpc";
 import { utf8ByteLength } from "../utf8";
 import { notifyRunSettled } from "../runUpdates";
-import { capturedSimulationModel } from "../simulationModel";
+import { capturedSimulationModel, hasComparablePopulation } from "../simulationModel";
 import { runEngine, type EnginePoint, type EngineRequest } from "./engine";
 import { BrowserStore } from "./storage";
 import { analyzePoints, requireRabiAmplitudeAxis } from "./analysis";
@@ -301,7 +301,10 @@ function sharedExperimentLink() {
 }
 
 async function openSharedExperiment(link: string | null) {
-  if (!link) return {};
+  if (!link) {
+    sharedOpening = undefined;
+    return {};
+  }
   if (sharedOpening?.link !== link) {
     const opened = link === starterExampleShare ? openBundledStarter() : Promise.resolve().then(() => importBundle(decodeShare(link)));
     const result = opened.then(shared => ({ shared }))
@@ -1158,7 +1161,7 @@ function runSimulationModel(run: BrowserRun) {
       for (const item of carriers) if (typeof item.id === "number" && item.label) labels.set(item.id, item.label);
     } catch { /* Fall back to the physical IDs in the captured options. */ }
   }
-  return capturedSimulationModel(run.engine.options, labels);
+  return capturedSimulationModel(run.engine.options ?? {}, labels);
 }
 
 function publicRun(run: BrowserRun, summary = false) {
@@ -1840,17 +1843,22 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "compare_runs": {
       const [first, second] = await Promise.all([getRun(params.first), getRun(params.second)]);
       if (first.status.status !== "succeeded" || second.status.status !== "succeeded") fail("Choose two completed runs to compare.");
+      const comparePopulation = first.status.recipe.target === second.status.recipe.target &&
+        hasComparablePopulation(runSimulationModel(first), runSimulationModel(second));
       const paired = new Map(second.results.map(point => [coordinate(point), point]));
       const points = first.results.flatMap(point => {
         const other = paired.get(coordinate(point));
         if (!other) return [];
         const delta = Object.fromEntries(Object.entries(point.metrics ?? {}).flatMap(([name, value]) => {
+          if (name === "population" && !comparePopulation) return [];
           const rhs = other.metrics?.[name];
           return typeof value === "number" && typeof rhs === "number" ? [[name, value - rhs]] : [];
         }));
         return [{ index: point.index, point: point.point, delta }];
       });
-      return { matched_points: points.length, points };
+      return { matched_points: points.length, points, ...(!comparePopulation && {
+        population_warning: "Choose runs on the same target with the same recorded qudit level or basis state to compare population.",
+      }) };
     }
     case "list_calibrations": return await store.get<BrowserCalibration[]>("calibrations") ?? [];
     case "agent_tools": return { protocol: "Browser", capabilities: ["agent_propose", "agent_list", "agent_status", "agent_apply", "agent_simulate"] };
