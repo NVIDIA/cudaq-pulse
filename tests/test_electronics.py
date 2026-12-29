@@ -322,15 +322,11 @@ def test_lines_and_wires_are_lists_not_a_single_object_or_none():
     drive = Line(out, QuantumElement(0).drive)
     wire = Wire(read, sequencer)
     parts = {"out": out, "read": read}
-    with pytest.raises(
-        pulse.InvalidTypeError, match=r"System\.lines .*give lines=\[line\]"
-    ):
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.lines .*give lines=\[line\]"):
         System(parts=parts, lines=drive)
     with pytest.raises(pulse.InvalidTypeError, match=r"System\.lines .*None"):
         System(parts=parts, lines=None)
-    with pytest.raises(
-        pulse.InvalidTypeError, match=r"System\.wires .*give wires=\[wire\]"
-    ):
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.wires .*give wires=\[wire\]"):
         System(parts=parts, lines=[drive], wires=wire)
     # A tuple works as a list does.
     assert System(parts=parts, lines=(drive,)).lines == (drive,)

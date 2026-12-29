@@ -84,8 +84,7 @@ def _objects(name: str, value: Any, kind: type) -> tuple[Any, ...]:
             f"single {kind.__name__}: give {name}=[{name[:-1]}]"
         )
     raise InvalidTypeError(
-        f"System.{name} holds {kind.__name__} objects in a list, "
-        f"got {short(value)}"
+        f"System.{name} holds {kind.__name__} objects in a list, got {short(value)}"
     )
 
 
