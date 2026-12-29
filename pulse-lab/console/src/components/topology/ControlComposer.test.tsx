@@ -165,7 +165,11 @@ it("edits shared references and measured delay, derives, saves, and attaches the
   fireEvent.click(screen.getByRole("button", { name: "Measured delays (0)" }));
   fireEvent.click(screen.getByRole("button", { name: "Add measured delay" }));
   fireEvent.change(screen.getByLabelText("Measured time (ns)"), { target: { value: "28" } });
-  expect(screen.getByRole("button", { name: "Attach to experiment" })).toBeDisabled();
+  const actions = screen.getByRole("group", { name: "Composition actions" });
+  expect(within(actions).getByRole("button", { name: "Attach to experiment" })).toBeDisabled();
+  expect(within(actions).getByRole("button", { name: "Save composition" })).toHaveAccessibleDescription(
+    "Save the composition before attaching it to Reset.",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   expect(await screen.findByLabelText("Timing derivation")).toHaveTextContent("Derived 28 ns of feedback");
   expect(screen.queryByRole("list", { name: "Controller sample rates" })).not.toBeInTheDocument();
@@ -180,6 +184,9 @@ it("edits shared references and measured delay, derives, saves, and attaches the
   expect(rpc).toHaveBeenCalledWith("preview_control_composition", { document: next, recipe_path: experiment.path });
   fireEvent.click(screen.getByRole("button", { name: "Save composition" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Attach to experiment" })).toBeEnabled());
+  expect(within(actions).getByRole("button", { name: "Attach to experiment" })).toHaveAccessibleDescription(
+    "Attach the saved composition to Reset.",
+  );
   expect(rpc).toHaveBeenCalledWith("create_file", { path, text: JSON.stringify(next, null, 2) + "\n" });
   fireEvent.click(screen.getByRole("button", { name: "Attach to experiment" }));
   await waitFor(() => expect(onAttached).toHaveBeenCalledOnce());

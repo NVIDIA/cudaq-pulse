@@ -977,11 +977,12 @@ _VALUES_TYPES: set[type] = {list, tuple}
 def _values_type(module: ScheduledKernel, values: Any) -> None:
     if isinstance(values, (Mapping, str, bytes)):
         # A call has no parameters left: the module it was made from names them.
-        # rebind() does not take a program with list or qudit parameters yet,
-        # so only a module without them is pointed to it.
+        # rebind() does not take a program with qudit parameters yet, so only
+        # a module without them is pointed to it.
         while module._generic is not None:
             module = module._generic
-        raise _not_values_error(module.parameters if module._role is None else (), values)
+        rebinds = module._role is None or not module._role.slots
+        raise _not_values_error(module.parameters if rebinds else (), values)
     _VALUES_TYPES.add(values.__class__)
 
 
@@ -1947,7 +1948,8 @@ class ScheduledKernel:
 
         A program from ``load`` names the values its function takes
         (``pulse.param_names``); a compiled kernel names its float
-        parameters. A module without values (``generic``) takes all of them.
+        parameters, and each item of a ``list[float]`` parameter by its
+        index (``"amps[0]"``). A module without values (``generic``) takes all of them.
         A name the program does not have is an ``InvalidValueError``.
 
         A new number for a value that sets a length (a wait's, a waveform's,
@@ -1961,7 +1963,7 @@ class ScheduledKernel:
         placed (no ``schedule=``) keeps its lengths: a new number for one is
         an ``InvalidValueError``. A number that is not real is an
         ``InvalidTypeError``, and a NaN or an infinity an
-        ``InvalidValueError``. A program with list or qudit parameters is an
+        ``InvalidValueError``. A program with qudit parameters is an
         ``UnsupportedError``."""
         from ._named_values import rebind
 

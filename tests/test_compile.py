@@ -335,6 +335,23 @@ def test_bind_given_a_mapping_points_to_rebind():
     assert program.rebind(values).arguments == program.generic.bind([0.2, 2e6]).arguments
 
 
+def test_bind_given_a_mapping_with_a_list_parameter_points_to_rebind():
+    @pulse.kernel
+    def listed(q0, amplitudes: list[float]):
+        d0 = get_drive_line(q0)
+        for amplitude in amplitudes:
+            drive(d0, square(40, amplitude))
+
+    program = listed.lower(Q[0], [0.1, 0.2])
+    values = {"amplitudes[0]": 0.3, "amplitudes[1]": 0.4}
+    for target in (program.generic, program):
+        with pytest.raises(pulse.InvalidTypeError) as refused:
+            target.bind(values)
+        assert "call rebind({'amplitudes[0]': ..., 'amplitudes[1]': ...})" in str(refused.value)
+    # The call the hint names compiles.
+    assert program.rebind(values).arguments == (0.3, 0.4)
+
+
 def test_bind_given_a_mapping_with_a_qudit_parameter_names_no_rebind():
     # rebind() does not take a program with qudit parameters yet.
     generic = _placed_amplitudes.lower(Q[0], 0.1, 1e6).generic

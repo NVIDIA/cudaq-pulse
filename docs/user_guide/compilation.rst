@@ -775,8 +775,9 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
    every start stays where it is, and the amplitudes, phases and
    frequencies computed from a value follow it. The program itself does not change. A program ``pulse.load`` read
    names the values its function takes (:ref:`loaded-values`); a compiled
-   kernel names its float parameters. A name the program does not have is
-   refused.
+   kernel names its float parameters, and each item of a ``list[float]``
+   parameter by its index (``"amps[0]"``). A name the program does not have
+   is refused, and so is a program with qudit parameters.
 
    A new number for a value that sets a length (a wait's, a waveform's, or
    a loaded program's loop trips) schedules the program again,

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import type { SimulationModel } from "../../pulse/simulationModel";
+
 export type AxisValue = number | boolean | string;
 export type Coordinates = Record<string, AxisValue>;
 export type AxisKind = "float" | "integer" | "boolean" | "string";
@@ -88,6 +90,7 @@ export interface SweepRun {
   recipe: Recipe;
   axes?: SweepAxis[];
   execution?: Execution;
+  simulation_model?: SimulationModel;
   point_count: number;
   completed_points: number;
   point_index?: number;
@@ -100,6 +103,7 @@ export interface SweepRun {
 export interface Comparison {
   matched_points: number;
   points: Array<{ point: Coordinates; delta: Record<string, number> }>;
+  population_warning?: string;
 }
 
 export interface Fit {

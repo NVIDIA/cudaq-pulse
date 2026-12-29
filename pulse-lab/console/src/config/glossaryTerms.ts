@@ -18,6 +18,7 @@ export const GLOSSARY_TERMS: Record<string, string> = {
   pulse_lab_calibration_axes: "Set up a calibration sweep",
   pulse_lab_wire_ports: "Wire compatible ports",
   pulse_lab_run: "Experiment runs and results",
+  pulse_lab_rabi_lesson: "Read a Rabi chevron in class",
   pulse_lab_download_results: "Download point and run artifacts",
   pulse_lab_readout_counts: "Read acquisition windows and shot counts",
   pulse_lab_fit_method: "Choose a peak or Rabi fit",

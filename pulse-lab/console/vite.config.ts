@@ -32,20 +32,24 @@ export default defineConfig({
       handler(_html, { bundle }) {
         if (process.env.VITE_PULSE_RUNTIME !== "browser" || !bundle) return;
         const chunks = Object.values(bundle);
-        const preloadJs = chunks
-          .filter(item => item.type === "chunk" && (item.name === "vendor-monaco" || item.name === "CompilerTab" || item.name === "workspace"))
+        const workspaceJs = chunks
+          .filter(item => item.type === "chunk" && item.name === "workspace")
+          .map(item => `./${item.fileName}`);
+        const compilerJs = chunks
+          .filter(item => item.type === "chunk" && (item.name === "vendor-monaco" || item.name === "CompilerTab"))
           .map(item => `./${item.fileName}`);
         const preloadCss = chunks
           .filter(item => item.type === "asset" && /(?:vendor-monaco|CompilerTab).*\.css$/.test(item.fileName))
           .map(item => `./${item.fileName}`);
-        if (!preloadJs.length) return;
-        // Start fetching the editor and default workspace in parallel while the shell boots.
+        if (!workspaceJs.length) return;
+        // Start fetching the starter workspace in parallel with the shell on Compiler and Run.
         // Limited to the browser artifact so local Lab keeps its strict script policy.
         return [{ tag: "script", injectTo: "head-prepend", children: `
 (() => {
   const route = location.hash.slice(1).split(/[?#]/)[0];
   const workspace = new URLSearchParams(location.search).get("workspace") ?? "transmon-rabi";
-  if ((route && route !== "/" && route !== "/compiler") || !workspace) return;
+  const compiler = !route || route === "/" || route === "/compiler";
+  if ((!compiler && route !== "/run") || !workspace) return;
   const family = new Map([
     ["transmon-rabi", "transmons"],
     ["neutral-atoms", "neutral-atoms"],
@@ -59,7 +63,8 @@ export default defineConfig({
     link.crossOrigin = "";
     document.head.append(link);
   }
-  for (const href of ${JSON.stringify(preloadJs)}) {
+  const preloadJs = compiler ? ${JSON.stringify([...workspaceJs, ...compilerJs])} : ${JSON.stringify(workspaceJs)};
+  for (const href of preloadJs) {
     const link = document.createElement("link");
     link.rel = "modulepreload";
     link.href = href;
@@ -67,6 +72,7 @@ export default defineConfig({
     link.fetchPriority = "low";
     document.head.append(link);
   }
+  if (!compiler) return;
   for (const href of ${JSON.stringify(preloadCss)}) {
     const link = document.createElement("link");
     link.rel = "preload";
