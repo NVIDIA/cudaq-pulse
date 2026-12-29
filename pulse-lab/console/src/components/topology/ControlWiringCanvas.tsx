@@ -482,7 +482,7 @@ export default function ControlWiringCanvas({
           ? touchControls ? "Tap a highlighted port to connect." : "Choose a highlighted port. Escape cancels the connection."
           : panning ? "Drag the background to pan. Turn off Pan wiring to scroll the page."
             : touchControls ? "Tap two ports or drag between them." : "Drag between ports or select two ports to connect."}</p>
-        {edges.length > 0 && <p className="w-full break-words" aria-label="Signal path details">
+        {edges.length > 0 && <p className="w-full break-words" role="note" aria-label="Signal path details">
           {pathDetails || "Select a wire to inspect its signal path."}
         </p>}
       </div>

@@ -60,18 +60,24 @@ export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memo
   const abi = cabi._cqp_abi_version();
   if (abi !== 57 && abi !== 58) throw new Error("This compiler requires browser Pulse C ABI 0.57 or 0.58.");
   const owned: number[] = [];
-  const view = () => new DataView(memory.buffer);
-  function allocate(size: number) {
+  let cachedView = new DataView(memory.buffer);
+  const view = () => {
+    if (cachedView.buffer !== memory.buffer) cachedView = new DataView(memory.buffer);
+    return cachedView;
+  };
+  function allocate(size: number, zero = true) {
     const pointer = cabi._malloc(size);
     if (!pointer) throw new Error("The browser C ABI could not allocate the recorder input.");
     owned.push(pointer);
-    new Uint8Array(memory.buffer, pointer, size).fill(0);
+    if (zero && size > 0) new Uint8Array(memory.buffer, pointer, size).fill(0);
     return pointer;
   }
   function string(value: string) {
     const bytes = encoder.encode(value);
-    const pointer = allocate(bytes.length + 1);
-    new Uint8Array(memory.buffer, pointer, bytes.length).set(bytes);
+    const pointer = allocate(bytes.length + 1, false);
+    const target = new Uint8Array(memory.buffer, pointer, bytes.length + 1);
+    target.set(bytes);
+    target[bytes.length] = 0;
     return pointer;
   }
   const u32 = (at: number, value: number) => view().setUint32(at, value, true);
@@ -88,21 +94,25 @@ export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memo
     const contextOut = allocate(4);
     check(cabi._cqp_context_acquire(contextOut));
     context = view().getUint32(contextOut, true);
-    const tape = allocate(recording.words.length * 8);
-    recording.words.forEach((word, index) => i64(tape + 8 * index, word));
+    const wordCount = recording.words.length;
+    const tape = allocate(wordCount * 8, false);
+    const tapeView = view();
+    for (let i = 0; i < wordCount; i++) tapeView.setBigInt64(tape + 8 * i, recording.words[i], true);
     const count = recording.carriers.length;
-    const drives = allocate(count * 8), readouts = allocate(count * 8);
-    recording.carriers.forEach((carrier, index) => {
-      f64(drives + 8 * index, carrier.frequency);
-      f64(readouts + 8 * index, carrier.readout);
-    });
+    const drives = allocate(count * 8, false), readouts = allocate(count * 8, false);
+    const carrierView = view();
+    for (let i = 0; i < count; i++) {
+      carrierView.setFloat64(drives + 8 * i, recording.carriers[i].frequency, true);
+      carrierView.setFloat64(readouts + 8 * i, recording.carriers[i].readout, true);
+    }
     const parameterCount = recording.parameters.length;
-    const names = parameterCount ? allocate(parameterCount * 4) : 0;
-    const types = parameterCount ? allocate(parameterCount * 4) : 0;
-    recording.parameters.forEach(({ name, type }, index) => {
-      u32(names + 4 * index, string(name));
-      u32(types + 4 * index, string(type));
-    });
+    const names = parameterCount ? allocate(parameterCount * 4, false) : 0;
+    const types = parameterCount ? allocate(parameterCount * 4, false) : 0;
+    for (let i = 0; i < parameterCount; i++) {
+      const param = recording.parameters[i];
+      u32(names + 4 * i, string(param.name));
+      u32(types + 4 * i, string(param.type));
+    }
     // The wasm32 layout of cqp_build_inputs is identical in ABI 0.57 and 0.58.
     const packed = allocate(88);
     u32(packed, 88);
@@ -120,7 +130,7 @@ export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memo
     u32(packed + 60, string("main"));
     i64(packed + 64, BigInt(recording.slotCount));
     const moduleOut = allocate(4);
-    check(cabi._cqp_module_build_packed(context, tape, recording.words.length, packed, moduleOut));
+    check(cabi._cqp_module_build_packed(context, tape, wordCount, packed, moduleOut));
     module = view().getUint32(moduleOut, true);
     const buffer = allocate(8);
     check(cabi._cqp_module_print(module, 0, buffer));
@@ -133,6 +143,6 @@ export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memo
     if (printed) cabi._cqp_buffer_free(printed);
     if (module) cabi._cqp_module_free(module);
     if (context) cabi._cqp_context_release(context);
-    for (const pointer of owned.reverse()) cabi._free(pointer);
+    for (let i = owned.length - 1; i >= 0; i--) cabi._free(owned[i]);
   }
 }

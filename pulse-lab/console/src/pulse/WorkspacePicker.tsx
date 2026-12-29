@@ -143,7 +143,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
         <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4">
           <summary className="cursor-pointer py-4 text-sm font-semibold">Open a local project folder</summary>
           <form onSubmit={openProject} className="grid gap-3">
-            <div className="flex flex-wrap gap-2" aria-label="Workspace action">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace action">
               {([false, true] as const).map(option => (
                 <button
                   key={String(option)}

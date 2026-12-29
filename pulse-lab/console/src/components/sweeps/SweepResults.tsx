@@ -226,7 +226,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   const points = run?.results ?? noPoints;
   const metrics = useMemo(() => getMetrics(points), [points]);
   const [chosenMetric, setMetric] = useState("");
-  const linked = points.find(point => point.index === initialPoint);
+  const linked = useMemo(() => points.find(point => point.index === initialPoint), [points, initialPoint]);
   const [localIndex, setLocalIndex] = useState<number | null>(linked?.index ?? null);
   const selectedIndex = onPointSelect ? linked?.index ?? null : localIndex;
   const setSelectedIndex = onPointSelect ?? setLocalIndex;
@@ -237,7 +237,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [compareError, setCompareError] = useState("");
   const metric = metrics.includes(chosenMetric) ? chosenMetric : metrics.includes("population") ? "population" : metrics[0] ?? "";
-  const candidates = runs.filter(other => other.id !== run?.id && other.action === "run" && other.status === "succeeded");
+  const candidates = useMemo(() => runs.filter(other => other.id !== run?.id && other.action === "run" && other.status === "succeeded"), [runs, run?.id]);
   const projectedX = axes.find(axis => axis.name === projection?.[0]);
   const projectedY = axes.find(axis => axis.name === projection?.[1]);
   const [baseX, baseY] = projectedX && projectedY ? [projectedX, projectedY] : axes;
@@ -249,9 +249,9 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
     const value = slices[axis.name];
     return [axis.name, value !== undefined && values.includes(value) ? value : values[0]];
   })), [fixedAxes, slices]);
-  const sliceKey = JSON.stringify(sliceValues);
+  const sliceKey = useMemo(() => JSON.stringify(sliceValues), [sliceValues]);
   const visible = useMemo(() => matchingPoints(run, sliceValues), [run, sliceValues]);
-  const selectedPoint = visible.find(point => point.index === selectedIndex) ?? (visible.length === 1 ? visible[0] : null);
+  const selectedPoint = useMemo(() => visible.find(point => point.index === selectedIndex) ?? (visible.length === 1 ? visible[0] : null), [visible, selectedIndex]);
   const values = useMemo(() => metricValues(visible, metric, comparison), [visible, metric, comparison]);
   const heatmap = useMemo(() => buildHeatmap(xAxis, yAxis, visible, values), [xAxis, yAxis, visible, values]);
   const metricLabel = comparison ? "Δ " + metric : metric;

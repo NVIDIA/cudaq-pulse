@@ -235,7 +235,7 @@ export default function WorkspaceHardwareTab({
   }, [path, recipe, runId, deviceKey, refreshVersion]);
 
   return (
-    <div id="device" className="min-w-0 space-y-4 scroll-mt-24" aria-label="Device configuration">
+    <div id="device" role="region" className="min-w-0 space-y-4 scroll-mt-24" aria-label="Device configuration">
       <div id="device-quantum" role="region" aria-label="Quantum" hidden={view === "control-system"} className="min-w-0 space-y-4 scroll-mt-24">
         {overview && <h2 className="text-base font-semibold text-[var(--pl-fg)]">Quantum</h2>}
         <section id="target" className="scroll-mt-24">

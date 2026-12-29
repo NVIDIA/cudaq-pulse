@@ -101,7 +101,7 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
             <span aria-hidden="true" className="w-2 shrink-0">·</span>
             <span className="min-w-0 flex-1 truncate">{humanTitle ?? node.name}</span>
             {suffix && <span className="shrink-0 font-mono text-[10px] text-[var(--pl-fg-muted)]">{suffix}</span>}
-            {draftPaths.has(node.path) && <span className="ml-auto shrink-0" aria-label="Unsaved changes">●</span>}
+            {draftPaths.has(node.path) && <span className="ml-auto shrink-0" role="img" aria-label="Unsaved changes">●</span>}
           </button>}
         </li>;
       })}

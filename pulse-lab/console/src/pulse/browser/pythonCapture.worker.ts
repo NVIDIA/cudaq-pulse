@@ -26,8 +26,10 @@ interface PythonRecording {
   handlers: Record<string, { kind: "not_bit" }>;
 }
 
+const encoder = new TextEncoder();
+
 async function digest(text: string) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
   return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -97,7 +99,8 @@ async function capture({
   const frequencies = carriers.map(carrier => carrier.frequency);
   const readout = carriers.map(carrier => carrier.readout ?? carrier.frequency);
   const axes = recipe?.axes.filter(axis => Object.prototype.hasOwnProperty.call(recording.parameters, axis.name)) ?? [];
-  const parameters = Object.fromEntries(Object.entries(recording.parameters).filter(([name]) => !axes.some(axis => axis.name === name)));
+  const axisNames = new Set(axes.map(axis => axis.name));
+  const parameters = Object.fromEntries(Object.entries(recording.parameters).filter(([name]) => !axisNames.has(name)));
   const imported = Object.values(imports.modules);
   const [sourceRevision, deviceRevision, importRevisions] = await Promise.all([
     digest(source), deviceText === undefined ? undefined : digest(deviceText),

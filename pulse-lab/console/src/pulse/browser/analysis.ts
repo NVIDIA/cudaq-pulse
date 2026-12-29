@@ -16,25 +16,60 @@ export function requireRabiAmplitudeAxis(axis: SweepAxis | undefined) {
 }
 
 function fitRabi(samples: Array<[number, number]>) {
-  const end = samples[samples.length - 1]?.[0] ?? 0;
-  if (samples.length < 5 || samples[0][0] < 0 || end <= 0) {
+  const n = samples.length;
+  const end = samples[n - 1]?.[0] ?? 0;
+  if (n < 5 || samples[0][0] < 0 || end <= 0) {
     throw new Error("A Rabi fit needs at least five distinct nonnegative amplitudes.");
   }
-  const gap = Math.min(...samples.slice(1).map(([x], index) => x - samples[index][0]));
-  const start = Math.max((end - samples[0][0]) / 5, 1.1 * gap);
+  const xs = new Float64Array(n);
+  const ys = new Float64Array(n);
+  const phaseNumerators = new Float64Array(n);
+  let ySum = 0;
+  let gap = Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = samples[i][0];
+    const y = samples[i][1];
+    xs[i] = x;
+    ys[i] = y;
+    phaseNumerators[i] = Math.PI * x;
+    ySum += y;
+    if (i > 0) {
+      const diff = x - xs[i - 1];
+      if (diff < gap) gap = diff;
+    }
+  }
+  const start = Math.max((end - xs[0]) / 5, 1.1 * gap);
   const stop = 2 * end;
-  const average = samples.reduce((sum, [, y]) => sum + y, 0) / samples.length;
-  const waveAt = (x: number, amplitude: number) => Math.sin(Math.PI * x / (2 * amplitude)) ** 2;
+  const average = ySum / n;
+  const wave = new Float64Array(n);
 
   function evaluate(amplitude: number) {
-    const wave = samples.map(([x]) => waveAt(x, amplitude));
-    const mean = wave.reduce((sum, value) => sum + value, 0) / wave.length;
-    const variance = wave.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-    const contrast = wave.reduce((sum, value, index) => sum + (value - mean) * (samples[index][1] - average), 0) / variance;
+    const denominator = 2 * amplitude;
+    let wSum = 0;
+    for (let i = 0; i < n; i++) {
+      const s = Math.sin(phaseNumerators[i] / denominator);
+      const w = s * s;
+      wave[i] = w;
+      wSum += w;
+    }
+    const mean = wSum / n;
+    let variance = 0;
+    let cov = 0;
+    for (let i = 0; i < n; i++) {
+      const dw = wave[i] - mean;
+      variance += dw * dw;
+      cov += dw * (ys[i] - average);
+    }
+    const contrast = cov / variance;
     const offset = average - contrast * mean;
-    const residual = variance > 1e-12 && contrast > 0
-      ? wave.reduce((sum, value, index) => sum + (samples[index][1] - offset - contrast * value) ** 2, 0)
-      : Infinity;
+    let residual = Infinity;
+    if (variance > 1e-12 && contrast > 0) {
+      residual = 0;
+      for (let i = 0; i < n; i++) {
+        const diff = ys[i] - offset - contrast * wave[i];
+        residual += diff * diff;
+      }
+    }
     return { amplitude, offset, contrast, residual };
   }
 
@@ -54,10 +89,14 @@ function fitRabi(samples: Array<[number, number]>) {
     throw new Error("The sweep does not resolve a Rabi pi amplitude.");
   }
   const delta = Math.max(step, value * 1e-4);
-  const curvature = (evaluate(value + delta).residual + evaluate(value - delta).residual - 2 * residual) / delta ** 2;
-  const stderr = finite(curvature) && curvature > 0 ? Math.sqrt(2 * residual / ((samples.length - 3) * curvature)) : null;
-  return { value, offset, contrast, stderr, rmse: Math.sqrt(residual / samples.length),
-    samples: samples.map(([x, observed]) => ({ x, observed, fitted: offset + contrast * waveAt(x, value) })) };
+  const curvature = (evaluate(value + delta).residual + evaluate(value - delta).residual - 2 * residual) / (delta * delta);
+  const stderr = finite(curvature) && curvature > 0 ? Math.sqrt(2 * residual / ((n - 3) * curvature)) : null;
+  const fitted = new Array<{ x: number; observed: number; fitted: number }>(n);
+  for (let i = 0; i < n; i++) {
+    const response = Math.sin(phaseNumerators[i] / (2 * value));
+    fitted[i] = { x: xs[i], observed: ys[i], fitted: offset + contrast * (response * response) };
+  }
+  return { value, offset, contrast, stderr, rmse: Math.sqrt(residual / n), samples: fitted };
 }
 
 export function analyzePoints(points: Point[], axes: SweepAxis[], input: Record<string, unknown>) {
@@ -69,13 +108,26 @@ export function analyzePoints(points: Point[], axes: SweepAxis[], input: Record<
   if (method === "rabi") requireRabiAmplitudeAxis(definition);
   const metric = typeof input.metric === "string" ? input.metric : "population";
   const fixed = input.fixed as Record<string, AxisValue> | undefined;
-  const candidates = points.flatMap(point => {
+  const fixedEntries = fixed ? Object.entries(fixed) : undefined;
+  const candidates: Array<{ point: Point; value: number }> = [];
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
     const value = point.metrics?.[metric];
-    return finite(value) && (!fixed || Object.entries(fixed).every(([name, scalar]) => point.display_point[name] === scalar))
-      ? [{ point, value }] : [];
-  });
+    if (!finite(value)) continue;
+    if (fixedEntries) {
+      let ok = true;
+      for (let j = 0; j < fixedEntries.length; j++) {
+        if (point.display_point[fixedEntries[j][0]] !== fixedEntries[j][1]) { ok = false; break; }
+      }
+      if (!ok) continue;
+    }
+    candidates.push({ point, value });
+  }
   if (!candidates.length) throw new Error(`The selected sweep slice has no numeric ${metric} result.`);
-  const best = candidates.reduce((left, right) => right.value > left.value ? right : left);
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].value > best.value) best = candidates[i];
+  }
   const chosen = input.point_index == null ? best : candidates.find(row => row.point.index === input.point_index);
   if (!chosen) throw new Error("The selected point has no result for this metric.");
   const common = { point_index: best.point.index, point: best.point.display_point, metric, peak: best.value,

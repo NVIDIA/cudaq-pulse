@@ -3,6 +3,15 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react(), {
+    name: "katex-woff2-only",
+    enforce: "pre",
+    transform(source, id) {
+      if (!id.endsWith("/katex/dist/katex.min.css")) return;
+      // ES2020 targets have universal WOFF2 support; strip legacy .woff/.ttf fallbacks (~700 KB dead assets).
+      const code = source.replace(/src:([^;{}]*url\([^)]+\.woff2\)\s*format\("woff2"\))[^;{}]*/g, "src:$1");
+      return code === source ? null : { code, map: null };
+    },
+  }, {
     name: "monaco-highlight-cancellation",
     enforce: "pre",
     transform(source, id) {
@@ -22,19 +31,37 @@ export default defineConfig({
       order: "post",
       handler(_html, { bundle }) {
         if (process.env.VITE_PULSE_RUNTIME !== "browser" || !bundle) return;
-        const monaco = Object.values(bundle).find(chunk => chunk.type === "chunk" && chunk.name === "vendor-monaco");
-        if (!monaco) return;
-        // Start fetching the editor while the default workspace is opening. This hint
-        // is limited to the browser artifact so local Lab keeps its strict script policy.
+        const chunks = Object.values(bundle);
+        const preloadJs = chunks
+          .filter(item => item.type === "chunk" && (item.name === "vendor-monaco" || item.name === "CompilerTab" || item.name === "workspace"))
+          .map(item => `./${item.fileName}`);
+        const preloadCss = chunks
+          .filter(item => item.type === "asset" && /(?:vendor-monaco|CompilerTab).*\.css$/.test(item.fileName))
+          .map(item => `./${item.fileName}`);
+        if (!preloadJs.length) return;
+        // Start fetching the editor and default workspace in parallel while the shell boots.
+        // Limited to the browser artifact so local Lab keeps its strict script policy.
         return [{ tag: "script", injectTo: "head-prepend", children: `
 (() => {
   const route = location.hash.slice(1).split(/[?#]/)[0];
   if ((route && route !== "/" && route !== "/compiler") || new URLSearchParams(location.search).get("workspace") === "") return;
-  const preload = document.createElement("link");
-  preload.rel = "modulepreload";
-  preload.href = ${JSON.stringify(`./${monaco.fileName}`)};
-  preload.fetchPriority = "low";
-  document.head.append(preload);
+  for (const href of ${JSON.stringify(preloadJs)}) {
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = href;
+    link.crossOrigin = "";
+    link.fetchPriority = "low";
+    document.head.append(link);
+  }
+  for (const href of ${JSON.stringify(preloadCss)}) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "style";
+    link.href = href;
+    link.crossOrigin = "";
+    link.fetchPriority = "low";
+    document.head.append(link);
+  }
 })();
 ` }];
       },

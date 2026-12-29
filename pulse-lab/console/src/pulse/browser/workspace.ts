@@ -4,6 +4,7 @@
 import type { AxisValue, Recipe, SweepAxis, SweepRun } from "../../components/sweeps/sweepData";
 import type { RecordedSourceInput } from "../../components/controller/recordedTypes";
 import { PulseRpcError, workspaceId } from "../rpc";
+import { utf8ByteLength } from "../utf8";
 import { notifyRunSettled } from "../runUpdates";
 import { runEngine, type EnginePoint, type EngineRequest } from "./engine";
 import { BrowserStore } from "./storage";
@@ -78,7 +79,8 @@ const cancellations = typeof BroadcastChannel === "function"
 if (cancellations) cancellations.onmessage = ({ data }) => {
   if (typeof data === "string") active.get(data)?.abort();
 };
-const bytes = (text: string) => new TextEncoder().encode(text);
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text);
 const previousTransmonScript = "routines/browser-python-mlir.py";
 const previousTransmonRevision = "921d3bbdda5eb735d67eae358cc2e9bdc0438c00fe07062ba67044683845cdf4";
 
@@ -179,12 +181,12 @@ async function revision(text: string) {
 
 async function file(path: string, text: string): Promise<SourceFile> {
   if (text.includes("\0") || /\p{Surrogate}/u.test(text)) fail("Workspace files must contain readable UTF-8 text.");
-  if (bytes(text).byteLength > 2 * 1024 * 1024) fail("Workspace files can contain at most 2 MiB.", "too_large");
+  if (utf8ByteLength(text) > 2 * 1024 * 1024) fail("Workspace files can contain at most 2 MiB.", "too_large");
   return { path, text, revision: await revision(text) };
 }
 
 function sourceInput(input: SourceFile): RecordedSourceInput {
-  return { path: input.path, revision: input.revision, size: bytes(input.text).byteLength };
+  return { path: input.path, revision: input.revision, size: utf8ByteLength(input.text) };
 }
 
 function captureKey(source: SourceFile) {
@@ -201,7 +203,7 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
   const inputs = value.map(item => {
     const input = calibrationOptions(item, "Captured source");
     const path = projectPath(input.path);
-    if (path.includes(String.fromCharCode(127)) || bytes(path).byteLength > 512) {
+    if (path.includes(String.fromCharCode(127)) || utf8ByteLength(path) > 512) {
       fail("Captured sources require a readable project-relative path.");
     }
     if (paths.has(path)) fail(`Duplicate captured source: ${path}.`);
@@ -209,7 +211,7 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
     if (typeof input.text !== "string" || /\p{Surrogate}/u.test(input.text)) {
       fail(`Captured source must be UTF-8 text: ${path}.`);
     }
-    size += bytes(input.text).byteLength;
+    size += utf8ByteLength(input.text);
     return { path, text: input.text };
   });
   if (size > 6 * 1024 * 1024) fail("Captured source files can contain at most 6 MiB in total.", "too_large");
@@ -622,7 +624,7 @@ async function importBundle(payload: string, sources?: unknown) {
 }
 
 function checkedBundle(payload: unknown): string {
-  if (typeof payload !== "string" || bytes(payload).byteLength > 5 * 1024 * 1024) fail("Choose a Pulse Lab bundle under 5 MiB.");
+  if (typeof payload !== "string" || utf8ByteLength(payload) > 5 * 1024 * 1024) fail("Choose a Pulse Lab bundle under 5 MiB.");
   return payload;
 }
 
@@ -740,7 +742,7 @@ async function restoredHistory(records: WorkspaceRecord[]) {
       const artifact = entries.get("archive-artifact/" + id);
       if (!recording || !object(artifact) || recording.id !== id ||
           typeof artifact.text !== "string" || !digest(recording.artifact_revision) ||
-          recording.artifact_revision !== artifact.revision || recording.artifact_size !== bytes(artifact.text).byteLength ||
+          recording.artifact_revision !== artifact.revision || recording.artifact_size !== utf8ByteLength(artifact.text) ||
           !object(recording.origin) || typeof recording.origin.id !== "string" || !digest(recording.origin.input_revision) ||
           typeof recording.origin.name !== "string" || typeof recording.origin.target !== "string" ||
           !timestamp(recording.origin.created_at) || recording.origin.adapter !== "python" ||
@@ -751,7 +753,7 @@ async function restoredHistory(records: WorkspaceRecord[]) {
       restored.push({ key, value });
     } else if (/^archive-artifact\/iq-[a-f0-9]{32}$/.test(key)) {
       if (!object(value) || typeof value.text !== "string" || !digest(value.revision) ||
-          !entries.has("archive/" + key.slice("archive-artifact/".length)) || bytes(value.text).byteLength > 2 * 1024 * 1024 ||
+          !entries.has("archive/" + key.slice("archive-artifact/".length)) || utf8ByteLength(value.text) > 2 * 1024 * 1024 ||
           !decodeIqSamples(value.text) || await revision(value.text) !== value.revision) {
         fail("The workspace bundle contains an invalid I/Q artifact.");
       }
@@ -932,25 +934,49 @@ async function plan(
       .map(parameter => [parameter.name, parameter.default])), ...parameters };
   }
   const names = new Set(Object.keys(recipe.parameters ?? {}));
-  let displayed: Array<Record<string, AxisValue>> = [{}];
-  const axes = recipe.axes.map(axis => {
+  const axes: Array<SweepAxis & { samples: AxisValue[] }> = [];
+  let totalPoints = 1;
+  for (let i = 0; i < recipe.axes.length; i++) {
+    const axis = recipe.axes[i];
     if (!axis.name?.trim() || names.has(axis.name)) fail("Experiment parameter names must be distinct.");
     names.add(axis.name);
     const samples = axisSamples(axis);
-    if (displayed.length * samples.length > 10_000) fail("The browser allows up to 10,000 points per run.");
-    displayed = displayed.flatMap(point => samples.map(value => ({ ...point, [axis.name]: value })));
-    return { ...axis, samples };
-  });
-  const points = displayed.map(point => ({
-    ...parameters,
-    ...Object.fromEntries(axes.map(axis => {
-      const value = point[axis.name];
+    if (totalPoints * samples.length > 10_000) fail("The browser allows up to 10,000 points per run.");
+    totalPoints *= samples.length;
+    axes.push({ ...axis, samples });
+  }
+  const axisCount = axes.length;
+  const axisScales = new Float64Array(axisCount);
+  for (let i = 0; i < axisCount; i++) {
+    const axis = axes[i];
+    const scale = axis.unit ? scales[axis.unit] : 1;
+    for (let j = 0; j < axis.samples.length; j++) {
+      const value = axis.samples[j];
       if (typeof value !== "number" || !Number.isFinite(value)) fail("Pulse MLIR parameters must be numeric.");
-      const scale = axis.unit ? scales[axis.unit] : 1;
       if (!scale || !Number.isFinite(value * scale)) fail(`Unsupported units for ${axis.name}.`);
-      return [axis.name, value * scale];
-    })),
-  }));
+    }
+    axisScales[i] = scale;
+  }
+  const displayed: Array<Record<string, AxisValue>> = new Array(totalPoints);
+  const points: Array<Record<string, unknown>> = new Array(totalPoints);
+  const strides = new Int32Array(axisCount);
+  let stride = 1;
+  for (let i = axisCount - 1; i >= 0; i--) {
+    strides[i] = stride;
+    stride *= axes[i].samples.length;
+  }
+  for (let index = 0; index < totalPoints; index++) {
+    const display: Record<string, AxisValue> = Object.create(null);
+    const scaled: Record<string, unknown> = Object.assign(Object.create(null), parameters);
+    for (let i = 0; i < axisCount; i++) {
+      const axis = axes[i];
+      const value = axis.samples[((index / strides[i]) | 0) % axis.samples.length] as number;
+      display[axis.name] = value;
+      scaled[axis.name] = value * axisScales[i];
+    }
+    displayed[index] = display;
+    points[index] = scaled;
+  }
   for (const parameter of emitted?.parameters ?? []) {
     if (points.some(point => {
       const value = point[parameter.name];
@@ -977,7 +1003,7 @@ async function plan(
 }
 
 const artifactIndex = (point?: BrowserPoint) => Object.fromEntries(Object.entries(point?.artifacts ?? {}).map(([name, text]) =>
-  [name, { path: name, size: bytes(text).byteLength }]));
+  [name, { path: name, size: utf8ByteLength(text) }]));
 
 function publicPoint(point: BrowserPoint) {
   return { ...point, metrics: point.metrics ?? {}, artifacts: artifactIndex(point) };
@@ -986,7 +1012,7 @@ function publicPoint(point: BrowserPoint) {
 function publicRun(run: BrowserRun, summary = false) {
   const first = run.results[0];
   const files = [run.source, run.recipe, run.pythonScript, run.profile, run.inventory, run.composition, run.graph, run.sourceLink].flatMap(input =>
-    input ? [[input.path, { revision: input.revision, size: bytes(input.text).byteLength }]] : []);
+    input ? [[input.path, { revision: input.revision, size: utf8ByteLength(input.text) }]] : []);
   const script = run.pythonScript;
   const inputs = summary ? [] : run.capture?.files.filter(input => input.path !== script?.path) ?? [];
   if (script && !summary) inputs.unshift(sourceInput(script));
@@ -1019,7 +1045,7 @@ async function importIqRecording(value: unknown) {
   }
   const id = "iq-" + metadataRevision.slice(0, 32);
   await store.saveRecording<ArchivedIq>(id, {
-    ...captured, id, artifact_size: bytes(artifact.text).byteLength, artifact_revision: artifact.revision,
+    ...captured, id, artifact_size: utf8ByteLength(artifact.text), artifact_revision: artifact.revision,
   }, artifact);
   return { id, point: captured.point.index };
 }
@@ -1520,7 +1546,7 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       // Keep prior edits visible in workspaces that had the original bundled script.
       return (await store.list<SourceFile>("file/")).filter(saved =>
         !(isTransmons && saved.path === previousTransmonScript && saved.revision === previousTransmonRevision))
-        .map(({ path, text }) => ({ path, size: bytes(text).byteLength }));
+        .map(({ path, text }) => ({ path, size: utf8ByteLength(text) }));
     }
     case "read_file": return read(params.path);
     case "write_file": return write(params.path, params.text, params.revision);
@@ -1597,7 +1623,7 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       const text = point?.artifacts?.[name] ?? fail("Artifact unavailable for this point.", "not_found");
       const query = new URLSearchParams({ id: run.status.id, name });
       if (params.index !== undefined) query.set("index", String(params.index));
-      return { name, text, encoding: "utf-8", size: bytes(text).byteLength, downloadUrl: "/artifact?" + query };
+      return { name, text, encoding: "utf-8", size: utf8ByteLength(text), downloadUrl: "/artifact?" + query };
     }
     case "cancel_run": {
       const run = await getRun(params.id);

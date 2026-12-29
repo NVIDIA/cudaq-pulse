@@ -149,10 +149,17 @@ export function formatValue(value: unknown, digits = 6): string {
 export function axisValues(axis: SweepAxis, points: SweepPoint[]) {
   if (axis.samples?.length) return axis.samples;
   if (axis.values?.length) return axis.values;
-  return [...new Set(points.flatMap(point => {
-    const value = displayPoint(point)[axis.name];
-    return value === undefined ? [] : [value];
-  }))];
+  const seen = new Set<AxisValue>();
+  const out: AxisValue[] = [];
+  const name = axis.name;
+  for (let i = 0; i < points.length; i++) {
+    const value = displayPoint(points[i])[name];
+    if (value !== undefined && !seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
+  }
+  return out;
 }
 
 export function sweepAxes(run: SweepRun | null) {
@@ -160,9 +167,20 @@ export function sweepAxes(run: SweepRun | null) {
 }
 
 export function getMetrics(points: SweepPoint[]) {
-  return [...new Set(points.flatMap(point => Object.entries(point.metrics)
-    .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
-    .map(([key]) => key)))];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const metrics = points[i].metrics;
+    for (const key in metrics) {
+      if (seen.has(key)) continue;
+      const value = metrics[key];
+      if (typeof value === "number" && Number.isFinite(value)) {
+        seen.add(key);
+        out.push(key);
+      }
+    }
+  }
+  return out;
 }
 
 export function activeRun(run: SweepRun | null) {
@@ -170,20 +188,42 @@ export function activeRun(run: SweepRun | null) {
 }
 
 export function matchingPoints(run: SweepRun | null, slices: Coordinates) {
-  return (run?.results ?? []).filter(point => Object.entries(slices)
-    .every(([name, value]) => displayPoint(point)[name] === value));
+  const results = run?.results;
+  if (!results?.length) return [];
+  const entries = Object.entries(slices);
+  if (!entries.length) return results;
+  const out: SweepPoint[] = [];
+  for (let i = 0; i < results.length; i++) {
+    const point = results[i];
+    const coords = displayPoint(point);
+    let ok = true;
+    for (let j = 0; j < entries.length; j++) {
+      if (coords[entries[j][0]] !== entries[j][1]) { ok = false; break; }
+    }
+    if (ok) out.push(point);
+  }
+  return out;
 }
 
 function pointKey(point: Coordinates) {
-  return JSON.stringify(Object.entries(point).sort(([left], [right]) => left.localeCompare(right)));
+  return JSON.stringify(Object.keys(point).sort().map(key => [key, point[key]]));
 }
 
 export function metricValues(points: SweepPoint[], metric: string, comparison: Comparison | null) {
-  const deltas = comparison && new Map(comparison.points.map(({ point, delta }) => [pointKey(point), delta[metric]]));
-  return new Map(points.flatMap(point => {
+  const deltas = comparison && new Map<string, number>();
+  if (comparison && deltas) {
+    for (let i = 0; i < comparison.points.length; i++) {
+      const entry = comparison.points[i];
+      deltas.set(pointKey(entry.point), entry.delta[metric]);
+    }
+  }
+  const result = new Map<number, number>();
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
     const value = deltas ? deltas.get(pointKey(point.point)) : point.metrics[metric];
-    return typeof value === "number" && Number.isFinite(value) ? [[point.index, value]] : [];
-  }));
+    if (typeof value === "number" && Number.isFinite(value)) result.set(point.index, value);
+  }
+  return result;
 }
 
 export function buildHeatmap(x: SweepAxis | undefined, y: SweepAxis | undefined, points: SweepPoint[],

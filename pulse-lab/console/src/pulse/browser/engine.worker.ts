@@ -56,15 +56,25 @@ async function execute(runtime: EmscriptenModule, request: JobRequest, base: str
   }
   const { shared_drive_lines: drives, shared_readout_lines: readouts } = request.options ?? {};
   if (response.ok && (drives?.length || readouts?.length)) {
-    for (const point of response.results ?? [response]) {
-      const artifacts = point.artifacts;
+    const groupByOwner = (groups: OutputGroup[] = []) => {
+      const map = new Map<unknown, SharedLineMembers[]>();
+      for (const group of groups) {
+        let list = map.get(group.owner);
+        if (!list) { list = []; map.set(group.owner, list); }
+        list.push({ qudits: group.qudits, max_concurrent_tones: group.max_concurrent_tones });
+      }
+      return map;
+    };
+    const driveMap = groupByOwner(drives);
+    const readoutMap = groupByOwner(readouts);
+    const points = response.results ?? [response];
+    for (let i = 0; i < points.length; i++) {
+      const artifacts = points[i].artifacts;
       if (!artifacts?.controller) continue;
       const program = JSON.parse(artifacts.controller) as Record<string, unknown>;
       const owner = program.controller ?? 0;
-      const groupsFor = (groups: OutputGroup[] = []) => groups.filter(group => group.owner === owner)
-        .map(({ qudits, max_concurrent_tones }) => ({ qudits, max_concurrent_tones }));
-      const driveLines = groupsFor(drives);
-      const readoutLines = groupsFor(readouts);
+      const driveLines = driveMap.get(owner) ?? [];
+      const readoutLines = readoutMap.get(owner) ?? [];
       if (driveLines.length || readoutLines.length) {
         artifacts.controller = JSON.stringify(await exchangeElectronics(base, "decorate", {
           program, drive_lines: driveLines, readout_lines: readoutLines,
@@ -97,12 +107,16 @@ self.onmessage = async ({ data }: MessageEvent<{ base: string } & (
       return;
     }
     const results: NonNullable<JobResponse["results"]> = [];
+    const baseOffset = request.point_offset ?? 0;
+    const batchRequest: JobRequest = { ...request, points: [], point_offset: baseOffset };
     for (let start = 0; start < request.points.length; start += batchSize) {
       const points = request.points.slice(start, start + batchSize);
-      const part = await execute(runtime, { ...request, points, point_offset: (request.point_offset ?? 0) + start }, base);
+      batchRequest.points = points;
+      batchRequest.point_offset = baseOffset + start;
+      const part = await execute(runtime, batchRequest, base);
       if (!part.ok) { self.postMessage(part); return; }
       if (part.results?.length !== points.length) throw new Error("The Pulse runtime returned an incomplete sweep.");
-      results.push(...part.results);
+      for (let i = 0; i < part.results.length; i++) results.push(part.results[i]);
       self.postMessage({ progress: results.length });
     }
     self.postMessage({ ok: true, results });

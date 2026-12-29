@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { Fragment, useState } from "react";
+import { Fragment, memo, useCallback, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
 import { axisLabel, displayPoint, formatValue, sweepAxes, type Fit, type SweepPoint, type SweepRun } from "./sweepData";
 
@@ -23,7 +23,7 @@ function chartTooltip(xName: string, series: Record<string, string>) {
   };
 }
 
-export function LineResults({ run, points, values, metric, selectedIndex, onSelect }: {
+export const LineResults = memo(function LineResults({ run, points, values, metric, selectedIndex, onSelect }: {
   run: SweepRun;
   points: SweepPoint[];
   values: Map<number, number>;
@@ -33,40 +33,45 @@ export function LineResults({ run, points, values, metric, selectedIndex, onSele
 }) {
   const [hoverTooltip, setHoverTooltip] = useState(false);
   const axis = sweepAxes(run)[0];
+  const { plotted, numeric } = useMemo(() => {
+    if (!axis || !values.size) return { plotted: [], numeric: false };
+    const samples: Array<{ index: number; coordinate: number | boolean | string; value: number | null }> = [];
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i];
+      const coordinate = displayPoint(point)[axis.name];
+      if (coordinate !== undefined) {
+        samples.push({ index: point.index, coordinate, value: values.get(point.index) ?? null });
+      }
+    }
+    const isNumeric = samples.every(sample => typeof sample.coordinate === "number");
+    if (isNumeric) samples.sort((left, right) => Number(left.coordinate) - Number(right.coordinate));
+    const data = samples.map(sample => ({
+      ...sample, x: typeof sample.coordinate === "number" ? sample.coordinate : String(sample.coordinate),
+    }));
+    return { plotted: data, numeric: isNumeric };
+  }, [axis, points, values]);
+  const xName = useMemo(() => axis ? axisLabel(axis) : "", [axis]);
+  const tooltipContent = useMemo(() => chartTooltip(xName, { value: metric }), [xName, metric]);
+  const select = useCallback((pos: number) => {
+    setHoverTooltip(false);
+    const sample = plotted[pos];
+    if (sample) onSelect(sample.index);
+  }, [plotted, onSelect]);
+  const renderDot = useCallback(({ cx, cy, payload }: { cx?: number; cy?: number; payload?: typeof plotted[number] }) => {
+    if (!payload || payload.value === null || typeof cx !== "number" || typeof cy !== "number") return <g key={payload?.index} />;
+    const { index } = payload;
+    const pressed = index === selectedIndex;
+    return <circle key={index} cx={cx} cy={cy} r={pressed ? 4.5 : 3}
+      className={`sweep-line-dot ${pressed ? "is-selected" : ""}`} aria-hidden="true"
+      onClick={event => { event.stopPropagation(); setHoverTooltip(false); onSelect(index); }} />;
+  }, [selectedIndex, onSelect]);
+
   if (!axis || !values.size) return null;
-  const samples = points.flatMap(point => {
-    const coordinate = displayPoint(point)[axis.name];
-    return coordinate === undefined ? [] : [{ index: point.index, coordinate, value: values.get(point.index) ?? null }];
-  });
-  const numeric = samples.every(sample => typeof sample.coordinate === "number");
-  if (numeric) samples.sort((left, right) => Number(left.coordinate) - Number(right.coordinate));
-  const plotted = samples.map(sample => ({
-    ...sample, x: typeof sample.coordinate === "number" ? sample.coordinate : String(sample.coordinate),
-  }));
   const position = plotted.findIndex(sample => sample.index === selectedIndex);
   const selected = plotted[position];
   const previous = position === -1 ? plotted.length - 1 : position - 1;
   const next = position + 1;
 
-  function select(position: number) {
-    setHoverTooltip(false);
-    const sample = plotted[position];
-    if (sample) onSelect(sample.index);
-  }
-
-  const xName = axisLabel(axis);
-  const renderDot = ({ cx, cy, payload }: { cx?: number; cy?: number; payload?: typeof plotted[number] }) => {
-    if (!payload || payload.value === null || typeof cx !== "number" || typeof cy !== "number") return <g key={payload?.index} />;
-    const { index } = payload;
-    const pressed = index === selectedIndex;
-    function choose() {
-      setHoverTooltip(false);
-      onSelect(index);
-    }
-    return <circle key={index} cx={cx} cy={cy} r={pressed ? 4.5 : 3}
-      className={`sweep-line-dot ${pressed ? "is-selected" : ""}`} aria-hidden="true"
-      onClick={event => { event.stopPropagation(); choose(); }} />;
-  };
   return (
     <div className="min-w-0">
       <figure className="min-w-0" aria-label={metric + " line sweep"}>
@@ -95,7 +100,7 @@ export function LineResults({ run, points, values, metric, selectedIndex, onSele
               <YAxis width={68} tick={chartTick} stroke="var(--pl-line-strong)" tickFormatter={value => formatValue(value, 4)}
                 label={{ value: metric, angle: -90, position: "insideLeft", offset: 0, style: { textAnchor: "middle" }, ...chartLabel }} />
               <Tooltip active={hoverTooltip ? undefined : false} cursor={hoverTooltip ? { stroke: "var(--pl-line-strong)" } : false}
-                content={chartTooltip(xName, { value: metric })} />
+                content={tooltipContent} />
               <Line type="linear" dataKey="value" stroke="var(--pl-accent)" strokeWidth={1.5} isAnimationActive={false}
                 dot={renderDot} activeDot={hoverTooltip ? { ...activeDot, pointerEvents: "none" } : false} />
               {selected && <ReferenceLine x={selected.x} stroke="var(--pl-sig-probe)" strokeDasharray="3 3" />}
@@ -109,7 +114,7 @@ export function LineResults({ run, points, values, metric, selectedIndex, onSele
         <div role="status" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 break-words">
           {selected ? <>
             <span className="font-semibold">Point {selected.index + 1}</span>
-            <span className="min-w-0">{axisLabel(axis)} <span className="font-mono">{formatValue(selected.coordinate)}</span></span>
+            <span className="min-w-0">{xName} <span className="font-mono">{formatValue(selected.coordinate)}</span></span>
             <span className="min-w-0">{metric} <span className="font-mono">{formatValue(selected.value)}</span></span>
           </> : <span className="text-[var(--muted)]">Select a point on the plot.</span>}
         </div>
@@ -122,16 +127,17 @@ export function LineResults({ run, points, values, metric, selectedIndex, onSele
       </div>
     </div>
   );
-}
+});
 
-export function RabiFitChart({ samples, fitAxisLabel, metric }: {
+export const RabiFitChart = memo(function RabiFitChart({ samples, fitAxisLabel, metric }: {
   samples: NonNullable<Fit["samples"]>;
   fitAxisLabel: string;
   metric: string;
 }) {
+  const tooltipContent = useMemo(() => chartTooltip(fitAxisLabel, { observed: "Observed " + metric, fitted: "Fitted model" }), [fitAxisLabel, metric]);
   return (
     <figure className="min-w-0 space-y-1">
-      <div className="h-56 min-w-0" aria-label="Rabi model and observed samples">
+      <div className="h-56 min-w-0" role="img" aria-label="Rabi model and observed samples">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <LineChart data={samples} margin={{ top: 14, left: 6, right: 12, bottom: 16 }}>
             <CartesianGrid stroke="var(--pl-grid-line)" />
@@ -140,7 +146,7 @@ export function RabiFitChart({ samples, fitAxisLabel, metric }: {
               label={{ value: fitAxisLabel, position: "insideBottom", offset: -10, ...chartLabel }} />
             <YAxis width={68} tick={chartTick} stroke="var(--pl-line-strong)" tickFormatter={value => formatValue(value, 4)}
               label={{ value: metric, angle: -90, position: "insideLeft", offset: 0, style: { textAnchor: "middle" }, ...chartLabel }} />
-            <Tooltip content={chartTooltip(fitAxisLabel, { observed: "Observed " + metric, fitted: "Fitted model" })}
+            <Tooltip content={tooltipContent}
               cursor={{ stroke: "var(--pl-line-strong)" }} />
             <Line dataKey="fitted" name="Fitted model" stroke="var(--pl-accent)" strokeWidth={2} isAnimationActive={false} dot={false} />
             <Line dataKey="observed" name="Observed" stroke="none" isAnimationActive={false} dot={sampleDot} activeDot={activeDot} />
@@ -153,4 +159,4 @@ export function RabiFitChart({ samples, fitAxisLabel, metric }: {
       </figcaption>
     </figure>
   );
-}
+});

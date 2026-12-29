@@ -133,6 +133,37 @@ it("starts the bundled run once when two tabs open and reuses it on return", asy
   }), expect.any(AbortSignal), expect.any(Function));
 });
 
+it("binds prototype-named axes and preserves Cartesian point order and display units", async () => {
+  const path = "experiments/point-bindings.lab.json";
+  const experiment = {
+    ...JSON.parse(recipe), parameters: { fixed: 5 },
+    axes: [
+      { name: "__proto__", unit: "MHz", spacing: "values", values: [1, 2] },
+      { name: "detuning_hz", unit: "kHz", spacing: "values", values: [-3, 4] },
+    ],
+  };
+  mock.stored.set("file/" + path, { path, revision: "test", text: JSON.stringify(experiment) });
+  try {
+    const { id } = await browserRpc("submit", { path }) as { id: string };
+    await vi.waitFor(async () => {
+      await expect(browserRpc("get_run", { id })).resolves.toMatchObject({ status: "succeeded", results: [
+        { display_point: { ["__proto__"]: 1, detuning_hz: -3 } },
+        { display_point: { ["__proto__"]: 1, detuning_hz: 4 } },
+        { display_point: { ["__proto__"]: 2, detuning_hz: -3 } },
+        { display_point: { ["__proto__"]: 2, detuning_hz: 4 } },
+      ] });
+    });
+    expect(vi.mocked(runEngine).mock.calls[0][0].points).toEqual([
+      { fixed: 5, ["__proto__"]: 1e6, detuning_hz: -3000 },
+      { fixed: 5, ["__proto__"]: 1e6, detuning_hz: 4000 },
+      { fixed: 5, ["__proto__"]: 2e6, detuning_hz: -3000 },
+      { fixed: 5, ["__proto__"]: 2e6, detuning_hz: 4000 },
+    ]);
+  } finally {
+    mock.stored.delete("file/" + path);
+  }
+});
+
 it("does not retry a failed run automatically", async () => {
   vi.mocked(runEngine).mockRejectedValueOnce(new Error("Engine unavailable"));
   const { id } = await initialRun();

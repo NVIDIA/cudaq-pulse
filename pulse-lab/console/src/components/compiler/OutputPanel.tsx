@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { useCompilerStore, type OutputFilters } from "../../stores/compilerStore";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { rpc, scopedUrl } from "../../pulse/rpc";
+import { utf8ByteLength } from "../../pulse/utf8";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import { mlirRegionEnds } from "../../pulse/browser/pythonMlirLocations";
 import { configurePulseEditor } from "./mlirLanguage";
@@ -308,8 +309,6 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     });
     return index;
   }, [codeLinks, currentSource, source, visible]);
-  const sourceLines = useMemo(() => sourceText.split(/\r?\n/), [sourceText]);
-  const plain = useMemo(() => actualLines.map(({ text }) => text).join("\n"), [actualLines]);
   const display = useMemo(() => visible.map(({ text }) => text).join("\n"), [visible]);
   const events = useMemo(() => run?.schedule?.events ?? run?.schedule?.instructions ?? [], [run]);
   const linkFormat = selected?.name === TRACE ? "trace" : selected?.name === "scheduled_mlir" ? "scheduled_mlir" : "other";
@@ -321,9 +320,14 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   lineLinks.current = links;
   const linksEnabled = useRef(codeLinks);
   linksEnabled.current = codeLinks;
+  const lastMappedRef = useRef<string>();
 
   useEffect(() => {
-    onMappedLines([...outputBySourceLine.keys()]);
+    const keys = [...outputBySourceLine.keys()];
+    const sig = keys.join(",");
+    if (sig === lastMappedRef.current) return;
+    lastMappedRef.current = sig;
+    onMappedLines(keys);
   }, [onMappedLines, outputBySourceLine]);
 
   const onOpen = (line: number) => {
@@ -414,9 +418,24 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     const match = highlight?.outputLine === undefined
       ? rows
       : rows.filter(({ outputLine }) => outputLine === highlight.outputLine);
-    const sourceLine = highlight?.column === undefined || match.length < 2 ? undefined : sourceLines[highlight.line - 1];
+    let sourceLine: string | undefined;
+    if (highlight?.column !== undefined && match.length >= 2) {
+      let start = 0;
+      let line = 1;
+      while (line < highlight.line && start < sourceText.length) {
+        const next = sourceText.indexOf("\n", start);
+        if (next === -1) break;
+        start = next + 1;
+        line++;
+      }
+      if (line === highlight.line) {
+        const end = sourceText.indexOf("\n", start);
+        const raw = end === -1 ? sourceText.slice(start) : sourceText.slice(start, end);
+        sourceLine = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+      }
+    }
     const byteColumn = sourceLine === undefined || highlight?.column === undefined ? undefined :
-      new TextEncoder().encode(sourceLine.slice(0, highlight.column - 1)).length + 1;
+      utf8ByteLength(sourceLine.slice(0, highlight.column - 1)) + 1;
     const nearest = byteColumn === undefined ? 0 : Math.max(0, ...match.map(({ column }) => column && column <= byteColumn ? column : 0));
     const selected = nearest ? match.filter(({ column }) => column === nearest) : match;
     codeDecorations.current?.set(selected.map(({ line }) => ({
@@ -424,7 +443,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       options: { isWholeLine: true, className: "pulse-code-link", linesDecorationsClassName: "pulse-code-link-gutter" },
     })));
     if (highlight?.follow && selected.length) editor?.revealLineInCenterIfOutsideViewport(selected[0].line);
-  }, [assetError, editorReady, highlight, notice, outputBySourceLine, sourceLines]);
+  }, [assetError, editorReady, highlight, notice, outputBySourceLine, sourceText]);
 
   const message = notice ? `Compilation error:\n\n${notice}` : assetError ||
     (artifact && artifact.encoding !== "utf-8" ? `Download this recorded artifact (${artifact.size ?? 0} bytes).`
@@ -523,9 +542,10 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       </div>
       {run && <div className="compiler-output-actions flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--muted)]">
         <span className="break-all">{run.id.slice(0, 8)}{run.editor_draft ? " · Editor draft" : ""}{!currentSource ? " · Recorded source" : ""}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
-        {plain && <button type="button" className={action}
+        {actualLines.length > 0 && <button type="button" className={action}
           title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} onClick={() => {
-          navigator.clipboard.writeText(plain).then(() => setCopyState("Copied")).catch(() => setCopyState("Copy unavailable"));
+          const text = actualLines.map(({ text }) => text).join("\n");
+          navigator.clipboard.writeText(text).then(() => setCopyState("Copied")).catch(() => setCopyState("Copy unavailable"));
         }}>{copyState || "Copy"}</button>}
         {downloadHref && <a className={action} href={downloadHref} download={browserRuntime ? undefined : true}>Download</a>}
         {selected?.name === "scheduled_mlir" && artifact?.encoding === "utf-8" && run.status === "succeeded" && (
@@ -547,4 +567,4 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   );
 };
 
-export default OutputPanel;
+export default memo(OutputPanel);

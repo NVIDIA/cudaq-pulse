@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { renderToString } from "katex";
 import ReactMarkdown from "react-markdown";
 import { GLOSSARY, getGlossaryEntry } from "../../config/educationGlossary";
@@ -10,9 +10,23 @@ import { useExperimentStore } from "../../stores/experimentStore";
 import "katex/dist/katex.min.css";
 import "./LearnPanel.css";
 
-function MarkdownCopy({ children }: { children: string }) {
-  return <div className="pl-learn__copy"><ReactMarkdown>{children}</ReactMarkdown></div>;
+const katexCache = new Map<string, string>();
+function renderEquation(equation: string): string {
+  let html = katexCache.get(equation);
+  if (html === undefined) {
+    html = renderToString(equation, { displayMode: true, throwOnError: false, trust: false });
+    if (katexCache.size >= 128) {
+      const oldest = katexCache.keys().next().value;
+      if (oldest !== undefined) katexCache.delete(oldest);
+    }
+    katexCache.set(equation, html);
+  }
+  return html;
 }
+
+const MarkdownCopy = memo(function MarkdownCopy({ children }: { children: string }) {
+  return <div className="pl-learn__copy"><ReactMarkdown>{children}</ReactMarkdown></div>;
+});
 
 type TopicLink = { key: string; term: string; description: string };
 const resultLimit = 6;
@@ -61,21 +75,21 @@ export default function LearnPanel() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
-  const words = searchWords(query);
+  const words = useMemo(() => searchWords(query), [query]);
   const finding = words.length > 0;
-  const results = findTopics(words);
+  const results = useMemo(() => findTopics(words), [words]);
   const capped = results.length > resultLimit;
-  const entry = topic ? getGlossaryEntry(topic) : undefined;
+  const entry = useMemo(() => topic ? getGlossaryEntry(topic) : undefined, [topic]);
   const previousTopic = history[history.length - 1];
   const previous = previousTopic ? getGlossaryEntry(previousTopic) : undefined;
-  const workflows = entry?.workflowTopics?.flatMap(key => {
+  const workflows = useMemo(() => entry?.workflowTopics?.flatMap(key => {
     const concept = getGlossaryEntry(key);
     return concept ? [{ key, term: concept.term, description: concept.shortDefinition }] : [];
-  });
-  const related = entry?.relatedConcepts.flatMap(key => {
+  }), [entry]);
+  const related = useMemo(() => entry?.relatedConcepts.flatMap(key => {
     const concept = getGlossaryEntry(key);
     return concept && !entry.workflowTopics?.includes(key) ? [{ key, term: concept.term }] : [];
-  });
+  }), [entry]);
 
   function openTopic(key: string) {
     setQuery("");
@@ -164,9 +178,7 @@ export default function LearnPanel() {
           <h3>Key equations</h3>
           <div className="pl-learn__equations">
             {entry.keyEquations.map((equation, index) => <div key={index}
-              dangerouslySetInnerHTML={{ __html: renderToString(equation, {
-                displayMode: true, throwOnError: false, trust: false,
-              }) }} />)}
+              dangerouslySetInnerHTML={{ __html: renderEquation(equation) }} />)}
           </div>
         </section>}
         {entry.typicalValues && <section>

@@ -490,13 +490,13 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
           {hasPulseControls && pulseControlsOpen && <BrowserPulseControls key={compiler.path} source={sourceText}
             disabled={compiler.loading} onEdit={compiler.edit} />}
           <div className={`pulse-compiler-source flex min-h-0 min-w-0 flex-col overflow-hidden ${builderOnly ? "is-builder-only shrink-0" : "flex-1"}`}>
-            {isPulse && (tabs.length > 0 || (compiler.snapshot && !projectJson)) && <div className="compiler-open-files flex min-w-0 shrink-0 items-stretch overflow-x-auto border-b border-[var(--border)] bg-[var(--bg)]" aria-label="Open files">
+            {isPulse && (tabs.length > 0 || (compiler.snapshot && !projectJson)) && <div className="compiler-open-files flex min-w-0 shrink-0 items-stretch overflow-x-auto border-b border-[var(--border)] bg-[var(--bg)]" role="group" aria-label="Open files">
               {tabs.map(path => {
                 const active = !compiler.snapshot && compiler.path === path;
                 const filename = path.split("/").pop();
                 return <div key={path} className={`flex shrink-0 items-stretch border-r border-[var(--border)] ${active ? "bg-[var(--panel)] text-[var(--text)]" : "text-[var(--muted)]"}`}>
                   <button type="button" title={path} aria-pressed={active} className="compiler-open-file truncate px-2.5 py-2 text-xs" onClick={() => { if (!active) compiler.selectPath(path); }}>
-                    {filename}{compiler.draftPaths.includes(path) && <span aria-label="Unsaved changes"> ●</span>}
+                    {filename}{compiler.draftPaths.includes(path) && <span role="img" aria-label="Unsaved changes"> ●</span>}
                   </button>
                   <button type="button" className="min-w-[24px] px-2 text-xs hover:bg-[var(--border)]/30" aria-label={`Close ${path}`} onClick={() => closeFile(path)}>×</button>
                 </div>;

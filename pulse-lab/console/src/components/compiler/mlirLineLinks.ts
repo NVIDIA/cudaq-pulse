@@ -91,16 +91,51 @@ function resolveValue(body: FunctionBody, consumer: Operation, operand: string):
   // A block argument names its loop's initial value in the surrounding scope.
   // Printed SSA names may be reused independently in the then and else regions.
   while (scope.regions.length) {
-    const aliases = body.loopArguments.get(value) ?? [];
-    const alias = [...scope.regions].reverse().map(region => aliases.find(item => item.operation === region.operation)).find(Boolean);
+    const aliases = body.loopArguments.get(value);
+    if (!aliases) break;
+    let alias: { operation: Operation; initial: string } | undefined;
+    for (let r = scope.regions.length - 1; r >= 0 && !alias; r--) {
+      const targetOp = scope.regions[r].operation;
+      for (let a = 0; a < aliases.length; a++) {
+        if (aliases[a].operation === targetOp) { alias = aliases[a]; break; }
+      }
+    }
     if (!alias) break;
-    [scope, value] = [alias.operation, alias.initial];
+    scope = alias.operation;
+    value = alias.initial;
   }
-  const candidates = (body.definitions.get(value) ?? []).filter(({ operation }) => operation.line < scope.line &&
-    operation.regions.every((region, index) => region.operation === scope.regions[index]?.operation && region.arm === scope.regions[index]?.arm));
-  const depth = Math.max(-1, ...candidates.map(({ operation }) => operation.regions.length));
-  const nearest = candidates.filter(({ operation }) => operation.regions.length === depth);
-  return { value, definition: nearest.length === 1 ? nearest[0] : undefined };
+  const defs = body.definitions.get(value);
+  if (!defs) return { value };
+  const scopeLine = scope.line;
+  const scopeRegions = scope.regions;
+  let bestDepth = -1;
+  let bestDef: Definition | undefined;
+  let bestCount = 0;
+  for (let i = 0; i < defs.length; i++) {
+    const def = defs[i];
+    const op = def.operation;
+    if (op.line >= scopeLine) continue;
+    const opRegions = op.regions;
+    const depth = opRegions.length;
+    if (depth < bestDepth) continue;
+    let encloses = true;
+    for (let r = 0; r < depth; r++) {
+      const s = scopeRegions[r];
+      if (!s || opRegions[r].operation !== s.operation || opRegions[r].arm !== s.arm) {
+        encloses = false;
+        break;
+      }
+    }
+    if (!encloses) continue;
+    if (depth > bestDepth) {
+      bestDepth = depth;
+      bestDef = def;
+      bestCount = 1;
+    } else {
+      bestCount++;
+    }
+  }
+  return { value, definition: bestCount === 1 ? bestDef : undefined };
 }
 
 function uniqueOperations(operations: Operation[], key: (operation: Operation) => string | undefined) {
@@ -113,9 +148,16 @@ function uniqueOperations(operations: Operation[], key: (operation: Operation) =
 }
 
 function operandSignature(operation: Operation, body: FunctionBody) {
-  const producers = operation.operands.map(value => resolveValue(body, operation, value).definition);
-  if (!producers.some(item => item?.operation.name.startsWith("pulse.")) || !producers.every(Boolean)) return;
-  return JSON.stringify([operation.name, producers.map(item => [item!.operation.name, item!.slot])]);
+  const count = operation.operands.length;
+  let hasPulse = false;
+  let sig = operation.name;
+  for (let i = 0; i < count; i++) {
+    const item = resolveValue(body, operation, operation.operands[i]).definition;
+    if (!item) return;
+    if (item.operation.name.startsWith("pulse.")) hasPulse = true;
+    sig += "\0" + item.operation.name + "\0" + item.slot;
+  }
+  return hasPulse ? sig : undefined;
 }
 
 /** Match Pulse operations within corresponding functions, without assuming the compiler preserves their order. */
@@ -226,13 +268,28 @@ export function uniqueScheduledPythonLines(captured: string, scheduled: string[]
       constants.set(key, computed);
       return computed;
     };
-    const cache = new Map<string, boolean>();
+    const cache = new Map<number, boolean>();
+    const beforeResolved = new Map<string, { value: string; definition?: Definition }>();
+    const afterResolved = new Map<string, { value: string; definition?: Definition }>();
+    const resolveBefore = (op: Operation, operand: string) => {
+      const k = op.line + "\0" + operand;
+      let hit = beforeResolved.get(k);
+      if (!hit) { hit = resolveValue(before, op, operand); beforeResolved.set(k, hit); }
+      return hit;
+    };
+    const resolveAfter = (op: Operation, operand: string) => {
+      const k = op.line + "\0" + operand;
+      let hit = afterResolved.get(k);
+      if (!hit) { hit = resolveValue(after, op, operand); afterResolved.set(k, hit); }
+      return hit;
+    };
+    const lineStride = Math.max(after.operations.reduce((max, op) => Math.max(max, op.line), 0) + 1, 1);
     const matches = (input: Operation, output: Operation): boolean => {
       if (input.name !== output.name || input.shape !== output.shape || input.operands.length !== output.operands.length) return false;
       // Canonicalization hoists identical constants out of branch and loop bodies.
       if (input.name === "arith.constant") return true;
       if (input.regions.length !== output.regions.length) return false;
-      const key = `${input.line}:${output.line}`;
+      const key = input.line * lineStride + output.line;
       const known = cache.get(key);
       if (known !== undefined) return known;
       cache.set(key, false);
@@ -240,8 +297,8 @@ export function uniqueScheduledPythonLines(captured: string, scheduled: string[]
         const other = output.regions[index];
         return region.arm === other.arm && /^scf\.(?:if|for)$/.test(region.operation.name) && matches(region.operation, other.operation);
       }) && input.operands.every((operand, index) => {
-        const { value, definition: left } = resolveValue(before, input, operand);
-        const { definition: right } = resolveValue(after, output, output.operands[index]);
+        const { value, definition: left } = resolveBefore(input, operand);
+        const { definition: right } = resolveAfter(output, output.operands[index]);
         const known = scalar(input, operand);
         const evaluated = constant(right);
         if (known !== undefined && evaluated !== undefined) return Object.is(known, evaluated);
@@ -255,11 +312,29 @@ export function uniqueScheduledPythonLines(captured: string, scheduled: string[]
     };
     const candidates = new Map<Operation, Operation[]>();
     const counts = new Map<Operation, number>();
-    const inputs = before.operations.filter(op => supported.test(op.name));
-    for (const output of after.operations.filter(op => supported.test(op.name))) {
-      const matchesForOutput = inputs.filter(input => matches(input, output));
+    const bucketKey = (op: Operation) => `${op.name}\0${op.shape}\0${op.operands.length}\0${op.name === "arith.constant" ? "" : op.regions.length}`;
+    const inputBuckets = new Map<string, Operation[]>();
+    for (const op of before.operations) {
+      if (!supported.test(op.name)) continue;
+      const key = bucketKey(op);
+      let bucket = inputBuckets.get(key);
+      if (!bucket) { bucket = []; inputBuckets.set(key, bucket); }
+      bucket.push(op);
+    }
+    for (const output of after.operations) {
+      if (!supported.test(output.name)) continue;
+      const bucket = inputBuckets.get(bucketKey(output));
+      const matchesForOutput: Operation[] = [];
+      if (bucket) {
+        for (let i = 0; i < bucket.length; i++) {
+          const input = bucket[i];
+          if (matches(input, output)) {
+            matchesForOutput.push(input);
+            counts.set(input, (counts.get(input) ?? 0) + 1);
+          }
+        }
+      }
       candidates.set(output, matchesForOutput);
-      for (const input of matchesForOutput) counts.set(input, (counts.get(input) ?? 0) + 1);
     }
     for (const [output, [input, ...others]] of candidates) {
       if (input && !others.length && counts.get(input) === 1) result.set(output.line, input.line);

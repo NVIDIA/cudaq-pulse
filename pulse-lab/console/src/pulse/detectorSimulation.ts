@@ -30,14 +30,18 @@ export type MemoryResult = {
 };
 
 const parity = (bits: number) => {
-  let value = 0;
-  while (bits) {
-    value ^= 1;
-    bits &= bits - 1;
-  }
-  return value;
+  bits ^= bits >>> 16;
+  bits ^= bits >>> 8;
+  bits ^= bits >>> 4;
+  bits ^= bits >>> 2;
+  bits ^= bits >>> 1;
+  return bits & 1;
 };
-const mask = (qubits: readonly number[]) => qubits.reduce((bits, qubit) => bits | (1 << qubit), 0);
+const mask = (qubits: readonly number[]) => {
+  let bits = 0;
+  for (let i = 0; i < qubits.length; i++) bits |= 1 << qubits[i];
+  return bits;
+};
 const basisErrors = (error: Pauli, basis: Basis) => basis === "X" ? error.z : error.x;
 
 function noisyPauli(gate: Gate, index: number): Pauli {
@@ -49,66 +53,70 @@ function noisyPauli(gate: Gate, index: number): Pauli {
   };
 }
 
-function randomStream(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 0x100000000;
-  };
-}
-
-function measureRound(circuit: CheckCircuit[], ancilla: number, error: Pauli,
-  sampledFault: (check: number, gate?: number) => Pauli | boolean | undefined) {
+function measureRoundFault(circuit: CheckCircuit[], ancilla: number, error: Pauli, fault: Fault) {
   let syndrome = 0;
-  for (const [index, check] of circuit.entries()) {
-    for (const [gateIndex, { control, target }] of check.gates.entries()) {
+  for (let index = 0; index < circuit.length; index++) {
+    const check = circuit[index];
+    const gates = check.gates;
+    for (let gateIndex = 0; gateIndex < gates.length; gateIndex++) {
+      const { control, target } = gates[gateIndex];
       if (error.x & control) error.x ^= target;
       if (error.z & target) error.z ^= control;
-      const fault = sampledFault(index, gateIndex);
-      if (fault && typeof fault !== "boolean") {
-        error.x ^= fault.x;
-        error.z ^= fault.z;
+      if (index === fault.check && gateIndex === fault.gate && fault.pauli) {
+        error.x ^= fault.pauli.x;
+        error.z ^= fault.pauli.z;
       }
     }
-    const raw = Number(Boolean(basisErrors(error, check.basis) & ancilla));
-    syndrome |= (raw ^ Number(sampledFault(index) === true)) << index;
+    const raw = (basisErrors(error, check.basis) & ancilla) ? 1 : 0;
+    const flipped = index === fault.check && fault.gate === undefined ? 1 : 0;
+    syndrome |= (raw ^ flipped) << index;
     error.x &= ~ancilla;
     error.z &= ~ancilla;
   }
   return syndrome;
 }
 
-function perfectSyndrome(circuit: CheckCircuit[], error: Pauli) {
-  return circuit.reduce((bits, check, index) =>
-    bits | (parity(basisErrors(error, check.basis) & check.support) << index), 0);
+function perfectSyndrome(circuit: CheckCircuit[], ex: number, ez: number) {
+  let bits = 0;
+  for (let index = 0; index < circuit.length; index++) {
+    const check = circuit[index];
+    const err = check.basis === "X" ? ez : ex;
+    bits |= parity(err & check.support) << index;
+  }
+  return bits;
 }
 
-const marker = (round: number, bits: number) => bits ? `${round}:${bits}` : "";
-const signature = (markers: string[]) => markers.filter(Boolean).join(",");
+const appendMarker = (current: string, round: number, bits: number) =>
+  bits ? (current ? `${current},${round}:${bits}` : `${round}:${bits}`) : current;
 
 function singleFaultDecoder(circuit: CheckCircuit[], ancilla: number, logical: number, settings: MemorySettings) {
   const candidates = new Map<string, [number, number]>();
   const { gateError, readoutError, rounds, basis } = settings;
   const readoutWeight = readoutError / (1 - readoutError);
   const gateWeight = gateError / (15 * (1 - gateError));
+  const checkIsX = basis === "X";
   function add(fault: Fault, weight: number) {
     const error = { x: 0, z: 0 };
-    const first = measureRound(circuit, ancilla, error, (check, gate) =>
-      check === fault.check && gate === fault.gate ? fault.pauli ?? true : undefined);
-    const next = first ^ perfectSyndrome(circuit, error);
+    const first = measureRoundFault(circuit, ancilla, error, fault);
+    const next = first ^ perfectSyndrome(circuit, error.x, error.z);
     if (!(first || next)) return;
-    const flip = parity(basisErrors(error, basis) & logical);
+    const flip = parity((checkIsX ? error.z : error.x) & logical);
     for (let round = 0; round < rounds; round++) {
-      const key = signature([marker(round, first), marker(round + 1, next)]);
-      const votes = candidates.get(key) ?? [0, 0];
+      const key = first ? (next ? `${round}:${first},${round + 1}:${next}` : `${round}:${first}`) : `${round + 1}:${next}`;
+      let votes = candidates.get(key);
+      if (!votes) {
+        votes = [0, 0];
+        candidates.set(key, votes);
+      }
       votes[flip] += weight;
-      candidates.set(key, votes);
     }
   }
-  for (const [check, item] of circuit.entries()) {
+  for (let check = 0; check < circuit.length; check++) {
+    const item = circuit[check];
     if (readoutWeight) add({ check }, readoutWeight);
     if (gateWeight) {
-      for (const [gate, part] of item.gates.entries()) {
+      for (let gate = 0; gate < item.gates.length; gate++) {
+        const part = item.gates[gate];
         for (let pauli = 1; pauli < 16; pauli++) {
           add({ check, gate, pauli: noisyPauli(part, pauli) }, gateWeight);
         }
@@ -127,7 +135,9 @@ export function simulateMemory(code: MemoryCode, settings: MemorySettings): Memo
     throw new Error("Use 1–32 rounds, 1–2048 shots, a 32-bit seed, and error rates from 0% to 50%.");
   }
   const ancilla = 1 << qubits;
-  const circuit = checks.map(check => ({
+  const notAncilla = ~ancilla;
+  const checkCount = checks.length;
+  const circuit: CheckCircuit[] = checks.map(check => ({
     basis: check.basis,
     support: mask(check.support),
     gates: check.support.map(qubit => check.basis === "X"
@@ -135,45 +145,92 @@ export function simulateMemory(code: MemoryCode, settings: MemorySettings): Memo
       : { control: 1 << qubit, target: ancilla }),
   }));
   const logical = mask(code.logical[basis]);
-  const random = randomStream(seed);
-  const decoder = singleFaultDecoder(circuit, ancilla, logical, settings);
-  const result: MemoryResult = {
-    counts: Array.from({ length: rounds + 1 }, () => checks.map(() => 0)),
-    firstShot: [],
-    logicalErrors: 0,
-    decodedErrors: 0,
-    unmatched: 0,
+  let rngState = seed >>> 0;
+  const random = () => {
+    rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
+    return rngState / 0x100000000;
   };
+  const decoder = singleFaultDecoder(circuit, ancilla, logical, settings);
+  const flatCounts = new Int32Array((rounds + 1) * checkCount);
+  const firstShot: Boundary[] = [];
+  let logicalErrors = 0;
+  let decodedErrors = 0;
+  let unmatched = 0;
+  const logicalIsX = basis === "X";
 
   for (let shot = 0; shot < shots; shot++) {
-    const error = { x: 0, z: 0 };
-    const fired: string[] = [];
+    let errorX = 0;
+    let errorZ = 0;
+    let key = "";
     let previous = 0;
+    const isFirst = shot === 0;
     for (let round = 0; round <= rounds; round++) {
-      const syndrome = round === rounds ? perfectSyndrome(circuit, error) : measureRound(circuit, ancilla, error,
-        (check, gate) => {
-          if (gate === undefined) return random() < readoutError;
-          if (random() >= gateError) return;
-          return noisyPauli(circuit[check].gates[gate], 1 + Math.floor(random() * 15));
-        });
+      let syndrome = 0;
+      if (round === rounds) {
+        syndrome = perfectSyndrome(circuit, errorX, errorZ);
+      } else {
+        for (let ci = 0; ci < checkCount; ci++) {
+          const check = circuit[ci];
+          const gates = check.gates;
+          for (let gi = 0; gi < gates.length; gi++) {
+            const gate = gates[gi];
+            const control = gate.control;
+            const target = gate.target;
+            if (errorX & control) errorX ^= target;
+            if (errorZ & target) errorZ ^= control;
+            if (random() < gateError) {
+              const pauli = 1 + ((random() * 15) | 0);
+              const ctrlP = pauli & 3;
+              const targP = pauli >> 2;
+              if (ctrlP & 1) errorX ^= control;
+              if (targP & 1) errorX ^= target;
+              if (ctrlP & 2) errorZ ^= control;
+              if (targP & 2) errorZ ^= target;
+            }
+          }
+          const raw = ((check.basis === "X" ? errorZ : errorX) & ancilla) ? 1 : 0;
+          const flip = random() < readoutError ? 1 : 0;
+          syndrome |= (raw ^ flip) << ci;
+          errorX &= notAncilla;
+          errorZ &= notAncilla;
+        }
+      }
       const detectors = previous ^ syndrome;
       previous = syndrome;
-      fired.push(marker(round, detectors));
-      const events = [];
-      for (const check of checks.keys()) {
-        if (!(detectors & (1 << check))) continue;
-        result.counts[round][check]++;
-        events.push(check);
+      key = appendMarker(key, round, detectors);
+      if (detectors) {
+        const rowOffset = round * checkCount;
+        if (isFirst) {
+          const events: number[] = [];
+          for (let check = 0; check < checkCount; check++) {
+            if (detectors & (1 << check)) {
+              flatCounts[rowOffset + check]++;
+              events.push(check);
+            }
+          }
+          firstShot.push({ round, syndrome, detectors, events });
+        } else {
+          for (let check = 0; check < checkCount; check++) {
+            if (detectors & (1 << check)) flatCounts[rowOffset + check]++;
+          }
+        }
+      } else if (isFirst) {
+        firstShot.push({ round, syndrome, detectors, events: [] });
       }
-      if (shot === 0) result.firstShot.push({ round, syndrome, detectors, events });
     }
-    const key = signature(fired);
-    const observed = parity(basisErrors(error, basis) & logical);
-    const vote = decoder.get(key);
-    const predicted = Number(Boolean(vote && vote[1] > vote[0]));
-    if (key && !vote) result.unmatched++;
-    result.logicalErrors += observed;
-    result.decodedErrors += observed ^ predicted;
+    const observed = parity((logicalIsX ? errorZ : errorX) & logical);
+    const vote = key ? decoder.get(key) : undefined;
+    const predicted = vote && vote[1] > vote[0] ? 1 : 0;
+    if (key && !vote) unmatched++;
+    logicalErrors += observed;
+    decodedErrors += observed ^ predicted;
   }
-  return result;
+  const counts: number[][] = new Array(rounds + 1);
+  for (let round = 0; round <= rounds; round++) {
+    const rowOffset = round * checkCount;
+    const row: number[] = new Array(checkCount);
+    for (let check = 0; check < checkCount; check++) row[check] = flatCounts[rowOffset + check];
+    counts[round] = row;
+  }
+  return { counts, firstShot, logicalErrors, decodedErrors, unmatched };
 }

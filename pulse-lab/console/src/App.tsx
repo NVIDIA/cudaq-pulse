@@ -124,7 +124,7 @@ const AppShell = () => {
   const navigate = useNavigate();
   const compilerActive = pathname === "/";
   const [compilerOpened, setCompilerOpened] = useState(compilerActive);
-  const routeParams = new URLSearchParams(search);
+  const routeParams = useMemo(() => new URLSearchParams(search), [search]);
   const sharedLink = browserRuntime ? routeParams.get("share") ?? undefined : undefined;
   const { workspace, entries, loading, error, refresh } = usePulseWorkspace(sharedLink);
   const theme = useExperimentStore((state) => state.theme);
@@ -161,7 +161,7 @@ const AppShell = () => {
   const undoState = useHistory();
   const starter = entries.find(entry => entry.root === workspace?.root)?.starter;
   const hasStarterIq = browserRuntime && starter === "transmons";
-  const proposalId = new URLSearchParams(search).get("proposal") ?? undefined;
+  const proposalId = routeParams.get("proposal") ?? undefined;
   const workspaceReady = Boolean(workspace);
   const connectionLabel = error ? "Workspace unavailable" : workspace ? (browserRuntime ? "Browser CPU" : "Connected") : loading ? "Connecting" : "No workspace open";
   const statusTone = error ? "danger" : workspace ? "success" : "warning";
@@ -313,6 +313,7 @@ const AppShell = () => {
   }, [paletteOpen, workspace]);
 
   const paletteItems = useMemo<PaletteItem[]>(() => {
+    if (!paletteOpen) return [];
     const items: PaletteItem[] = [];
     if (workspace) {
       NAV_TABS.forEach((tab, index) => items.push({
@@ -389,7 +390,7 @@ const AppShell = () => {
     items.push({ id: "settings", group: "Help", label: "Open settings", icon: "settings", run: () => openSettings() });
     items.push({ id: "shortcuts", group: "Help", label: "Keyboard shortcuts", icon: "keyboard", shortcut: ["?"], run: () => setShortcutsOpen(true) });
     return items;
-  }, [workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
+  }, [paletteOpen, workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
     paletteFiles, learnTerms, setLearnTopic, starter, compilerRecipe, startTour]);
 
   const assistantControl = <button ref={assistantToggle} type="button" className="pl-topbar__button"

@@ -52,15 +52,21 @@ export function portableExperiment(value: unknown): PortableExperiment {
 }
 
 export const shareLinkLimit = 6000;
+const shareEncoder = new TextEncoder();
+const shareDecoder = new TextDecoder("utf-8", { fatal: true });
 
 export function encodeShare(value: string) {
-  const bytes = new TextEncoder().encode(value);
+  const bytes = shareEncoder.encode(value);
   if (bytes.length > shareLinkLimit) return undefined;
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export function decodeShare(value: string) {
   if (value.length > Math.ceil(shareLinkLimit * 4 / 3) || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("The Pulse Lab share link is invalid.");
   const decoded = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
-  return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(decoded, char => char.charCodeAt(0)));
+  const bytes = new Uint8Array(decoded.length);
+  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
+  return shareDecoder.decode(bytes);
 }

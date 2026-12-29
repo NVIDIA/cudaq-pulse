@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { utf8ByteLength } from "../utf8";
+
 type SourceLocation = { line: number; column: number; path?: string };
 export type PythonTracedOperation = { operation: string; location: SourceLocation | null };
 export type PythonMlirLocation = SourceLocation & { outputLine: number };
@@ -59,7 +61,7 @@ export function annotateCapturedPythonMlir(text: string, source: { path: string;
         !Number.isSafeInteger(row.column) || !operationName.test(lines[row.outputLine - 1] ?? "") ||
         (row.path !== undefined && row.path !== source.path) ||
         row.line < 1 || row.line > sourceLines.length || row.column < 1 ||
-        row.column > new TextEncoder().encode(sourceLines[row.line - 1]).length + 1) return;
+        row.column > utf8ByteLength(sourceLines[row.line - 1]) + 1) return;
     const output = row.outputLine - 1;
     const target = regions.get(output) ?? output;
     if (target === output && lines[output].trimEnd().endsWith("{")) continue;

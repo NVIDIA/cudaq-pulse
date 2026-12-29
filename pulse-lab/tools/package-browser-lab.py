@@ -292,7 +292,8 @@ def main():
             shutil.copy2(APP / "web" / filename, builder / filename)
         catalog = runpy.run_path(str(APP / "pulselab" / "visual_catalog.py"))["catalog"]()
         (builder / "catalog.json").write_text(
-            json.dumps(catalog, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
         )
         metadata = {
             "format": "cudaq-pulse.lab.browser/1",

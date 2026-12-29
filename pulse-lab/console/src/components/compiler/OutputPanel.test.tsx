@@ -21,6 +21,7 @@ it("labels earlier output and opens its actual recorded point", () => {
     snapshot: "", onJump: vi.fn(), onMappedLines: vi.fn(), onController, onSaveMlir: vi.fn(),
   };
   const { rerender } = render(<OutputPanel {...props} selectedPoint={0} />);
+  expect(props.onMappedLines).toHaveBeenCalledWith([]);
   expect(screen.getByRole("status")).toHaveTextContent("Compiled");
   rerender(<OutputPanel {...props} selectedPoint={4} />);
   expect(screen.getByRole("status")).toHaveTextContent("Earlier output · Point 1");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { toSource, useCircuitStore } from "../../stores/circuitStore";
@@ -106,10 +106,12 @@ const SourceEditor = ({
     })));
   }, [mappedLines, editorReady, modelPath, value]);
 
+  const mappedSet = useMemo(() => new Set(mappedLines), [mappedLines]);
+
   useEffect(() => {
     const ed = editorRef.current;
     const line = highlight?.line;
-    if (!ed || line === undefined || !mappedLines.includes(line) || line > (ed.getModel()?.getLineCount() ?? 0)) {
+    if (!ed || line === undefined || !mappedSet.has(line) || line > (ed.getModel()?.getLineCount() ?? 0)) {
       activeDecoration.current?.clear();
       return;
     }
@@ -118,7 +120,7 @@ const SourceEditor = ({
       options: { isWholeLine: true, className: "pulse-code-link", linesDecorationsClassName: "pulse-code-link-gutter" },
     }]);
     if (highlight?.follow) ed.revealLineInCenterIfOutsideViewport(line);
-  }, [highlight, mappedLines, editorReady, modelPath, value]);
+  }, [highlight, mappedSet, editorReady, modelPath, value]);
 
   useEffect(() => {
     const ed = editorRef.current;
@@ -242,4 +244,4 @@ export function GateSourceEditor({ toggle, expanded, fontSize, compact }: { togg
   );
 }
 
-export default SourceEditor;
+export default memo(SourceEditor);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { PulseRpcError, rpc } from "../rpc";
+import { utf8ByteLength } from "../utf8";
 import { decodePackedMlir, warmEngine } from "./engine";
 import type { PackedMlirInput } from "./buildPackedMlir";
 import type { PortableExperiment } from "./portable";
@@ -10,7 +11,6 @@ import type { SweepAxis } from "../../components/sweeps/sweepData";
 
 export const MAX_BROWSER_PYTHON_CARRIERS = 4;
 const maxSourceBytes = 16 * 1024;
-const encoder = new TextEncoder();
 
 export type WorkspacePythonModule = { path: string; source: string };
 type WorkerCapture = { experiment: PortableExperiment; locations: PythonMlirLocation[] };
@@ -98,7 +98,7 @@ async function readModules(names: string[], path: string) {
           reads.set(modulePath, reading);
         }
         const { text } = await reading;
-        if (encoder.encode(text).byteLength > maxSourceBytes) {
+        if (utf8ByteLength(text) > maxSourceBytes) {
           throw new Error(`Choose a Python calibration module under 16 KiB. ${modulePath} exceeds that limit.`);
         }
         return [name, { path: modulePath, source: text }] as const;
@@ -113,9 +113,9 @@ async function readModules(names: string[], path: string) {
 
 export function captureBrowserPython(inputs: PythonCaptureInputs, signal: AbortSignal): Promise<CapturedPython> {
   const { source, path, device } = inputs;
-  const size = encoder.encode(source).byteLength;
+  const size = utf8ByteLength(source);
   if (!size || size > maxSourceBytes) return Promise.reject(new Error("Choose a Python kernel under 16 KiB."));
-  if (device !== undefined && encoder.encode(device).byteLength > maxSourceBytes) {
+  if (device !== undefined && utf8ByteLength(device) > maxSourceBytes) {
     return Promise.reject(new Error("Choose a Python device profile under 16 KiB."));
   }
   signal.throwIfAborted();
