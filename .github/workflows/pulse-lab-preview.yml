@@ -4,9 +4,6 @@
 name: Pulse Lab branch preview
 
 on:
-  push:
-    branches: [pulse-lab-python-release]
-    paths: [pulse-lab/**, .github/workflows/pulse-lab-preview.yml]
   workflow_dispatch:
   workflow_call:
     inputs:

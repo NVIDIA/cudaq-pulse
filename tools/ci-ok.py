@@ -19,8 +19,8 @@ pull-request/<N> branch, which runs the gpu job alone) plans no job, and
 plans the classifier and the perf gate. ``PULL_REQUEST=true`` plans no test
 job: on a pull request each leg is tested in its build job.
 
-``ci-ok.py classifier NAME...`` is the first step of a job that another
-workflow gates on the classifier (``docs.yml``, ``sanitizers.yml``): it fails
+``ci-ok.py classifier NAME...`` is the first step of a job that
+``sanitizers.yml`` gates on the classifier: it fails
 unless ``changes`` succeeded and each answer NAME is ``true`` or ``false``.
 Such a job is skipped only when the answer is ``false``, so a classifier
 that failed fails the job instead of skipping it.

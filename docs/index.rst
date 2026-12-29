@@ -55,9 +55,6 @@ Start here
 Then read :doc:`tutorials/first_pulse_program`: the tutorial explains that
 kernel line by line and simulates it.
 
-To edit and simulate a pulse program in your browser, open
-`CUDA-Q Pulse Lab <https://nvidia.github.io/cudaq-pulse/pulse-lab/>`__.
-
 Then pick what you are doing
 ----------------------------
 
