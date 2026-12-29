@@ -2030,7 +2030,7 @@ def _with_crosstalk(target: _Description, given: Any, problems: list[Problem]) -
         return target
 
 
-# Raise for a QuantumSystem given where ``pulse.quantum_system`` takes a name.
+# Raise unless *qudits* maps each index to a PhysicalQudit.
 def _validate_qudits(qudits: Any) -> None:
     if not isinstance(qudits, Mapping):
         raise InvalidTypeError(
@@ -2044,6 +2044,7 @@ def _validate_qudits(qudits: Any) -> None:
             )
 
 
+# Raise unless *value*, *owner*'s *arg*, is an iterable of *kind* (not a str).
 def _validate_iterable_arg(owner: str, arg: str, value: Any, kind: str) -> None:
     if not isinstance(value, Iterable) or isinstance(value, (str, bytes)):
         raise InvalidTypeError(
@@ -2051,6 +2052,7 @@ def _validate_iterable_arg(owner: str, arg: str, value: Any, kind: str) -> None:
         )
 
 
+# Raise for a QuantumSystem given where ``pulse.quantum_system`` takes a name.
 def _not_a_name(name: Any) -> None:
     if isinstance(name, QuantumSystem):
         raise InvalidTypeError(
