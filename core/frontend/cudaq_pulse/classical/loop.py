@@ -335,8 +335,23 @@ class EstimateLog:
         return log
 
     def extend(self, entries: Iterable[Estimate]) -> None:
-        """Add *entries*, such as another log's, after the estimates already here."""
-        self.entries.extend(entries)
+        """Add *entries* after the estimates already here. Check each estimate
+        as in ``record`` and add nothing if any entry is invalid."""
+        pending = EstimateLog()
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, Estimate):
+                raise InvalidTypeError(
+                    f"estimate {index} must be an Estimate, got {type(entry).__name__}"
+                )
+            pending.record(
+                entry.iteration,
+                entry.name,
+                entry.value,
+                uncertainty=entry.uncertainty,
+                truth=entry.truth,
+                time_s=entry.time_s,
+            )
+        self.entries.extend(pending.entries)
 
     def __repr__(self) -> str:
         names = sorted({e.name for e in self.entries})

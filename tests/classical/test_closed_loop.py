@@ -12,7 +12,7 @@ import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse.classical import calibration as cal
-from cudaq_pulse.classical.loop import EstimateLog, ParameterStore
+from cudaq_pulse.classical.loop import Estimate, EstimateLog, ParameterStore
 from cudaq_pulse.quantum_systems import PhysicalQudit
 from cudaq_pulse.quantum_systems.drift import Drift, Telegraph
 
@@ -239,6 +239,37 @@ def test_parameter_store_snapshot_is_an_independent_copy():
     assert snapshot == {"amplitude": 0.2, "wait_ns": 1000.0}
 
 
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (1, "estimate 0 must be an Estimate, got int"),
+        (Estimate(0, "t1_us", "x"), "t1_us must be a number"),
+    ],
+)
+def test_estimate_log_extend_refuses_invalid_entries(entry, message):
+    log = EstimateLog()
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        log.extend([entry])
+    assert not log.entries
+
+
+def test_estimate_log_extend_checks_the_whole_batch_before_adding_anything():
+    log = EstimateLog()
+    log.record(0, "t1_us", 18.0)
+    before = log.entries.copy()
+    with pytest.raises(pulse.InvalidTypeError, match="estimate 1 must be an Estimate, got int"):
+        log.extend(iter([Estimate(1, "t1_us", 20), 1]))
+    assert log.entries == before
+
+
+def test_estimate_log_extend_converts_numbers_as_record_does():
+    log = EstimateLog()
+    log.extend([Estimate(0, "t1_us", 21, uncertainty=1, truth=20, time_s=2)])
+    expected = EstimateLog()
+    expected.record(0, "t1_us", 21, uncertainty=1, truth=20, time_s=2)
+    assert log.to_json() == expected.to_json()
+
+
 def test_estimate_log_extend_preserves_order_series_and_length():
     log = EstimateLog()
     log.record(0, "t1_us", 18.0)
@@ -250,6 +281,7 @@ def test_estimate_log_extend_preserves_order_series_and_length():
     log.extend(additional.entries)
 
     assert len(log) == 4
+    assert EstimateLog.from_json(log.to_json()).entries == log.entries
     assert [entry.iteration for entry in log.entries] == [0, 1, 2, 3]
     assert [entry.iteration for entry in log.series("t1_us")] == [0, 2]
     assert [entry.iteration for entry in log.series("amplitude")] == [1, 3]
