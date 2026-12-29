@@ -290,8 +290,7 @@ def _backend(value: Any) -> Any:
     if isinstance(value, str):
         if not value.strip():
             raise InvalidValueError(
-                "Controller.backend names an installed backend, or is None for none, "
-                f"got {value!r}"
+                f"Controller.backend names an installed backend, or is None for none, got {value!r}"
             )
         # Backend lookup distinguishes names from objects by exact type.
         return str.__str__(value)
