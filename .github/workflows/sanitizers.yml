@@ -238,7 +238,7 @@ jobs:
     needs: python-sweep-build
     if: needs.python-sweep-build.outputs.artifact != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 95
+    timeout-minutes: 110
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -279,7 +279,8 @@ jobs:
           OPENBLAS_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"
         run: |
-          timeout --verbose --signal=INT --kill-after=2m 75m env \
+          # The longest validated shard took 71 minutes under instrumentation.
+          timeout --verbose --signal=INT --kill-after=2m 90m env \
             PATH="$PWD/.venv/bin:$PWD/build/san/bin:$PATH" PYTHONPATH="$PWD/build/san/python" \
             LD_PRELOAD="$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)" \
             .venv/bin/python -m pytest tests -q -m "not gpu and not slow" \
