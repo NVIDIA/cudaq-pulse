@@ -8,8 +8,44 @@ export interface GlossaryEntry {
   keyEquations?: string[];
   typicalValues?: string;
   commonPitfalls?: string;
+  academicResources?: Array<{ label: string; url: string }>;
   references?: Array<{ label: string; url?: string }>;
 }
+
+const academic = {
+  learningPaths: {
+    label: "CUDA-Q Academic learning paths",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html",
+  },
+  calibrationPath: {
+    label: "Calibration learning path",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-calibration",
+  },
+  calibrationGuide: {
+    label: "Calibration Resources Guide",
+    url: "https://github.com/NVIDIA/cuda-q-academic/blob/main/calibration/Calibration_Resources_Guide.ipynb",
+  },
+  amplitudeRabi: {
+    label: "Amplitude Rabi interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/rabi-oscillations.html",
+  },
+  spectroscopy: {
+    label: "Resonator Spectroscopy interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/resonator-spectroscopy.html",
+  },
+  sampling: {
+    label: "Born’s Rule and Sampling interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/quick-start-to-quantum/interactive_widget/borns-rule-widget-sampling.html",
+  },
+  energyRelaxation: {
+    label: "T₁ (Energy Relaxation) interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/t1-energy-lifetime.html",
+  },
+  drag: {
+    label: "DRAG Pulse Calibration interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/drag-pulse-calibration.html",
+  },
+};
 
 export const GLOSSARY: Record<string, GlossaryEntry> = {
   pulse_lab_workspaces: {
@@ -20,6 +56,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
       "1. Choose a workspace by device family. Open **Device** to see the active profile and its physical qudits.\n2. Open **Compiler** to find the starter source and its experiment, then **Run** to execute it.\n3. Use **Switch workspace** in the header to change projects. Export a browser workspace to keep a copy of its files.",
     workflowTopics: ["pulse_lab_workspace_backups", "pulse_lab_profiles", "pulse_lab_compile_source", "pulse_lab_run_setup"],
     relatedConcepts: ["pulse_lab_device", "pulse_lab_compiler", "pulse_lab_run"],
+    academicResources: [academic.learningPaths],
   },
   pulse_lab_device: {
     term: "Device profiles and topology",
@@ -66,9 +103,10 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
       "1. In **Calibration database**, select a qudit or coupling on the graph and inspect its current values and calibration source.\n2. In **Run calibration**, verify the source experiment, the selected qudit and the axis range. Run the sweep. Select a point in **Calibration results** to inspect the response.\n3. Check the fit and its units before saving or promoting a revision. Use **Calibration history** to compare earlier runs.",
     workflowTopics: [
       "pulse_lab_calibration_entries", "pulse_lab_calibration_axes", "pulse_lab_calibration_revision",
-      "pulse_lab_heatmap_slices", "pulse_lab_fit_method",
+      "pulse_lab_rabi_experiment", "pulse_lab_heatmap_slices", "pulse_lab_fit_method",
     ],
     relatedConcepts: ["pulse_lab_device", "parameter_sweep", "rabi_oscillation", "pulse_lab_run"],
+    academicResources: [academic.calibrationPath],
   },
   pulse_lab_run: {
     term: "Experiment runs and results",
@@ -86,6 +124,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     labContext:
       "1. In **Run → Results**, select a point that recorded I/Q and choose the acquisition. The measurement panel counts recorded and skipped samples.\n2. Compare the location and spread of the plotted shot groups before choosing readout thresholds or calibration settings.\n3. Use **Open simulated I/Q recording** in the Transmons starter when you want an example to inspect before running a measurement.",
     relatedConcepts: ["iq_plane", "dispersive_readout", "pulse_lab_run", "pulse_lab_control"],
+    academicResources: [academic.calibrationGuide],
   },
   pulse_lab_qec: {
     term: "Detector and decoder checks",
@@ -350,12 +389,21 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     labContext: "Choose **Metric**, then set **X axis** and **Y axis** if the sweep has more than two parameters. Review the **Fixed slice** controls before comparing colors. Select a cell to check its parameters and recorded metrics. A cell with no metric value has no result to compare.",
     relatedConcepts: ["pulse_lab_calibration_axes", "pulse_lab_run_points", "pulse_lab_compare_sweeps"],
   },
+  pulse_lab_rabi_experiment: {
+    term: "Run a Rabi experiment",
+    shortDefinition: "Sweep a qubit drive to find the pulse amplitude or duration that transfers population to the excited state.",
+    deepDefinition: "A resonant drive rotates the qubit state. Starting from the ground state, a π pulse gives half a rotation of the full Rabi cycle and ideally transfers all population to the excited state. For an amplitude Rabi experiment, keep the frequency and duration fixed while changing the drive amplitude.",
+    labContext: "In **Transmons**, open **Rabi sweep** from **Files → Examples**. Check the selected qudit and amplitude axis, then run the sweep and look for the first population maximum. In **Calibration Analysis**, use **Fit Rabi** with the amplitude axis when available. Inspect the fitted curve and the recorded points before using the estimate.",
+    academicResources: [academic.amplitudeRabi, academic.calibrationPath],
+    relatedConcepts: ["pulse_lab_fit_method", "rabi_oscillation", "pi_pulse"],
+  },
   pulse_lab_fit_method: {
     term: "Choose a peak or Rabi fit",
     shortDefinition: "Use the recorded maximum or estimate a π amplitude from a drive sweep.",
     deepDefinition: "**Find peak** returns the coordinate of the largest recorded metric in the active slice. **Fit Rabi** uses a drive amplitude axis and estimates the π amplitude from the oscillatory response.",
     labContext: "In **Calibration Analysis**, confirm the metric, **Fit axis**, and **Fixed slice**. Run the method that matches your measurement. For a Rabi fit, compare the fitted curve with the observed points and check its RMSE before using **Propose calibration**. Use **Inspect recorded peak** to examine the closest recorded evidence.",
-    relatedConcepts: ["pulse_lab_calibration", "pulse_lab_sweep_spacing", "pulse_lab_calibration_revision", "rabi_oscillation"],
+    academicResources: [academic.amplitudeRabi],
+    relatedConcepts: ["pulse_lab_rabi_experiment", "pulse_lab_sweep_spacing", "pulse_lab_calibration_revision", "rabi_oscillation"],
   },
   pulse_lab_run_backend: {
     term: "Choose and review an execution backend",
@@ -377,6 +425,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition: "**Acquisition windows** show scheduled timing. **Branch outcomes** can report probabilities. **Shot counts** group the retained shots by their ordered sequence of readout levels. The share is calculated from the retained samples.",
     labContext: "Choose a run and point, then open **Readout**. Check the qudit and timing for the acquisition of interest. Use **Show shot counts** when the run retained shots, and **Download shot records** to inspect individual samples.",
     relatedConcepts: ["pulse_lab_recorded_outputs", "pulse_lab_iq", "pulse_lab_download_results"],
+    academicResources: [academic.sampling],
   },
   pulse_lab_download_results: {
     term: "Download point and run artifacts",
@@ -391,6 +440,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition:
       "T1 (energy relaxation time) measures how long a qubit maintains its excited state before decaying to ground state via spontaneous emission. It sets the fundamental timescale for quantum computation — all gate operations must complete within a fraction of T1. Typical values: 50–200 μs for transmons, 0.1–100 s for trapped ions.",
     relatedConcepts: ["t2", "decoherence", "fidelity"],
+    academicResources: [academic.energyRelaxation],
     labContext:
       `To measure $T_1$ in the lab, **prepare the qubit in the excited state $|1\\rangle$** using a calibrated $\\pi$-pulse, then introduce a variable wait time before readout. You will observe an exponential decay of the excited-state population.
 
@@ -498,6 +548,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition:
       "DRAG is a pulse-shaping technique that adds a derivative component to the quadrature (Q) channel to suppress leakage to the |2⟩ state during single-qubit gates. The DRAG parameter β controls the strength of the correction. Optimal β is found via calibration sweeps.",
     relatedConcepts: ["anharmonicity", "leakage", "pulse_shaping"],
+    academicResources: [academic.drag],
     labContext:
       `To implement DRAG in practice:
 
@@ -525,6 +576,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition:
       "In dispersive readout, a qubit is coupled to a resonator whose frequency shifts by ±χ depending on the qubit state. Probing the resonator at its bare frequency produces distinct I/Q signals for |0⟩ and |1⟩, enabling state discrimination without directly measuring the qubit.",
     relatedConcepts: ["iq_plane", "fidelity", "resonator"],
+    academicResources: [academic.spectroscopy, academic.calibrationGuide],
     labContext:
       `To configure dispersive readout:
 
@@ -951,7 +1003,8 @@ If you observe a distinct bump or kink in your RB decay curve, you are likely su
     shortDefinition: "Oscillation between |0⟩ and |1⟩ under resonant drive",
     deepDefinition:
       "Rabi oscillations are the periodic exchange of population between |0⟩ and |1⟩ as a function of drive amplitude or pulse duration at the qubit resonance frequency. The oscillation period yields the Rabi frequency Ω, from which the π-pulse amplitude and duration are extracted. Decay of the oscillation envelope reveals driven-decoherence rates.",
-    relatedConcepts: ["rabi_frequency", "pi_pulse", "pulse_shaping"],
+    relatedConcepts: ["pulse_lab_rabi_experiment", "rabi_frequency", "pi_pulse", "pulse_shaping"],
+    academicResources: [academic.amplitudeRabi],
     labContext:
       `To execute a rigorous Rabi calibration:
 
@@ -988,6 +1041,7 @@ If you observe a distinct bump or kink in your RB decay curve, you are likely su
     deepDefinition:
       "Ramsey fringes are oscillatory signals in a Ramsey experiment caused by a deliberate detuning between the drive and qubit frequencies. Fitting the fringe frequency gives the detuning, and the exponential decay envelope yields T2*. This is the standard method for fine-tuning qubit frequency calibration after initial spectroscopy.",
     relatedConcepts: ["ramsey", "t2", "qubit_frequency"],
+    academicResources: [academic.calibrationGuide],
     labContext:
       `To orchestrate a Ramsey frequency tune-up:
 

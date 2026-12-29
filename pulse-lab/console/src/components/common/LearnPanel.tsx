@@ -152,6 +152,14 @@ export default function LearnPanel() {
           <h3>In the lab</h3>
           <MarkdownCopy>{entry.labContext}</MarkdownCopy>
         </section>}
+        {entry.academicResources && entry.academicResources.length > 0 && <section aria-labelledby={`${headingId}-academic`}>
+          <h3 id={`${headingId}-academic`}>CUDA-Q Academic</h3>
+          <ul className="pl-learn__references">
+            {entry.academicResources.map(resource => <li key={resource.url}>
+              <a href={resource.url} target="_blank" rel="noopener noreferrer">{resource.label}</a>
+            </li>)}
+          </ul>
+        </section>}
         {entry.keyEquations && entry.keyEquations.length > 0 && <section>
           <h3>Key equations</h3>
           <div className="pl-learn__equations">

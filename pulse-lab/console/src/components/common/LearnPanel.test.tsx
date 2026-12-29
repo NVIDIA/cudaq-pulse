@@ -105,3 +105,18 @@ it("matches I/Q terminology, keeps search in Pulse Lab, and handles an empty res
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(opener).toHaveFocus();
 });
+
+it("offers the Amplitude Rabi lesson from the in-Lab experiment guide", () => {
+  render(<CompilerLearn />);
+  fireEvent.click(screen.getByRole("button", { name: "Learn about Compiler source and artifacts" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a Learn topic" }), { target: { value: "Rabi experiment" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run a Rabi experiment" }));
+
+  const topic = within(screen.getByRole("dialog", { name: "Run a Rabi experiment" }));
+  expect(topic.getByRole("heading", { name: "In the lab" })).toBeVisible();
+  const resources = within(topic.getByRole("region", { name: "CUDA-Q Academic" }));
+  const lesson = resources.getByRole("link", { name: "Amplitude Rabi interactive" });
+  expect(lesson).toHaveAttribute("href", "https://nvidia.github.io/cuda-q-academic/interactive_widgets/rabi-oscillations.html");
+  expect(lesson).toHaveAttribute("target", "_blank");
+  fireEvent.click(topic.getByRole("button", { name: "Close learn panel" }));
+});
