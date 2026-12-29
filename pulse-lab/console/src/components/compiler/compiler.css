@@ -102,6 +102,10 @@
   gap: 0.5rem;
 }
 
+.pulse-compiler.is-compact .compiler-run-link {
+  min-height: var(--pl-touch-target);
+}
+
 .compiler-mobile-nav {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

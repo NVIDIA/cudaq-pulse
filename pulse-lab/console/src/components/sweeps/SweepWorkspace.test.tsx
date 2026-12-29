@@ -11,6 +11,7 @@ import { rpc } from "../../pulse/rpc";
 import SweepResults from "./SweepResults";
 import SweepsTab from "./SweepsTab";
 import type { RecipeFile, SweepRun } from "./sweepData";
+import { deleteSweepDraft, saveSweepDraft, type SweepDraft } from "./sweepDrafts";
 
 vi.mock("../../pulse/rpc", () => ({ rpc: vi.fn(), scopedUrl: (url: string) => url }));
 vi.mock("./Heatmap", () => ({ default: ({ controls }: { controls: ReactNode }) => <>{controls}</> }));
@@ -76,6 +77,38 @@ it("loads the exact current Python capture through the main Run tab", async () =
   await waitFor(() => expect(rpc).toHaveBeenCalledWith("submit", {
     path: captured.path, revision: captured.revision, action: "run", approval: undefined,
   }));
+});
+
+it("shows which Run axes are saved, which results are older, and the first recorded point", async () => {
+  const root = "/workspace/run-with-older-results";
+  const saved = { ...recipe, revision: "saved-revision", recipe: slicedRun.recipe };
+  const draft: SweepDraft = { revision: saved.revision, axes: [] };
+  saveSweepDraft(root, saved.path, draft);
+  vi.mocked(rpc).mockImplementation(async method => {
+    switch (method) {
+      case "workspace": return { root, default_recipe: saved.path } as never;
+      case "list_recipes": return [{ path: saved.path, name: saved.recipe.name }] as never;
+      case "list_runs": return [slicedRun] as never;
+      case "read_recipe": return saved as never;
+      case "get_run": return slicedRun as never;
+      default: throw new Error(method);
+    }
+  });
+  try {
+    open(`/run?recipe=${saved.path}`, <SweepsTab mode="experiment" embedded compilerBound renderInspection={() => null} />);
+    expect(await screen.findByText("The recorded run used an earlier saved recipe.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Review unsaved axes in Calibration" })).toHaveAttribute(
+      "href", `/calibration?${new URLSearchParams({ recipe: saved.path })}#builder`,
+    );
+    expect(screen.getByRole("button", { name: "Run experiment" })).toBeEnabled();
+    const point = await screen.findByRole("combobox", { name: "Point" });
+    expect(point).toHaveValue("0");
+    fireEvent.change(screen.getByRole("combobox", { name: "Bias" }), { target: { value: "1" } });
+    await waitFor(() => expect(point).toHaveDisplayValue("Select a point"));
+    expect(within(point).getByRole("option", { name: /^3 ·/ })).toBeInTheDocument();
+  } finally {
+    act(() => deleteSweepDraft(root, saved.path, draft));
+  }
 });
 
 it("blocks execution for a missing explicit recipe and lets the user pick a valid recipe", async () => {
@@ -384,5 +417,5 @@ it("opens the linked sweep slice and pins the saved revision to its recorded pea
   expect(screen.getByRole("combobox", { name: "Bias" })).toHaveValue("1");
   const sourceRun = screen.getByRole("link", { name: "Source run" });
   expect(sourceRun.closest("li")).toHaveAttribute("aria-current", "true");
-  expect(sourceRun).toHaveAttribute("href", `/run?run=${run.id}&point=3#program`);
+  expect(sourceRun).toHaveAttribute("href", `/run?run=${run.id}&point=3#recorded-run`);
 });

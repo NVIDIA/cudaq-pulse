@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { starterExampleTitle } from "../../pulse/starterExampleTitles";
 import { StarterIqRecordingButton } from "../../pulse/StarterIqRecording";
 
@@ -50,6 +50,7 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
   const [drop, setDrop] = useState<string>();
   const [importError, setImportError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const query = filter.trim().toLowerCase();
   const [tree, dataTree] = useMemo(() => {
     const words = query.split(/\s+/).filter(Boolean);
@@ -66,6 +67,17 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
   }, [paths, query, starter]);
   const draftPaths = new Set(drafts);
   const dropHint = drop ? `Drop to import into ${drop}/` : "";
+
+  useLayoutEffect(() => {
+    const container = list.current;
+    if (!container || hidden || query || !activePath) return;
+    const selected = container.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+    if (!selected?.getClientRects().length) return;
+    const bounds = container.getBoundingClientRect();
+    const entry = selected.getBoundingClientRect();
+    if (entry.top < bounds.top) container.scrollTop += entry.top - bounds.top;
+    else if (entry.bottom > bounds.bottom) container.scrollTop += entry.bottom - bounds.bottom;
+  }, [activePath, hidden, query]);
 
   function folderAt(event: DragEvent<HTMLElement>) {
     return (event.target instanceof Element ? event.target.closest<HTMLElement>("[data-import-folder]")?.dataset.importFolder : undefined) ?? (starter ? "examples" : "routines");
@@ -157,7 +169,7 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
     </div>
     <input type="search" aria-label="Filter workspace files" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Filter files"
       className="mx-2 my-2 min-w-0 shrink-0 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5" />
-    <div className="min-h-0 flex-1 space-y-2 overflow-auto px-1 pb-2">
+    <div ref={list} className="min-h-0 flex-1 space-y-2 overflow-auto px-1 pb-2">
       {tree.size > 0 && entries(tree)}
       {dataTree.size > 0 && <details key={query ? "filtered" : "all"} open={query ? true : undefined} className="border-t border-[var(--border)] pt-1">
         <summary className="cursor-pointer rounded px-2 py-1.5 font-medium text-[var(--muted)] hover:text-[var(--text)]">Profiles, graphs and project files</summary>

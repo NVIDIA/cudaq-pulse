@@ -266,6 +266,9 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const diagnostics = run?.diagnostics ?? [];
   const currentSource = Boolean(run && (snapshot === run.id || source === (result?.draftSource ?? run.recipe?.routine.source) &&
     (result?.draftText !== undefined ? sourceText === result.draftText : saved && run.source_revision === revision)));
+  let sourceStatus = "";
+  if (snapshot || !currentSource) sourceStatus = "Recorded source";
+  else if (run?.editor_draft) sourceStatus = saved ? "Saved source" : "Editor draft";
   const loadedText = artifact?.encoding === "utf-8"
     ? selected?.language === "mlir" ? artifact.text.replace(legacyPythonBanner, "") : artifact.text
     : "";
@@ -541,7 +544,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
         />
       </div>
       {run && <div className="compiler-output-actions flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--muted)]">
-        <span className="break-all">{run.id.slice(0, 8)}{run.editor_draft ? " · Editor draft" : ""}{!currentSource ? " · Recorded source" : ""}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
+        <span className="break-all">{run.id.slice(0, 8)}{sourceStatus && ` · ${sourceStatus}`}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
         {actualLines.length > 0 && <button type="button" className={action}
           title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} onClick={() => {
           const text = actualLines.map(({ text }) => text).join("\n");

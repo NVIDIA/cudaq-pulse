@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RecipeFile, SweepRun } from "../components/sweeps/sweepData";
 import CalibrationWorkspace from "./CalibrationWorkspace";
@@ -37,6 +37,45 @@ const run: SweepRun = {
   }],
 };
 const workspace = { root: "/lab", name: "Lab", default_recipe: record.path, environment: {} };
+
+it("runs the starter calibration and inspects its attached profile through one recipe selection", async () => {
+  const working = { ...record, path: "experiments/main-workflow.lab.json",
+    recipe: { ...record.recipe, name: "Main workflow" } };
+  const profile = "devices/calibration-system.json";
+  const starter = { ...record, recipe: { ...record.recipe, routine: { ...record.recipe.routine, options: { system_file: profile } } } };
+  const lab = { ...workspace, default_recipe: working.path, default_calibration_recipe: starter.path };
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
+    switch (method) {
+      case "workspace": return lab as never;
+      case "list_recipes": return [working, starter].map(({ path, recipe }) => ({ path, name: recipe.name })) as never;
+      case "list_files": return [{ path: profile }, { path: "devices/starter.electronics.json" }] as never;
+      case "list_calibrations":
+      case "list_runs": return [] as never;
+      case "read_recipe": return (params?.path === starter.path ? starter : working) as never;
+      case "read_file": return { path: profile, text: "{}", revision: "profile" } as never;
+      case "toolchain_readiness": return { status: "ready", adapter: "python", checks: [] } as never;
+      default: throw new Error(method);
+    }
+  });
+  function SectionAnchor() {
+    return <output aria-label="Section anchor">{useLocation().hash}</output>;
+  }
+  const query = new URLSearchParams({ recipe: working.path, setup: "starter" });
+  render(<MemoryRouter initialEntries={[`/calibration?${query}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <CalibrationWorkspace workspace={lab} toolchain={{ version: 0, openSettings: vi.fn() }} onRecipeSaved={vi.fn()} />
+    <SectionAnchor />
+  </MemoryRouter>);
+
+  expect(screen.getByRole("link", { name: "Set up a calibration" })).toHaveAttribute("href", `/calibration?${query}#builder`);
+  const picker = await screen.findByRole("combobox", { name: "Calibration recipe" });
+  await waitFor(() => expect(picker).toHaveValue(starter.path));
+  expect(screen.getByRole("combobox", { name: "Calibration source" })).toHaveDisplayValue(`Experiment profile · ${profile}`);
+  expect(screen.queryByRole("option", { name: "devices/starter.electronics.json" })).not.toBeInTheDocument();
+  expect(rpc).not.toHaveBeenCalledWith("read_recipe", { path: working.path });
+  fireEvent.change(picker, { target: { value: working.path } });
+  expect(screen.getByRole("status", { name: "Section anchor" })).toHaveTextContent("#builder");
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("read_recipe", { path: working.path }));
+});
 
 it("starts a targeted calibration and links its result back to the full experiment tools", async () => {
   let submitted = false;

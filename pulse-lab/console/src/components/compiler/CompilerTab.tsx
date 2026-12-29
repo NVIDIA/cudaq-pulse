@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import "../../pulse/monaco";
 import { useCompilerStore } from "../../stores/compilerStore";
@@ -120,7 +120,9 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const paneKey = JSON.stringify([compiler.path, compiler.snapshot]);
   const outputOnly = projectJson && !hasTimeline;
   const defaultCompactPane = outputOnly ? "output" : "source";
-  const compactPane = compactSelection?.key === paneKey ? compactSelection.pane : defaultCompactPane;
+  // Files can open while the selected source is still loading.
+  const compactPane = compactSelection?.key === (compactSelection?.pane === "files" ? search : paneKey)
+    ? compactSelection.pane : defaultCompactPane;
   const filesVisible = isPulse && (compact ? compactPane === "files" : filesOpen);
   const requested = new URLSearchParams(search);
   const directJson = requested.get("source") === compiler.path && !requested.has("recipe") && !requested.has("visual");
@@ -151,7 +153,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   }, []);
 
   function selectCompactPane(pane: CompactPane) {
-    setCompactSelection({ key: paneKey, pane });
+    setCompactSelection({ key: pane === "files" ? search : paneKey, pane });
   }
 
   function selectPaneView(view: PaneView) {
@@ -257,6 +259,8 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     compiler.result.draftSource === compiler.path && compiler.result.draftText === sourceText &&
     compiler.result.captureKey === python.key ? compiler.result.capture : undefined;
   const recordedSource = Boolean(compiler.snapshot || requested.has("run"));
+  const selectedRecipe = recordedSource ? compiler.result?.run.recipe : compiler.recipe?.recipe;
+  const experimentName = isPulse && !compiler.loading && selectedRecipe?.name;
   useEffect(() => {
     if (active || compiledCapture) {
       if (recordedSource) return;
@@ -364,7 +368,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
       onCancel={compiler.cancel} canCompile={canCompile} isCompiling={busy}
       canCancel={Boolean(compiler.pendingRun || (python && busy))} autoCompile={autoCompile} setAutoCompile={setAutoCompile}
       recipe={compiler.loading ? "" : compiler.recipe?.path ?? ""} point={compiler.point} points={compiler.points}
-      onPoint={compiler.selectPoint} dirty={dirty} requiresSave={compiler.requiresSave}
+      onPoint={compiler.selectPoint}
     />
     {active && !compiler.loading && compiler.recipe && !compiler.snapshot && (
       <ToolchainReadiness path={compiler.recipe.path} revision={compiler.recipe.revision} action="compile" access={toolchain} />
@@ -374,7 +378,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     <LearnButton topic="pulse_lab_compiler" compact />
     {compiler.path && !compiler.loading && (!projectJson || hasTimeline) && <CompilerExperimentActions
       recipe={compiler.recipe?.path} recipes={compiler.recipes}
-      onRecipe={compiler.selectRecipe} ready={canCompile && !dirty}
+      onRecipe={compiler.selectRecipe}
       onConfigure={() => setAuthoring({ type: "experiment", source: compiler.path })}
       onEdit={() => setAuthoring({ type: "experiment", source: compiler.path, editing: true })} />}
     {hasPulseControls && <button type="button" className="pl-button pl-button--sm" aria-expanded={pulseControlsOpen}
@@ -405,7 +409,19 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
         />
       )}
       <header className="compiler-heading flex flex-wrap items-center justify-between gap-2">
-        <h1 className="pl-page-head__title">Compiler Explorer</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="pl-page-head__title">Compiler Explorer</h1>
+          {experimentName && <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-[var(--pl-fg-muted)]">
+            <p className="min-w-0 break-words">
+              {recordedSource ? "Recorded experiment" : "Experiment"} · <span className="font-medium text-[var(--pl-fg)]">{experimentName}</span>
+            </p>
+            {!recordedSource && dirty && <span role="status" className="min-w-0 break-words">
+              {compiler.requiresSave ? "Save the working source to compile and run it." : "Save this draft to run your changes."}
+            </span>}
+          </div>}
+        </div>
+        {!recordedSource && experimentPath && canCompile && !dirty && <Link className="pl-button pl-button--sm compiler-run-link"
+          to={{ pathname: "/run", search: new URLSearchParams({ recipe: experimentPath }).toString() }}>Open in Run</Link>}
         {isPulse && (pythonSource || pythonOpened) && BrowserPythonCompile && <Suspense fallback={null}>
           <BrowserPythonCompile ref={setPythonCompiler} path={compiler.path} paths={compiler.paths} source={sourceText}
             loading={compiler.loading} compiling={busy} visible={active && pythonSource}

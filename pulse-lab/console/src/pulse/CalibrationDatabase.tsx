@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Panel from "../components/common/Panel";
 import MeasuredDriveFields from "../components/compiler/MeasuredDriveFields";
-import type { RecipeFile, RecipeSummary, SweepRun } from "../components/sweeps/sweepData";
+import { preferredSweepRecipe, requestedSweepRecipe, type RecipeFile, type RecipeSummary, type SweepRun } from "../components/sweeps/sweepData";
 import CarrierGraph from "../components/topology/CarrierGraph";
 import { parseVisualChannels, type HardwareId } from "../components/topology/workspaceHardware";
 import {
@@ -106,9 +106,9 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
   const library = catalog?.root === workspace.root ? catalog : undefined;
   const recipes = library?.recipes ?? [];
   const requestedRun = search.get("run");
-  const requestedRecipe = search.get("recipe");
+  const requestedRecipe = requestedSweepRecipe(search, workspace.default_calibration_recipe);
   const workingPath = requestedRecipe ?? (!requestedRun
-    ? recipes.find(row => row.path === workspace.default_recipe)?.path ?? recipes[0]?.path : undefined);
+    ? preferredSweepRecipe(recipes, workspace.default_recipe, workspace.default_calibration_recipe)?.path : undefined);
   const contextKey = JSON.stringify([workspace.root, workingPath, requestedRun]);
   const boundRecipe = context?.key === contextKey ? context : undefined;
   const recipe = boundRecipe?.recipe;
@@ -146,7 +146,8 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
       if (!current) return;
       const listed = files.status === "fulfilled" ? files.value : [];
       setCatalog({ root: workspace.root, recipes: recipes.status === "fulfilled" ? recipes.value : [],
-        files: listed.filter(file => /\.json$/i.test(file.path) && !/\.(lab|pulse)\.json$/i.test(file.path) && file.path !== "pulse-lab.json"),
+        files: listed.filter(file => /\.json$/i.test(file.path) && !/\.(lab|pulse|electronics)\.json$/i.test(file.path)
+          && file.path !== "pulse-lab.json"),
         errors: [recipes, files].flatMap(result => result.status === "rejected" ? [message(result.reason)] : []),
       });
     });

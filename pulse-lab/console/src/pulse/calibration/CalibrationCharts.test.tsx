@@ -44,7 +44,7 @@ it("shows truncated revision and run hashes that copy the full value", async () 
   render(<MemoryRouter future={router}><PulseCalibration /></MemoryRouter>);
   const copy = await screen.findByRole("button", { name: "Copy revision 01234567" });
   expect(screen.getByTitle(revision)).toHaveTextContent(/^01234567$/);
-  expect(screen.getByRole("link", { name: "Source run" })).toHaveAttribute("href", "/run?run=fedcba9876543210#program");
+  expect(screen.getByRole("link", { name: "Source run" })).toHaveAttribute("href", "/run?run=fedcba9876543210#recorded-run");
   fireEvent.click(copy);
   await waitFor(() => expect(copy).toHaveTextContent("Copied"));
   expect(writeText).toHaveBeenCalledWith(revision);

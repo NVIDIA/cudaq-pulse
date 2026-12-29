@@ -38,6 +38,16 @@ export interface RecipeSummary {
   source?: string;
 }
 
+export function requestedSweepRecipe(search: URLSearchParams, starterCalibration?: string) {
+  if (starterCalibration && search.get("setup") === "starter" && !search.has("run")) return null;
+  return search.get("recipe");
+}
+
+export function preferredSweepRecipe(recipes: RecipeSummary[], workspaceDefault?: string, starterCalibration?: string) {
+  return recipes.find(recipe => recipe.path === starterCalibration) ??
+    recipes.find(recipe => recipe.path === workspaceDefault) ?? recipes[0];
+}
+
 export interface RecipeFile {
   path: string;
   revision: string;

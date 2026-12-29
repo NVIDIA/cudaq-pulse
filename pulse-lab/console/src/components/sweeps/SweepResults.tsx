@@ -11,7 +11,7 @@ import RecordedMeasurements from "../controller/RecordedMeasurements";
 import Heatmap from "./Heatmap";
 import "./sweeps.css";
 import {
-  axisLabel, axisValues, buildHeatmap, displayPoint, formatValue, getMetrics, isRabiAmplitudeAxis, matchingPoints, metricValues, sweepAxes,
+  activeRun, axisLabel, axisValues, buildHeatmap, displayPoint, formatValue, getMetrics, isRabiAmplitudeAxis, matchingPoints, metricValues, sweepAxes,
   type Calibration, type Comparison, type Coordinates, type Fit, type SweepAxis, type SweepPoint, type SweepRun,
 } from "./sweepData";
 
@@ -30,6 +30,7 @@ interface ResultProps {
   experimentMode: boolean;
   calibration?: boolean;
   initialPoint?: number;
+  defaultPoint?: number;
   onPointSelect?: (point: number | null) => void;
   onCalibrationChange?: () => void;
 }
@@ -182,7 +183,7 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
               <p className="break-words font-mono">{fit.method === "rabi" ? "π amplitude" : "Peak coordinate"} {formatValue(fit.value)} {fit.unit}
                 {fit.rmse !== undefined && " · RMSE " + formatValue(fit.rmse)}</p>
               {run.results?.some(result => result.index === fit.point_index) && <Link className={button} to={{
-                pathname: "/run", search: new URLSearchParams({ run: run.id, point: String(fit.point_index) }).toString(), hash: "program",
+                pathname: "/run", search: new URLSearchParams({ run: run.id, point: String(fit.point_index) }).toString(), hash: "recorded-run",
               }}>Inspect recorded peak</Link>}
             </div>
             {fit.samples && (
@@ -221,14 +222,20 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
   );
 }
 
-function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, onPointSelect, onCalibrationChange }: ResultProps) {
+function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, defaultPoint, onPointSelect, onCalibrationChange }: ResultProps) {
   const axes = useMemo(() => sweepAxes(run), [run]);
   const points = run?.results ?? noPoints;
   const metrics = useMemo(() => getMetrics(points), [points]);
   const [chosenMetric, setMetric] = useState("");
   const linked = useMemo(() => points.find(point => point.index === initialPoint), [points, initialPoint]);
+  const defaultSlice = useMemo(() => {
+    if (defaultPoint === undefined) return undefined;
+    const point = points.find(item => item.index === defaultPoint);
+    return point ? displayPoint(point) : undefined;
+  }, [points, defaultPoint]);
   const [localIndex, setLocalIndex] = useState<number | null>(linked?.index ?? null);
-  const selectedIndex = onPointSelect ? linked?.index ?? null : localIndex;
+  const linkedReadout = Boolean(onPointSelect);
+  const selectedIndex = linkedReadout ? linked?.index ?? defaultPoint ?? null : localIndex;
   const setSelectedIndex = onPointSelect ?? setLocalIndex;
   const [slices, setSlices] = useState<Coordinates>(() => linked ? displayPoint(linked) : {});
   const [projection, setProjection] = useState<[string, string]>();
@@ -246,16 +253,16 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
     .map(axis => ({ axis, values: axisValues(axis, points) })).filter(({ values }) => values.length > 0),
     [axes, points, xAxis, yAxis]);
   const sliceValues = useMemo(() => Object.fromEntries(fixedAxes.map(({ axis, values }) => {
-    const value = slices[axis.name];
+    const value = slices[axis.name] ?? defaultSlice?.[axis.name];
     return [axis.name, value !== undefined && values.includes(value) ? value : values[0]];
-  })), [fixedAxes, slices]);
+  })), [fixedAxes, slices, defaultSlice]);
   const sliceKey = useMemo(() => JSON.stringify(sliceValues), [sliceValues]);
   const visible = useMemo(() => matchingPoints(run, sliceValues), [run, sliceValues]);
-  const selectedPoint = useMemo(() => visible.find(point => point.index === selectedIndex) ?? (visible.length === 1 ? visible[0] : null), [visible, selectedIndex]);
+  const selectedPoint = useMemo(() => visible.find(point => point.index === selectedIndex)
+    ?? (!linkedReadout && visible.length === 1 ? visible[0] : null), [visible, selectedIndex, linkedReadout]);
   const values = useMemo(() => metricValues(visible, metric, comparison), [visible, metric, comparison]);
   const heatmap = useMemo(() => buildHeatmap(xAxis, yAxis, visible, values), [xAxis, yAxis, visible, values]);
   const metricLabel = comparison ? "Δ " + metric : metric;
-  const linkedReadout = Boolean(onPointSelect);
   useEffect(() => {
     if (!linked || !linkedReadout || !fixedAxes.length) return;
     const coordinates = displayPoint(linked);
@@ -300,8 +307,12 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   }, [visible, xAxis, yAxis]);
   let result: ReactNode;
   if (!run || !points.length) {
-    result = <p className="text-xs text-[var(--muted)]">{run ? run.error || "Waiting for recorded results."
-      : calibration ? "Run a calibration to record results." : "Run the experiment to record data."}</p>;
+    let message = calibration ? "Run a calibration to record results." : "Run the experiment to record data.";
+    if (run?.error) message = run.error;
+    else if (activeRun(run)) message = "Waiting for recorded results.";
+    else if (run?.status === "succeeded" && run.action === "compile") message = "Compilation recorded a schedule. Run the experiment to collect data.";
+    else if (run) message = "This run recorded no results.";
+    result = <p className="text-xs text-[var(--muted)]">{message}</p>;
   } else if (axes.length === 1) {
     result = values.size > 0 ? <Suspense fallback={<div className="h-60" role="status">Loading sweep plot…</div>}>
       <LineResults run={run} points={visible} values={values} metric={metricLabel}

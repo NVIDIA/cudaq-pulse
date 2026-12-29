@@ -62,6 +62,21 @@ export async function smokePhoneLayout({ url, openWorkspace, evaluate, until, pa
   await until(() => evaluate(`document.activeElement === ${search} && !document.querySelector("dialog.pl-palette[open]")`),
     "focus returning to workspace search");
 
+  await tap(selector('nav[aria-label="Main navigation"] a[href^="#/device"]'), "phone Device navigation");
+  const deviceCategories = '.pl-shell__head nav[aria-label="Device categories"]';
+  await tap(selector(`${deviceCategories} button[aria-label="Control System sections"]`), "phone Device section menu");
+  await tap(selector(`${deviceCategories} a[href$="#resources"]`), "the Device channels section");
+  await until(() => evaluate(`(() => {
+    const menu = ${selector(deviceCategories)}?.getBoundingClientRect();
+    return location.hash.endsWith("#resources") && window.scrollY > 150 && menu?.top >= 0 && menu.bottom < innerHeight;
+  })()`), "Device category controls staying in view after a deep section jump");
+  await fit("Device channels");
+  await tap(selector(`${deviceCategories} [data-category="quantum"] .device-category__select`), "switching from channels to Quantum");
+  await until(() => evaluate('location.hash.includes("category=quantum") && !location.hash.endsWith("#resources")'), "the focused Quantum category");
+  await tap(selector(`${deviceCategories} button[aria-label="Quantum sections"]`), "the Quantum section menu");
+  await tap(selector(`${deviceCategories} [data-category="quantum"] .device-category__show-both-menu a`), "restoring both Device categories on the phone");
+  await until(() => evaluate('!location.hash.includes("category=")'), "the all-sections Device overview");
+
   await tap(selector('nav[aria-label="Main navigation"] a[href^="#/calibration"]'), "phone Calibration navigation");
   await until(() => evaluate('Boolean(document.querySelector("#calibration-database"))'), "Calibration on the phone");
   await fit("Calibration");
@@ -86,5 +101,5 @@ export async function smokePhoneLayout({ url, openWorkspace, evaluate, until, pa
   await until(() => evaluate(`
     parseInt(document.querySelector('[aria-label="Selected heatmap region"] > span')?.textContent ?? "", 10) > 1
   `), "a multi-point region selected by two taps");
-  console.log("Chrome at 320 px verified full-width Compiler panes, touch search, Calibration and Run navigation, and two-tap heatmap selection.");
+  console.log("Chrome at 320 px verified full-width Compiler panes, touch search, sticky Device navigation, Calibration and Run navigation, and two-tap heatmap selection.");
 }

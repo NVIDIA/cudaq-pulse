@@ -30,3 +30,12 @@ it("finds controls by related terms and tolerates a common typo", () => {
   expect(searchPalette(items, "electornics")[0]).toBe(items[4]);
   expect(searchPalette(items, "control oscillator unrelated")).toEqual([]);
 });
+
+it("matches common first-use questions and prioritizes a specific I/Q example", () => {
+  const tour = { label: "Start guided tour", group: "Help", keywords: "onboarding getting started" };
+  const results = { label: "Run › Results", group: "Sections", keywords: "recorded outputs IQ plot" };
+  const recording = { label: "Simulated I/Q recording", group: "Examples", keywords: "iq scatter plot readout samples" };
+  expect(searchPalette([tour, ...items], "How do I start?")[0]).toBe(tour);
+  expect(searchPalette(items, "Where can I find the control wiring?")[0]).toBe(items[4]);
+  expect(searchPalette([results, recording], "I/Q plot")[0]).toBe(recording);
+});

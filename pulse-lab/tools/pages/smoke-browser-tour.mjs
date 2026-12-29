@@ -28,20 +28,20 @@ export async function smokeBrowserTour({ url, openWorkspace, evaluate, until }) 
       Boolean(dialog.querySelector(".pl-tour__highlight")?.getBoundingClientRect().width);
   })()`), `the highlighted ${title} step`);
   await step("Choose a workspace", "/");
-  await click(tour, "Next");
-  await step("Inspect the quantum device", "/device");
-  await click(tour, "Next");
-  await step("Wire the control system", "/device");
-  assert(await evaluate('location.hash.includes("category=control-system")'));
-  await click(tour, "Back");
-  await step("Inspect the quantum device", "/device");
   for (const [title, route] of [
-    ["Wire the control system", "/device"], ["Calibrate a qudit", "/calibration"],
-    ["Compile a pulse program", "/"], ["Run and inspect results", "/run"], ["Find your next experiment", "/run"],
+    ["Compile a pulse program", "/"], ["Run and inspect results", "/run"], ["Calibrate a qudit", "/calibration"],
+    ["Inspect the quantum device", "/device"], ["Wire the control system", "/device"],
   ]) {
     await click(tour, "Next");
     await step(title, route);
   }
+  assert(await evaluate('location.hash.includes("category=control-system")'));
+  await click(tour, "Back");
+  await step("Inspect the quantum device", "/device");
+  await click(tour, "Next");
+  await step("Wire the control system", "/device");
+  await click(tour, "Next");
+  await step("Find your next experiment", "/device");
   await click(tour, "Finish tour");
   await until(() => evaluate(`location.href === ${JSON.stringify(source.href)} &&
     document.activeElement?.getAttribute("aria-label") === "Settings" &&
@@ -49,6 +49,23 @@ export async function smokeBrowserTour({ url, openWorkspace, evaluate, until }) 
   assert.equal(await evaluate('localStorage.getItem("cudaq-pulse:workspace-tour:v1")'), "seen");
 
   await evaluate('document.querySelector(".pl-topbar [aria-label=Settings]").click()');
+  await click("dialog#pulse-settings[open]", "Start guided tour");
+  await step("Choose a workspace", "/");
+  await click(tour, "Next");
+  await step("Compile a pulse program", "/");
+  await click(tour, "Next");
+  await step("Run and inspect results", "/run");
+  await click(tour, "Go to Run");
+  await until(() => evaluate(`location.hash.startsWith("#/run") && !document.querySelector("dialog.pl-tour[open]") &&
+    document.activeElement?.matches('#run [data-command="run"]')`), "the Run action focused without leaving the Run view");
+
+  await openWorkspace(source.href);
+  await until(() => evaluate(`(() => {
+    const settings = document.querySelector(".pl-topbar [aria-label=Settings]");
+    if (!settings || !document.querySelector(".pl-context")) return false;
+    settings.click();
+    return true;
+  })()`), "Settings after reopening Compiler");
   await click("dialog#pulse-settings[open]", "Start guided tour");
   await step("Choose a workspace", "/");
   await click(tour, "Learn more");

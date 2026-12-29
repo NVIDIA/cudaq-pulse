@@ -30,6 +30,25 @@ it("labels earlier output and opens its actual recorded point", () => {
   expect(onController).toHaveBeenCalledWith(run, 0);
 });
 
+it("distinguishes saved source, editor drafts and recorded source in compiler output", () => {
+  const source = "drive.mlir";
+  const sourceText = "pulse.drive %0";
+  const run: Run = {
+    id: "compiled", action: "compile", status: "succeeded", recipe_path: "experiments/drive.lab.json",
+    editor_draft: true, schedule: { events: [] },
+  };
+  const props = {
+    result: { run, draftSource: source, draftText: sourceText }, busy: false, error: "", source, sourceText,
+    fontSize: 12, snapshot: "", onJump: vi.fn(), onMappedLines: vi.fn(), onController: vi.fn(), onSaveMlir: vi.fn(),
+  };
+  const { rerender } = render(<OutputPanel {...props} saved />);
+  expect(screen.getByText("compiled · Saved source")).toBeVisible();
+  rerender(<OutputPanel {...props} saved={false} />);
+  expect(screen.getByText("compiled · Editor draft")).toBeVisible();
+  rerender(<OutputPanel {...props} saved={false} sourceText="pulse.drive %1" />);
+  expect(screen.getByText("compiled · Recorded source")).toBeVisible();
+});
+
 it("opens the exact trace row when schedule metadata cannot distinguish two timed operations", async () => {
   const run: Run = {
     id: "ambiguous", action: "compile", status: "succeeded", recipe_path: "experiments/drive.lab.json",

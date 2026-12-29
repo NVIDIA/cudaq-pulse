@@ -5,6 +5,7 @@ type SearchItem = { label: string; group: string; hint?: string; keywords?: stri
 
 function normalize(value = "") {
   return value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
+    .replace(/\bi\s*\/\s*q\b/g, "iq")
     .replace(/(\p{L})(\p{N})/gu, "$1 $2").replace(/(\p{N})(\p{L})/gu, "$1 $2")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
@@ -28,7 +29,9 @@ function wordScore(words: string[], term: string, weight: number) {
 }
 
 export function searchPalette<T extends SearchItem>(items: T[], query: string) {
-  const needle = normalize(query);
+  const text = normalize(query);
+  const subject = text.replace(/^(?:how (?:do|can) i|where (?:do|can) i(?: find| see)?|show me|take me to) /, "");
+  const needle = subject === text ? text : subject.replace(/\b(?:a|an|the) (?=\p{L})/gu, "");
   if (!needle) return items.slice(0, 60);
   const terms = [...new Set(needle.split(" "))];
   return items.map(item => {

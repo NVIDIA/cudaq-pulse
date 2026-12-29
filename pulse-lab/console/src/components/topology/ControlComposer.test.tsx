@@ -342,9 +342,13 @@ it("derives a rack on its own when the opened browser experiment is already sche
     } as never;
     throw new Error(method);
   });
-  render(<ControlComposer workspace={workspace} experiment={concrete} />);
+  render(<ControlComposer workspace={workspace} experiment={concrete}
+    attachmentHint={<a href="/device?recipe=editable#control-actions">Open a compatible experiment</a>} />);
   fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.queryByRole("button", { name: "Attach to experiment" })).not.toBeInTheDocument();
+  const actions = within(screen.getByRole("group", { name: "Composition actions" }));
+  expect(actions.getByRole("link", { name: "Open a compatible experiment" })).toBeVisible();
+  expect(actions.getByRole("button", { name: "Save composition" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   expect(await screen.findByLabelText("Timing derivation")).toHaveTextContent("Rack wiring derived");
   expect(rpc).toHaveBeenCalledWith("preview_control_composition", { document: exampleComposition() });

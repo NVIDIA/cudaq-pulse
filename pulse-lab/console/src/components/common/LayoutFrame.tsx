@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import TabNav from "./TabNav";
 import SectionNav, { scrollToSection } from "./SectionNav";
+import DeviceCategoryNavigation from "../topology/DeviceCategoryNavigation";
 import { resolveDeviceCategory, SECTION_NAV } from "../../config/navigation";
 
 interface LayoutFrameProps {
@@ -16,6 +17,7 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrame
   const head = useRef<HTMLDivElement>(null);
   const focusedAnchor = useRef("");
   const isDevice = pathname === "/device";
+  const recordedDevice = isDevice && Boolean(new URLSearchParams(search).get("run"));
   const deviceCategory = isDevice ? resolveDeviceCategory(search, hash) : undefined;
   const sections = isDevice ? [] : SECTION_NAV[pathname] ?? [];
 
@@ -71,6 +73,7 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrame
     if (!align()) content.observe(main, { childList: true, subtree: true });
     // Sections can move as the recipe, profile, and recorded data arrive.
     layout.observe(main);
+    if (head.current) layout.observe(head.current);
     for (const event of ["pointerdown", "wheel", "touchstart", "keydown"]) {
       window.addEventListener(event, stop, { passive: true, signal: interaction.signal });
     }
@@ -83,7 +86,8 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrame
       <div className="pl-shell__body">
         <div ref={head} className="pl-shell__head">
           {topbar}
-          {sections.length > 0 && <SectionNav sections={sections} />}
+          {isDevice ? <DeviceCategoryNavigation recorded={recordedDevice} />
+            : sections.length > 0 && <SectionNav sections={sections} />}
         </div>
         <div className="pl-shell__content">
           <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">{children}</main>

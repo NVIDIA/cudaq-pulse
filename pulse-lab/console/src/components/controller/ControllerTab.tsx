@@ -191,6 +191,9 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
       </div>}
       {statusError && <p role="alert" className="break-words text-xs text-[var(--pl-danger-fg)]">{statusError}</p>}
       {pointMissing && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">This point has no recorded result. Select another point to view its outputs.</p>}
+      {plotPointPicker && points.length > 1 && pointSummary && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
+        Recorded point <span className="font-mono">{pointLabel(pointSummary)}</span>
+      </p>}
       {snapshotsLoading && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">Loading recorded outputs…</p>}
       {!run && !snapshotsLoading && <p className="text-xs text-[var(--pl-fg-muted)]">Run an experiment to record outputs here.</p>}
       {!snapshotsLoading && metrics.length > 0 && <div className="space-y-2">

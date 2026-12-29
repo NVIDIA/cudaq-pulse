@@ -98,7 +98,9 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
         "the Python script action in the Compiler heading");
     }
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('${heading} :is(button, input, select, summary, a)')]
-      .map(element => element.textContent.trim())`), pythonSource ? ["Run Python script"] : []);
+      .map(element => element.textContent.trim())`), pythonSource ? ["Open in Run", "Run Python script"] : ["Open in Run"]);
+    assert.equal(await evaluate(`new URLSearchParams(document.querySelector('${heading} a').hash.split("?")[1]).get("recipe")`), recipe,
+      "Open in Run uses the experiment in the compiler heading");
     assert(await evaluate(`document.querySelector('${heading}').nextElementSibling.matches('.compiler-workbench') &&
       Boolean(document.querySelector('#compiler-output [data-command="compile"]')) &&
       Boolean(document.querySelector('#compiler-output [aria-label="Auto compile"]'))`),

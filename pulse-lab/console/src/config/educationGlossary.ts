@@ -53,7 +53,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     shortDefinition: "A workspace keeps your source files, device configuration, calibration records and runs together.",
     deepDefinition: "A **Simulated** workspace opens with a device model, example programs and an experiment you can run. Its results come from the selected simulation. Workspaces connected to the local service can also use an existing project and its configured hardware adapters.",
     labContext:
-      "1. Choose a workspace by device family. Open **Device** to see the active profile and its physical qudits.\n2. Open **Compiler** to find the starter source and its experiment, then **Run** to execute it.\n3. Use **Switch workspace** in the header to change projects. Export a browser workspace to keep a copy of its files.",
+      "1. Choose a workspace by device family. A starter opens **Compiler** with an example experiment selected.\n2. Use **Open in Run** to review the experiment and execute it. Open **Device** to inspect its profile and physical qudits.\n3. Use **Switch workspace** in the header to change projects. Export a browser workspace to keep a copy of its files.",
     workflowTopics: ["pulse_lab_workspace_backups", "pulse_lab_profiles", "pulse_lab_compile_source", "pulse_lab_run_setup"],
     relatedConcepts: ["pulse_lab_device", "pulse_lab_compiler", "pulse_lab_run"],
     academicResources: [academic.learningPaths],
@@ -88,7 +88,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     shortDefinition: "Compiler Explorer pairs your source with the outputs produced for the selected experiment.",
     deepDefinition: "The source defines the pulse operations. The experiment also supplies the target, parameter bindings and execution settings. Compiled Pulse MLIR records the lowered program, while the schedule shows when drives, delays and acquisitions are placed. The output depends on the selected experiment and sweep point.",
     labContext:
-      "1. Open a starter source from **Files**, or create or import a source file. On a phone, use **Files**, **Editor** and **Output** to switch panes.\n2. Choose an experiment, save your changes when prompted, and select **Compile**. Available language and target options depend on the browser or local toolchain.\n3. Inspect the schedule, diagnostics and available MLIR artifacts. **Open in Run** takes the current experiment to execution.",
+      "1. Open a starter source from **Files**, or create or import a source file. On a phone, use **Files**, **Source** and **Output** to switch panes.\n2. Check the experiment name under **Compiler Explorer**. Save your changes when prompted and select **Compile**. Available language and target options depend on the browser or local toolchain.\n3. Inspect the schedule, diagnostics and available MLIR artifacts. **Open in Run** takes the saved experiment to execution.",
     workflowTopics: [
       "pulse_lab_compile_source", "pulse_lab_python_capture", "pulse_lab_compiler_artifacts",
       "pulse_lab_code_links", "pulse_lab_visual_graph", "pulse_lab_compile_diagnostics",
@@ -100,7 +100,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     shortDefinition: "Calibration connects a measured parameter to the qudit or coupling where it applies.",
     deepDefinition: "The database organizes device values by physical qudit, coupling or global scope. A calibration sweep varies one or more named inputs, records responses and can fit a model to estimate a parameter. A saved calibration revision records the result and can be reviewed before it is promoted.",
     labContext:
-      "1. In **Calibration database**, select a qudit or coupling on the graph and inspect its current values and calibration source.\n2. In **Run calibration**, verify the source experiment, the selected qudit and the axis range. Run the sweep. Select a point in **Calibration results** to inspect the response.\n3. Check the fit and its units before saving or promoting a revision. Use **Calibration history** to compare earlier runs.",
+      "1. In **Calibration database**, check the selected calibration experiment and inspect the values for a qudit or coupling on its device graph.\n2. Use **Set up a calibration** to review the experiment, the selected qudit and the axis range. Run the sweep and select a point in **Calibration results**.\n3. Check the fit and its units before saving or promoting a revision. Use **Calibration history** to compare earlier runs.",
     workflowTopics: [
       "pulse_lab_calibration_entries", "pulse_lab_calibration_axes", "pulse_lab_calibration_revision",
       "pulse_lab_rabi_experiment", "pulse_lab_heatmap_slices", "pulse_lab_fit_method",
@@ -113,7 +113,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     shortDefinition: "A run records the executed experiment, parameters, backend and artifacts.",
     deepDefinition: "The working experiment can change after a run. A recorded run keeps the configuration used for its submitted job. A sweep also records separate parameter bindings and results for each point.",
     labContext:
-      "1. Check the experiment and backend in **Run experiment**. Choose **Run experiment** for the simulator or **Review hardware run** when a hardware target is configured.\n2. In **Results**, choose a run and a point. Inspect its plots, recorded schedule and measurements. Availability depends on what the program acquires and what the backend records.\n3. **View recorded device** opens the run’s device snapshot. Use **Working experiment device** to return to your current settings.",
+      "1. Check the experiment and backend in **Run experiment**. Choose **Run experiment** for the simulator or **Review hardware run** when a hardware target is configured.\n2. In **Results**, choose a run and check which sweep point is selected. The plot and recorded outputs follow that point. Availability depends on what the program acquires and what the backend records.\n3. **View recorded device** opens the run’s device snapshot. Use **Back to recorded run** to return to the same point.",
     workflowTopics: ["pulse_lab_run_setup", "pulse_lab_run_points", "pulse_lab_run_snapshot", "pulse_lab_recorded_outputs", "pulse_lab_iq"],
     relatedConcepts: ["pulse_lab_compiler", "pulse_lab_calibration", "pulse_lab_iq", "pulse_lab_qec"],
   },

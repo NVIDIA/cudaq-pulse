@@ -5,6 +5,7 @@ import ThemeSwitcher from "./components/common/ThemeSwitcher";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import ErrorToast from "./components/common/ErrorToast";
 import LayoutFrame from "./components/common/LayoutFrame";
+import { scrollToSection } from "./components/common/SectionNav";
 import { restoreSweepDrafts } from "./components/sweeps/sweepDrafts";
 import ProjectEnvironment from "./pulse/ProjectEnvironment";
 import StarterIqRecording, { StarterIqRecordingProvider } from "./pulse/StarterIqRecording";
@@ -15,14 +16,14 @@ import { browserRuntime } from "./pulse/runtimeMode";
 import { starterExampleTitle } from "./pulse/starterExampleTitles";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useExperimentStore, type FontScale } from "./stores/experimentStore";
-import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory,
+import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS,
   SECTION_NAV, workspaceRecipeSearch } from "./config/navigation";
 import CommandPalette, { ShortcutSheet, type PaletteItem } from "./design/CommandPalette";
 import Toaster from "./design/Toaster";
 import { Icon } from "./design/icons";
 import { history, useHistory } from "./design/history";
 import { useMotionPreference, type MotionPreference } from "./design/motion";
-import type { TourContext } from "./design/WorkspaceTour";
+import type { TourContext, TourExit } from "./design/WorkspaceTour";
 
 type SearchRecipe = { path: string; name: string; kind?: string; source?: string; target?: string };
 
@@ -118,6 +119,34 @@ function isBackdropClick(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
+function focusTourRun() {
+  const content = document.getElementById("main-content");
+  if (!content) return;
+  const runAction = () => content.querySelector<HTMLButtonElement>('#run [data-command="run"]:enabled');
+  const initial = runAction();
+  if (initial) {
+    initial.focus();
+    return;
+  }
+  content.focus({ preventScroll: true });
+  if (document.activeElement !== content) return;
+  const observer = new MutationObserver(() => {
+    const action = runAction();
+    if (action) {
+      stop();
+      action.focus();
+    }
+  });
+  const timer = window.setTimeout(stop, 5000);
+  function stop() {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    content?.removeEventListener("blur", stop);
+  }
+  content.addEventListener("blur", stop, { once: true });
+  observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+}
+
 const AppShell = () => {
   const location = useLocation();
   const { pathname, search, hash } = location;
@@ -152,6 +181,7 @@ const AppShell = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteFiles, setPaletteFiles] = useState<string[]>([]);
   const [paletteLoading, setPaletteLoading] = useState(false);
+  const [paletteIncomplete, setPaletteIncomplete] = useState(false);
   const [learnTerms, setLearnTerms] = useState<Array<[string, string]>>([]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tourInvitation, setTourInvitation] = useState(shouldInviteToTour);
@@ -184,15 +214,19 @@ const AppShell = () => {
       opener: opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null) });
   }, [compilerRecipe, currentRecipe, dismissTourInvitation, location, setCopilotOpen, setLearnTopic, workspaceReady]);
 
-  function finishTour(topic?: string) {
+  function finishTour(exit?: TourExit) {
     if (!tour) return;
     setTour(undefined);
-    if (topic) {
+    if (exit?.kind === "run") {
+      requestAnimationFrame(focusTourRun);
+      return;
+    }
+    if (exit?.kind === "learn") {
       requestAnimationFrame(() => {
         const button = [...document.querySelectorAll<HTMLElement>("[data-learn-topic]")]
-          .find(node => node.dataset.learnTopic === topic && node.getClientRects().length);
+          .find(node => node.dataset.learnTopic === exit.topic && node.getClientRects().length);
         (button ?? settingsToggle.current)?.focus({ preventScroll: true });
-        setLearnTopic(topic);
+        setLearnTopic(exit.topic);
       });
       return;
     }
@@ -221,13 +255,6 @@ const AppShell = () => {
     setSettingsOpen(false);
     setCopilotOpen(true);
   }, [workspaceReady, proposalId, setCopilotOpen]);
-  useEffect(() => {
-    if (!workspaceReady || !paletteOpen) return;
-    let current = true;
-    rpc<SearchRecipe[]>("list_recipes").then(list => { if (current) setRecipes(list); }).catch(() => {});
-    return () => { current = false; };
-  }, [workspaceReady, recipeRevision, paletteOpen]);
-
   const closeAssistant = useCallback(() => {
     setCopilotOpen(false);
     if (proposalId) {
@@ -297,20 +324,30 @@ const AppShell = () => {
     openSettings: (field = "") => openSettings(field),
   };
 
-  // Files and Learn topics are fetched when the palette opens, so neither the file list nor the glossary loads up front.
+  // Build the search index on demand and expose partial results as each source arrives.
   useEffect(() => {
     if (!paletteOpen) return;
     let current = true;
+    setPaletteLoading(true);
+    setPaletteIncomplete(false);
+    const load = [import("./config/educationGlossary").then(({ GLOSSARY }) => {
+      if (current) setLearnTerms(Object.entries(GLOSSARY).map(([topic, entry]) => [topic, entry.term]));
+    })];
     if (workspace) {
-      setPaletteLoading(true);
-      void rpc<Array<{ path: string }>>("list_files", browserRuntime ? { paths_only: true } : undefined).then(files => {
-        if (current) setPaletteFiles(files.map(file => file.path).filter(path => !/\.(?:lab|pulsemap)\.json$/i.test(path)));
-      }, () => undefined).finally(() => { if (current) setPaletteLoading(false); });
-    } else setPaletteLoading(false);
-    void import("./config/educationGlossary")
-      .then(({ GLOSSARY }) => { if (current) setLearnTerms(Object.entries(GLOSSARY).map(([topic, entry]) => [topic, entry.term])); }, () => undefined);
+      load.push(
+        rpc<Array<{ path: string }>>("list_files", browserRuntime ? { paths_only: true } : undefined).then(files => {
+          if (current) setPaletteFiles(files.map(file => file.path).filter(path => !/\.(?:lab|pulsemap)\.json$/i.test(path)));
+        }),
+        rpc<SearchRecipe[]>("list_recipes").then(list => { if (current) setRecipes(list); }),
+      );
+    }
+    void Promise.allSettled(load).then(results => {
+      if (!current) return;
+      setPaletteLoading(false);
+      setPaletteIncomplete(results.some(result => result.status === "rejected"));
+    });
     return () => { current = false; };
-  }, [paletteOpen, workspace]);
+  }, [paletteOpen, workspace, recipeRevision]);
 
   const paletteItems = useMemo<PaletteItem[]>(() => {
     if (!paletteOpen) return [];
@@ -318,23 +355,30 @@ const AppShell = () => {
     if (workspace) {
       NAV_TABS.forEach((tab, index) => items.push({
         id: `nav:${tab.to}`, group: "Go to", label: tab.label, hint: tab.hint, keywords: tab.keywords, icon: tab.icon, shortcut: [String(index + 1)],
-        run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe, compilerRecipe) }),
+        run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe, compilerRecipe, location) }),
       }));
+      items.push({ id: "guided-tour", group: "Help", label: "Start guided tour", icon: "chevronRight",
+        keywords: "onboarding getting started start here help first steps walkthrough", run: () => startTour() });
+      const recordedDevice = pathname === "/device" && Boolean(routeParams.get("run"));
       for (const category of DEVICE_CATEGORIES) items.push({
         id: `device:${category.id}`, group: "Sections", label: `Device › ${category.label}`,
         keywords: category.keywords, icon: category.icon,
         run: () => navigate({ pathname: "/device",
           search: deviceCategorySearch(pathname === "/device" ? search : workspaceRecipeSearch("/device", workspaceRecipe), category.id) }),
       });
-      for (const [route, sections] of Object.entries(SECTION_NAV)) {
+      for (const route of new Set([pathname, "/run", ...Object.keys(SECTION_NAV)])) {
         const tab = NAV_TABS.find(item => item.to === route);
-        for (const section of sections) {
+        for (const section of SECTION_NAV[route] ?? []) {
           if (browserRuntime && section.id === "adapters") continue;
+          if (recordedDevice && (section.id === "control-composition" || section.id === "adapters")) continue;
           items.push({
             id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`, keywords: section.keywords, icon: tab?.icon,
-            run: () => navigate({ pathname: route,
-              search: pathname === route ? search : workspaceRecipeSearch(route, workspaceRecipe, compilerRecipe),
-              hash: section.id }),
+            run: () => {
+              if (pathname === route && hash === `#${section.id}` && scrollToSection(section.id, true)) return;
+              navigate({ pathname: route,
+                search: pathname === route ? search : workspaceRecipeSearch(route, workspaceRecipe, compilerRecipe, location),
+                hash: section.id });
+            },
           });
         }
       }
@@ -354,8 +398,6 @@ const AppShell = () => {
       });
       items.push({ id: "assistant", group: "Workspace", label: "Open experiment assistant", icon: "assistant", run: openAssistant });
       items.push({ id: "switch", group: "Workspace", label: "Switch workspace", icon: "folder", run: () => setWorkspaceDialogOpen(true) });
-      items.push({ id: "guided-tour", group: "Help", label: "Start guided tour", icon: "chevronRight",
-        keywords: "onboarding getting started help", run: () => startTour() });
       if (!browserRuntime) items.push({ id: "environment", group: "Workspace", label: "Edit project environment", icon: "settings", run: () => openSettings("") });
       for (const path of paletteFiles) {
         const example = starterExampleTitle(path, starter);
@@ -373,7 +415,9 @@ const AppShell = () => {
       run: () => window.location.assign(workspaceUrl(entry, workspace ? { pathname, search, hash } : undefined)),
     });
     for (const [topic, term] of learnTerms) items.push({
-      id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant", run: () => setLearnTopic(topic),
+      id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant",
+      keywords: topic === "pulse_lab_iq" ? "readout samples scatter plot" : undefined,
+      run: () => setLearnTopic(topic),
     });
     if (undoState.canUndo) items.push({ id: "undo", group: "Edit", label: `Undo ${undoState.undoLabel}`, icon: "undo", shortcut: ["⌘", "Z"], run: () => history.undo() });
     if (undoState.canRedo) items.push({ id: "redo", group: "Edit", label: `Redo ${undoState.redoLabel}`, icon: "redo", shortcut: ["⇧", "⌘", "Z"], run: () => history.redo() });
@@ -390,7 +434,7 @@ const AppShell = () => {
     items.push({ id: "settings", group: "Help", label: "Open settings", icon: "settings", run: () => openSettings() });
     items.push({ id: "shortcuts", group: "Help", label: "Keyboard shortcuts", icon: "keyboard", shortcut: ["?"], run: () => setShortcutsOpen(true) });
     return items;
-  }, [paletteOpen, workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
+  }, [paletteOpen, workspace, recipes, entries, location, pathname, routeParams, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
     paletteFiles, learnTerms, setLearnTopic, starter, compilerRecipe, startTour]);
 
   const assistantControl = <button ref={assistantToggle} type="button" className="pl-topbar__button"
@@ -495,8 +539,8 @@ const AppShell = () => {
         document.getElementById("main-content")?.focus();
       }}>Skip to main content</a>
       {workspace ? <LayoutFrame topbar={topbar} railUtilities={railUtilities} inspector={assistantPanel}>
-        {tourInvitation && <aside className="pl-tour-invitation" aria-label="Welcome to Pulse Lab">
-          <p>New to Pulse Lab?</p>
+        {tourInvitation && compilerActive && <aside className="pl-tour-invitation" aria-label="Welcome to Pulse Lab">
+          <p>Your first experiment</p>
           <button type="button" className="pl-button pl-button--primary" onClick={() => startTour(settingsToggle.current)}>Take the tour</button>
           <button type="button" className="pl-icon-button" aria-label="Dismiss guided tour invitation" onClick={dismissTourInvitation}>
             <Icon name="close" size={16} />
@@ -574,7 +618,8 @@ const AppShell = () => {
       )}
       <ErrorToast />
       <Toaster />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} loading={paletteLoading} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems}
+        loading={paletteLoading} incomplete={paletteIncomplete} />
       {hasStarterIq && starterIqOpen && <StarterIqRecording onClose={() => setStarterIqOpen(false)} />}
       <ShortcutSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       {tour && <Suspense fallback={null}><WorkspaceTour context={tour} onFinish={finishTour} /></Suspense>}

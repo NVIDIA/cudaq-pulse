@@ -110,7 +110,9 @@ it("preserves incomplete axis text per recipe through navigation and runs only t
   expect(screen.getByLabelText("Points (JSON array)")).toHaveValue("[1,");
 
   fireEvent.click(screen.getByRole("link", { name: "Go to Run" }));
-  expect(await screen.findByText("Run uses the saved recipe. Your unsaved sweep draft is kept in Calibration.")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Review unsaved axes in Calibration" })).toHaveAttribute(
+    "href", `/calibration?${new URLSearchParams({ recipe: primary })}#builder`,
+  );
   expect(screen.queryByLabelText("Start")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Run experiment" }));
   await waitFor(() => expect(rpc).toHaveBeenCalledWith("submit", { path: primary, revision: "saved-1", action: "run", approval: undefined }));

@@ -50,6 +50,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
   const [name, setName] = useState("");
   const busy = opening !== undefined;
   const current = entries.find(entry => entry.root === currentRoot);
+  const currentStarter = starters?.find(starter => current?.id === starter.id || current?.starter === starter.id);
   const recent = entries.filter(entry => !starters?.some(starter => starter.id === entry.starter));
 
   useEffect(() => {
@@ -111,21 +112,22 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {starters.map(starter => {
-              const active = current?.id === starter.id || current?.starter === starter.id;
+              const active = current !== undefined && currentStarter?.id === starter.id;
               return <li key={starter.id} aria-current={active || undefined} className="pl-starter">
                 <StarterArt id={starter.id} />
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="pl-starter__heading flex flex-wrap items-center justify-between gap-2">
                   <h3 className="break-words text-base font-semibold">{starter.name}</h3>
                   {starter.simulated && <span className={simulatedBadge}>Simulated</span>}
                 </div>
-                <p className="break-words text-sm leading-relaxed text-[var(--muted)]">{starter.description}</p>
+                <p className="pl-starter__description break-words text-sm leading-relaxed text-[var(--muted)]">{starter.description}</p>
                 {starter.experiment && <p className="pl-starter__experiment">{starter.experiment}</p>}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
-                  <button type="button" disabled={busy || active} className={primary}
-                    aria-label={active ? `Current workspace: ${starter.name}` : `${starter.opened ? "Resume" : "Open"} ${starter.name}`}
+                <div className="pl-starter__actions mt-auto flex flex-wrap items-center gap-2 pt-2">
+                  {active ? <span className="pl-starter__current">Current workspace</span> :
+                    <button type="button" disabled={busy} className={primary}
+                    aria-label={`${starter.opened ? "Resume" : "Open"} ${starter.name}`}
                     onClick={() => void open("open_starter", { id: starter.id }, starter.id)}>
-                    {opening?.starter === starter.id ? "Opening…" : active ? "Open here" : starter.opened ? "Resume workspace" : "Open workspace"}
-                  </button>
+                    {opening?.starter === starter.id ? "Opening…" : starter.opened ? "Resume workspace" : "Open workspace"}
+                    </button>}
                   {active && <WorkspaceDownload project={current} className={action} disabled={busy} />}
                 </div>
                 {opening?.starter === starter.id && <p role="status" className="sr-only">Opening {starter.name}…</p>}
@@ -135,7 +137,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
           </ul>
         )}
       </section>
-      {browserRuntime && current?.starter && !starters?.some(starter => starter.id === current.starter) &&
+      {browserRuntime && current?.starter && starters && !currentStarter &&
         <WorkspaceDownload project={current} className={action} disabled={busy} />}
       {browserRuntime ? <BrowserWorkspaceManager entries={entries} currentRoot={currentRoot} currentPage={currentPage} onChanged={onChanged} disabled={busy} /> :
       <div className={recent.length ? "grid items-start gap-4 lg:grid-cols-2" : "grid max-w-2xl"}>

@@ -12,7 +12,7 @@ import SweepResults from "./SweepResults";
 import ExperimentPicker from "./ExperimentPicker";
 import "./sweeps.css";
 import RunHistory from "../history/RunHistory";
-import { activeRun, type Execution, type Recipe, type RecipeFile, type RecipeSummary, type SweepRun } from "./sweepData";
+import { activeRun, preferredSweepRecipe, requestedSweepRecipe, type Execution, type Recipe, type RecipeFile, type RecipeSummary, type SweepRun } from "./sweepData";
 import { deleteSweepDraft, readSweepDraft, saveSweepDraft, subscribeSweepDrafts, sweepEditBase, type AxisDraft, type SweepEditBase } from "./sweepDrafts";
 
 interface SweepsTabProps {
@@ -46,8 +46,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   const chosenRun = embedded ? params.get("run") : null;
-  const starterSetup = Boolean(defaultCalibrationRecipe) && chosenRun === null && params.get("setup") === "starter";
-  const requestedPath = starterSetup ? null : params.get("recipe");
+  const requestedPath = requestedSweepRecipe(params, defaultCalibrationRecipe);
   const compilerExperiment = useExperimentStore(state => state.compilerExperiment);
   const compilerPath = !compilerBound || chosenRun !== null || params.has("share") ? undefined : compilerExperiment?.path;
   const compilerCapture = requestedPath === null && compilerPath === "" ? compilerExperiment?.capture : undefined;
@@ -109,8 +108,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
         } else if (!mergedRun && selected && chosenRecipe !== null && selected.recipe_path !== chosenRecipe) {
           selectionError = "The recorded run belongs to a different experiment. Choose an experiment to continue.";
         }
-        const preferred = registered.find(recipe => recipe.path === defaultCalibrationRecipe) ??
-          registered.find(recipe => recipe.path === workspace.default_recipe) ?? registered[0];
+        const preferred = preferredSweepRecipe(registered, workspace.default_recipe, defaultCalibrationRecipe);
         const selectedRecipe = requestedRecipe === undefined ? preferred : exact;
         const path = selectionError ? undefined : selectedRecipe?.path;
         const matching = history.filter(item => item.recipe_path === path);
@@ -203,6 +201,10 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
         const next = new URLSearchParams(params);
         next.set("recipe", path);
         setSearch(next);
+      } else if (calibration) {
+        const next = new URLSearchParams({ recipe: path });
+        if (savedRun) next.set("run", savedRun.id);
+        navigate({ pathname, search: next.toString(), hash: savedRun ? "heatmap" : "builder" });
       } else {
         setSearch(savedRun ? { recipe: path, run: savedRun.id } : { recipe: path });
       }
@@ -248,6 +250,9 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     setRuns(previous => [result, ...previous.filter(item => item.id !== result.id)]);
     if (compilerBound) navigate({
       pathname, search: new URLSearchParams({ recipe: record.path, run: result.id }).toString(), hash: "results",
+    });
+    else if (calibration) navigate({
+      pathname, search: new URLSearchParams({ recipe: record.path, run: result.id }).toString(), hash: "builder",
     });
     else if (embedded) setSearch({ recipe: record.path, run: result.id });
   }
@@ -366,9 +371,13 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
 
         {renderInspection && <div id={compilerBound ? "results" : undefined} className={part + " space-y-4"}>
           {resultActions && <div className="flex flex-wrap justify-end gap-2">{resultActions}</div>}
+          {run && record && run.recipe_path !== record.path && <p className="break-words text-xs text-[var(--muted)]">
+            Showing results from <strong>{run.recipe.name}</strong>. The Run controls use <strong>{record.recipe.name}</strong>.
+          </p>}
           {compilerBound && run?.action === "run" && run.recipe.axes.length > 0 &&
             <SweepResults key={run.id} run={run} runs={runs} experimentMode
               initialPoint={run.id === chosenRun ? chosenPoint : undefined}
+              defaultPoint={params.has("point") ? undefined : run.results?.[0]?.index}
               onPointSelect={selectResultPoint} />}
           {renderInspection({ recipe: record, run, runs, loading: busy,
           selectRun: id => {
