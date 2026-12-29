@@ -116,6 +116,9 @@ def test_a_wait_length_through_floor_division_still_warns():
         ("min(amp, 0.5)", "min()"),
         ("math.sin(amp)", "sin()"),
         ("0.1 if amp < 0.5 else 0.2", "the comparison <"),
+        ("0.1 * (amp < 0.5)", "the comparison <"),
+        ("0.3 - (amp > 0.05) / 5", "the comparison >"),
+        ("sum([amp > 0.05, amp < 0.5]) / 10", "the comparison >"),
         ("amp // 0.03 * 0.01", "the operator //"),
         ("amp % 0.03", "the operator %"),
         ("amp ** 2", "the operator **"),
@@ -143,6 +146,9 @@ def test_nonlinear_uses_name_the_operation_and_line(expression, operation):
         "theta // 0.5 * 0.5",
         "theta ** 2",
         "2 ** theta",
+        "0.5 * (theta > 4)",
+        "(theta < 4) + 0.25 - (theta > 0) / 2",
+        "-abs(theta < 4)",
     ],
 )
 @pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
