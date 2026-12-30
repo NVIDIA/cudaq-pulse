@@ -6,6 +6,7 @@ import type { Location } from "react-router-dom";
 import { NAV_TABS, resolveDeviceCategory } from "../config/navigation";
 import { PulseRpcError, rpc, workspaceId } from "./rpc";
 import { browserRuntime, labRoot } from "./runtimeMode";
+import type { WorkspaceBundle } from "./workspaceTransfer";
 
 export interface Workspace {
   name: string;
@@ -79,6 +80,15 @@ export function workspaceUrl(project: Pick<WorkspaceEntry, "id" | "starter">, fr
   }
   const query = params.size ? `?${params}` : "";
   return destination + query;
+}
+
+export function workspaceRecordingUrl(project: Pick<WorkspaceEntry, "id">, bundle: WorkspaceBundle) {
+  if (!bundle.opening_run) return;
+  const { id, point } = bundle.opening_run;
+  const params = new URLSearchParams({ run: id });
+  if (bundle.default_recipe) params.set("recipe", bundle.default_recipe);
+  if (point !== undefined) params.set("point", String(point));
+  return `${labRoot()}?${new URLSearchParams({ workspace: project.id })}#/run?${params}#recorded-run`;
 }
 
 export function usePulseWorkspace(sharedLink?: string) {

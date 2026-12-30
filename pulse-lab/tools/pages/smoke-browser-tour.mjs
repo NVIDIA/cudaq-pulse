@@ -101,5 +101,56 @@ export async function smokeBrowserTour({ url, openWorkspace, evaluate, until }) 
   await focusedTopic("Read a heatmap slice");
   await click(learn, "Back to Compiler source and artifacts");
   await focusedTopic("Compiler source and artifacts");
-  console.log("Chrome verified the guided tour, Learn navigation, and workflow search across tabs.");
+
+  const palette = "dialog.pl-palette[open]";
+  async function searchFor(query, expected) {
+    await until(() => evaluate(`(() => {
+      const input = document.querySelector(${JSON.stringify(palette + " input")});
+      if (!input) return false;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(query)});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`), `the command palette search for ${query}`);
+    await until(() => evaluate(`(() => {
+      const list = document.querySelector(${JSON.stringify(palette + ' [role="listbox"]')});
+      const first = list?.querySelector('[role="option"]');
+      return list?.getAttribute("aria-busy") === "false" && ${expected};
+    })()`), `the first result for ${query}`);
+  }
+
+  for (const workspace of ["transmon-rabi", "neutral-atoms", "cat-qubits"]) {
+    source.searchParams.set("workspace", workspace);
+    await openWorkspace(source.href);
+    await until(() => evaluate(`(() => {
+      const search = document.querySelector(".pl-search");
+      if (!search || !document.querySelector(".pl-context")) return false;
+      search.click();
+      return true;
+    })()`), `search in the ${workspace} workspace`);
+    await searchFor("Python examples", 'first?.querySelector(".pl-palette__hint")?.textContent.endsWith(".py")');
+  }
+
+  for (const [query, title] of [
+    ["find a colleague’s result", "Run › Recorded runs and inputs"],
+    ["run a pulse experiment", "Run › Run experiment"],
+    ["show heatmap", "Run › Results"],
+    ["qec", "Learn: Quantum error correction (QEC) with CUDA-Q Academic"],
+    ["qaoa", "Learn: QAOA and circuit algorithms with CUDA-Q Academic"],
+  ]) {
+    await searchFor(query, `first?.querySelector(".pl-palette__title")?.textContent === ${JSON.stringify(title)}`);
+  }
+  await evaluate(`document.querySelector(${JSON.stringify(palette + ' [role="option"]')}).click()`);
+  await focusedTopic("QAOA and circuit algorithms with CUDA-Q Academic");
+  assert(await evaluate(`Boolean(document.querySelector(${JSON.stringify(learn + ' a[href$="track-qaoa"]')}))`));
+
+  source.searchParams.set("workspace", "transmon-rabi");
+  source.hash = "/run?" + new URLSearchParams({ recipe: "experiments/surface17-chevron.lab.json" });
+  await openWorkspace(source.href);
+  const rabiGuide = '[aria-label="Guide to the Rabi sweep"]';
+  await until(() => evaluate(`document.querySelector(${JSON.stringify(rabiGuide)})?.textContent.includes("simulated probability")`),
+    "the interpretation of population beside the Rabi sweep");
+  await click(rabiGuide, "Learn: Read a Rabi chevron in class");
+  await focusedTopic("Read a Rabi chevron in class");
+  assert(await evaluate(`Boolean(document.querySelector(${JSON.stringify(learn + ' a[href$="rabi-oscillations.html"]')}))`));
+  console.log("Chrome verified the guided tour, classroom Rabi exercise, Academic links, and workspace search.");
 }

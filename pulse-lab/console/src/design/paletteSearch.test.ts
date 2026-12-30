@@ -47,6 +47,12 @@ it("finds experiment actions and plots from common descriptions", () => {
     ...SECTION_NAV["/calibration"].map(section => ({ ...section, label: `Calibration › ${section.label}`, group: "Sections" })),
   ];
   expect(searchPalette(sections, "run current code")[0]?.id).toBe("run");
+  expect(searchPalette(sections, "run a pulse experiment")[0]?.id).toBe("run");
   expect(searchPalette(sections, "change pulse duration")[0]?.id).toBe("builder");
+  expect(searchPalette(sections, "find a colleague’s result")[0]?.id).toBe("recorded-run");
+  expect(searchPalette(sections, "recorded inputs")[0]?.id).toBe("recorded-run");
+  const guide = { label: "Learn: Read a heatmap slice", group: "Learn" };
   expect(searchPalette(sections, "show heatmap").map(section => section.id)).toEqual(expect.arrayContaining(["results", "heatmap"]));
+  expect(searchPalette([...sections, guide], "show heatmap")[0]).toMatchObject({ id: "results" });
+  expect(searchPalette([...sections, guide], "read heatmap slice")[0]).toBe(guide);
 });

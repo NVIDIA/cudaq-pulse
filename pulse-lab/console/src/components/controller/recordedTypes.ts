@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { IqRecording } from "../../pulse/recordedIq";
+import type { SimulationModel } from "../../pulse/simulationModel";
 
 export type Fields = Record<string, unknown>;
 
@@ -33,6 +34,7 @@ export interface RecordedRun {
   completed_points?: number;
   decoder_point?: number | null;
   execution?: { mode?: string; backend?: string };
+  simulation_model?: SimulationModel;
   files?: Record<string, unknown>;
   source_inputs?: RecordedSourceInput[];
   results?: RecordedPoint[];
@@ -49,6 +51,7 @@ export interface RecordedPoint {
   point?: Fields;
   display_point?: Fields;
   metrics?: Fields;
+  populations?: number[];
   schedule?: unknown;
   artifacts?: unknown;
   partial?: boolean;

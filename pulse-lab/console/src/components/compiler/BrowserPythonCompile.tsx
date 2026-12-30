@@ -23,10 +23,11 @@ type BrowserPythonProps = {
   toolsHost: HTMLElement | null;
   reportHost: HTMLElement | null;
   onRunScript?: () => void;
+  onJump?: (line: number) => void;
 };
 
 const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(function BrowserPythonCompile({
-  path, paths, source, loading, compiling, visible, toolsHost, reportHost, onRunScript,
+  path, paths, source, loading, compiling, visible, toolsHost, reportHost, onRunScript, onJump,
 }, ref) {
   const navigate = useNavigate();
   const [latestCapture, setLatestCapture] = useState<{ path: string; draft: string; inputs: PythonCapture }>();
@@ -111,7 +112,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
   }
   const isBusy = loading || compiling || runningScript;
   return <>
-    <BrowserPythonRun path={path} source={source} loading={loading || compiling} reportHost={reportHost}
+    <BrowserPythonRun path={path} source={source} loading={loading || compiling} reportHost={reportHost} onJump={onJump}
       onRunning={running => {
         setRunningScript(running);
         if (running) onRunScript?.();

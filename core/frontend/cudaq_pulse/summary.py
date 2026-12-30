@@ -80,6 +80,21 @@ def summary(program: Any, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
     ``summary(compiled.lower(*args))``, and where the control system refuses
     that schedule and ``lower`` raises ``ControllerLimitError``, it is the
     refused schedule's summary, with every limit it is past.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import systems
+        from cudaq_pulse.summary import summary
+
+        @pulse.kernel
+        def excite(q):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        device = systems.transmon_lattice(2)
+        program = excite.lower(device.qudits[0])
+        report = summary(program)
+        print(report["duration_cycles"], report["pulses"])
     """
     if isinstance(program, ScheduledKernel):
         if args or kwargs:

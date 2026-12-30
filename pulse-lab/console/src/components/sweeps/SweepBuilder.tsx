@@ -40,6 +40,7 @@ interface SweepBuilderProps {
   onDismissHardware: () => void;
   message: string | null;
   error: string | null;
+  scopeError?: boolean;
 }
 
 const control = "w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1";
@@ -141,7 +142,7 @@ function toAxis(draft: AxisDraft): SweepAxis {
 
 const SweepBuilder = ({
   record, historyScope, experimentPicker, run, busy, draft, hardwareReview, hardwarePreview, onChange, onRebase, onDiscard, onAction, onCancel,
-  onConfirmHardware, onDismissHardware, message, error, executionOnly = false, calibration = false, readiness,
+  onConfirmHardware, onDismissHardware, message, error, scopeError, executionOnly = false, calibration = false, readiness,
   compilerBound = false, unsavedSource = false,
 }: SweepBuilderProps) => {
   const [search] = useSearchParams();
@@ -419,6 +420,9 @@ const SweepBuilder = ({
           </>}
         </div>
         {(localError || error) && <p className="break-words text-[var(--danger)]" role="alert">{localError || error}</p>}
+        {scopeError && !localError && <Link className={button + " inline-block"} to={{
+          pathname: "/device", search: new URLSearchParams({ recipe: record.path, category: "quantum" }).toString(), hash: "target",
+        }}>Edit CPU simulation scope</Link>}
         {message && !localError && !error && <p className="break-words text-[var(--muted)]" role="status">{message}</p>}
       </div>
     </Panel>

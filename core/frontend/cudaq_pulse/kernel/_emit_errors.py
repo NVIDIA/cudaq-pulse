@@ -45,6 +45,7 @@ from .ir_builder import (
     SymbolicValueError,
     UndecidableComparison,
     is_symbolic,
+    parameter_names,
 )
 from .packed_ir_builder import MAX_CUSTOM_SAMPLES, PackedIRBuilder
 
@@ -526,6 +527,34 @@ def symbolic_call_error(
 ) -> SymbolicValueError:
     """The error for a Python call given values of kernel parameters."""
     names = [n for a in [*call_args, *(kwargs or {}).values()] for n in _parameter_names(a)]
+    return _symbolic_values(fname, names)
+
+
+def _held_parameters(fn: Any, args: list[Any], kwargs: dict[str, Any] | None) -> list[str]:
+    """The kernel parameters in the containers and arrays the call
+    ``fn(*args, **kwargs)`` reads, as in ``np.mean([a, b])`` or
+    ``np.array([a, b]).mean()``."""
+    names: list[str] = []
+    seen: set[int] = set()
+    held = [getattr(fn, "__self__", None), *args, *(kwargs or {}).values()][::-1]
+    while held:
+        value = held.pop()
+        if isinstance(value, dict):
+            items = [*value.values()]
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            items = [*value]
+        elif type(value).__name__ == "ndarray" and value.dtype == object:
+            items = value.ravel().tolist()
+        else:
+            names += parameter_names(value)
+            continue
+        if id(value) not in seen:
+            seen.add(id(value))
+            held += items[::-1]
+    return names
+
+
+def _symbolic_values(fname: str, names: list[str]) -> SymbolicValueError:
     return SymbolicValueError(
         f"Cannot call {fname}() with symbolic parameter "
         "expressions. Only int(), float(), arithmetic, and pulse "
@@ -866,11 +895,20 @@ def call_error(
     while the kernel traced. A pulse value among *args* is named by what it
     is. The message is Python's own unless the error is that value's: a
     measurement result passed as an argument, as before, or a pulse value
-    passed alone to a function of one number, which says what it is not."""
+    passed alone to a function of one number, which says what it is not.
+    A call that failed on what stands for a kernel parameter in a list or
+    an array it reads needs the parameter's value; any other AttributeError
+    is raised as it is."""
     from ._conditions import _BRANCH_ON_IT, measured, measurement_operand_error, pulse_value, quoted
 
     if any(a.__class__ is IRValue and a.vtype == "measurement" for a in args):
         return measurement_operand_error(f"{fname}()")
+    if isinstance(error, (TypeError, AttributeError)) and (
+        names := _held_parameters(fn, args, kwargs)
+    ):
+        return _symbolic_values(fname, names)
+    if isinstance(error, AttributeError):
+        raise error
     if (
         error.__class__ is TypeError
         and len(args) == 1
