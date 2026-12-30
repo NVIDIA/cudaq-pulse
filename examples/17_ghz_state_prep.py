@@ -66,7 +66,8 @@ def calibrate(control, target):
         probes.append((abs(population - 0.5), ns, population))
     _, ns, population = min(probes)
     length = ns * pulse.ns
-    amplitude *= (math.pi / 2) / (2 * math.asin(math.sqrt(population)))
+    # Round past simulation noise so format /2 golden exports stay identical across platforms.
+    amplitude = round(amplitude * (math.pi / 2) / (2 * math.asin(math.sqrt(population))), 6)
 
     # For these real CR envelopes, try the two signs of the target X90. The
     # right sign undoes the turn on |00>; check that it also flips |10>.
