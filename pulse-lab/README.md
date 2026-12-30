@@ -81,6 +81,15 @@ npm ci
 npm run build:pulse
 ```
 
+For frontend work with hot reload, run the service and the Vite dev server in two terminals. The dev server proxies `/api` and the other service paths to the service, so edits in `console/src/` reload in place at `http://localhost:5173/console/`.
+
+```sh
+python3 -m pulselab serve --state /tmp/pulse-lab-hub
+cd console && npm run dev
+```
+
+If the service runs on another port (`--port`), point the proxy at it with `PULSE_LAB_URL`, for example `PULSE_LAB_URL=http://127.0.0.1:9000 npm run dev`.
+
 ## Use a project you already have
 
 Run `python3 -m pulselab init /path/to/project` or create `pulse-lab.json` at the project root. Opening a workspace indexes file metadata. A routine is loaded or executed when you request compilation or a run.
