@@ -9,12 +9,15 @@
 #include "PassPipeline.h"
 #include "cudaq-pulse/Transforms/Passes.h"
 #include "llvm/ADT/STLExtras.h"
+#ifndef __EMSCRIPTEN__
+#include "cudaq-pulse/Dialect/CuDensityMat/CuDensityMatDialect.h.inc"
 #include "mlir/Conversion/ArithToLLVM/ArithToLLVM.h"
 #include "mlir/Conversion/FuncToLLVM/ConvertFuncToLLVMPass.h"
 #include "mlir/Conversion/ReconcileUnrealizedCasts/ReconcileUnrealizedCasts.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#endif
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
-#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/BuiltinOps.h"
@@ -26,7 +29,6 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseEnums.h.inc"
 #define GET_TYPEDEF_CLASSES
 #include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
-#include "cudaq-pulse/Dialect/CuDensityMat/CuDensityMatDialect.h.inc"
 #include "cudaq-pulse/Dialect/Pulse/CouplingLineType.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseTypes.h.inc"
 #include "cudaq-pulse/Dialect/QOp/QOpDialect.h.inc"
@@ -44,12 +46,16 @@ mlir::DialectRegistry loweringDialectRegistry() {
   registry.insert<pulse::PulseDialect>();
   registry.insert<classical::ClassicalDialect>();
   registry.insert<qop::QOpDialect>();
+#ifndef __EMSCRIPTEN__
   registry.insert<cudm::CuDensityMatDialect>();
+#endif
   registry.insert<mlir::arith::ArithDialect>();
   registry.insert<mlir::func::FuncDialect>();
   registry.insert<mlir::scf::SCFDialect>();
   registry.insert<mlir::ub::UBDialect>();
+#ifndef __EMSCRIPTEN__
   registry.insert<mlir::LLVM::LLVMDialect>();
+#endif
   return registry;
 }
 
@@ -59,6 +65,7 @@ void registerCouplingLinesFor(const std::string &text,
     pulse::registerCouplingLines(context);
 }
 
+#ifndef __EMSCRIPTEN__
 void addPulseLoweringPasses(mlir::PassManager &passes) {
   passes.addPass(pulse::createPulseToQOpPass());
   passes.addPass(qop::createQOpToCuDensityMatPass());
@@ -72,6 +79,7 @@ void addCuDensityMatLLVMPasses(mlir::PassManager &passes) {
   passes.addPass(mlir::createConvertFuncToLLVMPass());
   passes.addPass(mlir::createReconcileUnrealizedCastsPass());
 }
+#endif
 
 namespace {
 
@@ -102,19 +110,22 @@ std::string lowerPulseToQOpText(const std::string &text,
                    /*registerLineOps=*/true);
 }
 
+#ifndef __EMSCRIPTEN__
 std::string lowerQOpToCuDensityMatText(const std::string &text,
                                        const mlir::DialectRegistry &registry) {
   return lowerText(text, registry, "Failed to parse qop MLIR text",
                    "qop-to-cudm pass failed", qop::createQOpToCuDensityMatPass,
                    /*registerLineOps=*/false);
 }
+#endif
 
-[[gnu::noinline, gnu::cold]] void
-refuseSimulatedCouplingLines(mlir::ModuleOp module) {
+[[gnu::noinline,
+  gnu::cold]] void refuseSimulatedCouplingLines(mlir::ModuleOp module) {
   if (pulse::holdsCouplingLine(module)) [[unlikely]]
     throw Unsupported(pulse::kNoOperatorProgram);
 }
 
+#ifndef __EMSCRIPTEN__
 std::string lowerPulseToLLVMText(mlir::ModuleOp module,
                                  bool checkCouplingLines) {
   if (checkCouplingLines) [[unlikely]]
@@ -125,6 +136,7 @@ std::string lowerPulseToLLVMText(mlir::ModuleOp module,
   runPipeline(passes, *lowered, "MLIR full lowering pipeline failed");
   return printModule(*lowered);
 }
+#endif
 
 void requireBoundLoweringInputs(mlir::ModuleOp module) {
   auto main = module.lookupSymbol<mlir::func::FuncOp>("main");

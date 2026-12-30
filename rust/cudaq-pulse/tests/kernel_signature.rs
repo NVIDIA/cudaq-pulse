@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, BuildResult, CompileOptions, NumericType, Param, Target, compile, kernel,
+    Argument, BuildResult, CompileOptions, LoadValue, NumericType, Param, Target, compile, kernel,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -269,6 +269,38 @@ fn declared_float_array_has_one_name_and_consecutive_numeric_slots()
             .eq(expected.runtime_numeric_slots.iter().map(String::as_str))
     );
     assert_eq!(lowered.duration_cycles()?, 160);
+    Ok(())
+}
+
+#[test]
+fn rebind_updates_a_compiled_float_array_item_by_name() -> Result<(), Box<dyn std::error::Error>> {
+    #[kernel]
+    fn two_pulses(#[runtime] amps: [f64; 2]) -> BuildResult<()> {
+        let mut line = drive_line(&qudit(0)?)?;
+        for amplitude in amps {
+            drive(&mut line, square(40, amplitude)?)?;
+        }
+        Ok(())
+    }
+
+    let target = Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))?;
+    let compiled = compile(&two_pulses(&target)?, &CompileOptions::default())?;
+    let original = compiled.lower(&[Argument::Float(0.125), Argument::Float(0.25)])?;
+    let fresh = compiled.lower(&[Argument::Float(0.125), Argument::Float(0.375)])?;
+    let rebound = original.rebind(&[("amps[1]", LoadValue::Float(0.375))])?;
+
+    assert_eq!(original.generic().parameters(), ["amps[0]", "amps[1]"]);
+    assert_eq!(rebound.events(10)?, original.events(10)?);
+    let export = cudaq_pulse::export::ExportOptions::new("transmon_surface17", &target);
+    assert_eq!(rebound.export_v2(&export)?, fresh.export_v2(&export)?);
+    assert_ne!(rebound.export_v2(&export)?, original.export_v2(&export)?);
+    assert!(
+        original
+            .rebind(&[("amps[2]", LoadValue::Float(0.375))])
+            .is_err()
+    );
     Ok(())
 }
 

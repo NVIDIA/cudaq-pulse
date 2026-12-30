@@ -953,8 +953,9 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
    every start stays where it is, and the amplitudes, phases and
    frequencies computed from a value follow it. The program itself does not change. A program ``pulse.load`` read
    names the values its function takes (:ref:`loaded-values`); a compiled
-   kernel names its float parameters. A name the program does not have is
-   refused.
+   kernel names its float parameters, and each item of a ``list[float]``
+   parameter by its index (``"amps[0]"``). A name the program does not have
+   is refused, and so is a program with qudit parameters.
 
    A new number for a value that sets a length (a wait's, a waveform's, or
    a loaded program's loop trips) schedules the program again,
@@ -976,8 +977,9 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
 
 .. lang-only:: rust
 
-   Use ``rebind`` to update the named amplitude or ``generic().bind`` to
-   supply every value in parameter order. Both calls preserve the event
+   Use ``rebind`` to update a named amplitude or an element of a fixed-size
+   runtime float array by name (``"amps[0]"``). Use ``generic().bind`` to supply
+   every value in parameter order. Changing an amplitude preserves the event
    windows of the original program.
 
 ``.rescheduled``

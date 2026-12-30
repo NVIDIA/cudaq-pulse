@@ -328,10 +328,12 @@ jobs:
   # belongs to by PART: "build" (this job on a push to main or a manual
   # run), "all" (this job on a pull request), "checks" (part 0 of the test
   # job) and "tests" (its parts 1 to SHARDS).
+  # The Lab SDK review shares the four hosted native lanes with staging.
   build:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
+        ${{ (github.base_ref == 'staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-2'
         || format('ci-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -388,6 +390,7 @@ jobs:
       - name: Configure
         if: env.PART == 'build' || env.PART == 'all'
         run: uv run --no-sync cmake --preset dev
+          -DCUDAQ_PULSE_BUILD_CAPI=${{ matrix.platform == 'linux-x86_64' && matrix.python == '3.12' && 'ON' || 'OFF' }}
 
       - name: Build
         if: env.PART == 'build' || env.PART == 'all'
@@ -398,6 +401,9 @@ jobs:
       - name: check-pulse (lit and runtime host tests)
         if: env.PART == 'build' || env.PART == 'all'
         run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir check-pulse-runtime
+      - name: Check the installed C API surface
+        if: (env.PART == 'build' || env.PART == 'all') && matrix.platform == 'linux-x86_64' && matrix.python == '3.12'
+        run: uv run --no-sync cmake --build build/dev --target check-pulse-capi
       - if: env.PART == 'build' || env.PART == 'all'
         uses: ./.github/actions/ccache
         with:
@@ -741,7 +747,8 @@ jobs:
   perf-gate:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
+        ${{ (github.base_ref == 'staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-3'
         || format('ci-perf-gate-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -912,7 +919,8 @@ jobs:
   perf-gate-base:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
+        ${{ (github.base_ref == 'staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-3'
         || format('ci-perf-gate-base-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1048,7 +1056,8 @@ jobs:
   build-free-threaded:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
+        ${{ (github.base_ref == 'staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-2'
         || format('ci-build-free-threaded-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1215,7 +1224,8 @@ jobs:
   old-compilers:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
+        ${{ (github.base_ref == 'staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-1'
         || format('ci-old-compilers-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1279,7 +1289,8 @@ jobs:
   test-docs:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
+        ${{ (github.base_ref == 'staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-4'
         || format('ci-test-docs-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1437,6 +1448,8 @@ jobs:
       group: >-
         ${{ github.base_ref == 'staging/rust-frontend'
         && 'pulse-rust-staging-native-4'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-1'
         || format('ci-native-equivalence-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max

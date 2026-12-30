@@ -9,6 +9,7 @@ import threading
 import warnings
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 from cudaq_pulse.ops import square
 
@@ -159,6 +160,28 @@ def test_floor_division_remainder_and_power_give_pythons_value(expression, theta
     assert computed.lower(Q[0], theta).mlir() == expected.lower(Q[0]).mlir()
 
 
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("expression", ["amp * on", "on * amp", "amp + on", "amp - on", "on - amp"])
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_static_argument_computes_with_a_bool_as_a_runtime_one_does(expression, on):
+    source = (
+        "def k(q{}):\n"
+        "    d = get_drive_line(q)\n"
+        "    shift_phase(d.tone, {})\n"
+        "    drive(d, square({}, 0.1))\n"
+    )
+    runtime = _exec_kernel(source.format(", amp: float, on: bool", expression, "40"))
+    runtime.lower(Q[0], 0.1, on)
+    assert runtime.runtime_parameters == ("amp",)
+    static = _exec_kernel(
+        source.format(", amp: float, on: bool", expression, "40 if amp < 0.5 else 80")
+    )
+    value = eval(expression, {"amp": 0.1, "on": on})
+    expected = _exec_kernel(source.format("", repr(value), "40"))
+    assert static.lower(Q[0], 0.1, on).mlir() == expected.lower(Q[0]).mlir()
+    assert static.runtime_parameters == ()
+
+
 def test_a_structural_use_names_the_line_and_suggests_int_or_a_fixed_value():
     k = _exec_kernel(
         "def k(q, n: float):\n"
@@ -270,3 +293,36 @@ def test_linear_uses_stay_runtime_parameters_and_do_not_warn():
     caught, compiled = _lower_three(k, 0.1, 0.2)
     assert caught == []
     assert compiled == 1
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "np.mean([amp, 0.1])",
+        "np.average((amp, 0.1))",
+        "np.var(a=[amp, 2 * amp])",
+        "np.array([[amp, 0.1], [0.2, amp]]).mean()",
+        "np.linalg.det([[amp, 0.1], [0.1, amp]])",
+        "np.fft.fft([amp, 0.1])[0].real",
+    ],
+)
+def test_a_numpy_call_takes_arguments_in_a_list_or_an_array_by_their_values(expression):
+    source = "def k(q{}):\n    drive(get_drive_line(q), square(40, {}))\n"
+    k = _exec_kernel(source.format(", amp: float", expression), np=np)
+    caught, compiled = _lower_three(k, 0.3)
+    assert compiled == 3
+    (w,) = caught
+    assert "float argument 'amp' is used in" in str(w.message)
+    value = float(eval(expression, {"np": np, "amp": 0.3}))
+    expected = _exec_kernel(source.format("", repr(value)))
+    assert k.lower(Q[0], 0.3).mlir() == expected.lower(Q[0]).mlir()
+
+
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_numpy_call_that_refuses_the_values_says_so_with_them():
+    source = (
+        "def k(q, amp: float):\n    drive(get_drive_line(q), square(40, np.mean([amp, None])))\n"
+    )
+    k = _exec_kernel(source, np=np)
+    with pytest.raises(pulse.CompilationError, match=r"evaluate mean\(\[\[0\.3, None\]\]\)"):
+        k.lower(Q[0], 0.3)

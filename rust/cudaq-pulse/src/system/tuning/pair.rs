@@ -29,14 +29,14 @@ struct Crossing {
 }
 
 impl ChargeCoupledPair {
-    /// Set the charge-coupling strength and number of levels retained per circuit.
+    /// Set the charge-coupling strength and retain at least two levels per circuit.
     pub fn new(
         a: TransmonCircuit,
         b: TransmonCircuit,
         g_c_hz: f64,
         level_count: usize,
     ) -> Result<Self, TuningError> {
-        if !(1..=dressing::TRANSMON_CHARGE_STATES).contains(&level_count) {
+        if !(2..=dressing::TRANSMON_CHARGE_STATES).contains(&level_count) {
             return Err(TuningError::InvalidLevelCount(level_count));
         }
         if !g_c_hz.is_finite() {
@@ -250,6 +250,25 @@ fn spectrum(error: dressing::SpectrumError) -> TuningError {
 }
 
 /// Fit the charge-coupling strength to a measured avoided crossing in hertz.
+///
+/// ```
+/// use cudaq_pulse::system::{MeasurementCalibration, tuning::anchored_charge_coupling_hz};
+///
+/// let calibration = MeasurementCalibration::load(None, None)?;
+/// let measured = calibration
+///     .entry(&["coupling", "overrides", "X2-D4", "g_11_20"])
+///     .expect("the shipped calibration contains the X2-D4 measurement");
+/// let coupling = anchored_charge_coupling_hz(
+///     calibration.circuit("D4")?,
+///     calibration.circuit("X2")?,
+///     measured["value"].as_f64().unwrap(),
+///     measured["at_interaction_frequency_hz"].as_f64().unwrap(),
+///     5,
+/// )?;
+/// assert!(coupling.is_finite() && coupling > 0.0);
+/// println!("{:.3} MHz", coupling / 1e6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[doc = include_str!("../../python_links/system/tuning/anchored_charge_coupling_hz.md")]
 pub fn anchored_charge_coupling_hz(
     data: TransmonCircuit,

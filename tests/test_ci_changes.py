@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -160,7 +161,7 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     }
     assert {name for name, c in classes.items() if c == NATIVE} == {
         *(".clang-format", ".github", "CMakeLists.txt", "CMakePresets.json", "cmake", "core"),
-        *("packaging", "pyproject.toml", "test", "uv.lock"),
+        *("packaging", "pulse-lab", "pyproject.toml", "test", "uv.lock"),
     }
     assert _classify(["core/frontend/cudaq_pulse/compiler.py"]) == PYTHON
     assert _classify([".github/ISSUE_TEMPLATE/bug.yml"]) == META
@@ -809,32 +810,103 @@ def test_the_summary_runs_the_tool_with_the_whole_context():
     assert "actions/checkout@" in job and "persist-credentials: false" in job
 
 
-@pytest.mark.parametrize(
-    ("workflow", "job", "wanted"),
-    [
-        ("docs.yml", "build", ("docs",)),
-        ("sanitizers.yml", "sanitizers", ("python", "native", "rust")),
-    ],
-)
-def test_the_other_workflows_skip_their_job_only_on_the_classifiers_word(workflow, job, wanted):
+def test_sanitizers_skip_only_on_the_classifiers_word():
     """The job is a required check whose skipped run counts as passed: it is
     skipped when the classifier succeeded and said ``false``, and otherwise
     runs, its first step after the checkout (and the checkout again, when
     the first stopped) failing unless the classifier succeeded and answered."""
-    needs, condition = _jobs(workflow)[job]
+    needs, condition = _jobs("sanitizers.yml")["sanitizers"]
     assert "changes" in needs
-    class_checks = " || ".join(f"needs.changes.outputs.{name} != 'false'" for name in wanted)
     assert condition == (
-        "${{ !cancelled() && (needs.changes.result != 'success' || " + class_checks + ") }}"
+        "${{ !cancelled() && (needs.changes.result != 'success' || "
+        "needs.changes.outputs.python != 'false' || needs.changes.outputs.native != 'false' || "
+        "needs.changes.outputs.rust != 'false') }}"
     )
-    text = (_WORKFLOWS / workflow).read_text(encoding="utf-8")
-    steps = text[text.index(f"\n  {job}:\n") :]
+    text = (_WORKFLOWS / "sanitizers.yml").read_text(encoding="utf-8")
+    steps = text[text.index("\n  sanitizers:\n") :]
     steps = re.findall(
         r"(?m)^      - (?:name|uses|run|id|if): (.*)$", steps[steps.index("    steps:") :]
     )
     assert steps[:2] == ["checkout", "steps.checkout.outcome != 'success'"]
     assert steps[2] == "The classifier succeeded and answered"
-    assert f"run: python3 tools/ci-ok.py classifier {' '.join(wanted)}\n" in text
+    assert "run: python3 tools/ci-ok.py classifier python native rust\n" in text
+
+
+def test_pages_builds_follow_the_publication_plan_and_deploy_only_from_main():
+    workflow = (_WORKFLOWS / "docs.yml").read_text(encoding="utf-8")
+    triggers = workflow.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0]
+    assert re.findall(r"(?m)^  (\w+):$", triggers) == [
+        "push",
+        "pull_request",
+        "schedule",
+        "workflow_dispatch",
+    ]
+    assert "    branches: [main]\n" in triggers
+    assert "  pull_request:\n    branches: [staging/rust-frontend]\n" in triggers
+    preview = (_WORKFLOWS / "pulse-lab-preview.yml").read_text(encoding="utf-8")
+    preview_triggers = preview.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.findall(r"(?m)^  (\w+):$", preview_triggers) == ["workflow_dispatch", "workflow_call"]
+    jobs = _jobs("docs.yml")
+    assert jobs["changes"] == ("", "github.event_name == 'pull_request'")
+    assert jobs["publish-plan"] == ("", "github.event_name != 'pull_request'")
+    assert jobs["lab"] == ("publish-plan", "needs.publish-plan.outputs.publish == 'true'")
+    assert jobs["build"] == (
+        "[changes, lab]",
+        ">- ${{ !cancelled() && ((github.event_name == 'pull_request' && "
+        "(needs.changes.result != 'success' || needs.changes.outputs.docs != 'false')) || "
+        "(github.event_name != 'pull_request' && needs.lab.result == 'success')) }}",
+    )
+    build = _job_text("docs.yml", "build")
+    assert "name: docs (build)" in build
+    assert "run: python3 tools/ci-ok.py classifier docs\n" in build
+    for step in ("Download the tested browser Lab", "Include Pulse Lab in the docs site"):
+        assert f"- name: {step}\n        if: github.event_name != 'pull_request'" in build
+    assert jobs["deploy"][0] == "build"
+    assert "github.ref == 'refs/heads/main'" in jobs["deploy"][1]
+
+
+@pytest.mark.parametrize(
+    ("event", "response", "expected"),
+    [
+        ("push", "true", "publish=true\n"),
+        ("push", "false", "publish=false\n"),
+        ("push", "error", None),
+        ("schedule", "error", "publish=true\n"),
+        ("workflow_dispatch", "error", "publish=true\n"),
+    ],
+)
+def test_pages_plan_builds_on_first_merge_nightly_or_manual_dispatch(
+    tmp_path, event, response, expected
+):
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("needs bash to run the workflow step")
+    plan = textwrap.dedent(_job_text("docs.yml", "publish-plan").split("        run: |\n", 1)[1])
+    output = tmp_path / "output"
+    completed = subprocess.run(
+        [
+            bash,
+            "-ec",
+            'gh() { [[ "$RESPONSE" != error ]] || return 1; printf \'%s\\n\' "$RESPONSE"; }\n'
+            + plan,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "BEFORE": "a" * 40,
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY": "example/pulse",
+            "RESPONSE": response,
+        },
+    )
+    if expected is None:
+        assert completed.returncode != 0 and not output.exists()
+    else:
+        assert completed.returncode == 0, completed.stderr
+        assert output.read_text() == expected
 
 
 @pytest.mark.parametrize(
@@ -980,13 +1052,6 @@ def test_the_action_asks_for_every_job_when_it_cannot_compare(tmp_path, event, b
     before, after = {"SUPPORT.md": "a"}, {"SUPPORT.md": "b"}
     answers, _ = _changes_action(tmp_path, before, after, event=event, base=base)
     assert answers == NATIVE
-
-
-def _job_text(workflow, job):
-    text = (_WORKFLOWS / workflow).read_text(encoding="utf-8")
-    body = text[text.index(f"\n  {job}:\n") + 1 :]
-    following = re.search(r"(?m)^  [A-Za-z][\w-]*:\n", body[len(job) + 4 :])
-    return body[: len(job) + 4 + following.start()] if following else body
 
 
 def test_the_sanitizer_job_to_require_fails_on_each_of_its_steps():

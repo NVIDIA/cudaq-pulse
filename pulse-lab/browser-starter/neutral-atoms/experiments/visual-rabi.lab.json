@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "Rydberg Rabi pulse · Pulse Builder",
+  "target": "atom_array:1",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/visual_rabi.pulse.json",
+    "entry": "visual_rabi",
+    "options": {
+      "clock_ghz": 1,
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        2
+      ],
+      "population_level": 1,
+      "dt_ns": 0.1,
+      "target_profile": "devices/system.json",
+      "drive_frequencies_hz": [
+        0
+      ],
+      "drive_scale_rad_per_ns": [
+        0.012566370614359173
+      ],
+      "t1_ns": [
+        150000
+      ],
+      "t2_ns": [
+        4000
+      ],
+      "anharmonicity_hz": [
+        0
+      ],
+      "qudit_frequency_hz": [
+        0
+      ],
+      "thermal_populations": [
+        0
+      ],
+      "language": "mlir"
+    }
+  },
+  "axes": [],
+  "shots": 1
+}

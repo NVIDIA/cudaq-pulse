@@ -148,6 +148,18 @@ def _compiled(kernel, name, *args, schedule="asap"):
     return compiled.lower(A, B, *args)
 
 
+def test_a_backend_named_by_a_string_enum_sets_the_branch_wait(backend):
+    from enum import StrEnum
+
+    class Name(StrEnum):
+        BOX = "box"
+
+    box = backend("box", _Ready({}, default=200))
+    branches = _branches(_compiled(reset_both, Name.BOX).export_to_controller())
+    assert sorted(branches) == sorted([(A.index, 200), (B.index, 200)])
+    assert backends.of(pulse.Controller(backend=Name.BOX)) is box
+
+
 def test_each_branch_line_waits_its_own_time(backend):
     # A's drive line may branch 100 cycles after the readout ends, B's 300:
     # each waits its own, not the longer one.

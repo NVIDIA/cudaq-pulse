@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "name": "Measurement feedback · seeded readouts",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "mlir",
+    "source": "routines/classical-reset.mlir",
+    "entry": "main",
+    "options": {
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        3
+      ],
+      "anharmonicity_hz": [
+        -183995398.73549747
+      ],
+      "t1_ns": [
+        29100
+      ],
+      "t2_ns": [
+        35000
+      ],
+      "thermal_populations": [
+        0.021
+      ],
+      "sample_rate_ghz": 2,
+      "dt_ns": 0.025,
+      "classical_handlers": {
+        "decode_bit": {
+          "kind": "not_bit"
+        }
+      },
+      "population_level": 0,
+      "seed": 7,
+      "concrete": true,
+      "clock_ghz": 2.0,
+      "qudit_count": 1,
+      "carriers": [
+        0
+      ],
+      "drive_frequencies_hz": [
+        3884968867.2938495
+      ],
+      "readout_frequencies_hz": [
+        6769000000.0
+      ],
+      "qudit_frequency_hz": [
+        3884968867.2938495
+      ],
+      "target_profile": "devices/chevron-target.json"
+    }
+  },
+  "axes": [],
+  "shots": 64
+}

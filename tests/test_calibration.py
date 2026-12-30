@@ -306,6 +306,53 @@ def test_flux_quanta_and_detuning_convert_both_ways(cal):
     assert cal.detuning_for_flux("D4", 0.3) > 0
 
 
+@pytest.mark.parametrize(
+    ("call", "name", "value"),
+    [
+        ("detuning_for_flux", "flux", "0.1"),
+        ("detuning_for_flux", "flux", True),
+        ("flux_for_detuning", "detuning_hz", "1e6"),
+        ("flux_for_detuning", "detuning_hz", False),
+        ("exchange_hz", "auxiliary_hz", "5e9"),
+        ("exchange_hz", "data_hz", True),
+    ],
+)
+def test_the_flux_and_detuning_helpers_refuse_a_value_that_is_not_a_real_number(
+    cal, call, name, value
+):
+    if call == "exchange_hz":
+        args, kwargs = ("Z1-D1",), {name: value}
+    else:
+        args, kwargs = ("D1", value), {}
+    with pytest.raises(pulse.InvalidTypeError, match=rf"{call}\(\): the value of '{name}'"):
+        getattr(cal, call)(*args, **kwargs)
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize(
+    ("call", "name"),
+    [
+        ("detuning_for_flux", "flux"),
+        ("flux_for_detuning", "detuning_hz"),
+        ("exchange_hz", "auxiliary_hz"),
+        ("exchange_hz", "data_hz"),
+    ],
+)
+def test_the_flux_and_detuning_helpers_refuse_a_value_that_is_not_finite(cal, call, name, value):
+    if call == "exchange_hz":
+        args, kwargs = ("Z1-D1",), {name: value}
+    else:
+        args, kwargs = ("D1", value), {}
+    with pytest.raises(pulse.InvalidValueError, match=r"a value is a finite number"):
+        getattr(cal, call)(*args, **kwargs)
+
+
+def test_the_flux_and_detuning_helpers_keep_their_answers_for_numbers(cal):
+    assert cal.detuning_for_flux("D1", 0.1) == pytest.approx(1696556506.4808474, rel=1e-9)
+    assert cal.detuning_for_flux("D1", np.float64(0.1)) == cal.detuning_for_flux("D1", 0.1)
+    assert cal.detuning_for_flux("D1", 0) == cal.detuning_for_flux("D1", 0.0)
+
+
 def test_the_17_qudit_device_carries_the_shipped_calibration(cal):
     dev = pulse.quantum_system("transmon_surface17")
     assert dev.calibration == cal

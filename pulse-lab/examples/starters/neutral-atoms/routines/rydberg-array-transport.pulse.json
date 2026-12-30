@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "name": "rydberg_array_transport",
+  "channels": [
+    { "id": "tweezer", "kind": "move", "index": 0 },
+    { "id": "rydberg", "kind": "drive", "carrier": 0 }
+  ],
+  "operations": [
+    {
+      "id": "park_atom",
+      "kind": "move",
+      "channel": "tweezer",
+      "duration_ns": 40000,
+      "moves": [{ "carrier": 0, "from": 0, "to": 16 }]
+    },
+    { "id": "arrive", "kind": "sync", "channels": ["tweezer", "rydberg"] },
+    { "id": "drive_at_parking_site", "kind": "square", "channel": "rydberg", "duration_ns": 100, "amplitude": 0.01 },
+    { "id": "after_drive", "kind": "sync", "channels": ["tweezer", "rydberg"] },
+    {
+      "id": "return_to_chain",
+      "kind": "move",
+      "channel": "tweezer",
+      "duration_ns": 40000,
+      "moves": [{ "carrier": 0, "from": 16, "to": 0 }]
+    }
+  ]
+}

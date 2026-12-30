@@ -20,6 +20,30 @@ use super::{Problem, ProblemKind, QuantumSystem, SystemError};
 /// Both inputs are row-major matrices. The storage operator is square and
 /// the buffer operator has the same number of columns. The result is
 /// row-major, with one row per storage row and one column per buffer row.
+///
+/// ```
+/// use cudaq_pulse::{simulation::Complex64, system::two_photon_exchange};
+///
+/// // Three storage levels and two buffer levels, with buffer level varying fastest.
+/// let mut storage = [Complex64::default(); 36];
+/// let mut buffer = [Complex64::default(); 36];
+/// for level in 1..3 {
+///     for buffer_level in 0..2 {
+///         let row = 2 * (level - 1) + buffer_level;
+///         let col = 2 * level + buffer_level;
+///         storage[row * 6 + col] = Complex64::new((level as f64).sqrt(), 0.0);
+///     }
+/// }
+/// for level in 0..3 {
+///     let row = 2 * level;
+///     buffer[row * 6 + row + 1] = Complex64::new(1.0, 0.0);
+/// }
+/// let exchange = two_photon_exchange(&storage, &buffer)?;
+/// assert_eq!(exchange.len(), 36);
+/// // This entry takes |2, 0> to |0, 1>.
+/// assert_eq!(exchange[10], Complex64::new(std::f64::consts::SQRT_2, 0.0));
+/// # Ok::<(), cudaq_pulse::Error>(())
+/// ```
 #[doc = include_str!("../python_links/system/two_photon_exchange.md")]
 pub fn two_photon_exchange(a: &[Complex64], b: &[Complex64]) -> Result<Vec<Complex64>, Error> {
     if a.is_empty() && b.is_empty() {

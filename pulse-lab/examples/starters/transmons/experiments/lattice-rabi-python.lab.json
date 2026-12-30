@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "name": "Surface-17 D1 Rabi · Python",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "routines/transmon-drive.py",
+    "entry": "transmon_drive",
+    "options": {
+      "qudits": [
+        0
+      ],
+      "metric_qudit": 0,
+      "simulation": {
+        "levels": 3,
+        "dt_ns": 0.025
+      },
+      "system_file": "devices/surface17-d1-system.json",
+      "sample_rate_ghz": 2.0,
+      "target_profile": "devices/surface17-d1-target.json",
+      "device_profile": "devices/surface17-system.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "amplitude",
+      "label": "Drive amplitude",
+      "start": 0,
+      "stop": 0.32,
+      "count": 7
+    }
+  ]
+}

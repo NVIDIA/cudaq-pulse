@@ -81,6 +81,28 @@ fn scheduled_rabi_chevron_matches_python() {
         )
         .unwrap();
         assert_eq!(sweep.shape(), shape);
+        let first = &sweep.members()[0];
+        let empty_shape = [0, shape[1]];
+        let empty = sweep.select(&[], &empty_shape).unwrap();
+        assert_eq!(
+            empty,
+            SweepResult::from_members_with_first(Vec::new(), &empty_shape, first).unwrap()
+        );
+        assert_eq!(empty.shape(), empty_shape);
+        assert_eq!(empty.qudits(), sweep.qudits());
+        assert_eq!(empty.dims(), sweep.dims());
+        assert!(empty.members().is_empty());
+        assert_eq!(empty.density_matrices().len(), 0);
+        assert_eq!(empty.level_population(0, 1), Some(Vec::new()));
+        assert_eq!(empty.level_populations(0), Some(Vec::new()));
+        assert_eq!(empty.level_populations(-1), None);
+        assert_eq!(empty.level_population(0, usize::MAX), None);
+        assert_eq!(empty.select(&[], &empty_shape).unwrap(), empty);
+        let reordered = sweep.select(&[1, 0], &[2]).unwrap();
+        assert_eq!(reordered.get(&[0]), Some(&sweep.members()[1]));
+        assert_eq!(reordered.get(&[1]), Some(first));
+        assert!(sweep.select(&[sweep.size()], &[1]).is_err());
+        assert!(sweep.select(&[], &[1]).is_err());
         let shape = [shape[1], shape[0]];
         let reshaped = SweepResult::from_members(sweep.members().to_vec(), &shape).unwrap();
         assert_eq!(reshaped.shape(), shape);

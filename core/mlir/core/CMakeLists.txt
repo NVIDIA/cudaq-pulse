@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-find_package(Threads REQUIRED)
 add_library(CudaqPulseCore STATIC
   CalibrationDefinitionsCore.cpp
   ContextDialects.cpp
@@ -22,7 +21,6 @@ add_library(CudaqPulseCore STATIC
   EventTiming.cpp
   EventWalk.cpp
   InPlacePool.cpp
-  Jit.cpp
   Loader.cpp
   LoaderCoupled.cpp
   Module.cpp
@@ -30,7 +28,6 @@ add_library(CudaqPulseCore STATIC
   Packed.cpp
   PackedCoupled.cpp
   PassPipeline.cpp
-  RuntimeLibraries.cpp
   Schedule.cpp
   SegmentBoundaries.cpp
   SimulationStops.cpp
@@ -61,28 +58,39 @@ target_link_libraries(CudaqPulseCore PRIVATE
   CudaqPulsePulseTransforms
   CudaqPulseRunOutLoops
   CudaqPulsePulseToQOp
-  CudaqPulseQOpToCuDensityMat
-  CudaqPulseCuDensityMatToLLVM
   MLIRAsmParser
   MLIRArithDialect
   MLIRBytecodeReader
   MLIRBytecodeWriter
-  MLIRBuiltinToLLVMIRTranslation
   MLIRComplexDialect
-  MLIRExecutionEngine
   MLIRFuncDialect
-  MLIRLLVMToLLVMIRTranslation
   MLIRParser
   MLIRSCFDialect
   MLIRTransforms
-  MLIRUBDialect
-  Threads::Threads
-  ${CMAKE_DL_LIBS})
+  MLIRUBDialect)
 
 target_sources(CudaqPulseCore PRIVATE Lowering.cpp)
-add_dependencies(CudaqPulseCore CudaqPulseCuDensityMatIncGen CudaqPulseQOpIncGen)
-target_link_libraries(CudaqPulseCore PRIVATE
-  MLIRArithToLLVM
-  MLIRFuncToLLVM
-  MLIRLLVMDialect
-  MLIRReconcileUnrealizedCasts)
+add_dependencies(CudaqPulseCore CudaqPulseQOpIncGen)
+if(EMSCRIPTEN)
+  target_compile_options(CudaqPulseCore PRIVATE -fexceptions)
+  # Spend optimization on the density-matrix time step while keeping the
+  # compiler, scheduler, and export code optimized for browser download size.
+  set_source_files_properties(CpuOperatorEvolution.cpp CpuPropagator.cpp
+    PROPERTIES COMPILE_OPTIONS -O3)
+else()
+  find_package(Threads REQUIRED)
+  target_sources(CudaqPulseCore PRIVATE Jit.cpp RuntimeLibraries.cpp)
+  add_dependencies(CudaqPulseCore CudaqPulseCuDensityMatIncGen)
+  target_link_libraries(CudaqPulseCore PRIVATE
+    CudaqPulseQOpToCuDensityMat
+    CudaqPulseCuDensityMatToLLVM
+    MLIRArithToLLVM
+    MLIRBuiltinToLLVMIRTranslation
+    MLIRExecutionEngine
+    MLIRFuncToLLVM
+    MLIRLLVMDialect
+    MLIRLLVMToLLVMIRTranslation
+    MLIRReconcileUnrealizedCasts
+    Threads::Threads
+    ${CMAKE_DL_LIBS})
+endif()

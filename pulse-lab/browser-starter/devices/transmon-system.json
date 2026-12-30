@@ -1,0 +1,14 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "Browser transmon",
+  "clock_ghz": 2,
+  "model": { "kind": "transmon" },
+  "layout": [0],
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000,
+      "drive": { "kind": "drive", "amplitude_scale_rad_per_ns": 1 }
+    }
+  ]
+}

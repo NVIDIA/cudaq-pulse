@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "Rabi pulse · Pulse MLIR",
+  "target": "browser-transmon",
+  "backend": "simulator",
+  "routine": {
+    "kind": "mlir",
+    "source": "routines/rabi.mlir",
+    "entry": "main",
+    "options": {
+      "concrete": true,
+      "clock_ghz": 2,
+      "modes": [0],
+      "level_counts": [2],
+      "drive_frequencies_hz": [5000000000],
+      "drive_scale_rad_per_ns": [1],
+      "target_profile": "devices/transmon-system.json"
+    }
+  },
+  "axes": [],
+  "shots": 1
+}

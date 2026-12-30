@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Rydberg chain Rabi sweep · A0",
+  "target": "atom_array:16",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/rydberg-chain-rabi.pulse.json",
+    "entry": "rydberg_chain_rabi",
+    "options": {
+      "language": "mlir",
+      "clock_ghz": 1,
+      "modes": [0],
+      "level_counts": [2],
+      "population_level": 1,
+      "dt_ns": 0.1,
+      "drive_frequencies_hz": [0],
+      "drive_scale_rad_per_ns": [0.012566370614359173],
+      "t1_ns": [150000],
+      "t2_ns": [4000],
+      "anharmonicity_hz": [0],
+      "qudit_frequency_hz": [0],
+      "thermal_populations": [0],
+      "target_profile": "devices/system.json",
+      "device_profile": "devices/rydberg-array16-system.json"
+    }
+  },
+  "axes": [
+    { "name": "amplitude", "label": "Laser amplitude", "start": 0, "stop": 1, "count": 9 }
+  ]
+}

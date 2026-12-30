@@ -1,0 +1,128 @@
+{
+  "title": "Superconducting Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Linux workstation running experiment",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 15420, "avgLatencyUs": 120, "packetSizeBytes": 2048, "lastCall": "2ms ago" }
+    },
+    {
+      "id": "fpga-ctrl",
+      "name": "Control FPGA",
+      "type": "fpga",
+      "description": "Xilinx UltraScale+ pulse sequencer",
+      "status": "online",
+      "row": 1,
+      "col": 0,
+      "metrics": { "calls": 892450, "avgLatencyUs": 0.8, "packetSizeBytes": 256, "lastCall": "50μs ago" }
+    },
+    {
+      "id": "fpga-readout",
+      "name": "Readout FPGA",
+      "type": "fpga",
+      "description": "Xilinx RFSoC for acquisition",
+      "status": "online",
+      "row": 1,
+      "col": 2,
+      "metrics": { "calls": 445200, "avgLatencyUs": 1.2, "packetSizeBytes": 4096, "lastCall": "100μs ago" }
+    },
+    {
+      "id": "dac-xy",
+      "name": "XY DAC",
+      "type": "dac",
+      "description": "2 GS/s DAC for qubit drive",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 892450, "avgLatencyUs": 0.1, "packetSizeBytes": 128, "lastCall": "50μs ago" }
+    },
+    {
+      "id": "adc",
+      "name": "ADC",
+      "type": "adc",
+      "description": "1 GS/s digitizer",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 445200, "avgLatencyUs": 0.15, "packetSizeBytes": 8192, "lastCall": "100μs ago" }
+    },
+    {
+      "id": "mixer-up",
+      "name": "IQ Mixer (Up)",
+      "type": "mixer",
+      "description": "Upconversion to qubit freq",
+      "status": "online",
+      "row": 3,
+      "col": 0,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (analog)" }
+    },
+    {
+      "id": "mixer-down",
+      "name": "IQ Mixer (Down)",
+      "type": "mixer",
+      "description": "Downconversion from readout",
+      "status": "online",
+      "row": 3,
+      "col": 2,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (analog)" }
+    },
+    {
+      "id": "atten",
+      "name": "Attenuators",
+      "type": "attenuator",
+      "description": "-60dB total attenuation",
+      "status": "online",
+      "row": 4,
+      "col": 0,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (passive)" }
+    },
+    {
+      "id": "hemt",
+      "name": "HEMT Amp",
+      "type": "amplifier",
+      "description": "4K cryogenic amplifier",
+      "status": "online",
+      "row": 4,
+      "col": 2,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (analog)" }
+    },
+    {
+      "id": "fridge",
+      "name": "Dilution Fridge",
+      "type": "fridge",
+      "description": "10mK base temperature",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 24, "avgLatencyUs": 5000, "packetSizeBytes": 64, "lastCall": "1s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Superconducting QPU",
+      "type": "qpu",
+      "description": "Transmon processor",
+      "status": "online",
+      "row": 6,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "fpga-ctrl", "direction": "bidirectional", "protocol": "PCIe 4.0", "active": true },
+    { "from": "host", "to": "fpga-readout", "direction": "bidirectional", "protocol": "PCIe 4.0", "active": true },
+    { "from": "fpga-ctrl", "to": "dac-xy", "direction": "down", "protocol": "JESD204B", "active": true },
+    { "from": "fpga-readout", "to": "adc", "direction": "up", "protocol": "JESD204B", "active": true },
+    { "from": "dac-xy", "to": "mixer-up", "direction": "down", "protocol": "Analog", "active": true },
+    { "from": "adc", "to": "mixer-down", "direction": "up", "protocol": "Analog", "active": true },
+    { "from": "mixer-up", "to": "atten", "direction": "down", "protocol": "RF", "active": true },
+    { "from": "mixer-down", "to": "hemt", "direction": "up", "protocol": "RF", "active": true },
+    { "from": "atten", "to": "fridge", "direction": "down", "protocol": "Coax", "active": true },
+    { "from": "hemt", "to": "fridge", "direction": "up", "protocol": "Coax", "active": true },
+    { "from": "fridge", "to": "qpu", "direction": "bidirectional", "protocol": "μWave", "active": true }
+  ]
+}

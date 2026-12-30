@@ -12,7 +12,7 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
-        # Leave vendored licenses and canonical byte fixtures as generated.
+        # Keep generated fixtures and vendored license texts byte-exact.
         exclude: |
           (?x)^(
             LICENSES/
@@ -23,15 +23,18 @@ repos:
             | rust/cudaq-pulse-bench/fixtures/[^/]+\.json$
             | tests/parity/targets/[^/]+\.json$
             | tests/parity/systems/[^/]+\.(system|target)\.json$
+            | pulse-lab/(browser-starter/devices/chevron-target\.json$|tools/pages/LICENSES/)
           )
       - id: trailing-whitespace
-        exclude: ^LICENSES/  # third-party license texts stay verbatim
+        exclude: ^(LICENSES/|pulse-lab/tools/pages/LICENSES/)  # third-party license texts stay verbatim
 
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.3
     hooks:
       - id: codespell
         exclude: ^tests/export_v2/golden/
+        # Frontend and test identifiers, AlO, and the magneto-optical trap abbreviation.
+        args: ["--ignore-words-list=afterall,alo,compiletime,mot,returnin,setions"]
 
   # Keep in step with the ruff version in uv.lock (tests/test_release_tools.py).
   - repo: https://github.com/astral-sh/ruff-pre-commit

@@ -211,8 +211,10 @@ namespace pulse {
 /// not thread-safe: call it once, before any pipeline is parsed.
 inline void registerPulsePasses() {
   mlir::registerPass(createPulseToQOpPass);
+#ifndef __EMSCRIPTEN__
   mlir::registerPass(qop::createQOpToCuDensityMatPass);
   mlir::registerPass(cudm::createCuDensityMatToLLVMPass);
+#endif
 
   mlir::registerPass(createPulseVerifyPass);
   for (const RewriteStage &stage : rewriteStages())

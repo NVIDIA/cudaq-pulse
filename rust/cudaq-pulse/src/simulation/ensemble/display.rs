@@ -344,18 +344,9 @@ mod tests {
             Complex64::new(-0.0, -0.25),
             Complex64::new(0.25, 0.0),
         ];
-        let grid = SweepResult {
-            shape: vec![1, 2],
-            members: vec![exact.clone(), coherent],
-        };
-        let single = SweepResult {
-            shape: vec![1],
-            members: vec![exact.clone()],
-        };
-        let scalar = SweepResult {
-            shape: vec![],
-            members: vec![exact.clone()],
-        };
+        let grid = SweepResult::from_members(vec![exact.clone(), coherent], &[1, 2]).unwrap();
+        let single = SweepResult::from_members(vec![exact.clone()], &[1]).unwrap();
+        let scalar = SweepResult::from_members(vec![exact.clone()], &[]).unwrap();
         let actual = BTreeMap::from([
             ("Measurement at root", root.to_string()),
             ("Measurement in a retained loop", repeated.to_string()),
@@ -382,10 +373,7 @@ mod tests {
             assert_eq!(observed, expected[case].as_str().unwrap(), "{case}");
         }
 
-        let empty = SweepResult {
-            shape: vec![0, 2],
-            members: vec![],
-        };
+        let empty = SweepResult::from_members(Vec::new(), &[0, 2]).unwrap();
         for (name, sweep) in [("grid", grid), ("scalar", scalar), ("empty", empty)] {
             let matrices: Vec<_> = sweep
                 .density_matrices()

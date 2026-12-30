@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "name": "Adaptive delay sweep \u00b7 Pulse Builder",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/visual_adaptive_delay.pulse.json",
+    "entry": "main",
+    "options": {
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        3
+      ],
+      "anharmonicity_hz": [
+        -183995398.73549747
+      ],
+      "t1_ns": [
+        29100
+      ],
+      "t2_ns": [
+        35000
+      ],
+      "thermal_populations": [
+        0.021
+      ],
+      "sample_rate_ghz": 2,
+      "dt_ns": 0.025,
+      "clock_ghz": 2.0,
+      "qudit_count": 1,
+      "carriers": [
+        0
+      ],
+      "drive_frequencies_hz": [
+        3884968867.2938495
+      ],
+      "readout_frequencies_hz": [
+        6769000000.0
+      ],
+      "qudit_frequency_hz": [
+        3884968867.2938495
+      ],
+      "target_profile": "devices/chevron-target.json",
+      "language": "mlir",
+      "classical_links": [
+        {
+          "id": 0,
+          "name": "gpu",
+          "feedback_ns": 50,
+          "fixed_ns": 0,
+          "bytes_per_ns": 0,
+          "slots": 64,
+          "slot_bytes": 1024
+        }
+      ]
+    }
+  },
+  "axes": [
+    {
+      "name": "delay_command",
+      "label": "Requested delay",
+      "unit": "ns",
+      "spacing": "values",
+      "values": [
+        4,
+        16
+      ]
+    }
+  ],
+  "shots": 1
+}

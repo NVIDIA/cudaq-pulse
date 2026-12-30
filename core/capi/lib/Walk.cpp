@@ -5,6 +5,7 @@
 #include "cudaq-pulse-c/simulate.h"
 
 #include "AbiSize.h"
+#include "BrowserEvents.h"
 #include "ControllerDetail.h"
 #include "ControllerExportClassical.h"
 #include "EventTiming.h"
@@ -771,7 +772,33 @@ private:
   std::vector<cqp_detail_timed_segment_skip> segmentSkips;
 };
 
+cqp_status moduleEvents(cqp_module module, int64_t inlineLimit,
+                        cqp_event_table *out,
+                        BroadcastEventLines *broadcastLines) {
+  return capi::protect([&] {
+    constexpr size_t end = offsetof(cqp_event_table, qudits_by_line) +
+                           sizeof(cqp_event_table::qudits_by_line);
+    cqp_event_table view{};
+    view.size = prepare<end>(module, out);
+    auto events = readModule(module, [&](mlir::ModuleOp ir) {
+      EventWalkOptions options;
+      options.limit = inlineLimit;
+      return broadcastLines ? readEventTable(ir, options, *broadcastLines)
+                            : readEventTable(ir, options);
+    });
+    collectEvents(events, view);
+    writeResult<end>(out, view);
+  });
+}
+
 } // namespace
+
+cqp_status
+cudaq_pulse::browserModuleEvents(cqp_module module, int64_t inlineLimit,
+                                 cqp_event_table *out,
+                                 BroadcastEventLines &broadcastLines) {
+  return moduleEvents(module, inlineLimit, out, &broadcastLines);
+}
 
 cqp_status cqp_module_duration_cycles(cqp_module module, int64_t *out) {
   return capi::protect([&] {
@@ -786,19 +813,7 @@ cqp_status cqp_module_duration_cycles(cqp_module module, int64_t *out) {
 
 cqp_status cqp_module_events(cqp_module module, int64_t inline_limit,
                              cqp_event_table *out) {
-  return capi::protect([&] {
-    constexpr size_t end = offsetof(cqp_event_table, qudits_by_line) +
-                           sizeof(cqp_event_table::qudits_by_line);
-    cqp_event_table view{};
-    view.size = prepare<end>(module, out);
-    auto events = readModule(module, [&](mlir::ModuleOp ir) {
-      EventWalkOptions options;
-      options.limit = inline_limit;
-      return readEventTable(ir, options);
-    });
-    collectEvents(events, view);
-    writeResult<end>(out, view);
-  });
+  return moduleEvents(module, inline_limit, out, nullptr);
 }
 
 cqp_status cqp_module_lines(cqp_module module, cqp_program_line_table *out) {

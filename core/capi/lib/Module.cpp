@@ -2033,18 +2033,26 @@ cqp_status cqp_module_print(cqp_module module, cqp_ir_level level,
     }
     requireBoundLoweringInputs(ir);
     switch (level) {
-    case CQP_IR_QOP:
-    case CQP_IR_CUDM: {
+    case CQP_IR_QOP: {
       auto registry = loweringDialectRegistry();
-      auto qop = lowerPulseToQOpText(printModule(ir), registry);
-      giveBuffer(
-          level == CQP_IR_QOP ? qop : lowerQOpToCuDensityMatText(qop, registry),
-          result);
+      giveBuffer(lowerPulseToQOpText(printModule(ir), registry), result);
       return;
     }
+    case CQP_IR_CUDM:
     case CQP_IR_LLVM:
+#ifdef __EMSCRIPTEN__
+      throw Unsupported(
+          "GPU and LLVM lowering are unavailable in the CPU WebAssembly build");
+#else
+      if (level == CQP_IR_CUDM) {
+        auto registry = loweringDialectRegistry();
+        auto qop = lowerPulseToQOpText(printModule(ir), registry);
+        giveBuffer(lowerQOpToCuDensityMatText(qop, registry), result);
+        return;
+      }
       giveBuffer(lowerPulseToLLVMText(ir), result);
       return;
+#endif
     case CQP_IR_PULSE:
       break;
     }

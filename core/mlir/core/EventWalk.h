@@ -8,6 +8,7 @@
 #include "mlir/IR/BuiltinAttributes.h"
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -70,6 +71,13 @@ struct EventWalkOptions {
 /// own their data and remain valid after the module lock is released.
 EventTable readEventTable(mlir::ModuleOp module,
                           const EventWalkOptions &options);
+
+// Concrete broadcast members keyed by the schedule walk's global line index.
+using BroadcastEventLines = std::map<int64_t, std::vector<int64_t>>;
+EventTable readEventTable(mlir::ModuleOp module,
+                          const EventWalkOptions &options,
+                          BroadcastEventLines &broadcastLines);
+
 std::optional<size_t> countRootEventsWithoutCalls(mlir::ModuleOp module);
 
 struct AcquisitionRound {

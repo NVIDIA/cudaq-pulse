@@ -1185,6 +1185,14 @@ class QuantumSystem:
                 "QuantumSystem.replace(): attribution must be a str, "
                 f"got {type(changes['attribution']).__name__}"
             )
+        if "qudits" in changes:
+            _validate_qudits(changes["qudits"])
+        for arg, kind in (
+            ("couplings", "couplings"),
+            ("residual_zz", "residual ZZ entries"),
+        ):
+            if arg in changes:
+                _validate_iterable_arg("QuantumSystem.replace()", arg, changes[arg], kind)
         try:
             return QuantumSystem(
                 described.replace(**changes),
@@ -1832,25 +1840,12 @@ def quantum_system(
                     "pulse.quantum_system's attribution must be a str, "
                     f"got {type(attribution).__name__}"
                 )
-            if not isinstance(qudits, Mapping):
-                raise InvalidTypeError(
-                    "qudits= maps each index to a PhysicalQudit, as in {0: PhysicalQudit(0, ...)}; "
-                    f"got {type(qudits).__name__}"
-                )
-            for key, qudit in qudits.items():
-                if not isinstance(qudit, PhysicalQudit):
-                    raise InvalidTypeError(
-                        f"qudits[{key!r}] must be a PhysicalQudit, got {type(qudit).__name__}"
-                    )
+            _validate_qudits(qudits)
             for arg, value, kind in (
                 ("couplings", couplings, "couplings"),
                 ("residual_zz", residual_zz, "residual ZZ entries"),
             ):
-                if not isinstance(value, Iterable) or isinstance(value, (str, bytes)):
-                    raise InvalidTypeError(
-                        f"pulse.quantum_system's {arg} must be an iterable of {kind}, "
-                        f"got {type(value).__name__}"
-                    )
+                _validate_iterable_arg("pulse.quantum_system", arg, value, kind)
             described: _Description = _Description(
                 name=name,
                 qudits=qudits,
@@ -2037,6 +2032,28 @@ def _with_crosstalk(target: _Description, given: Any, problems: list[Problem]) -
     except QuantumSystemDefinitionError as error:
         problems.extend(error.problems)
         return target
+
+
+# Raise unless *qudits* maps each index to a PhysicalQudit.
+def _validate_qudits(qudits: Any) -> None:
+    if not isinstance(qudits, Mapping):
+        raise InvalidTypeError(
+            "qudits= maps each index to a PhysicalQudit, as in {0: PhysicalQudit(0, ...)}; "
+            f"got {type(qudits).__name__}"
+        )
+    for key, qudit in qudits.items():
+        if not isinstance(qudit, PhysicalQudit):
+            raise InvalidTypeError(
+                f"qudits[{key!r}] must be a PhysicalQudit, got {type(qudit).__name__}"
+            )
+
+
+# Raise unless *value*, *owner*'s *arg*, is an iterable of *kind* (not a str).
+def _validate_iterable_arg(owner: str, arg: str, value: Any, kind: str) -> None:
+    if not isinstance(value, Iterable) or isinstance(value, (str, bytes)):
+        raise InvalidTypeError(
+            f"{owner}'s {arg} must be an iterable of {kind}, got {type(value).__name__}"
+        )
 
 
 # Raise for a QuantumSystem given where ``pulse.quantum_system`` takes a name.

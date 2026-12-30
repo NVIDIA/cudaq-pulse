@@ -740,7 +740,8 @@ impl Scheduled {
 
     /// Return a program with new values for its named arguments.
     ///
-    /// A compiled call can rebind scalar parameters without recording its kernel
+    /// A compiled call can rebind scalar parameters and individual fixed-size
+    /// float array elements such as `amps[0]` without recording its kernel
     /// again. A compiled call bound to runtime qudits, checked with a specific
     /// backend or controller cost summary, or modified by idle replacement must
     /// be lowered again through its original entry point.

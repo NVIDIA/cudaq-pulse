@@ -184,6 +184,12 @@ fn charge_coupled_transmon_pair_matches_python() -> Result<(), Box<dyn std::erro
     let expected = oracle.pair;
     let a = TransmonCircuit::new(1.65e8, 2.6e10, 0.47, "D4")?;
     let b = TransmonCircuit::new(1.8e8, 2.8e10, 0.54, "X2")?;
+    for level_count in 0..2 {
+        assert_eq!(
+            ChargeCoupledPair::new(a.clone(), b.clone(), 4.2e6, level_count),
+            Err(TuningError::InvalidLevelCount(level_count))
+        );
+    }
     let pair = ChargeCoupledPair::new(a.clone(), b.clone(), 4.2e6, 3)?;
     assert_eq!(pair.a(), &a);
     assert_eq!(pair.b(), &b);

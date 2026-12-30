@@ -25,7 +25,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#ifndef __EMSCRIPTEN__
 #include <pthread.h>
+#endif
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -97,7 +99,14 @@ public:
   /// enables multithreading and the shared type and attribute uniquer locks,
   /// even when the load pool executes passes on the caller's thread.
   static void share(mlir::MLIRContext &context, Pool which = Pool::Compile) {
+#ifdef __EMSCRIPTEN__
+    // Browser builds use LLVM_ENABLE_THREADS=OFF and keep passes on this
+    // thread.
+    (void)context;
+    (void)which;
+#else
     context.setThreadPool(pool(which));
+#endif
   }
 
   /// In a forked child, where nothing else runs: the next pool() is a new
@@ -106,8 +115,10 @@ public:
 
   /// The lock is held across fork, so that a child inherits it unlocked.
   static void handleForks() {
+#ifndef __EMSCRIPTEN__
     pthread_atfork([] { lock().lock(); }, [] { lock().unlock(); },
                    [] { lock().unlock(); });
+#endif
   }
 
 private:
@@ -377,6 +388,7 @@ public:
   /// The child runs every context's passes on a pool of its own, of the
   /// same kind: the parent's threads are not in it.
   static void handleForks() {
+#ifndef __EMSCRIPTEN__
     pthread_atfork([] { lock().lock(); }, [] { lock().unlock(); },
                    [] {
                      CompileThreads::forgetInChild();
@@ -386,6 +398,7 @@ public:
                      }
                      lock().unlock();
                    });
+#endif
   }
 
 private:
@@ -435,9 +448,11 @@ makeContext(const mlir::DialectRegistry &registry,
         : context(registry, mlir::MLIRContext::Threading::DISABLED),
           store(&context, pool) {
       CompileThreads::share(context, pool);
+#ifndef __EMSCRIPTEN__
       if (!context.isMultithreadingEnabled())
         throw std::runtime_error(
             "Pulse requires thread-safe pooled MLIR contexts");
+#endif
     }
     mlir::MLIRContext context;
     ContextStore store;
@@ -577,6 +592,7 @@ public:
   /// current one when it forked. That context is abandoned rather than
   /// destroyed, for the same reason.
   static void handleForks() {
+#ifndef __EMSCRIPTEN__
     pthread_atfork([] { lock().lock(); }, [] { lock().unlock(); },
                    [] {
                      for (State *pool : {&state(), &loadState()}) {
@@ -588,6 +604,7 @@ public:
                      }
                      lock().unlock();
                    });
+#endif
   }
 
 private:
@@ -648,6 +665,7 @@ public:
   /// A context with the simulation dialect, charged `words` packed words.
   static std::shared_ptr<mlir::MLIRContext> acquire(int64_t words) {
     const SharedContextPool::Budget limits = SharedContextPool::budget();
+#ifndef __EMSCRIPTEN__
     static std::once_flag forks;
     std::call_once(forks, [] {
       pthread_atfork([] { lock().lock(); }, [] { lock().unlock(); },
@@ -661,6 +679,7 @@ public:
                        lock().unlock();
                      });
     });
+#endif
     std::lock_guard<std::mutex> guard(lock());
     State &pool = state();
     if (!pool.current || ++pool.uses > limits.modules ||

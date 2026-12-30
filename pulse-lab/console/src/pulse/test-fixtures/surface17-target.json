@@ -1,0 +1,763 @@
+{
+  "format": "cudaq-pulse.target/1",
+  "written_by": "cudaq-pulse target/1",
+  "system_format": "cudaq-pulse.system/2",
+  "clock_ghz": 2.0,
+  "clock_ratio": [
+    2,
+    1
+  ],
+  "layout": [
+    0,
+    13
+  ],
+  "sites": [],
+  "zones": {},
+  "carrier_count": 1,
+  "carrier_ids": [
+    0,
+    13
+  ],
+  "qudit_frequencies_hz": [
+    3884984931.1471343,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    6328015068.852865
+  ],
+  "readout_frequencies_hz": [
+    6769000000.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    7316000000.0
+  ],
+  "readout_depletion_ns": [
+    116.33898394911552,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    65.44067847137748
+  ],
+  "line_tones": [
+    {
+      "qudit": 0,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 3884984931.1471343
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": null
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": null
+        }
+      ]
+    },
+    {
+      "qudit": 0,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 6769000000.0
+        }
+      ]
+    },
+    {
+      "qudit": 13,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 6328015068.852865
+        },
+        {
+          "transition": [
+            0,
+            2
+          ],
+          "frequency_hz": null
+        },
+        {
+          "transition": [
+            1,
+            2
+          ],
+          "frequency_hz": null
+        }
+      ]
+    },
+    {
+      "qudit": 13,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 7316000000.0
+        }
+      ]
+    }
+  ],
+  "own_carrier": false,
+  "derived_numeric": {
+    "qudit_frequencies_hz": [],
+    "readout_frequencies_hz": [],
+    "line_tones": [
+      {
+        "qudit": 0,
+        "is_readout": false,
+        "transition": [
+          0,
+          2
+        ],
+        "frequency_hz": 7585971973.161681
+      },
+      {
+        "qudit": 0,
+        "is_readout": false,
+        "transition": [
+          1,
+          2
+        ],
+        "frequency_hz": 3700987042.014547
+      },
+      {
+        "qudit": 13,
+        "is_readout": false,
+        "transition": [
+          0,
+          2
+        ],
+        "frequency_hz": 12493032292.241657
+      },
+      {
+        "qudit": 13,
+        "is_readout": false,
+        "transition": [
+          1,
+          2
+        ],
+        "frequency_hz": 6165017223.388792
+      }
+    ]
+  },
+  "line_grids": [
+    {
+      "role": "drive",
+      "qudit": 0,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "drive",
+      "qudit": 13,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 0,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 13,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    }
+  ],
+  "control_system": {
+    "drive_lanes": 4,
+    "readout_lanes": 2,
+    "max_concurrent_drives": null,
+    "max_concurrent_readouts": null,
+    "readout_latency_cycles": 0,
+    "line_switch_penalty_cycles": 0,
+    "reference_clock_ghz": null,
+    "controllers": [],
+    "line_owners": [],
+    "links": []
+  },
+  "calibration_definitions": {
+    "x": "module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = [\"amplitude\"]} {\n  func.func @x(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 0.000000e+00 : f64\n    %c40_i64 = arith.constant 40 : i64\n    %line, %tone = pulse.get_drive_line %arg1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %0 = pulse.square %c40_i64, %arg0, %cst : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %0, %tone <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}",
+    "x_q13": "module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = [\"amplitude\"]} {\n  func.func @x_q13(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 0.000000e+00 : f64\n    %c56_i64 = arith.constant 56 : i64\n    %line, %tone = pulse.get_drive_line %arg1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %0 = pulse.square %c56_i64, %arg0, %cst : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %0, %tone <{duration_cycles = 56 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+  },
+  "gate_calibrations": [
+    {
+      "qudit": 0,
+      "gate": "readout",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "readout",
+        "duration_ns": 300.0,
+        "amplitude": null,
+        "sigma_ns": 10.0,
+        "integration_ns": 400.0
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "s",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "t",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.1313058652516393,
+        "beta_ns": 0.5138649945351855,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "x",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.18697835716516453,
+        "beta_ns": 0.2526983293208297,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.06565293262581964,
+        "beta_ns": 0.5138649945351855,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "x90",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.09348917858258227,
+        "beta_ns": 0.2526983293208297,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.1313058652516393,
+        "beta_ns": 0.5138649945351855,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "y",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.18697835716516453,
+        "beta_ns": 0.2526983293208297,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.06565293262581964,
+        "beta_ns": 0.5138649945351855,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "y90",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.09348917858258227,
+        "beta_ns": 0.2526983293208297,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "z",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "readout",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "readout",
+        "duration_ns": 200.0,
+        "amplitude": null,
+        "sigma_ns": 10.0,
+        "integration_ns": 400.0
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "s",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "t",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.1313058652516393,
+        "beta_ns": 0.5800757576965903,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "x",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.18734611322729713,
+        "beta_ns": 0.284809426517084,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.06565293262581964,
+        "beta_ns": 0.5800757576965903,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "x90",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.09367305661364857,
+        "beta_ns": 0.284809426517084,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.1313058652516393,
+        "beta_ns": 0.5800757576965903,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "y",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.18734611322729713,
+        "beta_ns": 0.284809426517084,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 40.0,
+        "sigma_ns": 10.0,
+        "amplitude": 0.06565293262581964,
+        "beta_ns": 0.5800757576965903,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "y90",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 20.0,
+        "sigma_ns": 5.0,
+        "amplitude": 0.09367305661364857,
+        "beta_ns": 0.284809426517084,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "qudit": 13,
+      "gate": "z",
+      "transition": [
+        1,
+        2
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    }
+  ],
+  "coupling_lines": [
+    {
+      "controller": null,
+      "qudits": [
+        0
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    },
+    {
+      "controller": null,
+      "qudits": [
+        13
+      ],
+      "grid_cycles": 0,
+      "sample_rate": [
+        1,
+        1
+      ],
+      "limits": {}
+    }
+  ],
+  "move_lines": []
+}

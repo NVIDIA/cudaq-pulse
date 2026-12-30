@@ -83,7 +83,8 @@ jobs:
   sanitizers:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend' || github.ref == 'refs/heads/staging/rust-frontend')
+        ${{ (github.base_ref == 'staging/rust-frontend' || github.ref == 'refs/heads/staging/rust-frontend'
+        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
         && 'pulse-rust-staging-native-4'
         || format('sanitizers-sanitizers-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}

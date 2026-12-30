@@ -199,11 +199,13 @@ template <bool Coupled, typename Rows>
 class EventCollector {
 public:
   EventCollector(mlir::ModuleOp module, EventLayout layout,
-                 mlir::StringAttr deviceName)
+                 mlir::StringAttr deviceName,
+                 BroadcastEventLines *broadcastLines = nullptr)
       : module(module), layout(layout),
         deviceName(deviceName ? deviceName
                               : mlir::StringAttr::get(module.getContext(),
-                                                      "classical.device")) {}
+                                                      "classical.device")),
+        broadcastLines(broadcastLines) {}
 
   Rows run() {
     // Call definitions keep local line arguments. Index only the
@@ -226,6 +228,7 @@ private:
   mlir::ModuleOp module;
   EventLayout layout;
   mlir::StringAttr deviceName;
+  BroadcastEventLines *broadcastLines;
   Rows rows;
   llvm::DenseMap<mlir::Operation *, int64_t> lines;
   Trace trace;
@@ -256,11 +259,23 @@ private:
   void rememberLine(mlir::Operation *op) {
     if (!lineAcquisition<Coupled>(op))
       return;
-    [[maybe_unused]] auto [_, inserted] =
+    [[maybe_unused]] auto [line, inserted] =
         lines.try_emplace(op, static_cast<int64_t>(lines.size()));
-    if constexpr (Rows::structured)
-      if (inserted && layout == EventLayout::Calls)
+    if constexpr (Rows::structured) {
+      if (!inserted)
+        return;
+      if (layout == EventLayout::Calls)
         rows.data.quditsByLine.push_back(quditOf(op));
+      if (!broadcastLines)
+        return;
+      auto drive = mlir::dyn_cast<pulse::GetDriveLineOp>(op);
+      if (!drive || drive.getOthers().empty())
+        return;
+      auto &members = (*broadcastLines)[line->second];
+      for (mlir::Value operand : drive->getOperands())
+        members.push_back(
+            operand.getDefiningOp<pulse::QuditAllocOp>().getQudit());
+    }
   }
 
   int64_t lineOf(mlir::Value value, mlir::Operation *definition) {
@@ -612,20 +627,35 @@ EventLayout eventLayout(mlir::ModuleOp module,
                                                        : EventLayout::Loops;
 }
 
-EventTable buildEventTable(mlir::ModuleOp module, EventLayout layout,
-                           const EventWalkOptions &options) {
+static EventTable collectEventTable(mlir::ModuleOp module, EventLayout layout,
+                                    const EventWalkOptions &options,
+                                    BroadcastEventLines *broadcastLines) {
   if (layout != EventLayout::Calls && coupled(module, options.hasCouplingLines))
-    return EventCollector<true, TableRows>(module, layout, options.deviceName)
+    return EventCollector<true, TableRows>(module, layout, options.deviceName,
+                                           broadcastLines)
         .run()
         .data;
-  return EventCollector<false, TableRows>(module, layout, options.deviceName)
+  return EventCollector<false, TableRows>(module, layout, options.deviceName,
+                                          broadcastLines)
       .run()
       .data;
+}
+
+EventTable buildEventTable(mlir::ModuleOp module, EventLayout layout,
+                           const EventWalkOptions &options) {
+  return collectEventTable(module, layout, options, nullptr);
 }
 
 EventTable readEventTable(mlir::ModuleOp module,
                           const EventWalkOptions &options) {
   return buildEventTable(module, eventLayout(module, options), options);
+}
+
+EventTable readEventTable(mlir::ModuleOp module,
+                          const EventWalkOptions &options,
+                          BroadcastEventLines &broadcastLines) {
+  return collectEventTable(module, eventLayout(module, options), options,
+                           &broadcastLines);
 }
 
 std::optional<size_t> countRootEventsWithoutCalls(mlir::ModuleOp module) {

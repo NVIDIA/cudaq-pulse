@@ -718,6 +718,29 @@ fn add_density(density: &mut [Complex64], state: &DensityResult, weight: f64) {
 pub struct SweepResult {
     shape: Vec<usize>,
     members: Vec<SimulationResult>,
+    empty_layout: Option<SweepLayout>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct SweepLayout {
+    qudits: Vec<i64>,
+    dims: Vec<usize>,
+}
+
+impl SweepLayout {
+    fn from_member(member: &SimulationResult) -> Self {
+        Self {
+            qudits: member.qudits.clone(),
+            dims: member.dims.clone(),
+        }
+    }
+
+    fn dimension(&self, qudit: i64) -> Option<usize> {
+        self.qudits
+            .iter()
+            .zip(&self.dims)
+            .find_map(|(&carrier, &levels)| (carrier == qudit && levels != 0).then_some(levels))
+    }
 }
 
 impl SweepResult {
@@ -727,14 +750,32 @@ impl SweepResult {
     ///
     /// Returns an error when the shape is too large or its size differs from the member count.
     pub fn from_members(members: Vec<SimulationResult>, shape: &[usize]) -> Result<Self, Error> {
-        let expected = sweep_size(shape)?;
-        if members.len() != expected {
-            return Err(invalid(format!("sweep shape requires {expected} members")));
-        }
+        check_sweep_member_count(members.len(), shape)?;
         Ok(Self {
             shape: shape.to_vec(),
             members,
+            empty_layout: None,
         })
+    }
+
+    /// Assemble a sweep, using the first result of its source sweep for empty metadata.
+    ///
+    /// An empty sweep keeps its source carriers and dimensions. A nonempty sweep
+    /// takes them from its own first member.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the shape is too large or its size differs from the member count.
+    pub fn from_members_with_first(
+        members: Vec<SimulationResult>,
+        shape: &[usize],
+        first: &SimulationResult,
+    ) -> Result<Self, Error> {
+        let mut sweep = Self::from_members(members, shape)?;
+        if sweep.members.is_empty() {
+            sweep.empty_layout = Some(SweepLayout::from_member(first));
+        }
+        Ok(sweep)
     }
 
     /// Extent of each sweep axis.
@@ -755,16 +796,30 @@ impl SweepResult {
         self.shape.len()
     }
 
-    /// Carriers simulated at each sweep point, or `None` for an empty sweep.
+    /// Carriers simulated at each sweep point, if known.
     #[doc = include_str!("../python_links/SweepResult/qudits.md")]
     pub fn qudits(&self) -> Option<&[i64]> {
-        self.members.first().map(|member| member.qudits.as_slice())
+        self.members
+            .first()
+            .map(|member| member.qudits.as_slice())
+            .or_else(|| {
+                self.empty_layout
+                    .as_ref()
+                    .map(|layout| layout.qudits.as_slice())
+            })
     }
 
-    /// Dimensions of the simulated carriers, or `None` for an empty sweep.
+    /// Dimensions of the simulated carriers, if known.
     #[doc = include_str!("../python_links/SweepResult/dims.md")]
     pub fn dims(&self) -> Option<&[usize]> {
-        self.members.first().map(|member| member.dims.as_slice())
+        self.members
+            .first()
+            .map(|member| member.dims.as_slice())
+            .or_else(|| {
+                self.empty_layout
+                    .as_ref()
+                    .map(|layout| layout.dims.as_slice())
+            })
     }
 
     /// Results in the order arguments were supplied.
@@ -783,9 +838,45 @@ impl SweepResult {
         self.members.get(sweep_offset(&self.shape, index)?)
     }
 
+    /// Copy the selected row-major member indices into a new sweep with the given shape.
+    ///
+    /// An empty selection retains the source sweep's carriers and dimensions.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the shape cannot hold the selection or an index is out of bounds.
+    pub fn select(&self, indices: &[usize], shape: &[usize]) -> Result<Self, Error> {
+        check_sweep_member_count(indices.len(), shape)?;
+        let members = indices
+            .iter()
+            .map(|&index| {
+                self.members
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(|| invalid(format!("sweep member index {index} is out of bounds")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let empty_layout = if members.is_empty() {
+            self.members
+                .first()
+                .map(SweepLayout::from_member)
+                .or_else(|| self.empty_layout.clone())
+        } else {
+            None
+        };
+        Ok(Self {
+            shape: shape.to_vec(),
+            members,
+            empty_layout,
+        })
+    }
+
     /// Population of the selected carrier and level for all sweep points.
     #[doc = include_str!("../python_links/SweepResult/level_population.md")]
     pub fn level_population(&self, qudit: i64, level: usize) -> Option<Vec<f64>> {
+        if let Some(layout) = &self.empty_layout {
+            return (level < layout.dimension(qudit)?).then(Vec::new);
+        }
         self.members
             .iter()
             .map(|member| member.level_population(qudit, level))
@@ -795,6 +886,9 @@ impl SweepResult {
     /// Populations of all levels of the selected carrier, in row-major sweep order.
     #[doc = include_str!("../python_links/SweepResult/level_populations.md")]
     pub fn level_populations(&self, qudit: i64) -> Option<Vec<Vec<f64>>> {
+        if let Some(layout) = &self.empty_layout {
+            layout.dimension(qudit)?;
+        }
         self.members
             .iter()
             .map(|member| member.level_populations(qudit))
@@ -817,6 +911,14 @@ fn sweep_size(shape: &[usize]) -> Result<usize, Error> {
         .iter()
         .try_fold(1usize, |size, dim| size.checked_mul(*dim))
         .ok_or_else(|| invalid("sweep shape exceeds the supported range"))
+}
+
+fn check_sweep_member_count(count: usize, shape: &[usize]) -> Result<(), Error> {
+    let expected = sweep_size(shape)?;
+    if count != expected {
+        return Err(invalid(format!("sweep shape requires {expected} members")));
+    }
+    Ok(())
 }
 
 pub(super) fn sweep_rows<A>(
@@ -860,6 +962,7 @@ pub fn simulate_sweep<A: AsRef<[Argument]>>(
     Ok(SweepResult {
         shape: shape.to_vec(),
         members,
+        empty_layout: None,
     })
 }
 
