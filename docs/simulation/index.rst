@@ -869,6 +869,14 @@ and then each goes on alone from its own state there, so it branches and
 draws its shots as its own simulation does. Each member's result is its
 simulation alone, to rounding.
 
+When the program takes expectations only at its end, the simulator can
+evaluate each operator on the stack of final states. The scheduled time
+matters. For example, a drive on a second qudit can outlast the drive on
+the first. An expectation on the first qudit can then come before the end
+even when it is the last statement in the kernel. The members run separately
+if any expectation comes early, if the program also measures or if the
+call specifies ``t_end``.
+
 A sweep of a wait (a T1, Ramsey or echo experiment) goes together as well,
 though each member's program then has a length of its own. Up to the first
 wait the members are in one state, which evolves once. Each wait takes one
@@ -894,7 +902,7 @@ The members are simulated one by one, with the same
 results, where a simulation already runs its own way: the GPU backend
 (cuDensityMat evolves a batch of states under one operator, and the members'
 coefficients differ), a program that calls classical functions, a readout
-model, a program that takes expectations or holds a coupling line, a model
+model, a program that holds a coupling line, a model
 simulated by trajectories, members whose programs hold different qudits,
 and a register of more than 4 levels simulated without ``dt_ns``, whose
 steps adapt to each member's own state (with ``dt_ns`` such members run

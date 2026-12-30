@@ -3853,9 +3853,10 @@ def _simulate_members(
     share a module (calls of one compiled program with their own values) or
     each has its own (values that set lengths). Each member then goes on
     alone from its own state there, as ``simulate`` of it alone does: it
-    measures, branches and draws its shots from its own seed. The GPU
-    backend, a program that calls functions, takes expectations or reads
-    run-time values, a readout model, a backend of its own (a coupled
+    measures, branches and draws its shots from its own seed. A program
+    without measurements can take expectations on the stack at its end.
+    The GPU backend, a program that calls functions, takes expectations at
+    earlier times or reads run-time values, a readout model, a backend of its own (a coupled
     program's), programs on different qudits and a register whose steps
     adapt to its state refuse the members with ``_UnbatchedError``: each is
     then simulated alone by ``simulate``."""
@@ -3907,6 +3908,7 @@ def _simulate_members(
 
     # The members by the module each is simulated with.
     programs: dict[int, _Program] = {}
+    final: dict[int, tuple[int, ...]] | None = None
     for k, member in enumerate(lowered):
         arguments = list(member.arguments)
         for v in arguments:
@@ -3923,11 +3925,21 @@ def _simulate_members(
                 levels=level_fields,
                 module=module,
             )
+            layout = None
             try:
                 found = module.next_measurement([])
             except _ExpectationsHeldError:
-                raise _UnbatchedError from None
-            end = _program_end(module, clock_ghz) if t_end is None else t_end
+                from . import _expectations
+
+                if iq or sampled or values_put_in or t_end is not None:
+                    raise _UnbatchedError from None
+                end, layout = _expectations.final_stops(module, target, member.qudits, clock_ghz)
+                found = None
+            else:
+                end = _program_end(module, clock_ghz) if t_end is None else t_end
+            if programs and layout != final:
+                raise _UnbatchedError
+            final = layout
             if end < t_start:
                 raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
             # To the first measurement, or to the end.
@@ -3942,7 +3954,20 @@ def _simulate_members(
     if members.states is None:
         state = _thermal_state(target, qudits, dims, state)
     states = np.broadcast_to(_Backend.density(state), (len(lowered), dim, dim))
+    if final is not None:
+        from . import _expectations
+
+        matrices = _expectations.member_matrices(lowered, dims, final)
     states = _evolve_members(list(programs.values()), states, t_start)
+    if final is not None:
+        ends = [0.0] * len(lowered)
+        for program in programs.values():
+            for k in program.members:
+                ends[k] = program.end
+        members.results = _expectations.member_results(
+            lowered, states, dims, final, matrices, t_start, ends, shots_count, seed
+        )
+        return members.results[0]
     results: list[Any] = [None] * len(lowered)
     for program in programs.values():
         for k in program.members:

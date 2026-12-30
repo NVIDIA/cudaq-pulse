@@ -5,13 +5,13 @@
 Each member of a sweep is what ``simulate`` gives for its values alone, to
 the integrator's own error: the members that evolve together (stacked, one
 RK4 step for all) against a loop of single simulations, on one qudit and
-two, through a measurement, with shots, on a grid, for a ``list[float]``
-parameter and for swept waits (Ramsey, T1, echo), whose members share each
-pulse they can; the members that are simulated one by one (a readout model,
-steps adapted to each state, a coupling line, trajectories, the GPU) the
-same. Which arguments sweep, the broadcasting of several and its errors,
-and the readers' shapes. A call without a swept argument loads
-nothing of the sweep."""
+two, with final expectations, through a measurement, with shots, on a grid,
+for a ``list[float]`` parameter and for swept waits (Ramsey, T1, echo), whose
+members share each pulse they can; the same for members simulated one by
+one (an earlier expectation, a readout model, steps adapted to each state,
+a coupling line, trajectories, the GPU). Which arguments sweep, the
+broadcasting of several and its errors, and the readers' shapes. A call
+without a swept argument loads nothing of the sweep."""
 
 from __future__ import annotations
 
@@ -209,9 +209,17 @@ def _assert_refused(sweep, refusals):
 def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
     q = _qubit()
     amplitudes = np.linspace(0, 0.4, 41)
+    # Compare the same sweep contract for a readout, a final expectation
+    # on one qudit and final expectations on a pair.
     counts = _together(monkeypatch)
+    _assert_rabi_sweep(q, amplitudes)
+    _assert_single_expectation_sweep(q, amplitudes[::10])
+    _assert_pair_expectation_sweep(monkeypatch)
+    assert counts == [41, 5, 4]
+
+
+def _assert_rabi_sweep(q, amplitudes):
     sweep = pulse.simulate(rabi, q, amplitudes)
-    assert counts == [41]
     assert isinstance(sweep, pulse.SweepResult)
     assert sweep.shape == (41,) and len(sweep) == 41 and sweep.ndim == 1
     alone = [pulse.simulate(rabi, q, a) for a in amplitudes]
@@ -825,17 +833,102 @@ def flip_on_a_call(qudit, amplitude: float):
         drive(drive_line, gaussian(32 * pulse.ns, 0.16, 8 * pulse.ns))
 
 
-def test_members_that_take_an_expectation_simulate_one_by_one(monkeypatch):
-    q = _qubit()
-    amplitudes = np.linspace(0, 0.32, 5)
-    counts = _together(monkeypatch)
-    sweep = pulse.simulate(drive_then_expect, q, amplitudes)
-    assert counts == []
-    alone = [pulse.simulate(drive_then_expect, q, float(a)) for a in amplitudes]
+def _assert_single_expectation_sweep(q, amplitudes):
+    # A trace within the accepted tolerance still needs dividing out.
+    start = np.diag([0.0, 1.0 - 5e-10, 0.0])
+    sweep = pulse.simulate(drive_then_expect, q, amplitudes, initial_state=start)
+    alone = [pulse.simulate(drive_then_expect, q, a, initial_state=start) for a in amplitudes]
     _assert_members(sweep, alone)
-    returned = np.asarray(sweep.returned, dtype=float)
+    returned = sweep.returned
     assert returned.shape == (5,)
     assert returned == pytest.approx([r.returned for r in alone], abs=_ROUNDING)
+
+
+def _number_and_lowering(a, b):
+    return _number(a) + b
+
+
+def _assert_pair_expectation_sweep(monkeypatch):
+    from cudaq_pulse.runtime import _expectations
+
+    @pulse.kernel
+    def pair(a, b, amplitude: float):
+        pair_drive(a, b, amplitude)
+        return (
+            expectation(a, _number),
+            expectation((a, b), _number_and_lowering),
+            expectation((b, a), _number_and_lowering),
+        )
+
+    sizes = _pulses(monkeypatch)
+    traces = []
+    reduced = _expectations._reduced
+
+    def counted(states, *rest):
+        if states.ndim == 3:
+            traces.append(len(states))
+        return reduced(states, *rest)
+
+    monkeypatch.setattr(_expectations, "_reduced", counted)
+    a, b = _system().qudits[:2]
+    amplitudes = [0.11, 0.04, 0.2, 0.07]
+    options = {"dt_ns": 0.05, "shots_count": 5, "seed": 7}
+    sweep = pulse.simulate(pair, a, b, amplitudes, **options)
+    assert sizes == [4]
+    assert traces == [4, 4, 4]
+    alone = [pulse.simulate(pair, a, b, x, **options) for x in amplitudes]
+    _assert_members(sweep, alone)
+    returned = sweep.returned
+    assert returned.shape == (4, 3)
+    assert not np.allclose(returned[:, 1], returned[:, 2])
+    np.testing.assert_allclose(returned, [r.returned for r in alone], atol=_ROUNDING, rtol=0)
+    for member, single in zip(sweep, alone, strict=True):
+        assert member.branches[0].values == pytest.approx(single.branches[0].values, abs=_ROUNDING)
+        assert member.errors == single.errors
+        assert member.counts == single.counts
+        np.testing.assert_array_equal(member.records, single.records)
+
+
+def test_each_expectation_keeps_its_operator_when_the_next_reuses_the_array():
+    buffer = np.empty((2, 2), dtype=complex)
+
+    def first(op):
+        buffer[:] = np.eye(2)
+        return buffer
+
+    def second(op):
+        buffer[:] = 2j * np.eye(2)
+        return buffer
+
+    @pulse.kernel
+    def pair(q, amplitude: float):
+        drive(get_drive_line(q), square(4 * pulse.ns, amplitude))
+        return expectation(q, first), expectation(q, second)
+
+    q = _qubit()
+    for amplitude in (0.1, 0.2):
+        assert pulse.simulate(pair, q, amplitude, levels=2).returned == pytest.approx((1, 2j))
+    sweep = pulse.simulate(pair, q, [0.1, 0.2], levels=2)
+    np.testing.assert_allclose(sweep.returned, [(1, 2j)] * 2, atol=_ROUNDING, rtol=0)
+
+
+def test_a_returned_expectation_can_precede_the_end_of_another_drive(monkeypatch):
+    @pulse.kernel(schedule="asap")
+    def unequal(a, b, amplitude: float):
+        drive(get_drive_line(a), square(16 * pulse.ns, amplitude))
+        drive(get_drive_line(b), square(48 * pulse.ns, 0.05))
+        return expectation(a, _number)
+
+    a, b = _system().qudits[:2]
+    amplitudes = [0.05, 0.1]
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(unequal, a, b, amplitudes, levels=2)
+    assert counts == []
+    alone = [pulse.simulate(unequal, a, b, x, levels=2) for x in amplitudes]
+    _assert_members(sweep, alone)
+    assert sweep.returned == pytest.approx([r.returned for r in alone], abs=_ROUNDING)
+    # The first qudit decays while the second drive finishes.
+    assert np.any(sweep.returned > sweep.level_population(1, qudit=a) + _ROUNDING)
 
 
 def test_members_that_call_a_classical_function_simulate_one_by_one(monkeypatch):
