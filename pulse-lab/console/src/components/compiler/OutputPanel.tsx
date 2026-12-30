@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
+import CopyButton from "../../design/CopyButton";
 import { useCompilerStore, type OutputFilters } from "../../stores/compilerStore";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { rpc, scopedUrl } from "../../pulse/rpc";
@@ -193,7 +194,6 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const [assetError, setAssetError] = useState("");
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [selectedLine, setSelectedLine] = useState(1);
-  const [copyState, setCopyState] = useState("");
   const [hoveredEvent, setHoveredEvent] = useState<number | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<number | null>(null);
   const [pendingEvent, setPendingEvent] = useState<number>();
@@ -242,7 +242,6 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   useEffect(() => {
     let use = true;
     setAssetError("");
-    setCopyState("");
     setSelectedLine(1);
     if (!selected || selected.local || !run) return;
     rpc<ArtifactData>("read_artifact", { id: run.id, name: selected.name, ...(result?.pointIndex === undefined ? {} : { index: result.pointIndex }) })
@@ -298,6 +297,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     }
     return loadedText.split(/\r?\n/).map((text, index) => ({ text, number: index + 1 }));
   }, [capturedText, linkedMlir, loadedText, point, run, selected, source]);
+  const copyText = useCallback(() => actualLines.map(line => line.text).join("\n"), [actualLines]);
   const visible = useMemo(() => {
     const language = selected?.language ?? "";
     const rows = filteredLines(actualLines, filters, language);
@@ -557,11 +557,8 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       </div>
       {run && <div className="compiler-output-actions flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--muted)]">
         <span className="break-all">{run.id.slice(0, 8)}{sourceStatus && ` · ${sourceStatus}`}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
-        {actualLines.length > 0 && <button type="button" className={action}
-          title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} onClick={() => {
-          const text = actualLines.map(({ text }) => text).join("\n");
-          navigator.clipboard.writeText(text).then(() => setCopyState("Copied")).catch(() => setCopyState("Copy unavailable"));
-        }}>{copyState || "Copy"}</button>}
+        {actualLines.length > 0 && <CopyButton className={action} text={copyText}
+          title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} />}
         {downloadHref && <a className={action} href={downloadHref} download={browserRuntime ? undefined : true}>Download</a>}
         {selected?.name === "scheduled_mlir" && artifact?.encoding === "utf-8" && run.status === "succeeded" && (
           <button type="button" className={action} onClick={() => onSaveMlir(loadedText, run, recordedPoint)}>

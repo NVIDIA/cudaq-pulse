@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import CopyButton from "../design/CopyButton";
 import Panel from "../components/common/Panel";
 import MeasuredDriveFields from "../components/compiler/MeasuredDriveFields";
 import { preferredSweepRecipe, requestedSweepRecipe, type RecipeFile, type RecipeSummary, type SweepRun } from "../components/sweeps/sweepData";
@@ -61,31 +62,22 @@ function EntryList({ label, rows, active, select }: {
 }
 
 function Details({ entry }: { entry: Entry }) {
-  const [copy, setCopy] = useState("");
+  const content = useRef<HTMLPreElement>(null);
   const data = entry.data;
   const isMlir = "mlir" in data;
   const source = isMlir ? data.mlir : JSON.stringify(data.value, null, 2);
-  async function copySource() {
-    try {
-      await navigator.clipboard.writeText(source);
-      setCopy("Copied.");
-    } catch {
-      setCopy("Copy unavailable. Select the text in the source view.");
-    }
-  }
   return <div className="min-w-0 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="min-w-0 break-all font-mono text-xs font-semibold">{entry.label}</h3>
-      <button type="button" className={button} onClick={() => void copySource()}>{isMlir ? "Copy MLIR" : "Copy record"}</button>
+      <CopyButton className={button} label={isMlir ? "Copy MLIR" : "Copy record"} text={source} target={content} />
     </div>
-    {copy && <p role="status" className={quiet}>{copy}</p>}
     <p className={`${quiet} break-all`}>Source field <code>{entry.data.source}</code></p>
     {entry.calls?.length ? <ul className="space-y-0.5">
       {entry.calls.map(call => <li key={call.operation} className={`${quiet} break-words`}>
         <code>{call.operation}</code> · {carrierList(call.carriers)}
       </li>)}
     </ul> : null}
-    <pre tabIndex={0} aria-label={isMlir ? "Stored Pulse MLIR" : "Published calibration record"}
+    <pre ref={content} tabIndex={0} aria-label={isMlir ? "Stored Pulse MLIR" : "Published calibration record"}
       className="max-h-80 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-xs leading-5"><code>{source}</code></pre>
   </div>;
 }

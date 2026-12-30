@@ -52,8 +52,11 @@ it("shows truncated revision and run hashes that copy the full value", async () 
   writeText.mockRejectedValueOnce(new Error("denied"));
   const run = screen.getByRole("button", { name: "Copy run fedcba98" });
   fireEvent.click(run);
-  await waitFor(() => expect(run).toHaveTextContent("Copy failed"));
-  expect(screen.getByText("Copy unavailable. Select the hash text instead.")).toBeInTheDocument();
+  const fallback = await screen.findByRole("textbox", { name: "Text to copy" }) as HTMLTextAreaElement;
+  expect(writeText).toHaveBeenLastCalledWith("fedcba9876543210");
+  expect(fallback).toHaveFocus();
+  expect(fallback.value.slice(fallback.selectionStart, fallback.selectionEnd)).toBe("fedcba9876543210");
+  expect(screen.getByText(/Couldn't copy\. Press/)).toHaveAttribute("role", "status");
   Reflect.deleteProperty(navigator, "clipboard");
 });
 

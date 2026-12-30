@@ -214,6 +214,9 @@ it("hides MLIR location text while retaining source jumps and saved locations", 
   const editor = screen.getByTestId("output-code");
   expect(editor).toHaveTextContent("pulse.drive %0");
   expect(editor).not.toHaveTextContent(/loc\(|#origin/);
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  const field = screen.getByRole("textbox", { name: "Text to copy" }) as HTMLTextAreaElement;
+  expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(text);
   fireEvent.click(screen.getByRole("button", { name: "Save MLIR source" }));
   expect(onSaveMlir).toHaveBeenCalledWith(text, run, undefined);
 });
