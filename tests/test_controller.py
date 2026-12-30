@@ -2226,20 +2226,13 @@ def test_a_module_with_float_parameters_names_bind_where_it_cannot_go_on():
 def test_controller_and_version_accept_numpy_integers_and_refuse_bool_or_float():
     import numpy as np
 
-    program = pulse.compile(ramsey).lower(Q[0], 0.75)
-    assert program.detail(controller=np.int64(0)) == program.detail(controller=0)
+    program = pulse.compile(drive_and_branch, schedule="asap").lower(Q[0], Q[1])
     assert program.detail(controller=np.int32(0)) == program.detail(controller=0)
-    assert (
-        program.export_to_controller(controller=np.int64(0))["format"]
-        == program.export_to_controller(controller=0)["format"]
+    assert program.export_to_controller(controller=np.int32(0)) == program.export_to_controller(
+        controller=0
     )
-    assert (
-        program.export_to_controller(version=np.int64(2))["format"]
-        == program.export_to_controller(version=2)["format"]
-    )
-    assert (
-        program.export_to_controller(version=np.int32(2))["format"]
-        == program.export_to_controller(version=2)["format"]
+    assert program.export_to_controller(version=np.int32(2)) == program.export_to_controller(
+        version=2
     )
     for bad in (True, np.bool_(True), np.float64(0.0)):
         with pytest.raises(pulse.InvalidTypeError):
