@@ -465,3 +465,15 @@ def test_the_shot_is_the_sum_written_out_for_random_controllers(seed):
     if period is not None:
         total = math.ceil(total / Fraction(period)) * Fraction(period)
     assert low.shot_duration(reset=reset) == pulse.Time(total)
+
+
+def test_shot_duration_accepts_numpy_integers_and_refuses_bool():
+    import numpy as np
+
+    qs = _system([Controller()])
+    low = pulse.compile(rounds, quantum_system=qs).lower(qs.qudits[0], 1)
+    expected = low.shot_duration(reset=1000)
+    assert low.shot_duration(reset=np.int64(1000)) == expected
+    assert low.shot_duration(reset=np.int32(1000)) == expected
+    with pytest.raises(pulse.InvalidTypeError):
+        low.shot_duration(reset=np.bool_(True))
