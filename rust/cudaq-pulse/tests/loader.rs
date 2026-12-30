@@ -171,6 +171,62 @@ fn timed_load_and_numeric_rebind_apply_the_written_line_delay_once() {
 }
 
 #[test]
+fn loaded_waveform_samples_retain_their_signature_kind() {
+    let source = Module::read(
+        br#"
+module attributes {pulse.param_names = ["alpha", "width", "shape"]} {
+  func.func @pick(%a: f64, %q: !pulse.qudit, %n: i64, %shape: !pulse.waveform) {
+    return
+  }
+}
+"#,
+        &ReadOptions::default(),
+    )
+    .unwrap();
+    let mut values = [
+        ("shape", LoadValue::Float(0.25)),
+        ("width", LoadValue::Integer(16)),
+        ("alpha", LoadValue::Float(0.25)),
+    ];
+    let options = LoadOptions {
+        schedule: Some("asap"),
+        ..LoadOptions::new("pick", 2.0, 1)
+    };
+    let wrong_type = source
+        .load_function(&LoadOptions {
+            values: &values,
+            ..options
+        })
+        .unwrap_err();
+    assert!(
+        wrong_type
+            .to_string()
+            .contains("the value 'shape' of pick is a waveform, and values= gives it a number")
+    );
+
+    let samples = [0.25, 0.5];
+    values[0].1 = LoadValue::WaveformSamples(&samples);
+    let loaded = source
+        .load_function(&LoadOptions {
+            values: &values,
+            ..options
+        })
+        .unwrap();
+    let arguments = loaded.loaded_arguments().unwrap();
+    drop(loaded);
+    assert_eq!(
+        arguments
+            .iter()
+            .map(|argument| (argument.name.as_str(), argument.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("alpha", LoadedArgumentKind::Float),
+            ("shape", LoadedArgumentKind::Waveform),
+        ]
+    );
+}
+
+#[test]
 fn loaded_numeric_arguments_keep_signature_order_after_length_folding() {
     let target = Target::from_json(TARGET).unwrap();
     let values = [

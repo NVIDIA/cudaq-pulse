@@ -325,3 +325,32 @@ fn declared_integer_and_unused_numeric_keep_their_slots() -> Result<(), Box<dyn 
     assert_eq!(lowered.duration_cycles()?, 40);
     Ok(())
 }
+
+#[test]
+fn runtime_name_can_match_a_conditionally_absent_static_binding()
+-> Result<(), Box<dyn std::error::Error>> {
+    #[kernel]
+    fn drive_with_host_scale(
+        #[cfg(any())] (amplitude, _): (f64, u8),
+        #[cfg_attr(all(), cfg(any()))] amplitude: f64,
+        (scale, duration): (f64, i64),
+        #[runtime] amplitude: f64,
+    ) -> BuildResult<()> {
+        let mut line = drive_line(&qudit(0)?)?;
+        drive(&mut line, square(duration, amplitude * scale)?)
+    }
+
+    let target = Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))?;
+    let kernel = drive_with_host_scale(&target, (0.5, 40))?;
+    assert!(kernel.runtime_parameter_names().eq(["amplitude"]));
+    let compiled = compile(&kernel, &CompileOptions::default())?;
+    assert_eq!(
+        compiled
+            .lower(&[Argument::Float(0.25)])?
+            .duration_cycles()?,
+        40
+    );
+    Ok(())
+}

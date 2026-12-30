@@ -2291,7 +2291,18 @@ impl CompiledKernel {
         let mut key = Vec::with_capacity(arguments.len() + carriers.len());
         for (argument, param) in arguments.iter().zip(&self.state.parameters) {
             match (*argument, param.dtype) {
-                (Argument::Float(value), NumericType::F64) if !value.is_nan() => {
+                (Argument::Float(value), NumericType::F64) if value.is_nan() => {
+                    return Err(Error::Diagnostic {
+                        kind: ErrorKind::InvalidValue,
+                        message: format!(
+                            "kernel argument {:?} is NaN; a float argument must be a number",
+                            param.name
+                        ),
+                        problems: Vec::new(),
+                    }
+                    .into());
+                }
+                (Argument::Float(value), NumericType::F64) => {
                     key.push(ArgumentKey::Float(value.to_bits()));
                 }
                 (Argument::Integer(value), NumericType::I64) => {

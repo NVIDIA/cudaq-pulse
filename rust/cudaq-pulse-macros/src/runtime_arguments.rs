@@ -6,6 +6,8 @@ use quote::quote;
 use syn::{
     Attribute, Error, Expr, FnArg, Ident, ItemFn, Meta, Pat, PatIdent, PathArguments, Type,
     ext::IdentExt,
+    parse_quote_spanned,
+    visit::{self, Visit},
 };
 
 enum Kind {
@@ -93,6 +95,9 @@ impl RuntimeArguments {
             });
         }
         function.sig.inputs = retained;
+        if !arguments.is_empty() {
+            check_static_bindings(function, &arguments);
+        }
         Ok(Self { arguments })
     }
 
@@ -163,6 +168,46 @@ impl RuntimeArguments {
         }
         (declarations, numeric, carrier_count)
     }
+}
+
+#[derive(Default)]
+struct StaticBindings<'ast>(Vec<&'ast Ident>);
+
+impl<'ast> Visit<'ast> for StaticBindings<'ast> {
+    fn visit_pat_ident(&mut self, binding: &'ast PatIdent) {
+        self.0.push(&binding.ident);
+        visit::visit_pat_ident(self, binding);
+    }
+}
+
+fn check_static_bindings(function: &mut ItemFn, runtime: &[Argument]) {
+    let checks = function.sig.inputs.iter().filter_map(|input| {
+        let FnArg::Typed(parameter) = input else {
+            return None;
+        };
+        let mut bindings = StaticBindings::default();
+        bindings.visit_pat(&parameter.pat);
+        let (static_name, runtime_name) = bindings.0.into_iter().find_map(|static_name| {
+            let name = static_name.unraw();
+            runtime
+                .iter()
+                .find(|argument| name == argument.name.as_str())
+                .map(|argument| (static_name, &argument.binding.ident))
+        })?;
+        let conditions = parameter
+            .attrs
+            .iter()
+            .filter(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"));
+        // Preserve conditional parameters in the duplicate-binding check after
+        // the runtime parameter has been removed from the original signature.
+        Some(parse_quote_spanned! {runtime_name.span()=>
+            const _: () = {
+                #[allow(dead_code, unused_variables)]
+                fn check(#(#conditions)* #static_name: (), #runtime_name: ()) {}
+            };
+        })
+    });
+    function.block.stmts.splice(..0, checks);
 }
 
 fn slot_sum(left: &TokenStream, right: TokenStream) -> TokenStream {

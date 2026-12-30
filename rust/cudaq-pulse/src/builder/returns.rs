@@ -119,6 +119,17 @@ impl ShotRecord<'_> {
             })
     }
 
+    pub(super) fn measurement_truth(&self, measurement: Measurement) -> bool {
+        let level = self.measurement(measurement);
+        // The ensemble can retain a column even when this shot skipped it.
+        if level < 0
+            && let Some(&number) = self.sources.readouts.get(&measurement.0.id)
+        {
+            self.record_missing(MissingReturn::Measurement(number));
+        }
+        level > 0
+    }
+
     fn record_missing(&self, missing: MissingReturn) {
         if self.missing.get().is_none() {
             self.missing.set(Some(missing));
@@ -535,4 +546,74 @@ fn shots_required() -> KernelRunError {
     KernelRunError::Simulation(Error::InvalidSimulationInput(
         "returning kernels need at least one simulated shot".into(),
     ))
+}
+
+#[cfg(all(test, feature = "macros"))]
+mod tests {
+    use crate::{self as pulse, Cond};
+
+    use super::*;
+
+    #[test]
+    fn a_kernel_can_return_measurement_parity_as_a_boolean() -> BuildResult<()> {
+        use pulse::{
+            Measurement,
+            simulation::{Complex64, CpuProgramOptions},
+        };
+
+        #[pulse::kernel]
+        fn parity() -> BuildResult<([Measurement; 2], Cond, Cond)> {
+            let mut first = readout_line(&qudit(0)?)?;
+            let mut second = readout_line(&qudit(1)?)?;
+            let first = readout(&mut first, square(40, 0.05)?)?;
+            let second = readout(&mut second, square(40, 0.05)?)?;
+            let differ = Cond::from(first) ^ second;
+            Ok(([first, second], differ.clone(), !differ))
+        }
+
+        let target = Target::from_json(include_str!(
+            "../../../../tests/parity/targets/transmon_surface17.json"
+        ))
+        .unwrap();
+        let kernel = parity(&target)?;
+        let compiler = pulse::CompileOptions::default();
+        let program = CpuProgramOptions {
+            modes: &[0, 1],
+            level_counts: &[3, 3],
+            qudit_frequency_hz: &target.qudit_frequencies_hz()[..2],
+            ..Default::default()
+        };
+        for (basis, levels, differ) in [(3, [0, 1], true), (7, [1, 2], false)] {
+            let mut initial = [Complex64::default(); 9];
+            initial[basis].real = 1.0;
+            let simulation = pulse::SimOptions {
+                initial_state_vector: Some(&initial),
+                program,
+                shots_count: Some(3),
+                seed: Some(7),
+                ..Default::default()
+            };
+            let result = kernel
+                .simulate_returned(&compiler, &[], &[], &simulation)
+                .unwrap();
+            assert_eq!(result.returned, [(levels, differ, !differ); 3]);
+
+            let shot = ShotRecord {
+                sources: &kernel.sources,
+                columns: &BTreeMap::from([(0, 0), (1, 1)]),
+                simulation: &result.simulation,
+                expectations: &RefCell::new(BTreeMap::new()),
+                row: Some(&[-1, 1]),
+                missing: Cell::new(None),
+            };
+            assert_eq!(shot.checked(&kernel.result.0).unwrap(), [-1, 1]);
+            assert!(matches!(
+                shot.checked(&kernel.result.1),
+                Err(KernelRunError::Simulation(Error::MissingReturnMeasurement(
+                    0
+                )))
+            ));
+        }
+        Ok(())
+    }
 }

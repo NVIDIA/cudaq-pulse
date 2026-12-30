@@ -120,6 +120,17 @@ fn server_matches_python_packets_and_releases_the_socket() {
     assert_ne!(function.dispatch_key, dispatch_key(&function.name).unwrap());
     let request = bytes(&exchange.request);
     let answer = bytes(exchange.response.as_deref().unwrap());
+    let header = Request::decode(&request, None).unwrap();
+    let mut oversized = request.clone();
+    oversized.resize(packet.len() + 1, 0);
+    client.send(&oversized).unwrap();
+    let len = client.recv(&mut packet).unwrap();
+    let rejected = Response::decode(&packet[..len]).unwrap();
+    assert_eq!(rejected.status, 2);
+    assert_eq!(rejected.request_id, header.request_id);
+    assert_eq!(rejected.timestamp, header.timestamp);
+    assert!(rejected.payload.is_empty());
+
     let schema = Schema::new(&["bits:1"], &["f64"]).unwrap();
     for channel in [&mut in_process as &mut dyn Channel, &mut udp] {
         let reply = channel.call(function, &schema, &request, &[]).unwrap();

@@ -125,6 +125,17 @@ pub mod __rt;
 /// }
 /// ```
 ///
+/// A static binding and a runtime argument in the same signature need distinct names.
+/// ```compile_fail,E0415
+/// use cudaq_pulse::kernel;
+///
+/// #[kernel]
+/// fn ambiguous((amplitude, _): (f64, i64), #[runtime] amplitude: f64) {
+///     let mut line = drive_line(&qudit(0)?)?;
+///     drive(&mut line, square(40, amplitude)?)?;
+/// }
+/// ```
+///
 /// A value bound only inside a measured branch cannot be read after it.
 ///
 /// ```compile_fail,E0425

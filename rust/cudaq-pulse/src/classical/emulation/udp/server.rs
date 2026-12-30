@@ -143,7 +143,9 @@ fn run(
     running: &AtomicBool,
     slot_bytes: usize,
 ) -> Result<(), Error> {
-    let mut slot = vec![0; slot_bytes];
+    // Read one extra byte so a datagram larger than the slot cannot be
+    // truncated to a packet that looks valid.
+    let mut slot = vec![0; slot_bytes + 1];
     while running.load(Ordering::Relaxed) {
         let (count, peer) = match socket.recv_from(&mut slot) {
             Ok(request) => request,
@@ -160,7 +162,7 @@ fn run(
         if !running.load(Ordering::Relaxed) {
             break;
         }
-        if let Some(reply) = dispatch.reply(&slot[..count])? {
+        if let Some(reply) = dispatch.reply(&slot[..count], slot_bytes)? {
             socket
                 .send_to(&reply, peer)
                 .map_err(|error| io_error(address, error))?;
@@ -244,7 +246,7 @@ impl Dispatch {
         })
     }
 
-    fn reply(&self, data: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    fn reply(&self, data: &[u8], slot_bytes: usize) -> Result<Option<Vec<u8>>, Error> {
         let Some((request_id, timestamp)) = request_correlation(data) else {
             return Ok(None);
         };
@@ -257,6 +259,9 @@ impl Dispatch {
             }
             .encode()
         };
+        if data.len() > slot_bytes {
+            return response(BAD_REQUEST, &[]).map(Some);
+        }
         let decoded = Request::decode(data, None).ok().and_then(|request| {
             let service = self
                 .services

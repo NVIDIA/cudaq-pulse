@@ -200,6 +200,21 @@ fn estimate_log_reads_python_format_and_computes_tracking_error() -> Result<(), 
 }
 
 #[test]
+fn estimate_log_rejects_a_positional_entry() {
+    let log = r#"[{"iteration": 0, "name": "t1_us", "value": 1.0},
+        [1, "t1_us", 2.0, null, null, null]]"#;
+    let Err(LoopError::Json(error)) = EstimateLog::from_json(log) else {
+        panic!("expected rejection of a positional estimate");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("expected a JSON estimate object")
+    );
+    assert_eq!(error.line(), 2);
+}
+
+#[test]
 fn calibration_records_and_diagnostics_match_python_display() -> Result<(), LoopError> {
     let mut store = ParameterStore::new([("zed", 1.0), ("alpha", -0.0), ("echo'Ω", 8e-7)])?;
     let initial = store.to_string();

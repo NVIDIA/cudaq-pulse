@@ -2,12 +2,38 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    ClassicalFunction, ClassicalType,
+    ClassicalFunction, ClassicalType, Error,
     wire::{
         Field, FunctionCodec, HEADER_BYTES, Part, REQUEST_MAGIC, RESPONSE_MAGIC, Request, Response,
         Schema, Value, dispatch_key,
     },
 };
+
+#[test]
+fn successful_void_answers_require_empty_payloads() {
+    let function = ClassicalFunction::new("notify", 0.0);
+    let codec = FunctionCodec::new(&function).unwrap();
+    let mut padded = codec.encode_answer(&[], 7, 0, 0).unwrap();
+    padded.resize(128, 0);
+    let (response, values) = codec.decode_answer(&padded).unwrap();
+    assert!(response.payload.is_empty());
+    assert!(values.is_none());
+
+    let malformed = Response {
+        status: 0,
+        request_id: 7,
+        timestamp: 0,
+        payload: &[1],
+    }
+    .encode()
+    .unwrap();
+    assert!(matches!(
+        codec.decode_answer(&malformed),
+        Err(Error::InvalidWireInput(
+            "payload size does not match the schema"
+        ))
+    ));
+}
 
 #[test]
 fn requests_and_responses_match_python_wire_bytes() {
@@ -48,7 +74,12 @@ fn requests_and_responses_match_python_wire_bytes() {
         ]
     );
     assert!(Request::decode(&bytes, Some(key + 1)).is_err());
-    assert!(Request::decode(&bytes[..bytes.len() - 1], None).is_err());
+    for end in 0..bytes.len() {
+        assert!(
+            Request::decode(&bytes[..end], None).is_err(),
+            "request prefix {end}"
+        );
+    }
 
     let values = schema
         .pack(Part::Results, &[Field::U8(&[255]), Field::I64(&[-400])])
@@ -63,6 +94,12 @@ fn requests_and_responses_match_python_wire_bytes() {
     assert_eq!(bytes, expected_response);
     let decoded = Response::decode(&bytes).unwrap();
     assert_eq!(decoded, response);
+    for end in 0..bytes.len() {
+        assert!(
+            Response::decode(&bytes[..end]).is_err(),
+            "response prefix {end}"
+        );
+    }
     assert_eq!(
         schema.unpack(Part::Results, decoded.payload).unwrap(),
         [Value::U8(vec![255]), Value::I64(vec![-400])]

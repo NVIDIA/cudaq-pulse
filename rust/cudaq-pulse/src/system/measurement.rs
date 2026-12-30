@@ -186,6 +186,7 @@ impl MeasurementCalibration {
     /// Flux-induced frequency change from the calibrated idle point, in Hz.
     #[doc = include_str!("../python_links/system/MeasurementCalibration/detuning_for_flux.md")]
     pub fn detuning_for_flux(&self, qudit: &str, flux: f64) -> Result<f64, SystemError> {
+        require_finite("flux", flux)?;
         let circuit = self.circuit_parameters(qudit)?;
         let idle = self.idle_flux(qudit)?;
         Ok(circuit.transition(flux)?.0 - circuit.transition(idle)?.0)
@@ -194,6 +195,7 @@ impl MeasurementCalibration {
     /// Flux in quanta, between the two sweet spots, for a detuning in Hz.
     #[doc = include_str!("../python_links/system/MeasurementCalibration/flux_for_detuning.md")]
     pub fn flux_for_detuning(&self, qudit: &str, detuning_hz: f64) -> Result<f64, SystemError> {
+        require_finite("detuning_hz", detuning_hz)?;
         let circuit = self.circuit_parameters(qudit)?;
         let idle = self.idle_flux(qudit)?;
         circuit.flux_for(circuit.transition(idle)?.0 + detuning_hz)
@@ -207,15 +209,17 @@ impl MeasurementCalibration {
         auxiliary_hz: A,
         data_hz: D,
     ) -> Result<f64, SystemError> {
+        let auxiliary_hz = auxiliary_hz.into();
+        let data_hz = data_hz.into();
+        if let Some(hz) = auxiliary_hz {
+            require_finite("auxiliary_hz", hz)?;
+        }
+        if let Some(hz) = data_hz {
+            require_finite("data_hz", hz)?;
+        }
         let coupling = self.charge_coupling_hz(pair)?;
         let (auxiliary, data) = pair_names(pair)?;
-        self.exchange(
-            auxiliary,
-            data,
-            coupling,
-            auxiliary_hz.into(),
-            data_hz.into(),
-        )
+        self.exchange(auxiliary, data, coupling, auxiliary_hz, data_hz)
     }
 
     /// The static ZZ of a charge-coupled pair at its calibrated idle points.
@@ -797,6 +801,17 @@ fn number(entry: &Value) -> Result<f64, SystemError> {
                 "a calibrated measurement must be a finite number",
             )
         })
+}
+
+fn require_finite(path: &str, value: f64) -> Result<(), SystemError> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(invalid(
+            path,
+            format!("must be a finite number, got {value}"),
+        ))
+    }
 }
 
 fn invalid(path: &str, message: impl Into<String>) -> SystemError {

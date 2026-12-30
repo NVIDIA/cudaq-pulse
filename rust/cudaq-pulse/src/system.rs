@@ -113,7 +113,7 @@ pub enum SystemError {
         /// Validation problems in reporting order.
         problems: Vec<Problem>,
     },
-    /// A quantum-system file contains malformed JSON or invalid definitions.
+    /// A quantum-system file contains invalid UTF-8, malformed JSON, or invalid definitions.
     FileDefinition(Box<FileDiagnostics>),
     /// The system could not be converted into a compile target.
     Target(crate::TargetError),
@@ -246,10 +246,7 @@ impl std::error::Error for SystemError {
         match self {
             Self::Io(error) => Some(error),
             Self::Json(error) => Some(error),
-            Self::FileDefinition(report) => report
-                .json
-                .as_ref()
-                .map(|error| error as &(dyn std::error::Error + 'static)),
+            Self::FileDefinition(report) => report.decode_error(),
             Self::Target(error) => Some(error),
             Self::Native(error) => Some(error),
             Self::NoProcessSystem

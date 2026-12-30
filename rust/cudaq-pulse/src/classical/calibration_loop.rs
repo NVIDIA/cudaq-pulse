@@ -8,7 +8,10 @@ use std::{
     fmt,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{MapAccess, Visitor, value::MapAccessDeserializer},
+};
 
 use crate::{
     ClassicalFunction, ClassicalType,
@@ -309,6 +312,30 @@ impl fmt::Display for Estimate {
     }
 }
 
+// Serde's struct reader accepts positional sequences. Require a JSON object
+// here and let Estimate validate its fields.
+struct EstimateObject(Estimate);
+
+impl<'de> Deserialize<'de> for EstimateObject {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor;
+
+        impl<'de> Visitor<'de> for ObjectVisitor {
+            type Value = EstimateObject;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON estimate object")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                Estimate::deserialize(MapAccessDeserializer::new(map)).map(EstimateObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor)
+    }
+}
+
 /// Estimates in their original recording order.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[doc = include_str!("../python_links/classical/calibration_loop/EstimateLog.md")]
@@ -384,10 +411,11 @@ impl EstimateLog {
         serde_json::to_string(&self.entries).map_err(LoopError::Json)
     }
 
-    /// Read the JSON estimate format used by calibration loops.
+    /// Read a JSON array of estimate objects.
     #[doc = include_str!("../python_links/classical/calibration_loop/EstimateLog/from_json.md")]
     pub fn from_json(text: &str) -> Result<Self, LoopError> {
-        let entries = serde_json::from_str(text).map_err(LoopError::Json)?;
+        let records: Vec<EstimateObject> = serde_json::from_str(text).map_err(LoopError::Json)?;
+        let entries = records.into_iter().map(|entry| entry.0).collect();
         Ok(Self { entries })
     }
 }

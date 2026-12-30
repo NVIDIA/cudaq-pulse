@@ -416,6 +416,14 @@ fn compile_and_lower_reuses_a_concrete_schedule() {
         compiled.lower(&[Argument::Integer(1)]),
         Err(CompileError::ArgumentType { .. })
     ));
+    let cache_before = compiled.cache_info();
+    let nan = compiled.lower(&[Argument::Float(f64::NAN)]).unwrap_err();
+    assert_eq!(nan.kind(), ErrorKind::InvalidValue);
+    assert_eq!(
+        nan.to_string(),
+        "kernel argument \"amplitude\" is NaN; a float argument must be a number"
+    );
+    assert_eq!(compiled.cache_info(), cache_before);
 
     let first = compiled.lower(&[Argument::Float(0.125)]).unwrap();
     assert!(first.carriers().is_empty());

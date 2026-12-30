@@ -228,6 +228,28 @@ fn compiled_and_event_only_timelines_match_python() {
 }
 
 #[test]
+fn timeline_replaces_invalid_xml_characters_in_titles_and_labels() {
+    let event = Event {
+        start_cycles: Some(0),
+        shifts: Vec::new(),
+        subtree_end: 1,
+        kind: EventKind::Timed {
+            kind: "drive".into(),
+            line: 2,
+            qudit: None,
+            duration_cycles: Some(1),
+        },
+    };
+    let labels = BTreeMap::from([(TimelineLane::Line(2), "q₂\u{ffff}<drive>".into())]);
+    let svg = Timeline::from_events(&[event])
+        .unwrap()
+        .with_labels(&labels)
+        .to_svg("Pulse\0 & readout\u{b}");
+    assert!(svg.contains("<title id=\"title\">Pulse� &amp; readout�</title>"));
+    assert!(svg.contains("q₂�&lt;drive&gt;"));
+}
+
+#[test]
 fn timeline_matches_the_requested_python_figure_size() {
     let oracle = fixture();
     let timeline = Timeline::from_schedule(&scheduled_program(), 4).unwrap();

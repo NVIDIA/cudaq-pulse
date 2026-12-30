@@ -9,7 +9,7 @@ use std::{
 
 use super::{
     BuildError, BuildResult, ClassicalBit, Condition, ConditionKind, Expr, KernelBuilder,
-    Measurement, NumericType,
+    KernelReturn, Measurement, NumericType, ReturnSources, ShotRecord,
 };
 use crate::packed_schema as packed;
 
@@ -17,6 +17,7 @@ const MAX_CONDITION_OUTCOMES: usize = 64;
 
 /// A reusable Boolean expression over measured outcomes and classical answer bits.
 /// Convert a measurement to a `Cond` to use its truth (whether its observed level is nonzero).
+/// A returned `Cond` produces one Boolean per shot and can use top-level measurements.
 #[derive(Clone, Debug)]
 pub struct Cond(Arc<Expression>);
 
@@ -129,6 +130,38 @@ impl Cond {
                 &rhs.truth(known, max_outcomes)?,
                 max_outcomes,
             ),
+        }
+    }
+}
+
+impl KernelReturn for Cond {
+    type Shot = bool;
+
+    fn validate(&self, sources: &ReturnSources) -> BuildResult<()> {
+        match self.0.as_ref() {
+            Expression::Constant(_) => Ok(()),
+            Expression::Value(condition) => {
+                if condition.kind != ConditionKind::Measurement || condition.stand_in {
+                    return Err(BuildError::InvalidInput(
+                        "a returned condition can use only top-level measurements",
+                    ));
+                }
+                sources.measurement(Measurement(condition.value))
+            }
+            Expression::Not(inner) => KernelReturn::validate(inner, sources),
+            Expression::Binary(_, lhs, rhs) => {
+                KernelReturn::validate(lhs, sources)?;
+                KernelReturn::validate(rhs, sources)
+            }
+        }
+    }
+
+    fn resolve(&self, shot: &ShotRecord<'_>) -> Self::Shot {
+        match self.0.as_ref() {
+            Expression::Constant(value) => *value,
+            Expression::Value(condition) => shot.measurement_truth(Measurement(condition.value)),
+            Expression::Not(inner) => !inner.resolve(shot),
+            Expression::Binary(op, lhs, rhs) => op.apply(lhs.resolve(shot), rhs.resolve(shot)),
         }
     }
 }

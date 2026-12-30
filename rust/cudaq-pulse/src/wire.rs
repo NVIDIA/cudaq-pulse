@@ -470,7 +470,9 @@ impl FunctionCodec {
         slot: &'slot [u8],
     ) -> Result<(Response<'slot>, Option<Vec<Value>>), Error> {
         let response = Response::decode(slot)?;
-        let values = if response.status == 0 && !self.schema.fields(Part::Results).is_empty() {
+        let values = if response.status == 0
+            && (!response.payload.is_empty() || !self.schema.fields(Part::Results).is_empty())
+        {
             Some(self.schema.unpack(Part::Results, response.payload)?)
         } else {
             None

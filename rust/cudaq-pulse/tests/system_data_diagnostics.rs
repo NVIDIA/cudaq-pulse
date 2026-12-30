@@ -185,6 +185,18 @@ fn file_problem_locations_and_json_diagnostics_match_python() {
     assert!(matches!(error, SystemError::Definition(_)));
     assert!(error.location().is_none());
     assert_eq!(error.located_problems().count(), 0);
+
+    let path = directory.0.join("invalid-utf8.json");
+    let mut bytes = String::from("{\r\n\"é").into_bytes();
+    bytes.extend_from_slice(b"\xff\": 1}");
+    fs::write(&path, bytes).unwrap();
+    let error = QuantumSystem::load(&path).err().unwrap();
+    let location = error.location().unwrap();
+    assert_eq!(error.problems().len(), 1);
+    assert_eq!(location.file, path.as_path());
+    assert_eq!((location.line, location.column), (2, 3));
+    assert!(location.problem.message.starts_with("not valid UTF-8:"));
+    assert!(error.source().unwrap().is::<std::str::Utf8Error>());
 }
 
 #[test]

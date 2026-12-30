@@ -74,14 +74,15 @@ void runGpu(cqp_gpu_runtime_s &runtime, mlir::ModuleOp module,
   std::vector<cqp_complex_f64> initial;
   const auto &density = options.initial_density;
   if (const auto cells = capi::spanCount(density, "initial density"); cells) {
-    if (!density.data || cells != shape.cells)
+    if (cells != shape.cells)
       throw InvalidValue(
           "GPU simulation initial density does not match its modes");
+    const auto input = capi::inputSpan(density.data, cells, "initial density");
     initial.resize(shape.cells);
     // cuDensityMat stores the ket index first.
     for (size_t row = 0; row < shape.dimension; ++row)
       for (size_t column = 0; column < shape.dimension; ++column) {
-        auto value = density.data[row * shape.dimension + column];
+        auto value = input[row * shape.dimension + column];
         if (!std::isfinite(value.real) || !std::isfinite(value.imaginary))
           throw InvalidValue("GPU simulation initial density must be finite");
         initial[column * shape.dimension + row] = value;

@@ -8,30 +8,17 @@
 #include "Status.h"
 
 #include <cmath>
-#include <limits>
-#include <span>
 #include <stdexcept>
-#include <string>
 
 namespace capi = cudaq_pulse::capi;
 using cudaq_pulse::simulation::CpuPropagator;
 using cudaq_pulse::simulation::DenseMatrix;
 
 namespace {
-template <typename T>
-std::span<const T> input(const T *data, size_t count, const char *name) {
-  if (!count)
-    return {};
-  if (!data || count > std::numeric_limits<ptrdiff_t>::max() / sizeof(T))
-    throw std::invalid_argument(std::string("CPU simulation has an invalid ") +
-                                name + " span");
-  return {data, count};
-}
-
 DenseMatrix matrix(const cqp_span_complex_f64 &span, const char *name) {
   DenseMatrix result;
   const auto count = capi::spanCount(span, name);
-  const auto data = input(span.data, count, name);
+  const auto data = capi::inputSpan(span.data, count, name);
   result.reserve(data.size());
   for (const auto &[real, imaginary] : data)
     result.emplace_back(real, imaginary);
@@ -57,6 +44,7 @@ cqp_status cqp_simulate_cpu(const cqp_cpu_simulation *inputs,
           "CPU simulation supports registers with one to four levels");
     if (!result || result_count < dim * dim)
       throw std::invalid_argument("CPU simulation result span is too small");
+    capi::inputSpan(result, dim * dim, "CPU simulation result");
     if (capi::spanCount(inputs->initial_density, "initial density") !=
         dim * dim)
       throw std::invalid_argument("CPU simulation requires one density matrix");
@@ -71,11 +59,12 @@ cqp_status cqp_simulate_cpu(const cqp_cpu_simulation *inputs,
         matrix(inputs->collapse_operators, "collapse operator"),
         matrix(inputs->drive_operators, "drive operator"));
     for (const auto &interval :
-         input(inputs->intervals, inputs->interval_count, "interval")) {
+         capi::inputSpan(inputs->intervals, inputs->interval_count,
+                         "simulation intervals")) {
       capi::checkFixedLayout(interval, "simulation interval");
       const auto count = capi::spanCount(interval.coefficients, "coefficients");
       auto coefficients =
-          input(interval.coefficients.data, count, "coefficient");
+          capi::inputSpan(interval.coefficients.data, count, "coefficients");
       DenseMatrix map;
       switch (interval.kind) {
       case CQP_CPU_CONSTANT:

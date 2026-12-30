@@ -921,7 +921,7 @@ fn check_sweep_member_count(count: usize, shape: &[usize]) -> Result<(), Error> 
     Ok(())
 }
 
-pub(super) fn sweep_rows<A>(
+pub(super) fn sweep_rows<A: AsRef<[Argument]>>(
     shape: &[usize],
     arguments: impl IntoIterator<Item = A>,
 ) -> Result<Vec<A>, Error> {
@@ -935,6 +935,17 @@ pub(super) fn sweep_rows<A>(
             "sweep shape requires {expected} argument rows"
         )));
     }
+    for (row_index, row) in rows.iter().enumerate() {
+        for (argument_index, &argument) in row.as_ref().iter().enumerate() {
+            if let Argument::Float(value) = argument
+                && !value.is_finite()
+            {
+                return Err(invalid(format!(
+                    "sweep row {row_index} argument {argument_index} must be finite, got {value:?}"
+                )));
+            }
+        }
+    }
     Ok(rows)
 }
 
@@ -947,6 +958,7 @@ pub fn simulate_sweep<A: AsRef<[Argument]>>(
     options: &SimOptions<'_>,
 ) -> Result<SweepResult, CompileError> {
     validate_accuracy(options)?;
+    validate_time_step(options)?;
     let options = SimOptions {
         accuracy: None,
         ..*options
@@ -1853,6 +1865,19 @@ pub(super) fn validate_accuracy(options: &SimOptions<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+pub(super) fn validate_time_step(options: &SimOptions<'_>) -> Result<(), Error> {
+    if options
+        .dt_ns
+        .is_some_and(|step| !(step.is_finite() && step > 0.0))
+    {
+        return Err(invalid("dt_ns must be finite and positive"));
+    }
+    if options.dt_ns.is_some() && options.program.steps != 0 {
+        return Err(invalid("choose dt_ns or a fixed step count"));
+    }
+    Ok(())
+}
+
 pub(super) fn simulate_resolved(
     program: &Scheduled,
     options: &SimOptions<'_>,
@@ -1866,15 +1891,7 @@ pub(super) fn simulate_resolved(
             "the ensemble determines measurement paths from the schedule",
         ));
     }
-    if options
-        .dt_ns
-        .is_some_and(|step| !(step.is_finite() && step > 0.0))
-    {
-        return Err(invalid("dt_ns must be finite and positive"));
-    }
-    if options.dt_ns.is_some() && options.program.steps != 0 {
-        return Err(invalid("choose dt_ns or a fixed step count"));
-    }
+    validate_time_step(options)?;
     let mut handlers = BTreeMap::new();
     let plain = options
         .handlers

@@ -193,6 +193,7 @@ pub fn simulate_sweep_for_gate_metrics<'a, A: AsRef<[Argument]>>(
     options: &SimOptions<'a>,
 ) -> Result<GateMetricsSweep<'a>, CompileError> {
     super::ensemble::validate_accuracy(options)?;
+    super::ensemble::validate_time_step(options)?;
     let options = SimOptions {
         accuracy: None,
         ..*options

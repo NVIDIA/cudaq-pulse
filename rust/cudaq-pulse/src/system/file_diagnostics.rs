@@ -4,8 +4,10 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    error::Error,
     fmt, fs,
     path::{Path, PathBuf},
+    str::Utf8Error,
 };
 
 use serde_json::Value;
@@ -51,7 +53,13 @@ pub struct FileDiagnostics {
     problems: Vec<Problem>,
     positions: Vec<(usize, usize)>,
     source_lines: BTreeMap<usize, Box<str>>,
-    pub(super) json: Option<serde_json::Error>,
+    decode_error: Option<DecodeError>,
+}
+
+#[derive(Debug)]
+enum DecodeError {
+    Json(serde_json::Error),
+    Utf8(Utf8Error),
 }
 
 impl FileDiagnostics {
@@ -63,6 +71,13 @@ impl FileDiagnostics {
     /// Validation problems in reporting order.
     pub fn problems(&self) -> &[Problem] {
         &self.problems
+    }
+
+    pub(super) fn decode_error(&self) -> Option<&(dyn Error + 'static)> {
+        match self.decode_error.as_ref()? {
+            DecodeError::Json(error) => Some(error),
+            DecodeError::Utf8(error) => Some(error),
+        }
     }
 
     /// Validation problems paired with their source coordinates.
@@ -96,16 +111,8 @@ pub(super) fn read(
     decode: impl FnOnce(&Value) -> Result<QuantumSystem, SystemError>,
 ) -> Result<QuantumSystem, SystemError> {
     let bytes = fs::read(path).map_err(SystemError::Io)?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| {
-        SystemError::Json(
-            serde_json::from_slice::<Value>(&bytes).expect_err("JSON requires valid UTF-8"),
-        )
-    })?;
-    let text = if text.contains('\r') {
-        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
-    } else {
-        Cow::Borrowed(text)
-    };
+    let text = std::str::from_utf8(&bytes).map_err(|error| utf8_error(path, &bytes, error))?;
+    let text = normalize_newlines(text);
     let document: Value =
         serde_json::from_str(&text).map_err(|error| syntax_error(path, &text, error))?;
     let problems = if !document.is_object() {
@@ -135,8 +142,29 @@ pub(super) fn read(
         problems,
         positions,
         source_lines,
-        json: None,
+        decode_error: None,
     })))
+}
+
+fn normalize_newlines(text: &str) -> Cow<'_, str> {
+    if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+fn utf8_error(path: &Path, bytes: &[u8], error: Utf8Error) -> SystemError {
+    let prefix = std::str::from_utf8(&bytes[..error.valid_up_to()])
+        .expect("the UTF-8 error identifies a valid prefix");
+    let prefix = normalize_newlines(prefix);
+    SystemError::FileDefinition(Box::new(FileDiagnostics {
+        file: path.into(),
+        problems: vec![problem(format!("not valid UTF-8: {error}"), None)],
+        positions: vec![coordinate(&prefix, prefix.len())],
+        source_lines: BTreeMap::new(),
+        decode_error: Some(DecodeError::Utf8(error)),
+    }))
 }
 
 fn problem(message: String, value: Option<Value>) -> Problem {
@@ -212,7 +240,7 @@ fn syntax_error(path: &Path, text: &str, error: serde_json::Error) -> SystemErro
         problems: vec![problem(message, None)],
         positions: vec![position],
         source_lines: source_lines(text, &[position]),
-        json: Some(error),
+        decode_error: Some(DecodeError::Json(error)),
     }))
 }
 

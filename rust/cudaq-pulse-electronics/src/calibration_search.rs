@@ -588,8 +588,12 @@ fn along(a: &[f64], b: &[f64], t: f64) -> Vec<f64> {
 
 /// Supply a cost at the last requested point and return the updated simplex,
 /// the next point (or the best measured vertex) and whether the search converged.
+/// Once converged, the search keeps its state and best point.
 #[doc = include_str!("python_links/classical/calibration/nelder_mead_step.md")]
 pub fn nelder_mead_step(mut state: NelderMead, cost: f64) -> (NelderMead, Vec<f64>, bool) {
+    if state.converged() {
+        return state.answer(true);
+    }
     match state.stage {
         Stage::Initial | Stage::Shrink => {
             state.simplex[state.index].cost = cost;

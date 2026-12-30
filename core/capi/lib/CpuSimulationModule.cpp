@@ -42,17 +42,13 @@ namespace {
 
 template <class T>
 std::span<const T> input(const T *data, size_t size) {
-  if (!size)
-    return {};
-  if (!data || size > std::numeric_limits<ptrdiff_t>::max() / sizeof(T))
-    throw InvalidValue("CPU simulation has an invalid input array");
-  return {data, size};
+  return capi::inputSpan(data, size, "CPU simulation input array");
 }
 
 template <typename Span>
 auto spanInput(const Span &span, const char *name) {
   const auto count = capi::spanCount(span, name);
-  return input(span.data, count);
+  return capi::inputSpan(span.data, count, name);
 }
 
 mlir::DenseI64ArrayAttr integers(mlir::MLIRContext *context,

@@ -222,6 +222,13 @@ static void check_scheduled_cpu_simulation(void) {
   };
   cqp_complex_f64 density[4] = {{0}};
   size_t dimension = 0;
+  _Alignas(int64_t) char unaligned_mode[sizeof(mode) + 1];
+  memcpy(unaligned_mode + 1, &mode, sizeof(mode));
+  options.modes.data = (const int64_t *)((uintptr_t)unaligned_mode + 1);
+  assert(cqp_module_simulate_cpu(module, &options, density, 4, &dimension) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(dimension == 0 && strstr(cqp_last_error()->message, "modes"));
+  options.modes.data = &mode;
   assert(cqp_module_simulate_cpu(module, &options, density, 3, &dimension) ==
          CQP_ERR_INVALID_VALUE);
   assert(dimension == 0);
@@ -798,6 +805,17 @@ static void check_cpu_span_layouts(void) {
   interval.coefficients.size = sizeof(cqp_span_f64);
   assert(cqp_simulate_cpu(&input, &result, 1) == CQP_OK);
   assert(fabs(result.real - 1.0) < 1e-12 && fabs(result.imaginary) < 1e-12);
+
+  _Alignas(cqp_complex_f64) char unaligned[sizeof(cqp_complex_f64) + 1];
+  memcpy(unaligned + 1, initial, sizeof(initial));
+  cqp_complex_f64 *misaligned = (cqp_complex_f64 *)((uintptr_t)unaligned + 1);
+  input.initial_density.data = misaligned;
+  assert(cqp_simulate_cpu(&input, &result, 1) == CQP_ERR_INVALID_VALUE);
+  assert(strstr(cqp_last_error()->message, "initial density"));
+
+  input.initial_density.data = initial;
+  assert(cqp_simulate_cpu(&input, misaligned, 1) == CQP_ERR_INVALID_VALUE);
+  assert(strstr(cqp_last_error()->message, "CPU simulation result"));
 }
 
 static void check_simulation_stops(void) {

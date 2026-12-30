@@ -247,6 +247,45 @@ fn kernel_returns_follow_authored_readouts_with_out_of_order_measurements() -> B
 }
 
 #[test]
+fn returning_a_condition_refuses_nested_readouts_and_classical_answers() {
+    #[pulse::kernel]
+    fn nested_condition() -> BuildResult<Cond> {
+        let mut line = readout_line(&qudit(0)?)?;
+        let mut result = Cond::from(false);
+        repeat(0..2, pulse::LoopMode::Recorded, {
+            result = Cond::from(readout(&mut line, square(40, 0.05)?)?);
+        })?;
+        Ok(result)
+    }
+
+    #[pulse::kernel]
+    fn classical_condition() -> BuildResult<Cond> {
+        let mut report = pulse::ClassicalFunction::new("report_bit__1", 100.0);
+        report.results = vec![pulse::ClassicalType::Bits(1)];
+        let mut call = submit_classical(&report, &[])?;
+        let reply = wait_classical(&mut call, None)?;
+        let [pulse::ClassicalAnswer::Bit(answer)] = reply.answers.as_slice() else {
+            panic!("the declaration returns one bit");
+        };
+        Ok(!*answer)
+    }
+
+    let target = surface_target();
+    assert!(matches!(
+        nested_condition(&target),
+        Err(pulse::BuildError::InvalidInput(
+            "a kernel can return only measurements made at its top level"
+        ))
+    ));
+    assert!(matches!(
+        classical_condition(&target),
+        Err(pulse::BuildError::InvalidInput(
+            "a returned condition can use only top-level measurements"
+        ))
+    ));
+}
+
+#[test]
 fn returning_recorded_loop_refuses_an_overflowing_trip_count() {
     let mut builder = KernelBuilder::new(2.0).unwrap();
     let result = builder.repeat_named_measurement(i64::MIN, i64::MAX, 1, "", |_| {

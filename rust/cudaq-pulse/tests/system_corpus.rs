@@ -418,6 +418,30 @@ fn measurement_configuration_matches_python() {
 }
 
 #[test]
+fn measurement_configuration_reports_nonfinite_arguments() {
+    let calibration = MeasurementCalibration::load(None, None).unwrap();
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for (field, result) in [
+            ("flux", calibration.detuning_for_flux("D4", value)),
+            ("detuning_hz", calibration.flux_for_detuning("D4", value)),
+            (
+                "auxiliary_hz",
+                calibration.exchange_hz("X2-D4", value, None),
+            ),
+            ("data_hz", calibration.exchange_hz("X2-D4", None, value)),
+        ] {
+            let error = result.unwrap_err();
+            let [problem] = error.problems() else {
+                panic!("one problem expected for {field}: {error}");
+            };
+            assert_eq!(problem.path, field);
+            assert_eq!(problem.kind, ProblemKind::Invalid);
+            assert!(problem.message.contains("finite"));
+        }
+    }
+}
+
+#[test]
 fn calibration_identity_and_measured_charge_coupling_match_python() {
     let path = Path::new(SYSTEMS);
     let reference = read_json(&path.join("../targets/measurement_circuit.json"));

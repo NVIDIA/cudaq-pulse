@@ -3,7 +3,7 @@
 
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, NS, Param, SweepResult, Target, compile, kernel,
-    simulation::{CpuProgramOptions, SimOptions, simulate_sweep},
+    simulation::{CpuProgramOptions, SimOptions, simulate_sweep, simulate_sweep_for_gate_metrics},
 };
 use serde::Deserialize;
 
@@ -50,6 +50,66 @@ fn scheduled_rabi_chevron_matches_python() {
     }
     let kernel = chevron(&target).unwrap();
     let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    let no_arguments: [[Argument; 2]; 0] = [];
+    for dt_ns in [0.0, -0.5, f64::NAN, f64::INFINITY] {
+        let options = SimOptions {
+            dt_ns: Some(dt_ns),
+            ..SimOptions::default()
+        };
+        let result = simulate_sweep(&compiled, &[0], no_arguments, &options);
+        let metrics = simulate_sweep_for_gate_metrics(&compiled, &[0], no_arguments, &options);
+        for error in [result.err().unwrap(), metrics.err().unwrap()] {
+            assert!(
+                error
+                    .to_string()
+                    .contains("dt_ns must be finite and positive")
+            );
+        }
+    }
+    let options = SimOptions {
+        dt_ns: Some(0.5),
+        ..SimOptions::default()
+    };
+    assert_eq!(
+        simulate_sweep(&compiled, &[0], no_arguments, &options)
+            .unwrap()
+            .size(),
+        0
+    );
+    assert_eq!(
+        simulate_sweep_for_gate_metrics(&compiled, &[0], no_arguments, &options)
+            .unwrap()
+            .size(),
+        0
+    );
+    let conflicting = SimOptions {
+        program: CpuProgramOptions {
+            steps: 2,
+            ..CpuProgramOptions::default()
+        },
+        ..options
+    };
+    let result = simulate_sweep(&compiled, &[0], no_arguments, &conflicting);
+    let metrics = simulate_sweep_for_gate_metrics(&compiled, &[0], no_arguments, &conflicting);
+    for error in [result.err().unwrap(), metrics.err().unwrap()] {
+        assert!(
+            error
+                .to_string()
+                .contains("choose dt_ns or a fixed step count")
+        );
+    }
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let rows = [[Argument::Float(0.0), Argument::Float(value)]];
+        let result = simulate_sweep(&compiled, &[1], rows, &options);
+        let metrics = simulate_sweep_for_gate_metrics(&compiled, &[1], rows, &options);
+        for error in [result.err().unwrap(), metrics.err().unwrap()] {
+            assert!(
+                error
+                    .to_string()
+                    .contains("sweep row 0 argument 1 must be finite")
+            );
+        }
+    }
     let shape = [fixture.amplitudes.len(), fixture.detunings_hz.len()];
     assert!(SweepResult::from_members(Vec::new(), &shape).is_err());
 

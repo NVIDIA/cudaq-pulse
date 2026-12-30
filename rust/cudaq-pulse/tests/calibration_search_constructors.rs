@@ -43,6 +43,30 @@ fn typed_calibration_search_constructors_match_python() {
     assert!(NelderMead::new(vec![vec![0.0]], vec![0.0], 0, 0, vec![0.0], 0.0, 0.01).is_err());
 }
 
+#[test]
+fn nelder_mead_ignores_cost_after_convergence() {
+    let state = NelderMead::start(&[1.0], 0.001, 0.01).unwrap();
+    let (state, _, done) = nelder_mead_step(state, 0.0);
+    assert!(!done);
+    let (mut state, best, done) = nelder_mead_step(state, 1.0);
+    assert!(done);
+    let floats = |state: &NelderMead| {
+        state
+            .as_floats()
+            .into_iter()
+            .map(f64::to_bits)
+            .collect::<Vec<_>>()
+    };
+    let converged = floats(&state);
+    for cost in [-1.0, f64::NAN] {
+        let (updated, point, done) = nelder_mead_step(state, cost);
+        assert!(done);
+        assert_eq!(point, best);
+        assert_eq!(floats(&updated), converged);
+        state = updated;
+    }
+}
+
 fn assert_floats(actual: &[f64], expected: &Value) {
     let expected = expected.as_array().unwrap();
     assert_eq!(actual.len(), expected.len());
