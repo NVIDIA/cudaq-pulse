@@ -855,10 +855,19 @@ Reading a sweep. ``pulse.simulate`` returns a ``SweepResult``, whose
   ``SimulationResult``, the one ``pulse.simulate`` gives for its values
   alone; a slice is a sweep of the members it takes, and iterating goes
   along the first axis.
-- Every other attribute or method of ``SimulationResult`` read on a sweep
-  gives the members' values over its shape: ``records`` with shots is an
-  array of the sweep's shape then each member's records. Each member draws
+- Every other reader of ``SimulationResult`` read on a sweep gives the
+  members' values over its shape: ``records`` with shots is an array of
+  the sweep's shape then each member's records, and ``postselect(keep)``
+  is the sweep of the members' post-selected results. Each member draws
   its shots from the ``seed`` as its simulation alone does.
+- Type checkers see these readers as arrays, and a misspelled one as an
+  error. A type does not say how many dimensions a sweep has, so
+  ``sweep[i]`` is typed as it reads a sweep of one dimension, a
+  ``SimulationResult`` (on a grid it is a row, a ``SweepResult``); a
+  slice, a list or an array is a ``SweepResult``, and a tuple
+  (``sweep[i, j]``) or a member of ``for member in sweep`` is either.
+  ``returned``, ``errors`` and ``counts`` follow the kernel's ``return``:
+  an array, or a dict of arrays for a kernel that returns a dict.
 
 What runs together. On the CPU backend the members' states are stacked and
 evolve as one: each step of the integrator acts on every member at once,
