@@ -2200,3 +2200,19 @@ def test_a_module_with_float_parameters_names_bind_where_it_cannot_go_on():
         with pytest.raises(pulse.InvalidValueError, match=expected):
             call()
     assert generic.bind([0.75]).export_to_controller()["events"]
+
+
+def test_controller_and_version_accept_numpy_integers_and_refuse_bool_or_float():
+    import numpy as np
+
+    program = pulse.compile(ramsey).lower(Q[0], 0.75)
+    assert program.detail(controller=np.int64(0)) == program.detail(controller=0)
+    assert program.detail(controller=np.int32(0)) == program.detail(controller=0)
+    assert program.export_to_controller(controller=np.int64(0))["format"] == program.export_to_controller(controller=0)["format"]
+    assert program.export_to_controller(version=np.int64(2))["format"] == program.export_to_controller(version=2)["format"]
+    assert program.export_to_controller(version=np.int32(2))["format"] == program.export_to_controller(version=2)["format"]
+    for bad in (True, np.bool_(True), np.float64(0.0)):
+        with pytest.raises(pulse.InvalidTypeError):
+            program.export_to_controller(controller=bad)
+        with pytest.raises(pulse.InvalidTypeError):
+            program.export_to_controller(version=bad)
