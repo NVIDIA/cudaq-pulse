@@ -49,6 +49,25 @@ it("distinguishes saved source, editor drafts and recorded source in compiler ou
   expect(screen.getByText("compiled · Recorded source")).toBeVisible();
 });
 
+it("retains and labels an earlier successful compile when a different draft fails", async () => {
+  const run: Run = {
+    id: "earlier-compile", action: "compile", status: "succeeded", recipe_path: "experiments/drive.lab.json",
+    artifacts: { scheduled_mlir: {} }, schedule: { events: [] },
+  };
+  const diagnostic = "Line 7. The browser Pulse kernel does not recognize 'drvie'. Did you mean 'drive'?";
+  vi.mocked(rpc).mockResolvedValueOnce({ text: "pulse.drive %0", encoding: "utf-8", downloadUrl: "" });
+  const { rerender } = render(<OutputPanel result={{ run, draftSource: "drive.py", draftText: "drive(port, shape)" }}
+    source="other.py" sourceText="print('draft')" snapshot="" busy={false} error={diagnostic}
+    saved={false} fontSize={12} onJump={vi.fn()} onMappedLines={vi.fn()} onController={vi.fn()} onSaveMlir={vi.fn()} />);
+  expect(screen.getByRole("alert")).toHaveTextContent(diagnostic);
+  expect(screen.getByText("Previous compile").parentElement).toHaveTextContent("drive.py");
+  await waitFor(() => expect(screen.getByTestId("output-code")).toHaveTextContent("pulse.drive %0"));
+  rerender(<OutputPanel result={{ run, draftSource: "drive.py", draftText: "drive(port, shape)" }}
+    source="drive.py" sourceText="drive(port, shape)" snapshot="" busy={false} error=""
+    saved={false} fontSize={12} onJump={vi.fn()} onMappedLines={vi.fn()} onController={vi.fn()} onSaveMlir={vi.fn()} />);
+  expect(screen.queryByText("Previous compile")).not.toBeInTheDocument();
+});
+
 it("opens the exact trace row when schedule metadata cannot distinguish two timed operations", async () => {
   const run: Run = {
     id: "ambiguous", action: "compile", status: "succeeded", recipe_path: "experiments/drive.lab.json",

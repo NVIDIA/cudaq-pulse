@@ -43,10 +43,14 @@ def two_photon_exchange(a: Any, b: Any) -> Any:
         import numpy as np
         from cudaq_pulse.quantum_systems.cat import two_photon_exchange
 
-        a_s = np.diag(np.sqrt(np.arange(1, 3)), 1)
-        a_b = np.diag(np.sqrt(np.arange(1, 2)), 1)
-        op = two_photon_exchange(np.kron(a_s, np.eye(2)), np.kron(np.eye(3), a_b))
-        print(op.shape)  # (6, 6)
+        def lowering(levels):
+            return np.diag(np.sqrt(np.arange(1, levels)), 1)
+
+        storage = np.kron(lowering(3), np.eye(2))
+        buffer = np.kron(np.eye(3), lowering(2))
+        exchange = two_photon_exchange(storage, buffer)
+        print(exchange.shape)
+        # (6, 6)
     """
     return a @ a @ b.conj().T
 

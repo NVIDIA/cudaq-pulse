@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import { rememberWorkspaceRunPoint } from "../../pulse/Workspace";
+import { recordedMetricLabel } from "../../pulse/simulationModel";
 import LearnButton from "../common/LearnButton";
 import RecordedAcquisitionWindows from "./RecordedAcquisitionWindows";
 import RecordedDensityMatrix from "./RecordedDensityMatrix";
@@ -13,6 +14,7 @@ import RecordedIqScatter from "./RecordedIqScatter";
 import RecordedMeasurements from "./RecordedMeasurements";
 import RecordedShotCounts from "./RecordedShotCounts";
 import RecordedSimulationRun from "./RecordedSimulationRun";
+import RecordedSimulationModel from "./RecordedSimulationModel";
 import RecordedSourceInputs from "./RecordedSourceInputs";
 import RecordedWaveforms from "./RecordedWaveforms";
 import {
@@ -58,10 +60,10 @@ function useArtifact(id: string | undefined, name: string | undefined, index: nu
   return { value: current?.value, error: current?.error, loading: Boolean(key && !current) };
 }
 
-function Facts({ values }: { values: Array<[string, unknown]> }) {
+function Metrics({ values, model }: { values: Array<[string, unknown]>; model?: RecordedRun["simulation_model"] }) {
   return <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
     {values.filter(([, value]) => value !== undefined && value !== null).map(([label, value]) => <div key={label} className="min-w-0">
-      <dt className="break-words text-[var(--pl-fg-muted)]">{label}</dt>
+        <dt data-metric={label} className="break-words text-[var(--pl-fg-muted)]">{recordedMetricLabel(label, model)}</dt>
       <dd className="break-words font-mono">{formatValue(value)}</dd>
     </div>)}
   </dl>;
@@ -215,8 +217,10 @@ export default function RecordedController({
       {!run && !snapshotsLoading && <p className="text-xs text-[var(--pl-fg-muted)]">Run an experiment to record outputs here.</p>}
       {!snapshotsLoading && metrics.length > 0 && <div className="space-y-2">
         <h3 className="text-xs font-semibold">Metrics</h3>
-        <Facts values={metrics} />
+        <Metrics values={metrics} model={run?.simulation_model} />
       </div>}
+      {run?.simulation_model && <RecordedSimulationModel key={run.id} model={run.simulation_model}
+        populations={point?.populations} hasDensityMatrix={Boolean(densityName)} />}
       {(hasReadout || densityName || controllerName || hasDownloads) && <nav aria-label="Recorded output views" className="flex flex-wrap gap-2">
         {hasReadout && <Link className="pl-button pl-button--sm" to={{ search: location.search, hash: "measurements" }}>Readout</Link>}
         {iqName && <Link className="pl-button pl-button--sm" to={{ search: location.search, hash: "iq" }}>I/Q scatter</Link>}

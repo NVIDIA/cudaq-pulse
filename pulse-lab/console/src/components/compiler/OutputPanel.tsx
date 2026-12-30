@@ -261,11 +261,16 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   }, [capturedKey, point, run]);
 
   const notice = error || (run?.error ? describeError(run.error) : "");
+  const keepsPreviousOutput = Boolean(notice && run?.status === "succeeded");
+  const blocksOutput = Boolean(notice && !keepsPreviousOutput);
   const status = busy ? "Compiling…" : differentPoint ? `Earlier output · Point ${recordedPoint + 1}` : run?.status === "cancelled" ? "Cancelled" : notice ? "Error" : run?.status === "succeeded" ?
     run.action === "compile" ? "Compiled" : "Recorded" : run?.status ?? "";
   const diagnostics = run?.diagnostics ?? [];
-  const currentSource = Boolean(run && (snapshot === run.id || source === (result?.draftSource ?? run.recipe?.routine.source) &&
+  const compiledPath = result?.draftSource ?? run?.recipe?.routine.source;
+  const currentSource = Boolean(run && (snapshot === run.id || source === compiledPath &&
     (result?.draftText !== undefined ? sourceText === result.draftText : saved && run.source_revision === revision)));
+  const previousCompile = run?.action === "compile" && run.status === "succeeded" && !snapshot &&
+    (!currentSource || keepsPreviousOutput);
   let sourceStatus = "";
   if (snapshot || !currentSource) sourceStatus = "Recorded source";
   else if (run?.editor_draft) sourceStatus = saved ? "Saved source" : "Editor draft";
@@ -417,7 +422,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
 
   useEffect(() => {
     const editor = editorRef.current;
-    const rows = highlight && !notice && !assetError ? outputBySourceLine.get(highlight.line) ?? [] : [];
+    const rows = highlight && !blocksOutput && !assetError ? outputBySourceLine.get(highlight.line) ?? [] : [];
     const match = highlight?.outputLine === undefined
       ? rows
       : rows.filter(({ outputLine }) => outputLine === highlight.outputLine);
@@ -446,9 +451,9 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       options: { isWholeLine: true, className: "pulse-code-link", linesDecorationsClassName: "pulse-code-link-gutter" },
     })));
     if (highlight?.follow && selected.length) editor?.revealLineInCenterIfOutsideViewport(selected[0].line);
-  }, [assetError, editorReady, highlight, notice, outputBySourceLine, sourceText]);
+  }, [assetError, blocksOutput, editorReady, highlight, outputBySourceLine, sourceText]);
 
-  const message = notice ? `Compilation error:\n\n${notice}` : assetError ||
+  const message = blocksOutput ? `Compilation error:\n\n${notice}` : assetError ||
     (artifact && artifact.encoding !== "utf-8" ? `Download this recorded artifact (${artifact.size ?? 0} bytes).`
       : selected && !selected.local && !artifact ? "Loading recorded output…" :
         actualLines.length ? "" : "Choose an experiment and compile its Pulse source.");
@@ -468,7 +473,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {notice && <span className="sr-only" role="alert">{notice}</span>}
+      {blocksOutput && <span className="sr-only" role="alert">{notice}</span>}
       <div className="compiler-output-bar flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3 py-2">
         <select value={selected?.name ?? ""} onChange={(event) => {
           setFormat(event.target.value);
@@ -505,6 +510,13 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
           {compact && sourceLineAction}
         </div>
       </div>
+      {keepsPreviousOutput && <p role="alert" className="max-h-24 overflow-auto whitespace-pre-wrap break-words border-b border-[var(--border)] px-3 py-2 text-xs text-[var(--pl-danger-fg)]">
+        {notice}
+      </p>}
+      {previousCompile && <p className="break-words border-b border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
+        <strong className="font-semibold text-[var(--text)]">Previous compile</strong>
+        {!currentSource && <> · {compiledPath && compiledPath !== source ? <code title={compiledPath}>{compiledPath}</code> : "Earlier source revision"}</>}
+      </p>}
       {differentPoint && <p className="border-b border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
         Point {selectedPoint + 1} is selected. Compile it to update this output.
       </p>}
@@ -514,7 +526,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
           {diagnostics.map((message, index) => <pre key={index} className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-amber-500">{describeError(message)}</pre>)}
         </div>
       )}
-      {run && !notice && <ScheduleGantt events={events} linked={linked} onLink={hoverEvent} onPick={inspectEvent} compact={compact} />}
+      {run && !blocksOutput && <ScheduleGantt events={events} linked={linked} onLink={hoverEvent} onPick={inspectEvent} compact={compact} />}
       <div className="compiler-editor-body min-h-0 flex-1">
         <Editor
           height="100%"

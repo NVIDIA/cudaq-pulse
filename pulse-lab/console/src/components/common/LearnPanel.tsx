@@ -33,7 +33,7 @@ const resultLimit = 6;
 const searchWords = (value: string): string[] => value.toLowerCase().replace(/\bi\s*\/\s*q\b/g, "iq").match(/[\p{L}\p{N}]+/gu) ?? [];
 const searchTopics = Object.entries(GLOSSARY).filter(([key]) => key.startsWith("pulse_lab_")).map(([key, entry]) => ({
   key, term: entry.term, description: entry.shortDefinition,
-  titleWords: searchWords(entry.term), descriptionWords: searchWords(entry.shortDefinition),
+  titleWords: searchWords(entry.term), descriptionWords: searchWords([entry.shortDefinition, entry.keywords].filter(Boolean).join(" ")),
 }));
 
 function findTopics(words: string[]) {
