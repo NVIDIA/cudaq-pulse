@@ -14,6 +14,8 @@ once per release, from the pull requests merged since the last one
 
 ### Added
 
+- **`expectation()` works in a loop.** Each round's statement is taken on
+  its own; the loop that holds it is written out.
 - **`doctor --system` accepts registered quantum system names.** Run
   `python -m cudaq_pulse.doctor --system transmon_lattice:4` to check a
   four-qudit lattice without writing a system file. The `--json` report
