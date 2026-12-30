@@ -443,16 +443,16 @@ def test_unit_warnings_before_the_loop_are_issued_once():
 
 
 @pytest.mark.parametrize(
-    "condition, op",
+    "condition, op, negated",
     [
-        ("if a and b:", "andi"),
-        ("if a or b:", "ori"),
-        ("if a and not b:", "andi"),
-        ("if not a or not b:", "ori"),
-        ("if a:\n        if b:", "andi"),
+        ("if a and b:", "andi", ()),
+        ("if a or b:", "ori", ()),
+        ("if a and not b:", "andi", (1,)),
+        ("if not a or not b:", "ori", (0, 1)),
+        ("if a:\n        if b:", "andi", ()),
     ],
 )
-def test_two_measurements_leave_at_one_point(condition, op):
+def test_two_measurements_leave_at_one_point(condition, op, negated):
     kernel = _kernel(f"""\
 for _ in range(tries):
     a = readout(r, square(64, 0.05))
@@ -463,6 +463,8 @@ for _ in range(tries):
     body, _ = the_loop(python_ir(kernel, Q0, 12))
     (leave,) = [item for item in body if item.kind == "pulse.leave_if"]
     (combine,) = [item for item in body if item.kind == f"arith.{op}"]
+    inverted = [item.results[0] for item in body if item.kind == "arith.xori"]
+    assert inverted == [combine.operands[i] for i in negated]
     assert leave.operands[0] is combine.results[0]
     module_text(kernel, Q0, 12)
     pulse.compile(kernel, loop_exit="run_out").lower(Q0, 12)

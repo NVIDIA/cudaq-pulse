@@ -540,6 +540,14 @@ def _leaving_ifs(instrs: Any, for_idx: int, exit_idx: int) -> tuple[int, ...]:
 
 @dataclasses.dataclass(frozen=True)
 class _Pair:
+    """Two measurement tests that share a loop exit.
+
+    ``second`` indexes the second jump and ``name`` is the local it tests.
+    ``negate_first`` and ``negate_second`` select which bits to invert before
+    combining them with ``op``. ``resume`` is the instruction index to continue
+    at when the loop does not break.
+    """
+
     second: int
     name: str
     op: str
