@@ -49,14 +49,41 @@ def test_the_store_versions_every_change_and_the_log_round_trips():
         log.tracking_error("amplitude")
 
 
+@pytest.mark.parametrize("values", [0, "", "amp", [], [("amp", 0.5)]])
+def test_parameter_store_requires_a_mapping(values):
+    with pytest.raises(pulse.InvalidTypeError, match="mapping"):
+        ParameterStore(values)
+    store = ParameterStore(amp=0.5)
+    with pytest.raises(pulse.InvalidTypeError, match="mapping"):
+        store.update(values)
+    assert store.snapshot() == {"amp": 0.5}
+    assert store.version == 1
+
+
+def test_parameter_store_only_accepts_none_at_construction():
+    store = ParameterStore(None, amp=0.5)
+    with pytest.raises(pulse.InvalidTypeError, match="mapping"):
+        store.update(None)
+    with pytest.raises(pulse.InvalidTypeError, match="parameter name"):
+        store[[]]
+    assert store["amp"] == 0.5
+
+
+def test_parameter_store_keywords_override_the_initial_mapping():
+    store = ParameterStore({"amp": 0.1, "wait": 10}, amp=0.5)
+    assert store.snapshot() == {"amp": 0.5, "wait": 10}
+    assert store.version == 2
+
+
 @pytest.mark.parametrize(
     "store_it",
     [
+        lambda store: store[3],
         lambda store: store.set(3, 1.0),
         lambda store: store.update({3: 1.0}),
         lambda store: ParameterStore({3: 1.0}),
     ],
-    ids=["set", "update", "constructor"],
+    ids=["lookup", "set", "update", "constructor"],
 )
 def test_parameter_store_refuses_a_name_that_is_not_a_str(store_it):
     store = ParameterStore(amplitude=0.5)
