@@ -1,10 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+if(NOT EMSCRIPTEN)
+  set(_gpu_sources lib/GpuRuntime.cpp lib/GpuSimulationModule.cpp)
+endif()
 set(_capi_sources
   lib/Classical.cpp
   lib/CpuSimulationModule.cpp
   lib/Errors.cpp
+  ${_gpu_sources}
   lib/Limits.cpp
   lib/Load.cpp
   lib/Module.cpp
@@ -31,9 +35,7 @@ if(EMSCRIPTEN)
     -sSTACK_SIZE=8388608
     "-sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString")
 else()
-  add_library(cudaq_pulse_c SHARED ${_capi_sources}
-    lib/GpuRuntime.cpp
-    lib/GpuSimulationModule.cpp)
+  add_library(cudaq_pulse_c SHARED ${_capi_sources})
 endif()
 target_link_libraries(cudaq_pulse_c PRIVATE CudaqPulseCore)
 add_dependencies(cudaq_pulse_c CudaqPulseBuildStamp)

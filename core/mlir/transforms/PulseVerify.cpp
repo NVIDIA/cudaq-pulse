@@ -42,6 +42,7 @@
 #include "cudaq-pulse/Analysis/Untimed.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
+#include "cudaq-pulse/Transforms/Passes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1283,18 +1284,7 @@ struct PulseVerifyPass
   }
 
   void runOnOperation() override {
-    auto module = getOperation();
-    // The rules of a loop that is left at run time are not checked yet.
-    if (pulse::leaveIfVerified() &&
-        mlir::failed(pulse::refuseLeaveIf(module, "pulse-verify"))) [[unlikely]]
-      return signalPassFailure();
-    // A module with pulse.call is checked as it is written out.
-    if (pulse::moduleHasCalls(module)) [[unlikely]] {
-      if (mlir::failed(pulse::checkCalls(module)))
-        signalPassFailure();
-      return;
-    }
-    if (verifyModule(module))
+    if (mlir::failed(pulse::verifyPulseModule(getOperation())))
       signalPassFailure();
   }
 };
@@ -1304,6 +1294,17 @@ struct PulseVerifyPass
 
 #if PULSE_COUPLED == 0
 namespace pulse {
+mlir::LogicalResult verifyPulseModule(mlir::ModuleOp module) {
+  // The rules of a loop that is left at run time are not checked yet.
+  if (leaveIfVerified() && mlir::failed(refuseLeaveIf(module, "pulse-verify")))
+      [[unlikely]]
+    return mlir::failure();
+  // Check a module with pulse.call as it is written out.
+  if (moduleHasCalls(module)) [[unlikely]]
+    return checkCalls(module);
+  return mlir::failure(::verifyModule(module));
+}
+
 std::unique_ptr<mlir::Pass> createPulseVerifyPass() {
   return std::make_unique<PulseVerifyPass>();
 }

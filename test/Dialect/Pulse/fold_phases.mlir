@@ -53,3 +53,15 @@ func.func @keep_a_shift_that_would_not_add_exactly(%wf: !pulse.waveform) {
   %d1, %t3 = pulse.drive %d, %wf, %t2 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
   return
 }
+
+// CHECK-LABEL: func.func @fold_negative_zero
+// CHECK-NOT: pulse.shift_phase
+// CHECK: pulse.drive {{.*}}frame_phase_offset = 0.000000e+00
+func.func @fold_negative_zero(%wf: !pulse.waveform) {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %zero = arith.constant -0.000000e+00 : f64
+  %shifted = pulse.shift_phase %t, %zero : !pulse.tone, f64 -> !pulse.tone
+  %d2, %t2 = pulse.drive %d, %wf, %shifted : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  return
+}

@@ -21,6 +21,9 @@
 #include "cudaq-pulse/Analysis/Turns.h"
 #include "cudaq-pulse/Analysis/Variant.h"
 
+#include <bit>
+#include <cstdint>
+
 namespace {
 
 /// Whether `op` changes the drive tone of a qudit that the tone of a coupling
@@ -56,7 +59,8 @@ struct FoldShiftPhaseIntoDrive
     if (auto cst = phaseVal.getDefiningOp<mlir::arith::ConstantFloatOp>()) {
       if (followed(op)) [[unlikely]]
         return mlir::failure();
-      double delta = cst.value().convertToDouble();
+      auto constant = mlir::cast<mlir::FloatAttr>(cst.getValue());
+      double delta = constant.getValueAsDouble();
       double sum = existing + delta;
       // A phase reaches the export as its value rounded once to 2^-128
       // turn (Turns), and the changes of a tone add there exactly. The
@@ -68,7 +72,13 @@ struct FoldShiftPhaseIntoDrive
                       pulse::Turns::ofRadians(existing).value +
                           pulse::Turns::ofRadians(delta).value)
         return mlir::failure();
-      driveOp->setAttr("frame_phase_offset", rewriter.getF64FloatAttr(sum));
+      // Reuse the uniqued constant when the addition leaves its bits intact.
+      // In particular, adding positive zero can change a negative zero.
+      const bool unchanged =
+          !attr && constant.getType().isF64() &&
+          std::bit_cast<uint64_t>(sum) == std::bit_cast<uint64_t>(delta);
+      driveOp->setAttr("frame_phase_offset",
+                       unchanged ? constant : rewriter.getF64FloatAttr(sum));
     } else {
       return mlir::failure();
     }

@@ -15,6 +15,7 @@ class SmallVectorImpl;
 
 namespace mlir {
 class FrozenRewritePatternSet;
+class ModuleOp;
 class Operation;
 class PassManager;
 } // namespace mlir
@@ -37,6 +38,8 @@ void runPipeline(mlir::PassManager &pm, mlir::Operation *op,
 void runPipelineVerifyingOnce(mlir::PassManager &pm, mlir::Operation *op,
                               const std::string &what, bool verify = true,
                               bool reads = false);
+/// Check Pulse and MLIR constraints for a module with no pending first rounds.
+void runPulseVerification(mlir::ModuleOp module, const std::string &what);
 
 } // namespace cudaq_pulse
 

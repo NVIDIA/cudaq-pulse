@@ -1,6 +1,16 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+if(NOT EMSCRIPTEN)
+  find_package(Threads REQUIRED)
+  set(_jit_source Jit.cpp)
+  set(_runtime_libraries_source RuntimeLibraries.cpp)
+  set(_gpu_lowering CudaqPulseQOpToCuDensityMat CudaqPulseCuDensityMatToLLVM)
+  set(_builtin_translation MLIRBuiltinToLLVMIRTranslation)
+  set(_execution_engine MLIRExecutionEngine)
+  set(_llvm_translation MLIRLLVMToLLVMIRTranslation)
+  set(_native_system_libraries Threads::Threads ${CMAKE_DL_LIBS})
+endif()
 add_library(CudaqPulseCore STATIC
   CalibrationDefinitionsCore.cpp
   ContextDialects.cpp
@@ -21,6 +31,7 @@ add_library(CudaqPulseCore STATIC
   EventTiming.cpp
   EventWalk.cpp
   InPlacePool.cpp
+  ${_jit_source}
   Loader.cpp
   LoaderCoupled.cpp
   Module.cpp
@@ -28,6 +39,7 @@ add_library(CudaqPulseCore STATIC
   Packed.cpp
   PackedCoupled.cpp
   PassPipeline.cpp
+  ${_runtime_libraries_source}
   Schedule.cpp
   SegmentBoundaries.cpp
   SimulationStops.cpp
@@ -58,16 +70,21 @@ target_link_libraries(CudaqPulseCore PRIVATE
   CudaqPulsePulseTransforms
   CudaqPulseRunOutLoops
   CudaqPulsePulseToQOp
+  ${_gpu_lowering}
   MLIRAsmParser
   MLIRArithDialect
   MLIRBytecodeReader
   MLIRBytecodeWriter
+  ${_builtin_translation}
   MLIRComplexDialect
+  ${_execution_engine}
   MLIRFuncDialect
+  ${_llvm_translation}
   MLIRParser
   MLIRSCFDialect
   MLIRTransforms
-  MLIRUBDialect)
+  MLIRUBDialect
+  ${_native_system_libraries})
 
 target_sources(CudaqPulseCore PRIVATE Lowering.cpp)
 add_dependencies(CudaqPulseCore CudaqPulseQOpIncGen)
@@ -78,19 +95,10 @@ if(EMSCRIPTEN)
   set_source_files_properties(CpuOperatorEvolution.cpp CpuPropagator.cpp
     PROPERTIES COMPILE_OPTIONS -O3)
 else()
-  find_package(Threads REQUIRED)
-  target_sources(CudaqPulseCore PRIVATE Jit.cpp RuntimeLibraries.cpp)
   add_dependencies(CudaqPulseCore CudaqPulseCuDensityMatIncGen)
   target_link_libraries(CudaqPulseCore PRIVATE
-    CudaqPulseQOpToCuDensityMat
-    CudaqPulseCuDensityMatToLLVM
     MLIRArithToLLVM
-    MLIRBuiltinToLLVMIRTranslation
-    MLIRExecutionEngine
     MLIRFuncToLLVM
     MLIRLLVMDialect
-    MLIRLLVMToLLVMIRTranslation
-    MLIRReconcileUnrealizedCasts
-    Threads::Threads
-    ${CMAKE_DL_LIBS})
+    MLIRReconcileUnrealizedCasts)
 endif()

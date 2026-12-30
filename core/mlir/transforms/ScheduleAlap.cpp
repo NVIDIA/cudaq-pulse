@@ -9524,11 +9524,10 @@ private:
   struct ForwardLoopFacts {
     llvm::SmallVector<mlir::Value> outsideReads;
     bool calls = false;
-    /// Whether it holds a kept call (BackwardLoopFacts::callWrappers).
-    bool callWrappers = false;
+    /// Kept calls prevent jumps. Classical link jumps also exclude ordinary
+    /// schedule blocks.
+    bool blocksJump = false;
     bool runTime = false;
-    /// Classical link jumps have only been checked outside schedule blocks.
-    bool blocks = false;
     llvm::SmallVector<Carried> kinds;
     llvm::SmallVector<unsigned> outcomes;
     llvm::SmallVector<uint32_t> initSlots, argSlots, yieldSlots, resultSlots;
@@ -9583,16 +9582,14 @@ private:
     auto noteStructure = [&](mlir::Operation *inner) {
       if (mlir::isa<classical::SubmitOp>(inner))
         facts.calls = true;
-      else if (callProxyOf(inner))
-        facts.callWrappers = true;
-      if (classical) {
-        facts.blocks |= mlir::isa<pulse::ScheduleBlockOp>(inner);
-        if (!facts.runTime)
-          facts.runTime = variableWait(inner) ||
-                          inner->hasAttr("pulse.variable_wait") ||
-                          (mlir::isa<classical::WaitOp>(inner) &&
-                           inner->hasAttr("classical.blocking"));
-      }
+      else if (!Gridded && mlir::isa<pulse::ScheduleBlockOp>(inner))
+        facts.blocksJump = facts.blocksJump || classical ||
+                           inner->hasAttr(pulse::kCallProxyAttr);
+      if (!Gridded && classical && !facts.runTime)
+        facts.runTime = variableWait(inner) ||
+                        inner->hasAttr("pulse.variable_wait") ||
+                        (mlir::isa<classical::WaitOp>(inner) &&
+                         inner->hasAttr("classical.blocking"));
     };
     auto note = [&](mlir::Operation *inner) {
       noteStructure(inner);
@@ -11738,14 +11735,14 @@ private:
     // Under resources, the lanes move by paces of their own too, in a loop
     // without calls (forward; backward, calls too). Value-dependent tone
     // changes need the forward rounds for the answer-crossing checks.
-    bool mayJumpHere =
-        mayJump && !walkAll && !Gridded &&
-        (!resources.enabled || !loopFacts.calls) &&
-        (classical ? mayJumpForwardLinks && !tonesWait && !loopFacts.runTime &&
-                         !loopFacts.blocks && !links.empty()
-                   : links.empty()) &&
-        count >= kFewestJumped && (!unjumped || !unjumped->contains(loop)) &&
-        !loopFacts.callWrappers;
+    bool mayJumpHere = mayJump && !walkAll && !Gridded &&
+                       (!resources.enabled || !loopFacts.calls) &&
+                       (classical ? mayJumpForwardLinks && !tonesWait &&
+                                        !loopFacts.runTime && !links.empty()
+                                  : links.empty()) &&
+                       count >= kFewestJumped &&
+                       (!unjumped || !unjumped->contains(loop)) &&
+                       !loopFacts.blocksJump;
     bool jumpOverLinks = mayJumpHere && !links.empty();
     RecentPaces lastPaces;
     if (!links.empty()) [[unlikely]]
@@ -14117,8 +14114,9 @@ private:
     loop.getBody()->walk([&](mlir::Operation *inner) {
       if (mlir::isa<classical::SubmitOp>(inner))
         facts.calls = true;
-      else if (callProxyOf(inner))
-        facts.callWrappers = true;
+      else if (!Gridded && mlir::isa<pulse::ScheduleBlockOp>(inner))
+        facts.callWrappers =
+            facts.callWrappers || inner->hasAttr(pulse::kCallProxyAttr);
       for (mlir::Value result : inner->getResults())
         bodyValues.push_back(result);
       for (mlir::Region &region : inner->getRegions())
@@ -14136,7 +14134,7 @@ private:
                   : mlir::isa<pulse::MeasurementType>(operand.getType()))))
           readsOutside = true;
     });
-    if (classical) [[unlikely]]
+    if (!Gridded && classical) [[unlikely]]
       loop.getBody()->walk([&](mlir::Operation *inner) {
         facts.runTime = facts.runTime || inner->hasAttr("classical.variable") ||
                         inner->hasAttr("pulse.variable_wait") ||

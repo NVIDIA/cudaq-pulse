@@ -259,4 +259,11 @@ void runPipelineVerifyingOnce(mlir::PassManager &pm, mlir::Operation *op,
     diagnostics.fail(what);
 }
 
+void runPulseVerification(mlir::ModuleOp module, const std::string &what) {
+  DiagnosticCollector diagnostics(module.getContext());
+  if (mlir::failed(pulse::verifyPulseModule(module)) ||
+      mlir::failed(mlir::verify(module)))
+    diagnostics.fail(what);
+}
+
 } // namespace cudaq_pulse

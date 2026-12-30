@@ -1466,9 +1466,9 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     auto getF64Arg = [&](int slot) -> mlir::Value {
       if (pmask & (1 << slot))
         return look(p[slot]);
-      return mlir::arith::ConstantFloatOp::create(*builder, loc, f64Ty,
-                                                  llvm::APFloat(i2f(p[slot])))
-          .getResult();
+      auto constant = mlir::arith::ConstantFloatOp::create(
+          *builder, loc, f64Ty, llvm::APFloat(i2f(p[slot])));
+      return constant->getResult(0);
     };
     // The literals an op cannot take, named as the kernel wrote them.
     auto literal = [&](int slot) { return !(pmask & (1 << slot)); };
