@@ -26,6 +26,30 @@ For people with a device of their own. Read first:
 
          Transmons
 
+   .. grid-item-card:: Import a Chip from Its Circuit Model
+      :link: ../../targets/transmons/tutorials/import_scqubits
+      :link-type: doc
+      :link-alt: Import a Chip from Its Circuit Model
+      :columns: 12 12 8 8
+
+      Turn a circuit model's levels, matrix elements and couplings into qudits, readouts and couplings, and simulate it
+
+      .. card-footer::
+
+         Transmons
+
+   .. grid-item-card:: Import a Chip from Its Layout
+      :link: ../../targets/transmons/tutorials/import_quantum_metal
+      :link-type: doc
+      :link-alt: Import a Chip from Its Layout
+      :columns: 12 12 8 8
+
+      Turn a layout's lumped circuit analysis into a chip to program, with each readout resonator on the pad it reads
+
+      .. card-footer::
+
+         Transmons
+
 A card whose last line names one target leads to a tutorial of that
 target. A
 card that names several leads to a tutorial with a tab for each: pick the
@@ -38,3 +62,5 @@ All the groups are on :doc:`../index`.
    :hidden:
 
    ../../targets/transmons/tutorials/own_quantum_system
+   ../../targets/transmons/tutorials/import_scqubits
+   ../../targets/transmons/tutorials/import_quantum_metal

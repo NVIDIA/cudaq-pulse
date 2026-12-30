@@ -10,7 +10,7 @@ const enginePath = process.argv[2];
 assert(enginePath, "Pass the path to the built pulse_engine.mjs");
 const { default: createPulseEngine } = await import(pathToFileURL(resolve(enginePath)));
 const engine = await createPulseEngine();
-assert.equal(engine._cqp_abi_version(), 58);
+assert.equal(engine._cqp_abi_version(), 59);
 
 function call(request) {
   const result = engine.ccall("pulse_engine_run_json", "number", ["string"], [JSON.stringify(request)]);
@@ -62,6 +62,16 @@ const [point] = result.results;
 assert.equal(point.schedule.events.filter(event => event.operation === "drive").length, 1);
 assert(Math.abs(point.metrics.population - Math.sin(1) ** 2) < 1e-8, JSON.stringify(point.metrics));
 assert(Math.abs(point.populations.reduce((sum, population) => sum + population, 0) - 1) < 1e-8);
+
+assert.equal(call({ action: "capabilities" }).cpu_qudit_spectra, true);
+const detuned = call({ ...request, options: {
+  ...options, qudit_spectra: [0, 2, 0, 1e9, 1],
+} });
+assert.equal(detuned.ok, true, detuned.error);
+assert(detuned.results[0].metrics.population < 0.01);
+assert.match(call({ ...request, options: {
+  ...options, qudit_spectra: [0, 2, 0, 1e9, 0],
+} }).error, /qudit_spectra/);
 
 const unscheduled = source
   .replace(" attributes {pulse.schedule_state = #pulse.schedule_state<timed>}", "")

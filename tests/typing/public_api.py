@@ -74,6 +74,13 @@ assert_type(
 )
 assert_type(pulse.QuantumSystem.from_dict(dev.as_dict()), pulse.QuantumSystem)
 assert_type(pulse.QuantumSystem.load("qpu.json"), pulse.QuantumSystem)
+assert_type(
+    pulse.QuantumSystem.from_spectrum(
+        object(), name="chip", energy_unit="MHz", coupling_unit="kHz"
+    ),
+    pulse.QuantumSystem,
+)
+assert_type(PhysicalQudit.from_spectrum(0, object(), levels=3, energy_unit="MHz"), PhysicalQudit)
 assert_type(dev.mlir_definitions, Mapping[str, str])
 # A quantum system with other calibration definitions, by name.
 assert_type(dev.replace(mlir_definitions={"x": "module {}"}), pulse.QuantumSystem)
@@ -581,8 +588,8 @@ Coupling((0, 1), 5.7e6, gate=cz)  # type: ignore[call-arg]
 # A coupling may state its own operator: a callable of the two qudits'
 # lowering operators.
 pumped = Coupling((0, 1), 2.0e6, operator=lambda a, b: a @ a @ b.conj().T)
-assert_type(pumped.operator, Callable[[Any, Any], Any] | None)
-assert_type(edge.operator, Callable[[Any, Any], Any] | None)
+assert_type(pumped.operator, Callable[[Any, Any], Any] | tuple[Any, Any] | None)
+assert_type(edge.operator, Callable[[Any, Any], Any] | tuple[Any, Any] | None)
 zz = ResidualZZ((0, 1), 1.5e4)
 assert_type(zz.rate_hz, float)
 ResidualZZ((0, 1), 1.5e4, zz_coupling=0.5)  # type: ignore[call-arg]

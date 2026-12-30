@@ -1573,12 +1573,13 @@ try {
         return true;
       })()`), "the sidebar Python settings");
     }
-    async function editPythonValue(path, pattern, replacement) {
+    async function editPythonValue(path, pattern, replacement, previousDraft) {
       await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(sourceEditor)})) &&
         new URLSearchParams(location.hash.split("?")[1]).get("source") === ${JSON.stringify(path)} &&
         document.querySelector('button[data-command="compile"]')?.matches(':enabled')`),
         "the editable Python source and its ready compiler action");
-      const original = (await rpc("read_file", { path })).text;
+      const saved = (await rpc("read_file", { path })).text;
+      const original = previousDraft ?? saved;
       const matches = [...original.matchAll(new RegExp(pattern, "dg"))];
       assert.equal(matches.length, 1, `${path} must contain exactly one source edit matching ${pattern}`);
       const [start, end] = matches[0].indices.groups.value;
@@ -1598,7 +1599,7 @@ try {
       })()`), "the Python value selected in Monaco");
       await page("Input.insertText", { text: replacement });
       await until(() => evaluate('document.querySelector(".pulse-compiler-source")?.textContent.includes("Draft")'), "the edited Python draft");
-      assert.equal((await rpc("read_file", { path })).text, original, "The Python edit is still a draft");
+      assert.equal((await rpc("read_file", { path })).text, saved, "The Python edit is still a draft");
       return draft;
     }
 
@@ -1811,6 +1812,57 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     }
     console.log("Chrome matched native timing and all four basis populations at three Python points on the staged two-carrier device.");
 
+    const latestPairPath = "routines/browser-python-independent-pair-alap.py";
+    await rpc("create_file", { path: latestPairPath, text: editedPair });
+    await openPythonSource(latestPairPath);
+    const latestPairDraft = await editPythonValue(latestPairPath, /schedule="(?<value>asap)"/, "alap");
+    await until(() => evaluate(`[...document.querySelector(${JSON.stringify(select)})?.options ?? []]
+      .some(option => option.value === ${JSON.stringify(devicePath)})`), "the ALAP two-carrier device profile");
+    await chooseDevice(devicePath);
+    const latestPair = await capturePython(latestPairDraft);
+    const latestPairPoint = await rpc("get_point", { id: latestPair.preview.id, index: latestPair.preview.point_index });
+    assert.equal(latestPair.recipe.routine.options.schedule, "alap");
+    assert.deepEqual(driveRanges(latestPairPoint), [[0, 8], [8, 12], [12, 8]],
+      "ALAP moves the independent 12-cycle drive from cycle 4 to cycle 8");
+
+    const decoratorEditPath = "routines/user-decorator-edits.py";
+    await rpc("create_file", { path: decoratorEditPath, text: editedPair });
+    await openPythonSource(decoratorEditPath);
+    await until(() => evaluate(`(() => {
+      const selected = document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]');
+      const editor = (${compilerEditor})(${JSON.stringify(sourcePane)});
+      return selected?.title === ${JSON.stringify(decoratorEditPath)} && editor?.getModel()?.getValue() === ${JSON.stringify(editedPair)};
+    })()`), "the custom kernel loaded in the editor");
+    await openPythonSettings();
+    await until(() => evaluate(`[...document.querySelector(${JSON.stringify(select)})?.options ?? []]
+      .some(option => option.value === ${JSON.stringify(devicePath)})`), "the device profile for a user kernel");
+    await chooseDevice(devicePath);
+    await until(() => evaluate(`document.querySelector(${JSON.stringify(select)})?.value === ${JSON.stringify(devicePath)} &&
+      document.querySelector('button[data-command="compile"]')?.matches(':enabled') &&
+      document.querySelector(${JSON.stringify(autoCompile)})?.matches(':enabled')`), "the user kernel and its Auto compile control");
+    const wasAutoCompile = await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).checked`);
+    if (!wasAutoCompile) await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).click()`);
+    await clickButton("Compile");
+    const decoratorResult = (draft, status) => until(async () => {
+      const runs = await rpc("list_runs");
+      return runs.find(run => run.action === "compile" && run.status === status &&
+        run.files?.[decoratorEditPath]?.revision === sha256(draft));
+    }, `the ${status} compile of edited decorator arguments`, 55_000);
+    const initialDecorator = await decoratorResult(editedPair, "succeeded");
+    assert.equal(initialDecorator.recipe.routine.options.schedule, "asap");
+    const shortBudget = await editPythonValue(decoratorEditPath, /(?<value>schedule="asap")/,
+      'schedule="alap", cache_size=4, max_duration_cycles=19');
+    const budgetFailure = await decoratorResult(shortBudget, "failed");
+    assert.match((await rpc("get_run", { id: budgetFailure.id })).error, /takes 20 cycles.*max_duration_cycles=19/);
+    const validBudget = await editPythonValue(decoratorEditPath, /max_duration_cycles=(?<value>19)/, "20", shortBudget);
+    const latestDecorator = await decoratorResult(validBudget, "succeeded");
+    assert.equal(latestDecorator.recipe.routine.options.schedule, "alap");
+    assert.equal(latestDecorator.recipe.routine.options.max_duration_cycles, 20);
+    const decoratorPoint = await rpc("get_point", { id: latestDecorator.id, index: latestDecorator.point_index });
+    assert.deepEqual(driveRanges(decoratorPoint), [[0, 8], [8, 12], [12, 8]]);
+    if (!wasAutoCompile) await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).click()`);
+    console.log("Chrome automatically recompiled an edited user kernel, enforced its duration limit, and recovered after the decorator was fixed.");
+
     const syncFixture = JSON.parse(await readFile(new URL("./native-python-sync.json", import.meta.url), "utf8"));
     const syncPath = "routines/browser-python-synchronized-pair.py";
     assert.equal(syncFixture.core_revision, revision);
@@ -1945,6 +1997,26 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     }
     console.log("Chrome captured both Python measurement-branch polarities and matched native correction timing and output populations.");
 
+    const latestResetPath = "routines/browser-python-active-reset-alap.py";
+    await rpc("create_file", { path: latestResetPath, text: savedReset });
+    await openPythonSource(latestResetPath);
+    const latestResetDraft = await editPythonValue(latestResetPath, /schedule="(?<value>asap)"/, "alap");
+    await until(() => evaluate(`[...document.querySelector(${JSON.stringify(select)})?.options ?? []]
+      .some(option => option.value === ${JSON.stringify(savedReadoutProfile)})`), "the ALAP reset device profile");
+    await chooseDevice(savedReadoutProfile);
+    const latestReset = await capturePython(latestResetDraft);
+    assert.equal(latestReset.preview.recipe.routine.options.schedule, "alap");
+    assert.equal(latestReset.recipe.routine.options.schedule, "alap");
+    assert.match(latestReset.mlir, /scf\.if/);
+    const latestPoint = await runPythonCapture(latestReset.path);
+    assert.deepEqual(latestPoint.measurements, [{ readout: 0, qudit: 0, iteration: [], start_ns: 8, end_ns: 24 }]);
+    assert.deepEqual(driveRanges(latestPoint), [[0, 16], [48, 16]]);
+    const latestArtifact = await rpc("read_artifact", { id: latestPoint.runId, index: 0, name: "controller" });
+    const correction = JSON.parse(latestArtifact.text).events.find(event => event.kind === "drive" && event.conditions?.length);
+    assert(correction, "The ALAP controller program contains a conditional correction");
+    assert.deepEqual([correction.start_cycles, correction.conditions[0].test, correction.conditions[0].arm], [48, "is_set", true]);
+    console.log("Chrome compiled and ran the stock adaptive reset with ALAP, preserving its schedule policy and conditional correction.");
+
     const replyPath = "routines/browser-python-inverted-reply.py";
     pythonRoute.hash = "/?" + new URLSearchParams({ source: replyPath });
     await navigate(pythonRoute.href);
@@ -1971,8 +2043,16 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     }
     console.log("Chrome captured the native Python bit reply, replayed its registered handler, and matched both replies and the correction timing.");
 
-    const readoutLoopPath = "routines/browser-python-retained-reset.py";
-    const probeLoopPath = "routines/browser-python-retained-probe.py";
+    const readoutLoopPath = "routines/browser-python-reset-threshold.py";
+    const probeLoopPath = "routines/browser-python-probe-run-out.py";
+    for (const [path, original, option] of [
+      [readoutLoopPath, "routines/browser-python-retained-reset.py", "unroll_threshold=2"],
+      [probeLoopPath, "routines/browser-python-retained-probe.py", 'loop_exit="run_out"'],
+    ]) {
+      const text = (await rpc("read_file", { path: original })).text.replace("unroll_threshold=0", option);
+      assert(text.includes(option), `The retained reset fixture uses ${option}`);
+      await rpc("create_file", { path, text });
+    }
     const loopCases = [
       { source: readoutLoopPath, label: "Retained Python readout reset", edit: [repeatCount, "4"],
         times: [[8, 24], [40, 56], [72, 88], [104, 120]], levels: "0101",
@@ -1985,6 +2065,9 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
       pythonRoute.hash = "/?" + new URLSearchParams({ source });
       await navigate(pythonRoute.href);
       const draft = await editPythonValue(source, ...edit);
+      await until(() => evaluate(`[...document.querySelector(${JSON.stringify(select)})?.options ?? []]
+        .some(option => option.value === ${JSON.stringify(savedReadoutProfile)})`), "the retained reset device profile");
+      await chooseDevice(savedReadoutProfile);
       const capture = await capturePython(draft, { onPreview: acquisition ? undefined : async preview => {
         await hoverCodeLink(/\bfor _ in range\(/, /\bscf\.for\b/);
         await hoverCodeLink(/\bif measured:/, /\bscf\.if\b/);

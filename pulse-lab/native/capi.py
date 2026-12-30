@@ -267,6 +267,9 @@ CpuOptions = record(
         ("bounded_classical_window", u8),
         ("two_photon_couplings", Pointer(TwoPhotonCoupling)),
         ("two_photon_coupling_count", size),
+        ("pair_control_callbacks", ptr),
+        ("pair_control_callback_count", size),
+        ("qudit_spectra", SpanFloat),
     ],
 )
 MeasurementStop = record(
@@ -560,7 +563,8 @@ def ideal_expectation(density, modes, dimensions, carrier, operator):
 
 class PulseABI:
     MINIMUM_MINOR = 33
-    MAXIMUM_MINOR = 58
+    MAXIMUM_MINOR = 59
+    SPECTRA_MINOR = 59
 
     def __init__(self, library):
         self.library = C.CDLL(str(library))
@@ -1087,6 +1091,15 @@ class PulseABI:
         ):
             setattr(options, field, float_span(settings[field]))
         configure_couplings(options, settings)
+        spectra = settings.get("qudit_spectra", [])
+        if not isinstance(spectra, list):
+            raise ValueError("qudit_spectra must be an array of spectral records.")
+        if spectra:
+            if self.version[1] < self.SPECTRA_MINOR:
+                raise ValueError("Simulating imported spectra requires CUDA-Q Pulse C ABI 0.59.")
+            options.qudit_spectra = float_span(
+                [native_number(value, "qudit_spectra") for value in spectra]
+            )
         if options.two_photon_coupling_count and not options.exchange_coupling_count:
             # PulseToQOp visits operator terms alongside exchange metadata.
             source = self.output("module_print", module, 0)

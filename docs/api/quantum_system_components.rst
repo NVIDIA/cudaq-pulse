@@ -16,7 +16,7 @@ components of their drive and readout, their gate calibrations and the
 simulation models. The shipped quantum systems are functions in
 ``pulse.systems`` (:ref:`shipped-quantum-systems`).
 
-.. autoclass:: cudaq_pulse.quantum_systems.PhysicalQudit(index, frequency_hz, t1_us, t2_star_us, tuning=None, *, anharmonicity_hz=None, label='', drive=None, readout=None, t2_echo_us=None, thermal_population=0.0, calibrations={}, metadata={}, site=None)
+.. autoclass:: cudaq_pulse.quantum_systems.PhysicalQudit(index, frequency_hz, t1_us, t2_star_us, tuning=None, *, anharmonicity_hz=None, label='', drive=None, readout=None, t2_echo_us=None, thermal_population=0.0, calibrations={}, metadata={}, site=None, energies_hz=None)
    :members:
    :undoc-members:
 

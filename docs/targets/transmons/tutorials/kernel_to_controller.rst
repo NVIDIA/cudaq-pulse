@@ -373,6 +373,29 @@ plays the correction on D3 that a function on the feedback link decides:
 What to notice: the sync at the end of the readout ties a line of each
 controller together.
 
+Compile an active reset with LabOne Q
+-------------------------------------
+
+:example:`controller_backend/laboneq_backend.py` translates a scheduled
+Pulse program into the LabOne Q DSL. The example uses a synthetic SHFQC setup
+and compiles without opening a hardware connection.
+
+.. code-block:: shell
+
+   python -m pip install "laboneq==26.10.1"
+   python laboneq_backend.py
+
+The binding for each exported Pulse line specifies a LabOne Q logical signal,
+local oscillator frequency and intermediate frequency. Readout also specifies
+an acquisition signal and discrimination threshold. Find the Pulse line number
+and role in the export's ``lines`` list. In the example, bit 1 selects the
+reset drive in a local ``match`` block, and bit 0 waits for the same duration.
+The reference accepts fixed-frequency square pulses on its 16 ns time grid.
+It validates frequencies and checks the vendor schedule's emitted pulse and
+acquisition boundaries and local feedback condition against the export. A deployment
+would supply the actual logical signal wiring and calibrated acquisition kernel
+and threshold for the instrument.
+
 Where to go next
 ----------------
 

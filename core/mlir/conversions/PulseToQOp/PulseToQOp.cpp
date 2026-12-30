@@ -463,6 +463,11 @@ getWaveformCallbacks(const pulse::Occurrence &occurrence, double clockGHz,
 /// otherwise d x d matrices built from the ladder operator a, with
 /// X = a + a^dagger, Y = i (a^dagger - a), Z = 1 - 2 n. The number and
 /// anharmonic operators are matrices at every d.
+struct QuditSpectrum {
+  ArrayRef<double> offsetsHz;
+  ArrayRef<double> neighbours;
+};
+
 class QuditOperators {
 public:
   /// `modeOf` maps each simulated qudit to its mode; empty, mode and qudit
@@ -484,7 +489,60 @@ public:
   /// A qudit an operator acted on that is not simulated, if any.
   std::optional<int64_t> unsimulated() const { return outside; }
 
-  Value leaf(int64_t qudit, StringRef kind) {
+  bool hasSpectrum(int64_t qudit) const { return spectra.contains(qudit); }
+
+  double ladderElement(int64_t qudit, int64_t upper) const {
+    auto spectrum = spectra.find(qudit);
+    return spectrum == spectra.end() ? std::sqrt(static_cast<double>(upper))
+                                     : spectrum->second.neighbours[upper - 1];
+  }
+
+  /// The per-carrier offsets and normalized adjacent matrix elements use the
+  /// same physical IDs and truncation as mode selection.
+  LogicalResult addSpectra(ModuleOp module, SmallVectorImpl<Value> &products) {
+    auto attr = module->getAttrOfType<DenseF64ArrayAttr>("pulse.qudit_spectra");
+    if (!module->hasAttr("pulse.qudit_spectra"))
+      return success();
+    auto invalid = [&]() {
+      return module.emitError("invalid pulse.qudit_spectra record");
+    };
+    if (!attr)
+      return invalid();
+    ArrayRef<double> records = attr.asArrayRef();
+    while (!records.empty()) {
+      constexpr double maxExactInteger = 9007199254740991.0;
+      if (records.size() < 2 || !(records[0] >= 0) ||
+          records[0] > maxExactInteger || std::floor(records[0]) != records[0])
+        return invalid();
+      int64_t qudit = static_cast<int64_t>(records[0]);
+      int64_t levels = levelsOf(qudit);
+      if (!simulated(qudit) || levels < 2 || records[1] != levels ||
+          static_cast<uint64_t>(levels) > (records.size() - 1) / 2 ||
+          spectra.count(qudit))
+        return invalid();
+      records = records.drop_front(2);
+      auto offsets = records.take_front(levels);
+      auto neighbours = records.slice(levels, levels - 1);
+      records = records.drop_front(2 * levels - 1);
+      if (llvm::any_of(offsets,
+                       [](double value) { return !std::isfinite(value); }) ||
+          llvm::any_of(neighbours,
+                       [](double value) {
+                         return !std::isfinite(value) || value < 0;
+                       }) ||
+          neighbours.front() != 1.0)
+        return invalid();
+      spectra.try_emplace(qudit, QuditSpectrum{offsets, neighbours});
+      SmallVector<double> diagonal(2 * levels * levels, 0.0);
+      for (auto [level, offset] : llvm::enumerate(offsets))
+        diagonal[2 * level * (levels + 1)] = offset;
+      products.push_back(
+          matrixProduct({matrix(qudit, diagonal)}, 2.0 * M_PI * 1.0e-9));
+    }
+    return success();
+  }
+
+  Value leaf(int64_t qudit, StringRef kind, bool spectral = false) {
     auto handlerTy = qop::HandlerType::get(b.getContext());
     int64_t d = levelsOf(qudit);
     int64_t mode = qudit;
@@ -512,12 +570,16 @@ public:
         data[2 * (column * d + row)] += re;
         data[2 * (column * d + row) + 1] += im;
       };
+      const double weight = spectral && upper == lower + 1
+                                ? ladderElement(qudit, upper) /
+                                      std::sqrt(static_cast<double>(upper))
+                                : 1.0;
       if (parts[1] == "x") {
-        set(lower, upper, 1.0, 0.0);
-        set(upper, lower, 1.0, 0.0);
+        set(lower, upper, weight, 0.0);
+        set(upper, lower, weight, 0.0);
       } else {
-        set(upper, lower, 0.0, 1.0);
-        set(lower, upper, 0.0, -1.0);
+        set(upper, lower, 0.0, weight);
+        set(lower, upper, 0.0, -weight);
       }
       auto type = RankedTensorType::get({d, d, 2}, b.getF64Type());
       auto tensor = arith::ConstantOp::create(
@@ -540,7 +602,8 @@ public:
       data[2 * (column * d + row) + 1] += im;
     };
     for (int64_t n = 1; n < d; ++n) {
-      double amplitude = std::sqrt(static_cast<double>(n));
+      double amplitude = spectral ? ladderElement(qudit, n)
+                                  : std::sqrt(static_cast<double>(n));
       // a |n> = sqrt(n) |n-1>: entry (n-1, n); a^dagger: entry (n, n-1).
       if (kind == "spin_x") {
         set(n - 1, n, amplitude, 0.0);
@@ -574,10 +637,10 @@ public:
   }
 
   Value product(ArrayRef<std::pair<int64_t, StringRef>> factors, double re,
-                double im = 0.0) {
+                double im = 0.0, bool spectral = false) {
     SmallVector<Value> leaves;
     for (auto [qudit, kind] : factors)
-      leaves.push_back(leaf(qudit, kind));
+      leaves.push_back(leaf(qudit, kind, spectral));
     auto scalar = qop::ConstScalarOp::create(
         b, loc, qop::ScalarType::get(b.getContext()), b.getF64FloatAttr(re),
         b.getF64FloatAttr(im));
@@ -586,8 +649,8 @@ public:
   }
 
   Value drive(int64_t qudit, StringRef kind, StringRef callbackName,
-              const WaveformCallbackData &callback) {
-    return timed({{qudit, kind}}, callbackName, callback);
+              const WaveformCallbackData &callback, bool spectral) {
+    return timed({{qudit, kind}}, callbackName, callback, spectral);
   }
 
   /// A drive of transition (`lower`, `upper`) alone of `qudit`, a qudit with
@@ -597,7 +660,7 @@ public:
   /// `callback`.
   Value driveTransition(int64_t qudit, int64_t lower, int64_t upper, bool y,
                         StringRef callbackName,
-                        const WaveformCallbackData &callback) {
+                        const WaveformCallbackData &callback, bool spectral) {
     Value scalar = callbackScalar(callbackName, callback);
     const int64_t d = levelsOf(qudit);
     int64_t mode = qudit;
@@ -613,12 +676,16 @@ public:
       data[2 * (column * d + row)] = re;
       data[2 * (column * d + row) + 1] = im;
     };
+    const double weight = spectral && upper == lower + 1
+                              ? ladderElement(qudit, upper) /
+                                    std::sqrt(static_cast<double>(upper))
+                              : 1.0;
     if (y) {
-      set(upper, lower, 0.0, 1.0);
-      set(lower, upper, 0.0, -1.0);
+      set(upper, lower, 0.0, weight);
+      set(lower, upper, 0.0, -weight);
     } else {
-      set(upper, lower, 1.0, 0.0);
-      set(lower, upper, 1.0, 0.0);
+      set(upper, lower, weight, 0.0);
+      set(lower, upper, weight, 0.0);
     }
     auto type = RankedTensorType::get({d, d, 2}, b.getF64Type());
     auto tensor = arith::ConstantOp::create(
@@ -668,11 +735,12 @@ public:
   /// The product of `factors` with the time-dependent coefficient of
   /// `callback`.
   Value timed(ArrayRef<std::pair<int64_t, StringRef>> factors,
-              StringRef callbackName, const WaveformCallbackData &callback) {
+              StringRef callbackName, const WaveformCallbackData &callback,
+              bool spectral = false) {
     Value scalar = callbackScalar(callbackName, callback);
     SmallVector<Value> leaves;
     for (auto [qudit, kind] : factors)
-      leaves.push_back(leaf(qudit, kind));
+      leaves.push_back(leaf(qudit, kind, spectral));
     return qop::MakeProductOp::create(
         b, loc, qop::ProductType::get(b.getContext()), scalar, leaves);
   }
@@ -805,6 +873,7 @@ private:
   Location loc;
   const DenseMap<int64_t, int64_t> &levels;
   const DenseMap<int64_t, int64_t> &modeOf;
+  DenseMap<int64_t, QuditSpectrum> spectra;
   std::optional<int64_t> outside;
 };
 
@@ -1721,6 +1790,9 @@ struct PulseToQOpPass
     auto superOpTy = qop::SuperOpType::get(b.getContext());
 
     SmallVector<Value> allProducts;
+    SmallVector<Value> spectralOffsets;
+    if (failed(ops.addSpectra(module, spectralOffsets)))
+      return signalPassFailure();
 
     // Evolution uses one rotating frame per qubit. Bare qubit frequencies are
     // therefore removed from H; tone detuning is encoded in each drive
@@ -1766,9 +1838,9 @@ struct PulseToQOpPass
           (quditFreqHz[a] - quditFreqHz[b]) * 2.0 * M_PI * 1.0e-9;
       if (detuning == 0.0) {
         allProducts.push_back(
-            ops.product({{a, "spin_x"}, {b, "spin_x"}}, g / 2));
+            ops.product({{a, "spin_x"}, {b, "spin_x"}}, g / 2, 0.0, true));
         allProducts.push_back(
-            ops.product({{a, "spin_y"}, {b, "spin_y"}}, g / 2));
+            ops.product({{a, "spin_y"}, {b, "spin_y"}}, g / 2, 0.0, true));
         return;
       }
       // A square callback from t = 0 that never ends is
@@ -1789,7 +1861,7 @@ struct PulseToQOpPass
       for (auto [index, factors] : llvm::enumerate(terms))
         allProducts.push_back(
             ops.timed(factors, name + "_" + std::to_string(index),
-                      rotating(amplitudes[index], index / 2)));
+                      rotating(amplitudes[index], index / 2), true));
     };
     if (failed(appendInteractions("pulse.coupling_pairs",
                                   "pulse.coupling_strength_hz", exchange)))
@@ -1854,9 +1926,12 @@ struct PulseToQOpPass
                                         allProducts)))
         return signalPassFailure();
 
+    llvm::append_range(allProducts, spectralOffsets);
+
     // A multilevel transmon's anharmonicity, (alpha / 2) n (n - 1). A NaN
     // one is a qudit with no ladder, a carrier per transition: each level at
-    // 0 Hz rotating with its carriers, so no static term.
+    // 0 Hz rotating with its carriers, so no static term. A spectrum record
+    // supplies the entire diagonal for its carrier.
     llvm::SmallDenseSet<int64_t, 4> carriers;
     if (auto anharmonicity =
             field([](auto qs) { return qs.getAnharmonicityHz(); }))
@@ -1864,7 +1939,7 @@ struct PulseToQOpPass
         if (std::isnan(alpha))
           carriers.insert(static_cast<int64_t>(index));
         else if (alpha != 0.0 && ops.levelsOf(index) > 2 &&
-                 ops.simulated(index))
+                 ops.simulated(index) && !ops.hasSpectrum(index))
           allProducts.push_back(
               ops.product({{static_cast<int64_t>(index), "anharmonic"}},
                           0.5 * alpha * 2.0 * M_PI * 1.0e-9));
@@ -2193,8 +2268,9 @@ struct PulseToQOpPass
       }
       // A line that states its transition or its own Rabi scale: the Rabi
       // rate of its transition at amplitude 1, which the drive operator
-      // a + a^dagger reaches through its element sqrt(upper); a carrier's
+      // a + a^dagger reaches through its adjacent element; a carrier's
       // transition, and one a model drives alone, through element 1.
+      bool weightIsolatedTransition = true;
       if (allocation) {
         int64_t lower = 0, upper = 1;
         if (auto transition =
@@ -2218,11 +2294,19 @@ struct PulseToQOpPass
                    "a + a^dagger, does not reach it";
             return signalPassFailure();
           }
-          driveScale = allocation->hasAttr("drives_one_transition") ||
-                               carriers.count(qubitIdx)
-                           ? own.getValueAsDouble()
-                           : own.getValueAsDouble() /
-                                 std::sqrt(static_cast<double>(upper));
+          if (allocation->hasAttr("drives_one_transition") ||
+              carriers.count(qubitIdx)) {
+            driveScale = own.getValueAsDouble();
+            weightIsolatedTransition = false;
+          } else {
+            const double element = ops.ladderElement(qubitIdx, upper);
+            driveScale = own.getValueAsDouble() / element;
+            if (!std::isfinite(driveScale)) {
+              op->emitError("the drive line states a Rabi scale for a "
+                            "transition with no usable drive operator element");
+              return signalPassFailure();
+            }
+          }
         }
       }
       // On a model that drives a line's transition alone, the drive is that
@@ -2290,12 +2374,15 @@ struct PulseToQOpPass
           allProducts.push_back(
               transition ? ops.driveTransition(qubitIdx, transition->first,
                                                transition->second,
-                                               quadrature != 0, name, callback)
+                                               quadrature != 0, name, callback,
+                                               weightIsolatedTransition)
                          : ops.drive(qubitIdx,
                                      oneTransition[quadrature].empty()
                                          ? StringRef(kind)
                                          : StringRef(oneTransition[quadrature]),
-                                     name, callback));
+                                     name, callback,
+                                     oneTransition[quadrature].empty() ||
+                                         weightIsolatedTransition));
         }
       }
       driveIdx++;
@@ -2330,12 +2417,12 @@ struct PulseToQOpPass
           double p =
               thermal && qi < (int64_t)thermal.size() ? thermal[qi] : 0.0;
           auto lowering = ops.product({{qi, "spin_lowering"}},
-                                      std::sqrt((1.0 - p) * gamma));
+                                      std::sqrt((1.0 - p) * gamma), 0.0, true);
           collapseOps.push_back(
               qop::MakeSumOp::create(b, loc, opTy, ValueRange{lowering}));
           if (p > 0) {
-            auto raising =
-                ops.product({{qi, "spin_raising"}}, std::sqrt(p * gamma));
+            auto raising = ops.product({{qi, "spin_raising"}},
+                                       std::sqrt(p * gamma), 0.0, true);
             collapseOps.push_back(
                 qop::MakeSumOp::create(b, loc, opTy, ValueRange{raising}));
           }

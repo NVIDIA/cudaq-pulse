@@ -4049,9 +4049,9 @@ _QUDIT_FIELDS = (
     "thermal_population",
 )
 # Written only when a qudit gives them.
-_QUDIT_EXTRAS = ("calibrations", "metadata", "site")
+_QUDIT_EXTRAS = ("calibrations", "metadata", "site", "energies_hz")
 _QUDIT_KEYS = (*_QUDIT_FIELDS, *_QUDIT_EXTRAS)
-_COUPLING_FIELDS = ("qudits", "strength_hz", "calibrations")
+_COUPLING_FIELDS = ("qudits", "strength_hz", "calibrations", "operator")
 _RESIDUAL_ZZ_FIELDS = ("qudits", "rate_hz")
 # The keys an entry must give, with the fix for each.
 _QUDITS_FIX = "give the indices of the two qudits, as [0, 1]"
@@ -4170,8 +4170,13 @@ def _component_data(member: str, component: Any) -> dict[str, Any] | None:
         )
     data = {
         "kind": kind,
-        **dict(zip(component._fields, map(_json_number, component._values), strict=True)),
+        # A drive given no operator holds no value for it, and writes none.
+        **dict(zip(component._fields, map(_json_number, component._values), strict=False)),
     }
+    if data.get("operator") is not None:
+        from .quantum_systems._spectrum import matrix_data
+
+        data["operator"] = matrix_data(data["operator"])
     if data.get("confusion") is not None:
         data["confusion"] = [list(row) for row in data["confusion"]]
     if kind == "dispersive":
@@ -4215,6 +4220,8 @@ def _qudit_data(q: Any) -> dict[str, Any]:
         data["metadata"] = _plain(q.metadata)
     if q.site is not None:
         data["site"] = q.site
+    if q.energies_hz is not None:
+        data["energies_hz"] = list(q.energies_hz)
     return data
 
 
@@ -4293,6 +4300,13 @@ def _model_operator(model: Any, coupling: Any) -> bool:
     return made is not None and made(coupling)
 
 
+def _matrices_data(operator: tuple[Any, Any]) -> dict[str, Any]:
+    """A coupling's operator given as two matrices, as a system file holds it."""
+    from .quantum_systems._spectrum import matrix_data
+
+    return {"operator": [matrix_data(m) for m in operator]}
+
+
 def _quantum_data(target: _Description) -> dict[str, Any]:
     return {
         "model": _model_data(target.model),
@@ -4301,7 +4315,10 @@ def _quantum_data(target: _Description) -> dict[str, Any]:
         "couplings": [
             {"qudits": list(c.qudits), "strength_hz": _json_number(c.strength_hz)}
             | ({"calibrations": _calibration_data(c._calibrations)} if c._calibrations else {})
-            if c.operator is None or _model_operator(target.model, c)
+            | (_matrices_data(c.operator) if c.operator.__class__ is tuple else {})
+            if c.operator is None
+            or c.operator.__class__ is tuple
+            or _model_operator(target.model, c)
             # A coupling that states its own operator holds a function,
             # which a system file cannot: refused, naming each.
             else c._refused_in_file(target)  # type: ignore[attr-defined]
@@ -4554,6 +4571,10 @@ class _Reader:
                 return None
         self.mapping(data, path, ("kind", *known))
         kwargs = {k: data[k] for k in known if k in data}
+        if kwargs.get("operator") is not None:
+            from .quantum_systems._spectrum import matrix_from_data
+
+            kwargs["operator"] = matrix_from_data(kwargs["operator"])
         if not self.component_values(kwargs, path, member):
             return None
         if kind == "dispersive" and "amplifiers" in kwargs:
@@ -4753,6 +4774,15 @@ class _Reader:
             if "calibrations" in entry:
                 given["calibrations"] = self.calibrations(
                     entry["calibrations"], f"{where}.calibrations", "coupling"
+                )
+            if entry.get("operator") is not None:
+                from .quantum_systems._spectrum import matrix_from_data
+
+                operator = entry["operator"]
+                given["operator"] = (
+                    tuple(map(matrix_from_data, operator))
+                    if isinstance(operator, list)
+                    else operator
                 )
             coupling = self.build(where, Coupling, **given)
             if coupling is not None:

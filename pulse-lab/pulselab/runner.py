@@ -1077,6 +1077,9 @@ class RunManager:
             result["schedule"] = self._annotate_controller(
                 schedule, registered_artifacts, artifacts
             )
+        modes = points[0].get("simulation_modes") if points else None
+        if modes is not None and all(point.get("simulation_modes") == modes for point in points):
+            result["simulation_modes"] = modes
         return {**result, "results": points, "artifacts": registered_artifacts}
 
     @staticmethod

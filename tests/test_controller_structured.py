@@ -21,7 +21,7 @@ from cudaq_pulse.kernel._kernel import CompiledKernel, Kernel
 from cudaq_pulse.quantum_systems import PhysicalQudit
 
 from tests.test_controller import answered, chained, chosen_by_readout, frame_in_arms, settings
-from tests.test_examples import _BUILD_BIN, _CUDAQ_QEC, _EXAMPLES
+from tests.test_examples import _BUILD_BIN, _CUDAQ_QEC, _EXAMPLES, _prepare_optional_example
 from tests.test_examples import _SCRIPTS as _EXAMPLE_SCRIPTS
 from tests.test_examples import _SLOW as _SLOW_EXAMPLES
 
@@ -464,9 +464,12 @@ def test_unrolling_each_program_of_the_validation_corpus_gives_its_flat_export(n
     ],
     ids=lambda p: str(p.relative_to(_EXAMPLES)),
 )
-def test_unrolling_each_program_an_example_lowers_gives_its_flat_export(path, monkeypatch, capsys):
+def test_unrolling_each_program_an_example_lowers_gives_its_flat_export(
+    path, monkeypatch, capsys, tmp_path
+):
     if path.name in _CUDAQ_QEC:
         pytest.importorskip("cudaq_qec", reason="needs CUDA-Q QEC (Linux)")
+    _prepare_optional_example(path, monkeypatch, tmp_path)
     if (_BUILD_BIN / "cudaq-pulse-opt").exists():
         monkeypatch.setenv("PATH", f"{_BUILD_BIN}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("MPLBACKEND", "Agg")

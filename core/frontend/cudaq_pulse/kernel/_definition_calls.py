@@ -132,7 +132,7 @@ def _lines(emitter: Any, carriers: list[int], target: Any) -> tuple[tuple[bool, 
     from .._calibration_definitions import lines_of
 
     if any(c < 0 for c in carriers):
-        every = tuple(range(len(target.qudits))) if target is not None else ()
+        every = tuple(qudit.index for qudit in target.qudits) if target is not None else ()
         if all(d and r for d, r in lines_of(every, machine)):
             return ()
         raise CompilationError(
@@ -152,14 +152,8 @@ def _labels(target: Any, carriers: list[int]) -> str | None:
     where a qudit is bound at each call."""
     if target is None or any(c < 0 for c in carriers):
         return None
-    handles = target.qudits
     described = target._description.qudits
-    labels = []
-    for carrier in carriers:
-        handle = handles[carrier]
-        label = described[handle.index].label
-        labels.append(label or f"q{handle.index}")
-    return "__".join(labels)
+    return "__".join(described[carrier].label or f"q{carrier}" for carrier in carriers)
 
 
 def _line_of_call() -> str:

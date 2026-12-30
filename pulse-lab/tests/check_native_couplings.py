@@ -59,6 +59,32 @@ if source.stem == "uncoupled":
 print(json.dumps([[z.real, z.imag] for z in result.density_matrix.ravel()]))
 """
 
+SPECTRAL_ORACLE = """
+import json
+from pathlib import Path
+import sys
+import numpy as np
+import cudaq_pulse as pulse
+from cudaq_pulse._target import export
+from cudaq_pulse.quantum_systems.circuit import load_circuit
+
+@pulse.kernel
+def probe(q):
+    out = get_drive_line(q)
+    drive(out, square(24 * pulse.ns, 0.33))
+    wait(out, 16 * pulse.ns)
+
+source = Path(sys.argv[1])
+system = load_circuit(source, clock_ghz=2.0)
+program = probe.lower(system.qudits[0])
+source.with_suffix('.mlir').write_text(program.mlir('pulse'))
+source.with_suffix('.system.json').write_text(json.dumps(system.as_dict()))
+source.with_suffix('.target.json').write_text(json.dumps(export(system)))
+state = np.array([1, 1j, -1, -1j]) / 2
+rho = pulse.simulate(program, initial_state=state, dt_ns=0.00625).density_matrix
+print(json.dumps([[z.real, z.imag] for z in rho.ravel()]))
+"""
+
 
 def reference(command, path, environment):
     result = subprocess.run(
@@ -240,6 +266,43 @@ def check(profile, scratch):
     transfer = math.sin(math.tau * math.sqrt(2) * 4e6 * 40e-9) ** 2
     errors["two_photon"] = {"analytic": abs(pair[21].real - transfer)}
     assert errors["two_photon"]["analytic"] < 1e-9, (errors, pair[::7])
+    if abi.version[1] >= abi.SPECTRA_MINOR:
+        oracle = scratch / "spectral_oracle.py"
+        oracle.write_text(SPECTRAL_ORACLE, encoding="utf-8")
+        fixture = Path(__file__).resolve().parents[2] / "tests/physics/fixtures/circuit-bare.json"
+        document = json.loads(fixture.read_text(encoding="utf-8"))
+        # Uncouple the floating transmon and retain its lithographic capacitance.
+        bare = document["bare"]
+        bare["branches"] = [{**bare["branches"][0], "levels": 4}]
+        bare["inductance_h"] = [[10e-9]]
+        circuit = scratch / "spectral.json"
+        circuit.write_text(json.dumps(document), encoding="utf-8")
+        want = reference([profile["python"], str(oracle)], circuit, python_environment)
+        state = [0.5, 0.5j, -0.5, -0.5j]
+        density = [a * b.conjugate() for a in state for b in state]
+        spectral_initial = (Complex * 16)(*[Complex(z.real, z.imag) for z in density])
+        source = circuit.with_suffix(".mlir").read_bytes()
+        for kind in ("system", "target"):
+            target = circuit.with_suffix(f".{kind}.json")
+            options = options_for(
+                {
+                    "options": {
+                        "target_profile": target.name,
+                        "use_target_profile": True,
+                        "carriers": [0],
+                        "modes": [0],
+                        "dt_ns": 0.00625,
+                    }
+                },
+                scratch,
+            )
+            offsets = options["qudit_spectra"][2:6]
+            adjacent = options["qudit_spectra"][6:]
+            assert not math.isclose(offsets[3], 3 * offsets[2], abs_tol=1.0)
+            assert not math.isclose(adjacent[2], math.sqrt(3), abs_tol=1e-3)
+            error = maximum_error(evolve(source, options, spectral_initial), want)
+            errors[f"spectral_four_level_{kind}"] = error
+            assert error < 1e-10, errors
     return errors
 
 

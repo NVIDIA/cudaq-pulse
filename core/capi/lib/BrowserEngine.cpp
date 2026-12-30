@@ -1512,6 +1512,7 @@ struct CpuEvolution {
   const std::vector<double> t2;
   const std::vector<double> drive;
   const std::vector<double> thermal;
+  const std::vector<double> spectra;
   const CpuInteractions interactions;
   const double dt;
   const double finish;
@@ -1528,6 +1529,7 @@ struct CpuEvolution {
         t2(numbers<double>(options, "t2_ns")),
         drive(numbers<double>(options, "drive_scale_rad_per_ns")),
         thermal(numbers<double>(options, "thermal_populations")),
+        spectra(numbers<double>(options, "qudit_spectra")),
         interactions(options), dt(options.getNumber("dt_ns").value_or(0.025)),
         finish(duration), module(module), boundedClassical(boundedClassical) {
     validateDuration(duration);
@@ -1555,6 +1557,7 @@ struct CpuEvolution {
     inputs.t2_ns = {t2.data(), t2.size()};
     inputs.drive_scale_rad_per_ns = {drive.data(), drive.size()};
     inputs.thermal_populations = {thermal.data(), thermal.size()};
+    inputs.qudit_spectra = {spectra.data(), spectra.size()};
     interactions.apply(inputs);
     inputs.initial_density = {initial.data(), initial.size()};
     inputs.window = window;
@@ -2962,6 +2965,8 @@ json::Object run(const json::Object &request) {
   const auto &options = configured ? *configured : defaults;
   if (request.get("version") && request.getInteger("version") != 1)
     throw std::invalid_argument("Expected browser engine protocol version 1");
+  if (action == "capabilities")
+    return json::Object{{"ok", true}, {"cpu_qudit_spectra", true}};
   if (!action || (*action != "compile" && *action != "run"))
     throw std::invalid_argument("Choose compile or run");
   if (!source || source->empty() || source->size() > maxSourceBytes)

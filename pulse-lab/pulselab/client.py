@@ -61,3 +61,17 @@ class Client:
                 f"Cannot reach Pulse Lab at {self.url.removesuffix('/api')}: {exc}"
             ) from exc
         return result["result"]
+
+    def download_artifact(self, run_id, name, index, *, limit):
+        params = {"id": run_id, "name": name, "index": index}
+        if self.workspace is not None:
+            params["workspace"] = self.workspace
+        route = self.url.removesuffix("/api") + "/artifact?" + urlencode(params)
+        try:
+            with urlopen(route, timeout=30) as response:
+                content = response.read(limit + 1)
+        except (URLError, TimeoutError) as exc:
+            raise ClientError(f"Cannot download the recorded {name} artifact: {exc}") from exc
+        if len(content) > limit:
+            raise ClientError(f"The recorded {name} artifact exceeds {limit} bytes.")
+        return content

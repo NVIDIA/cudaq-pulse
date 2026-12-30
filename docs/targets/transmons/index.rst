@@ -97,6 +97,13 @@ All of this use case: :doc:`../../tutorials/by_use_case/control_electronics`.
 
       Read the exported program, then write, register and validate a small backend
 
+   .. grid-item-card:: Choose Control Hardware for a Chip
+      :link: tutorials/choose_control_hardware
+      :link-type: doc
+      :link-alt: Choose Control Hardware for a Chip
+
+      Lay an imported chip's lines out on control systems of different sizes and read what a syndrome round takes on each
+
 Calibrate a device
 ~~~~~~~~~~~~~~~~~~
 
@@ -191,6 +198,20 @@ All of this use case: :doc:`../../tutorials/by_use_case/describe_a_qpu`.
 
       Describe qudits, a coupling and calibrated pulses from measured numbers, and save them to a file
 
+   .. grid-item-card:: Import a Chip from Its Circuit Model
+      :link: tutorials/import_scqubits
+      :link-type: doc
+      :link-alt: Import a Chip from Its Circuit Model
+
+      Turn a circuit model's levels, matrix elements and couplings into qudits, readouts and couplings, and simulate it
+
+   .. grid-item-card:: Import a Chip from Its Layout
+      :link: tutorials/import_quantum_metal
+      :link-type: doc
+      :link-alt: Import a Chip from Its Layout
+
+      Turn a layout's lumped circuit analysis into a chip to program, with each readout resonator on the pad it reads
+
 Estimate resources
 ~~~~~~~~~~~~~~~~~~
 
@@ -259,7 +280,12 @@ All of this use case: :doc:`../../tutorials/by_use_case/simulate`.
 Examples
 --------
 
-The examples of ``examples/transmon/``, each run on ``transmon_surface17``:
+- :example:`transmon/import_scqubits_device.py` imports a circuit spectrum and
+  simulates a four-level transmon.
+- :example:`transmon/import_metal_device.py` imports a labeled capacitance
+  matrix and simulates a pulse on the resulting coupled device.
+
+Examples using ``transmon_surface17``:
 
 - :example:`transmon/transmon_surface17_rabi.py`: a Rabi drive, lowered to
   the operator (QOp) dialect the simulator consumes.

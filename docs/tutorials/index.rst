@@ -126,6 +126,17 @@ it. Read first: :doc:`control_electronics`.
 
          Transmons
 
+   .. grid-item-card:: Choose Control Hardware for a Chip
+      :link: ../targets/transmons/tutorials/choose_control_hardware
+      :link-type: doc
+      :link-alt: Choose Control Hardware for a Chip
+
+      Lay an imported chip's lines out on control systems of different sizes and read what a syndrome round takes on each
+
+      .. card-footer::
+
+         Transmons
+
    .. grid-item-card:: Lowering to Your Controller's Instruction Set
       :link: isa_lowering
       :link-type: doc
@@ -308,6 +319,29 @@ For people with a device of their own. Read first:
       :columns: 12 12 8 8
 
       Describe qudits, a coupling and calibrated pulses from measured numbers, and save them to a file
+
+      .. card-footer::
+
+         Transmons
+   .. grid-item-card:: Import a Chip from Its Circuit Model
+      :link: ../targets/transmons/tutorials/import_scqubits
+      :link-type: doc
+      :link-alt: Import a Chip from Its Circuit Model
+      :columns: 12 12 8 8
+
+      Turn a circuit model's levels, matrix elements and couplings into qudits, readouts and couplings, and simulate it
+
+      .. card-footer::
+
+         Transmons
+
+   .. grid-item-card:: Import a Chip from Its Layout
+      :link: ../targets/transmons/tutorials/import_quantum_metal
+      :link-type: doc
+      :link-alt: Import a Chip from Its Layout
+      :columns: 12 12 8 8
+
+      Turn a layout's lumped circuit analysis into a chip to program, with each readout resonator on the pad it reads
 
       .. card-footer::
 

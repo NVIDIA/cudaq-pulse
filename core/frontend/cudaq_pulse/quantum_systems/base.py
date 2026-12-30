@@ -251,13 +251,29 @@ class Drive(_Component):
     ``Drive`` and a ``MicrowaveDrive`` so, and refuses another subclass, which
     it has no model for. A subclass with fields of its own states them all
     in ``_fields``.
+
+    ``operator`` is the matrix of the operator the drive couples to, in the
+    qudit's eigenbasis (row and column k are level k), as the qudit's own
+    model gives it: ``n`` of a charge-driven circuit, as any array-like or
+    an object with ``.full()``; ``None`` (the default) is a ladder's
+    ``a + a^dagger``. The simulator drives a qudit given one through its
+    elements between neighbouring levels, relative to the 0-1 element, in
+    the rotating-wave approximation, as it drives a ladder
+    (``PhysicalQudit.from_spectrum``).
     """
 
     __slots__ = ()
-    _fields = ("amplitude_scale_rad_per_ns",)
+    _fields = ("amplitude_scale_rad_per_ns", "operator")
 
-    def __init__(self, *, amplitude_scale_rad_per_ns: float | None = None) -> None:
-        object.__setattr__(self, "_values", (amplitude_scale_rad_per_ns,))
+    def __init__(
+        self, *, amplitude_scale_rad_per_ns: float | None = None, operator: Any = None
+    ) -> None:
+        if operator is None:
+            object.__setattr__(self, "_values", (amplitude_scale_rad_per_ns,))
+            return
+        from ._spectrum import drive_operator
+
+        object.__setattr__(self, "_values", (amplitude_scale_rad_per_ns, drive_operator(operator)))
 
     def rabi_rate_rad_per_ns(
         self, amplitude: float, qudit: PhysicalQudit, transition: tuple[int, int] = (0, 1)
@@ -296,8 +312,14 @@ class Drive(_Component):
             """The Rabi rate in rad/ns of a pulse of amplitude 1."""
             ...
 
+        @property
+        def operator(self) -> tuple[tuple[Any, ...], ...] | None:
+            """The drive operator's matrix in the qudit's eigenbasis, or None."""
+            ...
+
     else:
         (amplitude_scale_rad_per_ns,) = map(_Field, range(1))
+        operator = _LastField(1)
 
 
 class DispersiveReadout(Readout):
@@ -1159,6 +1181,12 @@ def _rabi_rate(qudit: PhysicalQudit, at: tuple[int, int]) -> float:
     if upper == lower + 1 and (
         qudit.frequency_hz is not None or qudit.anharmonicity_hz is not None
     ):
+        own = drive.operator if drive.__class__ in _SCALED_DRIVES else None
+        if own is not None:
+            from ._spectrum import neighbour_elements
+
+            elements = neighbour_elements(own, upper + 1)
+            return scale * elements[lower]
         scale *= math.sqrt(upper)
     return scale
 
@@ -1181,6 +1209,7 @@ class _QuditFields:
         "_calibrations",
         "metadata",
         "site",
+        "energies_hz",
     )
 
     index: int
@@ -1205,6 +1234,9 @@ class _QuditFields:
     # The site of its quantum system it starts at (an index of the system's
     # sites), or None.
     site: int | None
+    # Its levels' energies in Hz from its ground level, as its own model
+    # gives them, or None: a ladder of frequency_hz and anharmonicity_hz.
+    energies_hz: tuple[float, ...] | None
     if TYPE_CHECKING:
         # The frequency its frame turns at, which the models, the simulator
         # and the exports compute with: ``frequency_hz``, read from the same
@@ -1219,9 +1251,9 @@ class _QuditFields:
 _QuditFields._frame_hz = _QuditFields.__dict__["frequency_hz"]
 _QuditFields._circuit_hz = _QuditFields.__dict__["frequency_hz"]
 
-# A qubit's fields but its metadata and site, in the order of PhysicalQudit's
+# A qubit's fields but its metadata, site and energies, in the order of PhysicalQudit's
 # arguments.
-_QUDIT_STATE = attrgetter(*_QuditFields.__slots__[:-2])
+_QUDIT_STATE = attrgetter(*_QuditFields.__slots__[:-3])
 
 
 class PhysicalQudit(_QuditFields):
@@ -1317,7 +1349,12 @@ class PhysicalQudit(_QuditFields):
         calibrations: Mapping[Any, DragPulse | VirtualZ | ReadoutPulse] = _NO_CALIBRATIONS,
         metadata: Mapping[str, Any] = _EMPTY,
         site: int | None = None,
+        energies_hz: Sequence[float] | None = None,
     ) -> None:
+        if energies_hz is not None:
+            from ._spectrum import level_energies
+
+            energies_hz = level_energies(energies_hz, index)
         if calibrations.__class__ is not _Calibrations:
             calibrations = _calibrations(calibrations, f"qudit {index}", _QUDIT_GATES)
         cls = self.__class__
@@ -1348,6 +1385,7 @@ class PhysicalQudit(_QuditFields):
         self._calibrations = calibrations
         self.metadata = metadata
         self.site = site
+        self.energies_hz = energies_hz
         self.__class__ = cls
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -1368,7 +1406,8 @@ class PhysicalQudit(_QuditFields):
         shown = ", ".join(
             f"{n.lstrip('_')}={_plain_value(getattr(self, n))!r}"
             for n in _QuditFields.__slots__
-            if n != "site" or self.site is not None
+            if (n != "site" or self.site is not None)
+            and (n != "energies_hz" or self.energies_hz is not None)
         )
         return f"{type(self).__name__}({shown})"
 
@@ -1382,7 +1421,9 @@ class PhysicalQudit(_QuditFields):
                 dict(v) if v.__class__ is MappingProxyType and i in (2, 3, 8) else v
                 for i, v in enumerate(state)
             )
-        if self.site is not None:
+        if self.energies_hz is not None:
+            state = (*state, dict(self.metadata), self.site, self.energies_hz)
+        elif self.site is not None:
             state = (*state, dict(self.metadata), self.site)
         elif self.metadata:
             state = (*state, dict(self.metadata))
@@ -1407,6 +1448,7 @@ class PhysicalQudit(_QuditFields):
         ) = state
         self.metadata = MappingProxyType(rest[0]) if rest and rest[0] else _EMPTY
         self.site = rest[1] if len(rest) > 1 else None
+        self.energies_hz = rest[2] if len(rest) > 2 else None
         self.__class__ = cls
 
     def replace(self, **changes: Any) -> Self:
@@ -1422,6 +1464,55 @@ class PhysicalQudit(_QuditFields):
         return type(self)(**values)
 
     __replace__ = replace
+
+    @classmethod
+    def from_spectrum(
+        cls,
+        index: int,
+        circuit: Any,
+        *,
+        levels: int,
+        drive: Any = None,
+        t1_us: float | None = None,
+        t2_star_us: float | None = None,
+        energy_unit: str | None = None,
+        **fields: Any,
+    ) -> PhysicalQudit:
+        """The qudit *index* whose levels and drive are those *circuit*, the
+        user's own model of it, gives: its first *levels* energies, from
+        ``circuit.eigenvals(evals_count=levels)``, and the matrix of its drive
+        operator in its eigenbasis, from
+        ``circuit.matrixelement_table(drive, evals_count=levels)`` (*drive* the
+        name of the operator; or *drive* the matrix itself, any array-like or
+        an object with ``.full()``). Any object with those two methods will do
+        (a scqubits qubit, for one); cudaq-pulse imports nothing of its kind.
+        T1 and T2* are *t1_us* and *t2_star_us* where given, else
+        ``circuit.t1_effective()`` and ``circuit.t2_effective()`` where it has
+        them, else 0 (no decay). *energy_unit* gives the spectrum's frequency
+        unit (``"GHz"``, ``"MHz"``, ``"kHz"`` or ``"Hz"``). By default, the
+        importer reads the unit from the circuit's loaded package, using
+        scqubits' ``get_units()`` for example, or assumes GHz. If the noise
+        methods use a different unit, supply the decay times in microseconds.
+        A circuit that states an asymmetric SQUID
+        (``EJmax``, ``EC``, ``d`` and ``flux``, at offset charge 0, as
+        scqubits' ``TunableTransmon``) gives the qudit a ``FluxTuning``, so
+        its coupling line moves it: in simulation by the tuning's change of
+        f01 and anharmonicity, which levels 0 to 2 follow exactly and higher
+        ones as a ladder's. The qudit's ``metadata`` records where each
+        value came from. *fields* are the qudit's other fields
+        (``thermal_population=``, ``readout=``, ...).
+
+        Example::
+
+            q = PhysicalQudit.from_spectrum(0, scq.Transmon(EJ=20, EC=0.25, ng=0, ncut=30),
+                                            levels=5, t1_us=80.0, t2_star_us=60.0)
+        """
+        from ._spectrum import from_spectrum
+
+        made: PhysicalQudit = from_spectrum(
+            cls, index, circuit, levels, drive, t1_us, t2_star_us, fields, energy_unit=energy_unit
+        )
+        return made
 
     @property
     def depletion_ns(self) -> float:
@@ -1668,10 +1759,13 @@ class Coupling:
     2 g n_a n_b. The simulator calls it with numpy arrays at the levels it
     simulates, at each simulation, so one coupling serves every truncation
     and a callable that reads a parameter gives the value it has then.
-    Such a coupling does not dress its qudits' tones, a system file cannot
-    hold it (``QuantumSystem.as_dict()`` refuses it), and a pickle holds it
-    only when ``operator`` is a function defined at the top level of a
-    module. Given ``control=`` too, a pulse on the coupling's coupling line
+    ``operator=(Xa, Xb)``, two Hermitian matrices, one per qudit in its
+    eigenbasis (``n`` of each, from the qudits' own models), is the term
+    ``g Xa Xb``, every element kept: numbers, which a system file holds.
+    A coupling with an explicit operator leaves its qudits' tones undressed.
+    ``QuantumSystem.as_dict()`` serializes the matrix form. A callable
+    operator supports pickling when it is a function defined at the top
+    level of a module. Given ``control=`` too, a pulse on the coupling's coupling line
     adds ``2 pi (control(A) - control(0)) (O + O^dagger)``, at baseband;
     such a coupling takes no ``charge_coupling_hz``. A coupling is
     read-only: ``replace`` makes a
@@ -1686,8 +1780,9 @@ class Coupling:
     __slots__ = ("qudits", "strength_hz", "_calibrations")
     __match_args__ = ("qudits", "strength_hz")
 
-    #: The callable ``operator=`` gave, or ``None``: the model's operator.
-    operator = None  # type: Callable[[Any, Any], Any] | None
+    #: The callable ``operator=`` gave, its two matrices, or ``None``: the
+    #: model's operator.
+    operator = None  # type: Callable[[Any, Any], Any] | tuple[Any, Any] | None
 
     qudits: tuple[int, ...]
     strength_hz: float | None
@@ -1702,7 +1797,7 @@ class Coupling:
         qudits: Sequence[int],
         strength_hz: float | None,
         calibrations: Mapping[Any, FluxCZ] = _NO_CALIBRATIONS,
-        operator: Callable[[Any, Any], Any] | None = None,
+        operator: Callable[[Any, Any], Any] | tuple[Any, Any] | None = None,
         control: Callable[[Any], Any] | None = _Calibrations,
         charge_coupling_hz: float | None = tuple,  # type: ignore[assignment]
     ) -> None:
@@ -3140,6 +3235,9 @@ def _readouts_ok(readouts: Sequence[Any]) -> bool:
     )
 
 
+_ENERGIES = attrgetter("energies_hz")
+
+
 # Every problem with the values of *qudits*, a system's qudits by index.
 # Checks every qudit at once first, so the common case, where all of them
 # are fine, stays cheap.
@@ -3170,6 +3268,8 @@ def _qudits_problems(qudits: Mapping[int, Any]) -> list[Problem]:
             and set(map(type, qudit_labels)) == {str}
             and len(set(nonempty_labels)) == len(nonempty_labels)
             and _none_or(Drive, map(_DRIVE, values))
+            # Qudits that give their own energies are checked one by one.
+            and not any(map(_ENERGIES, values))
         ):
             return []
     problems: list[Problem] = []
@@ -3429,6 +3529,10 @@ def _qudit_value_problems(qudit: PhysicalQudit, where: str) -> list[Problem]:
         "is not a finite number of Hz",
         "give the anharmonicity in Hz, or None (null in a file) if it is not known",
     )
+    if qudit.energies_hz is not None:
+        from ._spectrum import energy_problems
+
+        problems += energy_problems(qudit, where)
     for field, name in (("t1_us", "T1"), ("t2_star_us", "T2*")):
         value = getattr(qudit, field)
         check(

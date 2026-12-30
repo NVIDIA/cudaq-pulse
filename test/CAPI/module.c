@@ -238,6 +238,25 @@ static void check_scheduled_cpu_simulation(void) {
   assert(fabs(excited - density[3].real) < 1e-8);
   assert(threshold == 0.25 && random == 42);
 
+  const double spectrum[] = {0, 2, 0, 1.0e9, 1};
+  options.qudit_spectra = (cqp_span_f64){spectrum, 5};
+  assert(cqp_module_simulate_cpu(module, &options, density, 4, &dimension) ==
+         CQP_OK);
+  assert(dimension == 2 && density[3].real < 0.01);
+
+  const double invalid_spectrum[] = {0, 2, 0, 0, 0};
+  options.qudit_spectra = (cqp_span_f64){invalid_spectrum, 5};
+  assert(cqp_module_simulate_cpu(module, &options, density, 4, &dimension) !=
+         CQP_OK);
+
+  // A caller compiled with ABI 0.58 only provides the preceding fields.
+  options.size = offsetof(cqp_cpu_program_options, qudit_spectra);
+  assert(cqp_module_simulate_cpu(module, &options, density, 4, &dimension) ==
+         CQP_OK);
+  assert(dimension == 2 && fabs(density[3].real - 0.5) < 1e-9);
+  options.size = sizeof(options);
+  options.qudit_spectra = (cqp_span_f64){0};
+
   const double t1_ns = 40.0;
   const cqp_complex_f64 ground[] = {{1.0, 0.0}, {0}};
   const cqp_span_complex_f64 initial = {ground, 2};

@@ -5,6 +5,7 @@
 import ast
 import os
 import runpy
+import sys
 from pathlib import Path
 
 import cudaq_pulse
@@ -23,9 +24,21 @@ _SLOW = {
 }
 # Examples that call CUDA-Q QEC, which installs on Linux only.
 _CUDAQ_QEC = {"27_realtime_decoding.py"}
+_OPTIONAL_TOOLS = {
+    "import_metal_device.py": "qiskit_metal",
+    "import_scqubits_device.py": "scqubits",
+    "laboneq_backend.py": "laboneq",
+}
 # A build tree stages the package in build/<dir>/python and cudaq-pulse-opt in
 # build/<dir>/bin; an installation puts the tool on PATH itself.
 _BUILD_BIN = Path(cudaq_pulse.__file__).parent.parent.parent / "bin"
+
+
+def _prepare_optional_example(path, monkeypatch, tmp_path):
+    if dependency := _OPTIONAL_TOOLS.get(path.name):
+        pytest.importorskip(dependency)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", [str(path)])
 
 
 @pytest.mark.parametrize(
@@ -33,9 +46,10 @@ _BUILD_BIN = Path(cudaq_pulse.__file__).parent.parent.parent / "bin"
     [pytest.param(p, marks=pytest.mark.slow) if p.name in _SLOW else p for p in _SCRIPTS],
     ids=lambda p: str(p.relative_to(_EXAMPLES)),
 )
-def test_example_runs(path, monkeypatch, capsys):
+def test_example_runs(path, monkeypatch, capsys, tmp_path):
     if path.name in _CUDAQ_QEC:
         pytest.importorskip("cudaq_qec", reason="needs CUDA-Q QEC (Linux)")
+    _prepare_optional_example(path, monkeypatch, tmp_path)
     if (_BUILD_BIN / "cudaq-pulse-opt").exists():
         monkeypatch.setenv("PATH", f"{_BUILD_BIN}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("MPLBACKEND", "Agg")

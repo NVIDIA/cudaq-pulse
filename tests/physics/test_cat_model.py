@@ -562,10 +562,13 @@ def test_a_program_that_leaves_the_buffer_alone_simulates_the_storage_alone(buff
     assert photons == pytest.approx((0.5 * scale * 40 / 2) ** 2, rel=1e-3)
 
 
-def test_a_coupling_on_all_the_time_needs_both_its_qudits_in_the_program():
-    system = _cat(strength_hz=1.0e5)
-    with pytest.raises(pulse.UnsupportedError, match="give qudit 1 a line in the program"):
-        pulse.simulate(_displace, system.qudit("C0"), 0.5)
+def test_a_coupling_on_all_the_time_takes_a_left_out_buffer_in_at_second_order():
+    # The buffer left out (7 GHz) is 1 GHz from the two-photon exchange's
+    # resonance (2 x 4 GHz): taken in at second order, it moves the cat by
+    # (0.1 MHz)^2 / 1 GHz, nothing seen over this pulse.
+    with_buffer = pulse.simulate(_displace, _cat(strength_hz=1.0e5).qudit("C0"), 0.5)
+    without = pulse.simulate(_displace, _cat(strength_hz=0.0).qudit("C0"), 0.5)
+    assert np.abs(with_buffer.density_matrix - without.density_matrix).max() < 1e-4
 
 
 @pytest.mark.parametrize("dt_ns", [None, 0.025])

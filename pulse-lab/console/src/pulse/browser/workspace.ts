@@ -1473,6 +1473,29 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
   if (action === "run") {
     const modes = explicitSimulationScope(validated.options);
     const { carriers, place_qudits, concrete } = validated.options;
+    const profile = validated.profile && JSON.parse(validated.profile.text);
+    if (profile) {
+      const active = modes ?? (Array.isArray(carriers) ? new Set(carriers) : undefined);
+      const activeId = (id: number) => !active?.size || active.has(id);
+      const pairs = profile.format === "cudaq-pulse.target/1" ? profile.operator_couplings
+        : Array.isArray(profile.couplings) && profile.couplings
+          .filter((item: { operator?: unknown } | null) => item?.operator != null)
+          .map((item: { qudits: number[] }) => item.qudits);
+      if (Array.isArray(pairs) && pairs.some(pair => Array.isArray(pair) && pair.some(activeId))) {
+        fail("This device uses operator couplings. Run the experiment in the native Python Lab.", "unsupported_adapter");
+      }
+      const hasSpectrum = (Array.isArray(profile.qudits) &&
+        profile.qudits.some((row: { index: number; energies_hz?: unknown; drive?: { operator?: unknown } } | null) =>
+          row && activeId(row.index) &&
+          (row.energies_hz != null || row.drive?.operator != null))) ||
+        Boolean(profile.qudit_spectra?.length &&
+          Object.keys(profile.qudit_spectrum_frequencies_hz ?? {}).some(id => activeId(Number(id))));
+      const unmapped = profile.unsupported_spectrum_qudits;
+      if ((Array.isArray(unmapped) && unmapped.some(activeId)) ||
+        (hasSpectrum && !(Array.isArray(validated.options.qudit_spectra) && validated.options.qudit_spectra.length))) {
+        fail("Run this imported spectrum in the native Lab and download a browser experiment with its simulation settings.", "unsupported_adapter");
+      }
+    }
     // Standard placement into a scope containing all assigned carriers needs
     // no second compile. Run still checks every point in the simulator.
     if (modes && !(place_qudits !== false && concrete !== true && Array.isArray(carriers) &&
@@ -1525,7 +1548,8 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
     input_revision: await revision(saved.revision + source.revision + (profile?.revision ?? "") + (inventory?.revision ?? "") +
       (composition?.revision ?? "") + (graph?.revision ?? "") + (sourceLink?.revision ?? "") +
       (pythonScript?.revision ?? "") + (capture?.key ?? "") + (seed ?? "")), displayed,
-    engine: { action, source: source.text, entry: emitted?.entry ?? recipe.routine.entry, options, points, shots },
+    engine: { action, source: source.text, entry: emitted?.entry ?? recipe.routine.entry,
+      options, points, shots, ...(index !== undefined && { point_offset: index }) },
   }, {
     recipe, recipe_path: saved.path, recipe_revision: saved.revision, action,
     point_index: index, editor_draft: draft || Boolean(preview), created_at: new Date().toISOString(), execution: validated.execution,

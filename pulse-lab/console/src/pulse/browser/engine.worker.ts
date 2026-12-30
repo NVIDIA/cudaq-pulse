@@ -12,13 +12,19 @@ type EmscriptenModule = Awaited<ReturnType<typeof openPulseRuntime>>["runtime"];
 
 interface JobRequest {
   action: string;
+  source: string;
   points: unknown[];
   shots?: number;
   point_offset?: number;
-  options?: PopulationProjection & { shared_drive_lines?: OutputGroup[]; shared_readout_lines?: OutputGroup[] };
+  options?: PopulationProjection & {
+    max_duration_cycles?: number;
+    qudit_spectra?: number[];
+    shared_drive_lines?: OutputGroup[];
+    shared_readout_lines?: OutputGroup[];
+  };
 }
 interface PointResponse {
-  schedule?: { motion_events?: unknown[] };
+  schedule?: { duration_cycles?: number; motion_events?: unknown[] };
   populations?: number[];
   metrics?: Record<string, unknown>;
   diagnostics?: Array<{ message: string }>;
@@ -26,20 +32,62 @@ interface PointResponse {
 }
 interface JobResponse extends PointResponse {
   ok: boolean;
+  cpu_qudit_spectra?: boolean;
   results?: PointResponse[];
   error?: string;
 }
 
 let engine: ReturnType<typeof openPulseRuntime> | undefined;
+let supportsSpectra: boolean | undefined;
 
-async function execute(runtime: EmscriptenModule, request: JobRequest, base: string): Promise<JobResponse> {
+function callRuntime(runtime: EmscriptenModule, request: JobRequest | { action: "capabilities" }): JobResponse {
   const address = runtime.ccall("pulse_engine_run_json", "number", ["string"], [JSON.stringify(request)]);
   if (!address) throw new Error("The Pulse runtime returned no result.");
-  let response: JobResponse;
   try {
-    response = JSON.parse(runtime.UTF8ToString(address));
+    return JSON.parse(runtime.UTF8ToString(address));
   } finally {
     runtime.ccall("pulse_engine_free_json", null, ["number"], [address]);
+  }
+}
+
+function checkDuration(response: JobResponse, maximum: number, offset: number) {
+  for (const [index, point] of (response.results ?? [response]).entries()) {
+    const cycles = point.schedule?.duration_cycles;
+    if (typeof cycles !== "number" || !Number.isSafeInteger(cycles) || cycles < 0) {
+      throw new Error("The compiled program has no fixed duration to check against max_duration_cycles.");
+    }
+    if (cycles > maximum) {
+      throw new Error(`Point ${offset + index + 1} takes ${cycles} cycles, more than max_duration_cycles=${maximum}.`);
+    }
+  }
+}
+
+async function execute(runtime: EmscriptenModule, request: JobRequest, base: string): Promise<JobResponse> {
+  if (request.action === "run" && (request.options?.qudit_spectra?.length ||
+    /\bpulse\.qudit_spectra"?\s*=/.test(request.source))) {
+    supportsSpectra ??= callRuntime(runtime, { action: "capabilities" }).cpu_qudit_spectra === true;
+    if (!supportsSpectra) {
+      throw new Error("Simulating imported spectra requires a spectral CPU engine. Open this experiment in a Lab host with CUDA-Q Pulse C ABI 0.59 or later.");
+    }
+  }
+  const maximum = request.options?.max_duration_cycles;
+  if (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1)) {
+    throw new Error("max_duration_cycles must be a positive integer.");
+  }
+  const offset = request.point_offset ?? 0;
+  if (maximum !== undefined && request.action === "run") {
+    // The C engine accepts one point per compile request.
+    for (const [index, point] of request.points.entries()) {
+      const checked = callRuntime(runtime, {
+        ...request, action: "compile", points: [point], point_offset: offset + index,
+      });
+      if (!checked.ok) return checked;
+      checkDuration(checked, maximum, offset + index);
+    }
+  }
+  const response = callRuntime(runtime, request);
+  if (maximum !== undefined && request.action === "compile" && response.ok) {
+    checkDuration(response, maximum, offset);
   }
   // Older engines can schedule moves but do not guard their stationary
   // simulator. New engines report motion_events even when no move executes.

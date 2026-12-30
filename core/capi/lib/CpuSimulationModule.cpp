@@ -703,6 +703,15 @@ void cudaq_pulse::capi::applySimulationOptions(
   }
   if (const auto pairs = twoPhotonCouplings(opts); !pairs.empty())
     applyTwoPhotonCouplings(program, pairs);
+  if (opts.size >=
+          CQP_ABI_SIZE_THROUGH(cqp_cpu_program_options, qudit_spectra) &&
+      opts.qudit_spectra.size) {
+    auto spectra = input(opts.qudit_spectra.data, opts.qudit_spectra.size);
+    program->setAttr(
+        "pulse.qudit_spectra",
+        mlir::DenseF64ArrayAttr::get(program.getContext(),
+                                     {spectra.data(), spectra.size()}));
+  }
 }
 
 static std::shared_ptr<const cqp_cached_cpu_program>

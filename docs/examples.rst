@@ -109,6 +109,12 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`controller_backend/sequencer_backend.py <controller_backend/sequencer_backend.py>`
 
+   .. grid-item-card:: ``controller_backend/laboneq_backend.py``
+
+      Compile a fixed-pulse active reset and local one-bit feedback with LabOne Q on a synthetic SHFQC setup.
+
+      Source: :example:`controller_backend/laboneq_backend.py <controller_backend/laboneq_backend.py>`
+
    .. grid-item-card:: ``controller_backend/text_backend.py``
 
       A small backend that plays a program as text, registered in the running process; :doc:`targets/transmons/tutorials/kernel_to_controller` shows it a piece at a time
@@ -368,6 +374,20 @@ For people who run programs without control electronics. Run first:
       Rabi oscillation on the 17-qubit ``transmon_surface17`` quantum system, lowered to the operator (QOp) dialect the simulator consumes
 
       Source: :example:`transmon/transmon_surface17_rabi.py <transmon/transmon_surface17_rabi.py>`
+
+   .. grid-item-card:: ``transmon/import_scqubits_device.py``
+
+      Import a real scqubits spectrum, then compile and simulate a four-level Pulse kernel. Requires scqubits 5.0.
+
+      Source: :example:`transmon/import_scqubits_device.py <transmon/import_scqubits_device.py>`
+
+   .. grid-item-card:: ``transmon/import_metal_device.py``
+
+      Import and simulate a real Quantum Metal lumped model using the tutorial's labeled capacitance fixture. Requires Quantum Metal 0.10.2 and scqubits 5.0.
+
+      Source: :example:`transmon/import_metal_device.py <transmon/import_metal_device.py>`
+
+      Fixture: :download:`import_metal_capacitance.csv <../examples/transmon/import_metal_capacitance.csv>`
 
    .. grid-item-card:: ``transmon/transmon_surface17_evolve_gpu.py``
 

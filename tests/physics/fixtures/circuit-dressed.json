@@ -1,0 +1,14 @@
+{
+  "format": "cudaq-pulse.circuit/1",
+  "name": "Dressed pair with assigned readout",
+  "kind": "dressed",
+  "provenance": {"source": "Synthetic dressed reference", "variation": "0"},
+  "dressed": {
+    "modes": [
+      {"id": "Q0", "role": "qudit", "energies_hz": [0, 5e9, 9.78e9], "t1_us": 82.0},
+      {"id": "R0", "role": "readout", "reads": "Q0", "conditional_frequencies_hz": [7e9, 6.998e9], "quality_factors": {"loaded": 5000, "external": {"feed": 6300}}},
+      {"id": "Q1", "role": "qudit", "energies_hz": [0, 5.2e9, 10.15e9]}
+    ],
+    "kerr": [{"modes": ["Q0", "Q1"], "rate_hz": -112000}]
+  }
+}

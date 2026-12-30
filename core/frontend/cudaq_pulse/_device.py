@@ -201,6 +201,8 @@ def _fingerprint(target: _Description, layout: tuple[int, ...], calibration: Any
             else (type(readout).__name__, tuple(map(_as_float, _readout_content(readout)))),
             q._calibrations._content,  # type: ignore[attr-defined]
         )
+        # A qudit's own energies, where it gives them.
+        + (() if q.energies_hz is None else (q.energies_hz,))
         for q in sorted(target.qudits.values(), key=lambda q: q.index)
     ]
     couplings = [
@@ -1051,6 +1053,100 @@ class QuantumSystem:
         """The quantum system of a system file's data, as ``as_dict`` returns it or
         ``json.load`` reads it; see ``load``, and its *backends*."""
         return _with_backends(backends, _from_data, data)
+
+    @staticmethod
+    def from_spectrum(
+        device: Any,
+        /,
+        *,
+        name: str,
+        levels: int | Mapping[int, int] | None = None,
+        drive: Any = None,
+        t1_us: float | Mapping[int, float] | None = None,
+        t2_star_us: float | Mapping[int, float] | None = None,
+        resonators: str | Mapping[int, str] = "auto",
+        readouts: Mapping[int, int] | None = None,
+        energy_unit: str | None = None,
+        coupling_unit: str | None = None,
+        parameter_indices: tuple[int, ...] | None = None,
+        snapshot: Callable[[Mapping[str, int | float]], Any] | None = None,
+        **options: Any,
+    ) -> QuantumSystem:
+        """The quantum system of a whole device described in the user's own
+        model of it: an object with ``subsystem_list`` and
+        ``interaction_list`` (a scqubits ``HilbertSpace``, for one), an
+        object holding one as ``hilbertspace``, an analysis whose
+        ``add_interaction()`` makes one (Quantum Metal's lumped
+        ``CompositeSystem``), or a single circuit. Each subsystem becomes a qudit
+        (``PhysicalQudit.from_spectrum``) at *levels* levels (an int, or a
+        dict by subsystem index; else the subsystem's ``truncated_dim``, else
+        3). Each interaction ``g Xa Xb`` (its ``operator_list`` and
+        ``g_strength``) gives a finite real coefficient and two Hermitian
+        operators in the subsystems' eigenbases. A linear mode (evenly
+        spaced levels) reads the qudit with the largest modeled
+        absolute dispersive shift,
+        each qudit read by one mode at most (where two want one, a mode
+        coupled to it alone wins, then the stronger pair; the other reads
+        nothing): that
+        qudit gets a ``DispersiveReadout`` with a center between its two
+        conditional resonator frequencies and half their difference as the
+        dispersive shift. A mode coupled to its qudit
+        alone is folded into it, with every term between the pair included
+        in the dispersive shift and the qudit's dressed energies. The
+        qudit's drive and remaining interactions are projected into the
+        retained dressed states. Strongly hybridized modes without unique
+        bare-state labels remain explicit. A mode
+        coupled to more, or that reads no qudit, stays a qudit of its own.
+        Each retained pair supports one ``Coupling``. Physical IDs of
+        retained subsystems remain their original positions. Author
+        *layout* and *control_system* against those IDs. A program that
+        leaves a coupled qudit out takes it in at second order
+        (``simulate``). *readouts* pairs by hand, ``{resonator: qudit}`` by
+        subsystem; *resonators* says ``"mode"`` (reads nothing) or
+        ``"readout"`` (must read one), for all or as ``{3: "mode"}``.
+        With a two-level truncation, role inference asks the source for a
+        third energy when available. If the source has only two levels,
+        name the resonator and qudit explicitly with *readouts*.
+        *drive*, *t1_us* and *t2_star_us* are ``from_spectrum``'s, for all
+        or as dicts by subsystem. *energy_unit* overrides the frequency unit
+        for every bare subsystem spectrum and defaults to each subsystem's
+        own unit inference. *coupling_unit* sets the unit of ``g_strength``
+        and defaults to *energy_unit* or the unit inferred for the first
+        subsystem. Both accept ``"GHz"``, ``"MHz"``, ``"kHz"`` or ``"Hz"``.
+        To import a scqubits ``ParameterSweep``, give *parameter_indices*,
+        one index per parameter in sweep order, and a *snapshot* callable.
+        It receives the selected parameter names and values and must build an
+        independent circuit or HilbertSpace at those values. The import
+        checks the model against the stored bare energies and records the
+        selected point. The original sweep and its live HilbertSpace are
+        left alone.
+        *options* are ``quantum_system``'s
+        (``control_system=``, ``clock_ghz=``, ...). Nothing of the device's
+        package is imported.
+
+        Example::
+
+            hs = scq.HilbertSpace([t0, t1, bus])
+            hs.add_interaction(g_strength=0.01, op1=t0.n_operator, op2=bus.n_operator)
+            qs = pulse.QuantumSystem.from_spectrum(hs, name="chip", levels=4)
+        """
+        from .quantum_systems._spectrum import system_from_spectrum
+
+        made: QuantumSystem = system_from_spectrum(
+            device,
+            name,
+            levels,
+            drive,
+            resonators,
+            readouts,
+            {"t1_us": t1_us, "t2_star_us": t2_star_us},
+            options,
+            energy_unit=energy_unit,
+            coupling_unit=coupling_unit,
+            parameter_indices=parameter_indices,
+            snapshot=snapshot,
+        )
+        return made
 
     if TYPE_CHECKING:
         # Read from the quantum system's description by __getattr__.

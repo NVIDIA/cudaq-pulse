@@ -5,7 +5,7 @@
 
 import math
 
-from native.capi import CpuOptions, configure_couplings
+from native.capi import CpuOptions, configure_couplings, native_number
 from native.device_profile import FLOAT_FIELDS, profile_options
 
 from .workspace import (
@@ -45,6 +45,7 @@ WEB_OPTIONS = frozenset(
         "visual_observations",
         "target_profile",
         "controller_export",
+        "max_duration_cycles",
     )
 ) - {"readout_depletion_ns"}
 MODEL_OPTIONS = ("static_zz", "exchange_couplings", "flux_tunings", "two_photon_couplings")
@@ -102,8 +103,6 @@ def _source_text(captured, path):
 
 def _model_options(settings):
     model = {name: settings[name] for name in MODEL_OPTIONS if name in settings}
-    if not model:
-        return model
 
     def check_array(name, values):
         if not isinstance(values, list) or len(values) > BROWSER_MODEL_ARRAY_LIMIT:
@@ -112,6 +111,12 @@ def _model_options(settings):
             )
 
     try:
+        if "qudit_spectra" in settings:
+            spectra = settings["qudit_spectra"]
+            check_array("qudit_spectra", spectra)
+            model_spectra = [native_number(value, "qudit_spectra") for value in spectra]
+        else:
+            model_spectra = []
         for name, values in model.items():
             check_array(name, values)
         for index, tuning in enumerate(model.get("flux_tunings", ())):
@@ -133,6 +138,8 @@ def _model_options(settings):
         raise WorkspaceError(
             f"The browser cannot load these captured model settings. {error}", "unsupported_adapter"
         ) from error
+    if model_spectra:
+        model["qudit_spectra"] = model_spectra
     return model
 
 
@@ -154,6 +161,8 @@ def export_browser_bundle(plan, captured):
         else {}
     )
     settings = {**derived, **configured}
+    if reason := settings.get("unsupported_simulation"):
+        raise WorkspaceError(reason, "unsupported_adapter")
     options = {key: settings[key] for key in sorted(WEB_OPTIONS) if key in settings}
     options.update(_model_options(settings))
     simulation = settings.get("simulation")
@@ -322,32 +331,36 @@ def _python_options(captured, configured, carriers, point):
             "Set the Python metric qudit to a recorded physical carrier.", "unsupported_adapter"
         )
     qudits = {row["index"]: row for row in profile.get("qudits", [])}
-    scales = [
-        (qudits.get(carrier, {}).get("drive") or {}).get("amplitude_scale_rad_per_ns")
-        for carrier in carriers
-    ]
+    selected = [qudits.get(carrier, {}) for carrier in carriers]
+    spectral = any(
+        row.get("energies_hz") is not None or (row.get("drive") or {}).get("operator") is not None
+        for row in selected
+    )
+    explicit_scales = all(
+        type((row.get("drive") or {}).get("amplitude_scale_rad_per_ns")) in (int, float)
+        for row in selected
+    )
     model = profile.get("model")
     if (
         not isinstance(model, dict)
         or model.get("kind") != "transmon"
-        or any(type(scale) not in (int, float) for scale in scales)
+        or not (explicit_scales or spectral)
     ):
         raise WorkspaceError(
-            "Browser point export requires a captured transmon with an explicit drive scale.",
+            "Browser point export requires a captured transmon with spectrum or drive calibration.",
             "unsupported_adapter",
         )
-    if any(profile.get(key) for key in ("couplings", "residual_zz", "drift", "flux_tunings")):
+    if any(profile.get(key) for key in ("drift", "flux_tunings")):
         raise WorkspaceError(
-            (
-                "Browser Python point export requires a transmon profile without interactions "
-                "or drift."
-            ),
+            "Browser Python point export requires static transmon model settings.",
             "unsupported_adapter",
         )
-    used = {**configured, "carriers": carriers, "modes": modes}
+    counts = [levels if carrier in carriers else 0 for carrier in range(max(carriers) + 1)]
+    used = {**configured, "carriers": carriers, "modes": modes, "level_counts": counts}
     settings = profile_options(profile, used)
-    # The scheduled input retains the compiled frame frequency.
-    settings.pop("qudit_frequency_hz", None)
+    if not settings.get("qudit_spectra"):
+        # A ladder-only scheduled input retains the compiled reference frequency.
+        settings.pop("qudit_frequency_hz", None)
     settings.update(
         (key, configured[key])
         for key in ("controller", "sample_rate_ghz", "controller_export")

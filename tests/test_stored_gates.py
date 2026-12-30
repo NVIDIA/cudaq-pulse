@@ -91,6 +91,23 @@ def test_numbers_a_gate_gives_are_named_as_calls_name_them():
     assert _lowered(fixed, DEVICE).generic.parameters == ("D1.x.amplitude",)
 
 
+def test_a_gate_uses_physical_labels_and_lines_on_a_sparse_layout():
+    system = pulse.quantum_system(
+        name="sparse",
+        qudits={i: DEVICE.physical_qudits[i] for i in (0, 2)},
+        layout=[2, 0],
+    ).replace(mlir_definitions={"x": square_x})
+
+    @pulse.kernel
+    def fixed(q):
+        x(q, amplitude=0.25)
+
+    program = _lowered(fixed, system)
+    label = system.physical_qudits[2].label
+    assert program.generic.parameters == (f"{label}.x.amplitude",)
+    assert _rows(program) == [("drive", 2, 0, 40)]
+
+
 def test_the_gate_is_its_name_read_from_the_system_the_compile_binds():
     longer = DEVICE.replace(mlir_definitions={**DEVICE.mlir_definitions, "x": square_x80})
     assert _rows(_lowered(by_gate, longer, 0.25, 0.1)) == [

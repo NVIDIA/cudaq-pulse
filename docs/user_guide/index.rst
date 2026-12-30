@@ -35,6 +35,13 @@ What the compiler needs to know before it can check a program: the chip and the 
 
       State your qudits, couplings and calibrated pulses in Python or a system file, and address them from a program.
 
+   .. grid-item-card:: Import a Device from Its Circuit Model
+      :link: device_models
+      :link-type: doc
+      :link-alt: Import a Device from Its Circuit Model
+
+      Build qudits and a whole chip from a circuit model or a layout analysis: what is read from it, how readouts pair, and what simulation folds in.
+
    .. grid-item-card:: The Transmon Target
       :link: ../targets/transmons/target
       :link-type: doc
@@ -202,6 +209,7 @@ its own.
    :hidden:
 
    quantum_systems
+   device_models
    kernels
    operations
    conventions

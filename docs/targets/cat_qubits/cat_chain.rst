@@ -86,7 +86,7 @@ kappa_b``, while its own single photons go at ``kappa_1``:
 
    coupling = system.couplings[0]
    storage, buffer = system.physical_qudits[0], system.physical_qudits[1]
-   assert coupling.control is not None and coupling.operator is not None
+   assert coupling.control is not None and callable(coupling.operator)
    assert storage.anharmonicity_hz is not None
    g2_hz = coupling.control(1.0)
    kappa_b_hz = 1e6 / (2 * math.pi * buffer.t1_us)

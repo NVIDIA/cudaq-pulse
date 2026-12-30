@@ -16,6 +16,7 @@ import math
 import os
 import runpy
 import shutil
+from importlib.util import find_spec
 from pathlib import Path
 
 import cudaq_pulse as pulse
@@ -42,6 +43,7 @@ from tests.runtime.test_simulate import (
     conditional_flip,
     measure,
 )
+from tests.test_examples import _OPTIONAL_TOOLS, _prepare_optional_example
 
 pytestmark = pytest.mark.level2
 
@@ -412,7 +414,7 @@ def test_no_program_above_takes_more_steps_than_the_schedule():
 
 
 @pytest.mark.skipif(not whole_tree(), reason="needs the complete source-tree example suite")
-def test_shipped_examples_that_simulate_stay_within_the_stated_accuracy(monkeypatch):
+def test_shipped_examples_that_simulate_stay_within_the_stated_accuracy(monkeypatch, tmp_path):
     checked = []
     real = pulse.simulate
 
@@ -460,6 +462,7 @@ def test_shipped_examples_that_simulate_stay_within_the_stated_accuracy(monkeypa
         p
         for p in _EXAMPLES.rglob("*.py")
         if p.name not in _SKIP_EXAMPLES
+        and (p.name not in _OPTIONAL_TOOLS or find_spec(_OPTIONAL_TOOLS[p.name]) is not None)
         and "simulate" in p.read_text()
         # An example that runs cudaq-pulse-opt exits when the tool is not
         # there; the example runner covers it where it is.
@@ -467,8 +470,10 @@ def test_shipped_examples_that_simulate_stay_within_the_stated_accuracy(monkeypa
     )
     assert scripts
     for path in scripts:
-        monkeypatch.syspath_prepend(str(path.parent))
-        runpy.run_path(str(path), run_name="__main__")
+        with monkeypatch.context() as environment:
+            _prepare_optional_example(path, environment, tmp_path)
+            environment.syspath_prepend(str(path.parent))
+            runpy.run_path(str(path), run_name="__main__")
     assert checked, "no example simulated at the default step"
 
 

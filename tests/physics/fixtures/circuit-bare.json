@@ -1,0 +1,27 @@
+{
+  "format": "cudaq-pulse.circuit/1",
+  "name": "Floating transmon pair and bus",
+  "kind": "bare",
+  "provenance": {
+    "source": "Quantum Metal lumped model reference",
+    "version": "0.10.2",
+    "fixture": "Two TransmonPocket elements and a lumped bus"
+  },
+  "bare": {
+    "reference_ground": "ground",
+    "terminals": ["Q0.pad_top", "Q0.pad_bot", "Q1.pad_top", "Q1.pad_bot", "bus.rectangle"],
+    "capacitance_f": [
+      [7.83e-14, -4.63e-14, -7e-16, -3e-16, -1.10e-14],
+      [-4.63e-14, 7.70e-14, -3e-16, -4e-16, -1.00e-14],
+      [-7e-16, -3e-16, 7.74e-14, -4.59e-14, -1.05e-14],
+      [-3e-16, -4e-16, -4.59e-14, 7.68e-14, -1.02e-14],
+      [-1.10e-14, -1.00e-14, -1.05e-14, -1.02e-14, 8.17e-14]
+    ],
+    "branches": [
+      {"id": "Q0", "kind": "josephson", "terminals": ["Q0.pad_top", "Q0.pad_bot"], "role": "qudit", "levels": 3},
+      {"id": "Q1", "kind": "josephson", "terminals": ["Q1.pad_top", "Q1.pad_bot"], "role": "qudit", "levels": 3},
+      {"id": "bus", "kind": "linear", "terminals": ["bus.rectangle", "ground"], "role": "mode", "levels": 3}
+    ],
+    "inductance_h": [[1e-8, 0, 0], [0, 1.05e-8, 0], [0, 0, 2e-9]]
+  }
+}

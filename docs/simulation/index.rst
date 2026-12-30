@@ -584,7 +584,12 @@ What is not modeled
   reports the measured level unless ``readout="model"`` sends the outcome
   through the qudit's confusion matrix.
 - The qudits a program gets no line on are left out, with their couplings,
-  as classical spectators in their ground state.
+  as classical spectators in their ground state. A coupling that states its
+  own operator takes such a qudit in at second order instead: each level of
+  the qudits it joins moves, and two of them that share it are coupled
+  through it. The CPU backend simulates this, and refuses it where an
+  element of the coupling is more than a twentieth of the detuning it
+  crosses.
 - The counter-rotating terms of drives and couplings are dropped.
 - With two levels a qudit's anharmonicity is calibration metadata only.
 - Emulation runs timing and classical calls without physics.

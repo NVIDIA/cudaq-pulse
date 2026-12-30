@@ -60,14 +60,29 @@ _LOCK = threading.Lock()
 
 # The class made for each (class, callable), by their ids; each lives as long
 # as a coupling of it does, and holds the callable.
-_CLASSES: weakref.WeakValueDictionary[tuple[int, int], type] = weakref.WeakValueDictionary()
+_CLASSES: weakref.WeakValueDictionary[tuple[int, Any], type] = weakref.WeakValueDictionary()
+
+
+def _matrices(given: Sequence[Any], where: str) -> tuple[Any, Any]:
+    """``operator=(Xa, Xb)``: two Hermitian matrices as rows of numbers."""
+    from ._spectrum import drive_operator
+
+    try:
+        return (drive_operator(given[0]), drive_operator(given[1]))
+    except (InvalidTypeError, InvalidValueError) as error:
+        raise type(error)(
+            f"the operator of {where} is two Hermitian matrices, one per qudit in its "
+            f"eigenbasis: {str(error).replace('the drive operator', 'one')}"
+        ) from None
 
 
 def fingerprint_of(given: Any) -> tuple[Any, ...]:
     """What a quantum system's fingerprint takes of a callable: its module,
     qualified name and the number it was first given in this process (two
     functions of one name, a function defined again or two lambdas of one
-    line, are not one)."""
+    line, are not one). Of two matrices: their numbers."""
+    if given.__class__ is tuple:
+        return ("matrices", given)
     with _LOCK:
         try:
             serial = _SERIALS.get(given)
@@ -118,7 +133,8 @@ class _Operated:
         # Of one operator, and equal as the couplings of its class are: a
         # coupling given a control compares by its control too.
         if isinstance(other, Coupling) and other.operator is not self.operator:
-            return False
+            if not (self.operator.__class__ is tuple and other.operator == self.operator):
+                return False
         return super().__eq__(other)
 
     __hash__ = Coupling.__hash__
@@ -133,6 +149,8 @@ class _Operated:
 
     def __repr__(self) -> str:
         name = getattr(self.operator, "__qualname__", None) or repr(self.operator)
+        if self.operator.__class__ is tuple:
+            name = repr(tuple(tuple(map(list, m)) for m in self.operator))
         shown = (
             f"{type(self).__name__}(qudits={self.qudits!r}, strength_hz={self.strength_hz!r}, "
             f"calibrations={_plain_value(self._calibrations)!r}, operator={name}"
@@ -222,12 +240,12 @@ def _picklable(given: Any, qudits: tuple[int, ...]) -> None:
 
 def _operated_class(base: type, operator: Any) -> type:
     """The class of a coupling of class *base* given *operator*."""
-    key = (id(base), id(operator))
+    key = (id(base), operator if operator.__class__ is tuple else id(operator))
     with _LOCK:
         made = _CLASSES.get(key)
         if (
             made is None
-            or getattr(made, "operator", None) is not operator
+            or (getattr(made, "operator", None) is not operator and operator.__class__ is not tuple)
             or made.__mro__[2] is not base
         ):
             made = type(
@@ -237,7 +255,7 @@ def _operated_class(base: type, operator: Any) -> type:
                     "__slots__": (),
                     "__module__": base.__module__,
                     "__qualname__": base.__qualname__,
-                    "operator": staticmethod(operator),
+                    "operator": operator if operator.__class__ is tuple else staticmethod(operator),
                 },
             )
             _CLASSES[key] = made
@@ -275,10 +293,15 @@ def operator_coupling(
                 "qudits' tunings"
             )
     if operator is not None and not callable(operator):
-        raise InvalidTypeError(
-            f"the operator of {where} is a callable of the two qudits' lowering operators, as "
-            f"operator=lambda a, b: a @ a @ b.conj().T; got {type(operator).__name__}"
-        )
+        if isinstance(operator, Sequence) and len(operator) == 2:
+            operator = _matrices(operator, where)
+        else:
+            raise InvalidTypeError(
+                f"the operator of {where} is a callable of the two qudits' lowering operators, "
+                "as operator=lambda a, b: a @ a @ b.conj().T, or two Hermitian matrices, one per "
+                "qudit in its eigenbasis, as operator=(n_a, n_b); got "
+                f"{type(operator).__name__}"
+            )
     if calibrations.__class__ is not _Calibrations:
         calibrations = _calibrations(calibrations, where, _COUPLING_GATES)
     base: Any = type(coupling)
@@ -321,7 +344,7 @@ def file_problems(described: _Description) -> None:
     problems = []
     for i, coupling in enumerate(described.couplings):
         operator = coupling.operator
-        if operator is None:
+        if operator is None or operator.__class__ is tuple:
             continue
         name = getattr(operator, "__qualname__", None) or type(operator).__name__
         problems.append(

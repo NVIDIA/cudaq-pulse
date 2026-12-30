@@ -600,6 +600,27 @@ print(json.dumps({
         with self.assertRaisesRegex(WorkspaceError, "independent model settings"):
             export_browser_point(plan, captured, point, source)
         del options["exchange_couplings"]
+        system["qudits"][0].update(
+            energies_hz=[0, 5e9, 9.7e9],
+            anharmonicity_hz=-3e8,
+            drive={
+                "amplitude_scale_rad_per_ns": 1.0,
+                "operator": [[0, 1, 0], [1, 0, 2], [0, 2, 0]],
+            },
+        )
+        captured["system.json"] = json.dumps(system).encode()
+        replay = export_browser_point(plan, captured, point, source)
+        settings = replay["recipe"]["routine"]["options"]
+        self.assertEqual(settings["qudit_spectra"], [0, 3, 0, 0, -3e8, 1, 2])
+        self.assertEqual(settings["qudit_frequency_hz"], [5e9])
+        self.assertEqual(settings["anharmonicity_hz"], [0])
+        system["qudits"].append({"index": 1, "frequency_hz": 6e9})
+        system["couplings"] = [{"qudits": [0, 1], "strength_hz": 1e6, "operator": [[[0]]]}]
+        captured["system.json"] = json.dumps(system).encode()
+        with self.assertRaisesRegex(WorkspaceError, "native Python runner"):
+            export_browser_point(plan, captured, point, source)
+        del system["couplings"]
+        captured["system.json"] = json.dumps(system).encode()
         point["schedule"]["events"].append({"operation": "readout", "qudit": 0})
         with self.assertRaisesRegex(WorkspaceError, "recorded ideal measurements"):
             export_browser_point(plan, captured, point, source)

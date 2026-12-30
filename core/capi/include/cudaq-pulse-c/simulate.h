@@ -190,6 +190,12 @@ typedef struct {
    * never retained. Each pair may supply one evaluator. */
   const cqp_pair_control_callback *pair_control_callbacks;
   size_t pair_control_callback_count;
+  /* ABI 0.59. One record per modeled physical carrier: carrier ID,
+   * number of levels d, d rotating-frame offsets in Hz replacing scalar
+   * anharmonicity for this carrier, then d-1 adjacent drive elements
+   * normalized to the 0-to-1 element. Omit to keep records already on
+   * the module. */
+  cqp_span_f64 qudit_spectra;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.

@@ -81,6 +81,14 @@ def parser():
     detail = commands.add_parser("get-run", help="Read an existing run")
     detail.add_argument("id")
     detail.add_argument("--point", type=int)
+    export = commands.add_parser("export-dataset", help="Write a recorded run as a NetCDF dataset")
+    export.add_argument("destination", type=Path)
+    source = export.add_mutually_exclusive_group(required=True)
+    source.add_argument("--run", help="Completed run ID in the selected local workspace")
+    source.add_argument("--recording", type=Path, help="Recording downloaded from browser Lab")
+    export.add_argument(
+        "--include-iq", action="store_true", help="Read stored I/Q from the local run"
+    )
     commands.add_parser("list-runs", help="List stored runs")
     cancel = commands.add_parser("cancel", help="Cancel an active run")
     cancel.add_argument("id")
@@ -161,6 +169,16 @@ def execute(args):
             )
             file.write("\n")
         return {"project": str(project), "profile": str(path)}
+    if args.command == "export-dataset":
+        from .dataset import export_dataset
+
+        return export_dataset(
+            args.destination,
+            recording=args.recording,
+            client=None if args.recording else Client(args.url, workspace=args.workspace),
+            run_id=args.run,
+            include_iq=args.include_iq,
+        )
     client = Client(args.url, workspace=args.workspace)
     if args.command == "mcp":
         from .mcp import bridge

@@ -46,6 +46,7 @@ it.
 | Example | What it shows | Runs on |
 | --- | --- | --- |
 | [`controller_backend/sequencer_backend.py`](controller_backend/sequencer_backend.py) | A generic FPGA-style sequencer backend: a scheduled program turned into a per-channel instruction list with a waveform table, measurement feedback and run-time waits | CPU |
+| [`controller_backend/laboneq_backend.py`](controller_backend/laboneq_backend.py) | Compile fixed pulses and local readout feedback for a reference SHFQC setup | CPU, optional LabOne Q 26.10.1 |
 | [`controller_backend/text_backend.py`](controller_backend/text_backend.py) | A small backend that plays a program as text, registered in the running process | CPU |
 | [`controller_backend/toy_controller/__init__.py`](controller_backend/toy_controller/__init__.py) | A toy controller backend found by its entry point: limits, `emit` and `run` | CPU |
 | [`isa_lowering/toy_isa.py`](isa_lowering/toy_isa.py) | Lowering to a toy controller instruction set: timestep, waveform table, oscillators, a shared feedline, feedback across two controllers, a decoder call | CPU |
@@ -112,6 +113,8 @@ say "simulates".
 | Example | What it shows | Runs on |
 | --- | --- | --- |
 | [`transmon/transmon_surface17_rabi.py`](transmon/transmon_surface17_rabi.py) | Rabi drive on the 17-qubit transmon quantum system | CPU |
+| [`transmon/import_scqubits_device.py`](transmon/import_scqubits_device.py) | Import a scqubits device and use its four-level spectrum | CPU, simulates with optional scqubits 5.0 |
+| [`transmon/import_metal_device.py`](transmon/import_metal_device.py) | Import a Quantum Metal device from a labeled capacitance matrix | CPU, simulates with optional Quantum Metal 0.10.2 and scqubits 5.0 |
 | [`transmon/transmon_surface17_evolve_gpu.py`](transmon/transmon_surface17_evolve_gpu.py) | `pulse.simulate(..., backend="gpu")` | GPU: Linux, an NVIDIA GPU and the `[cu12]` or `[cu13]` extra |
 | [`transmon/transmon_surface17_full_pipeline.py`](transmon/transmon_surface17_full_pipeline.py) | Each stage of the lowering: Pulse, QOp and LLVM IR | CPU |
 | [`34_driven_oscillator_with_loss.py`](34_driven_oscillator_with_loss.py) | A driven linear mode that loses photons, its photon number against the closed form, and how many levels it needs | CPU, simulates |

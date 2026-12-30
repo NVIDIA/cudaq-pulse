@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from . import _clocks
 from ._calibration_definitions import SYSTEM_FORMAT as SYSTEM_WITH_DEFINITIONS
 from ._errors import InvalidTypeError, NotFoundError, PulseError, UnsupportedError
-from ._system import BACKEND_SYSTEM_FORMAT, SYSTEM_FORMAT, Controller, _label
+from ._system import BACKEND_SYSTEM_FORMAT, SYSTEM_FORMAT, Controller, _label, _model_operator
 from .compiler import (
     CompileOptions,
     _control_controller_facts,
@@ -145,6 +145,102 @@ def _frequency_data(system: QuantumSystem) -> dict[str, Any]:
             "line_tones": derived_tones,
         },
     }
+
+
+def _spectral_data(system: QuantumSystem) -> dict[str, Any]:
+    """Optional CPU spectrum settings alongside the compile target."""
+    from .quantum_systems.models import TransmonModel
+
+    data: dict[str, Any] = {}
+    model = system.model
+    operators = [
+        list(c.qudits)
+        for c in system.couplings
+        if c.operator is not None and not _model_operator(model, c)
+    ]
+    if operators:
+        data["operator_couplings"] = operators
+    spectral = [
+        (index, qudit, getattr(qudit.drive, "operator", None))
+        for index, qudit in sorted(system.physical_qudits.items())
+        if qudit.energies_hz is not None or getattr(qudit.drive, "operator", None) is not None
+    ]
+    if not spectral:
+        return data
+    if not isinstance(model, TransmonModel):
+        data["unsupported_spectrum_qudits"] = [index for index, _, _ in spectral]
+        return data
+
+    from .quantum_systems._spectrum import neighbour_elements
+
+    qudits = system.physical_qudits
+    size = max(qudits) + 1
+    packed: list[int | float] = []
+    fundamentals = {str(i): q._frame_hz for i, q in qudits.items()}
+    unsupported = set()
+    fields = {
+        name: [0.0] * size for name in ("t1_ns", "t2_ns", "thermal_populations", "anharmonicity_hz")
+    }
+    fields["drive_scale_rad_per_ns"] = [1.0] * size
+    level_counts = [0] * size
+    for index, qudit in qudits.items():
+        level_counts[index] = model.levels_of(index)
+        fields["thermal_populations"][index] = qudit.thermal_population
+        fields["anharmonicity_hz"][index] = qudit.anharmonicity_hz or 0.0
+        t1, t2 = qudit.t1_us, qudit.t2_star_us
+        if isinstance(t1, Mapping) or isinstance(t2, Mapping) or system._drift:
+            unsupported.add(index)
+        else:
+            fields["t1_ns"][index], fields["t2_ns"][index] = t1 * 1e3, t2 * 1e3
+        try:
+            fields["drive_scale_rad_per_ns"][index] = system.drive_amplitude_scale(index)
+        except PulseError:
+            unsupported.add(index)
+    for index, qudit, operator in spectral:
+        levels = model.levels_of(index)
+        try:
+            energies = model.energies_hz(qudit, levels)
+            adjacent = (
+                neighbour_elements(operator, levels)
+                if operator is not None
+                else [math.sqrt(level) for level in range(1, levels)]
+            )
+        except PulseError:
+            # A target remains useful to compilers even when a CPU runtime
+            # cannot simulate its stored truncation or drive operator.
+            unsupported.add(index)
+            continue
+        f01 = energies[1] - energies[0]
+        offsets = [
+            float(energy - energies[0] - level * f01) for level, energy in enumerate(energies)
+        ]
+        packed.extend((index, levels, *offsets, *adjacent))
+        fundamentals[str(index)] = float(f01)
+        fields["anharmonicity_hz"][index] = 0.0
+    if packed:
+        data.update(fields)
+        data.update(
+            level_counts=level_counts,
+            qudit_spectra=packed,
+            qudit_spectrum_frequencies_hz=fundamentals,
+        )
+        if system.residual_zz:
+            data["static_zz"] = [
+                {
+                    "carriers": list(entry.qudits),
+                    "rate_hz": entry.rate_hz,
+                    **({"levels": list(entry.levels)} if entry.levels is not None else {}),
+                }
+                for entry in system.residual_zz
+            ]
+        plain = [c for c in system.couplings if c.operator is None]
+        if plain:
+            data["exchange_couplings"] = [
+                {"carriers": list(c.qudits), "strength_hz": c.strength_hz} for c in plain
+            ]
+    if unsupported:
+        data["unsupported_spectrum_qudits"] = sorted(unsupported)
+    return data
 
 
 def _link_data(machine: _MachineModel, control: ControlSystem | None) -> list[dict[str, Any]]:
@@ -397,6 +493,7 @@ def export(
             name: sorted(indices) for name, indices in quantum_system._description.zones.items()
         },
         **frequencies,
+        **_spectral_data(quantum_system),
         "line_grids": [
             {
                 "role": role,

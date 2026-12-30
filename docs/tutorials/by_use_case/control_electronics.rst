@@ -65,6 +65,17 @@ it. Read first: :doc:`../control_electronics`.
 
          Transmons
 
+   .. grid-item-card:: Choose Control Hardware for a Chip
+      :link: ../../targets/transmons/tutorials/choose_control_hardware
+      :link-type: doc
+      :link-alt: Choose Control Hardware for a Chip
+
+      Lay an imported chip's lines out on control systems of different sizes and read what a syndrome round takes on each
+
+      .. card-footer::
+
+         Transmons
+
    .. grid-item-card:: Lowering to Your Controller's Instruction Set
       :link: ../isa_lowering
       :link-type: doc
@@ -115,5 +126,6 @@ All the groups are on :doc:`../index`.
    ../coupling_lines
    ../../targets/transmons/tutorials/control_systems
    ../../targets/transmons/tutorials/kernel_to_controller
+   ../../targets/transmons/tutorials/choose_control_hardware
    ../isa_lowering
    ../isa_limits

@@ -81,6 +81,10 @@ RELATED: dict[str, Entry] = {
         "start": "targets/transmons/tutorials/own_quantum_system",
         "see": ["tutorials/several_qubits", "api/quantum_systems", "api/quantum_system_components"],
     },
+    "user_guide/device_models": {
+        "start": "targets/transmons/tutorials/import_scqubits",
+        "see": ["user_guide/quantum_systems", "simulation/index", "api/quantum_systems"],
+    },
     "user_guide/custom_passes": {
         "start": None,
         "see": ["architecture/pipeline", "architecture/mlir_passes"],

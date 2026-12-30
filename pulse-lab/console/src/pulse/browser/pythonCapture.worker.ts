@@ -10,6 +10,8 @@ import { loadPythonSdk, type PythonRuntime } from "./pythonSdk";
 
 interface PythonRecording {
   name: string;
+  schedule: "asap" | "alap";
+  max_duration_cycles: number | null;
   words: string[];
   locations: PythonTracedOperation[];
   parameters: Record<string, number>;
@@ -92,7 +94,7 @@ async function capture({
   if ("error" in decoded) throw new Error(decoded.error);
   const { mlir } = decoded;
   if (recording.measurement_loop && !/\bscf\.for\b/.test(mlir)) {
-    throw new Error("The SDK recording did not preserve the requested measurement loop.");
+    throw new CaptureInputError("The measurement loop was unrolled. Lower unroll_threshold or set it to 0 to retain the loop.");
   }
   const previewSamples = /\bpulse\.(?:drag|cosine|gaussian_square|tanh_ramp|custom_samples|derivative|scale|add|sub|mul|neg)\b/.test(mlir);
   const modes = carriers.map((_, index) => index);
@@ -120,7 +122,8 @@ async function capture({
       version: 1, name: `${recording.name} · Browser Python`, target: recipe?.target ?? recording.device.name,
       backend: "simulator", axes, parameters, shots: 0,
       routine: { kind: "mlir", source: "recorded-python.mlir", entry: "main", options: {
-        clock_ghz: clock, schedule: "asap", carriers: modes, modes, level_counts: carriers.map(carrier => carrier.levels ?? 2),
+        clock_ghz: clock, schedule: recording.schedule,
+        carriers: modes, modes, level_counts: carriers.map(carrier => carrier.levels ?? 2),
         drive_scale_rad_per_ns: carriers.map(carrier => carrier.scale), dt_ns: recipe?.dt ?? 0.025, place_qudits: false,
         qudit_frequency_hz: frequencies, drive_frequencies_hz: frequencies, readout_frequencies_hz: readout,
         ...(carriers[0]?.levels !== undefined && {
@@ -135,6 +138,7 @@ async function capture({
         ...(recording.measurement === "acquire" && { controller_export: false }),
         ...(recording.measurement_loop && recording.measurement === "readout" && { controller: { version: 2 } }),
         ...(Object.keys(recording.handlers).length && { classical_handlers: recording.handlers }),
+        ...(recording.max_duration_cycles !== null && { max_duration_cycles: recording.max_duration_cycles }),
         ...(flux ? {
           anharmonicity_hz: carriers.map(carrier => carrier.anharmonicity ?? 0),
           exchange_couplings: flux.exchange_couplings, flux_tunings: flux.flux_tunings,

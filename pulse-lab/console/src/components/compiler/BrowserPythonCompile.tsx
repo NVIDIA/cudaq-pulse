@@ -31,6 +31,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
 }, ref) {
   const navigate = useNavigate();
   const [latestCapture, setLatestCapture] = useState<{ path: string; draft: string; inputs: PythonCapture }>();
+  const [capturedKernels, setCapturedKernels] = useState<ReadonlySet<string>>(() => new Set());
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const [profiles, setProfiles] = useState<BrowserDeviceProfile[]>([]);
@@ -42,9 +43,9 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
   const devicePath = deviceBySource[path] ?? defaultDevice ?? "";
   const bindingsText = bindingsBySource[path] ?? "";
   const preset = starter?.device === devicePath ? starter : undefined;
-  const automatic = preset
-    ? paths.includes(preset.device) && (!preset.inventory || paths.includes(preset.inventory))
-    : browserPythonExampleKernels.has(path) && (!devicePath || paths.includes(devicePath));
+  const automatic = (!devicePath || paths.includes(devicePath)) &&
+    (preset ? !preset.inventory || paths.includes(preset.inventory)
+      : browserPythonExampleKernels.has(path) || capturedKernels.has(path));
 
   useEffect(() => {
     if (!visible) return;
@@ -85,6 +86,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
     const inputs = { payload: JSON.stringify(experiment), point_index, source_locations: locations,
       captured_sources: [...new Map([...sources, ...[device, inventory].flatMap(input =>
         input ? [{ path: input.path, text: input.text }] : [])].map(input => [input.path, input])).values()] };
+    setCapturedKernels(previous => previous.has(path) ? previous : new Set(previous).add(path));
     setLatestCapture({ path, draft, inputs });
     return inputs;
   }, [bindingsText, devicePath, path, preset]);

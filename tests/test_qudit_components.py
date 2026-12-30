@@ -80,7 +80,7 @@ def test_a_component_is_a_read_only_value():
 
 
 def test_the_components_hold_physics_and_not_tuned_pulses():
-    assert MicrowaveDrive._fields == ("amplitude_scale_rad_per_ns",)
+    assert MicrowaveDrive._fields == ("amplitude_scale_rad_per_ns", "operator")
     assert DispersiveReadout._fields == (
         "frequency_hz",
         "dispersive_shift_hz",
@@ -172,7 +172,7 @@ def test_the_drive_strength_comes_from_the_drive():
 def test_a_drive_of_no_stated_modality_gives_its_scale():
     drive = Drive(amplitude_scale_rad_per_ns=0.2)
     assert drive.amplitude_scale_rad_per_ns == 0.2 and Drive().amplitude_scale_rad_per_ns is None
-    assert Drive._fields == MicrowaveDrive._fields == ("amplitude_scale_rad_per_ns",)
+    assert Drive._fields == MicrowaveDrive._fields == ("amplitude_scale_rad_per_ns", "operator")
     assert repr(drive) == "Drive(amplitude_scale_rad_per_ns=0.2)" and repr(Drive()) == "Drive()"
     assert repr(MicrowaveDrive(amplitude_scale_rad_per_ns=0.2)) == (
         "MicrowaveDrive(amplitude_scale_rad_per_ns=0.2)"

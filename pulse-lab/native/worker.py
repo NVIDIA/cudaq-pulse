@@ -28,6 +28,7 @@ def capabilities(abi):
         "build": abi.build_stamp,
         "inputs": ["pulse-mlir-assembly", "pulse-mlir-bytecode", "packed-json"],
         "simulation": "CPU density matrix; up to 81 total levels",
+        "cpu_qudit_spectra": abi.version[1] >= abi.SPECTRA_MINOR,
         "measurement_feedback": abi.has_measurement_walk,
         "expectation_checkpoints": abi.has_expectation_stops,
         "classical_feedback": ClassicalFeedback.supported(abi),
@@ -399,6 +400,8 @@ def record_measurements(directory, prefix, row, measurements, branches, shots, s
 
 def run_points(request, abi, settings, point_context, hints):
     run = request["action"] == "run"
+    if run and (reason := settings.get("unsupported_simulation")):
+        raise ValueError(reason)
     points = request.get("points", []) if run else [request.get("point", {})]
     if not isinstance(points, list) or not 1 <= len(points) <= MAX_POINTS:
         raise ValueError(f"Native worker requires between 1 and {MAX_POINTS} ordered points")
@@ -434,6 +437,8 @@ def run_points(request, abi, settings, point_context, hints):
                         )
                     row["metrics"] = {"population": populations[level], **metrics}
                     row["populations"] = populations
+                    if settings["modes"]:
+                        row["simulation_modes"] = settings["modes"]
                 prefix = f"point-{index:05d}" if run else "compile"
                 point_artifacts, diagnostics = export_point(
                     abi,

@@ -28,6 +28,7 @@ cudaq_pulse\.kernel\._emitter\._Choice\.program_cycles
 # fits the property's type, as a float; these fields are strings and tuples.
 cudaq_pulse\.quantum_systems\.tuning\.(FluxTuning\.source|Table\.(amplitudes|values|source)|ExchangeControl\.(unit|amplitudes|exchange_hz|source))
 cudaq_pulse\.quantum_systems(\.base)?\.DispersiveReadout\.(confusion|amplifiers)
+cudaq_pulse\.quantum_systems(\.base)?\.(Drive|MicrowaveDrive)\.operator
 # PhysicalQudit's tuning= shares metadata='s default and Coupling's control= and
 # charge_coupling_hz= default to the classes its checks compare with, so a qudit
 # or a coupling given none passes the checks it passed before; typed as None.

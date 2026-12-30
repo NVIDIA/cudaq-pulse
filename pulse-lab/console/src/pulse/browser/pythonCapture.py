@@ -1220,20 +1220,16 @@ def terminal_measurement(statements, ports, readouts, bindings, reserved, invert
     return statements, None, 0, 0
 
 
-def retained_reset(statements, ports, readouts, bindings, reserved, inverter, retained):
+def retained_reset(statements, ports, readouts, bindings, reserved, inverter):
     loop = statements[-1]
     require(
-        retained
-        and inverter is None
+        inverter is None
         and len(statements) == 1
         and named(loop.target, "_")
         and not loop.orelse
         and call(loop.iter, "range", 1),
         loop,
-        (
-            "Use one 'for _ in range(count)' reset loop after allocating the lines and set "
-            "unroll_threshold=0."
-        ),
+        "Use one 'for _ in range(count)' reset loop after allocating the lines.",
     )
     count = bounded(loop.iter.args[0], 6, "retained measurement round count", minimum=2)
     require(
@@ -1312,43 +1308,75 @@ def bit_inverter(declaration):
     return declaration.name
 
 
-def retains_loops(kernel):
+def kernel_option(keywords, name, accepts, message):
+    node = keywords.get(name)
+    if node is None:
+        return None
+    require(
+        isinstance(node, ast.Constant) and (node.value is None or accepts(node.value)),
+        node,
+        message,
+    )
+    return node.value
+
+
+def validate_kernel_settings(kernel):
     require(len(kernel.decorator_list) == 1, kernel, "Use one @pulse.kernel decorator.")
     decorator = kernel.decorator_list[0]
     if attribute(decorator, "pulse", "kernel"):
-        return False
-    message = "Use @pulse.kernel with an ASAP schedule and optionally unroll_threshold=0."
+        return
     require(
         isinstance(decorator, ast.Call)
         and attribute(decorator.func, "pulse", "kernel")
         and not decorator.args,
         decorator,
-        message,
+        "Use @pulse.kernel with optional keyword arguments.",
     )
     keywords = {keyword.arg: keyword.value for keyword in decorator.keywords}
     require(
-        keywords
-        and len(keywords) == len(decorator.keywords)
-        and not keywords.keys() - {"schedule", "unroll_threshold"},
+        len(keywords) == len(decorator.keywords)
+        and not keywords.keys()
+        - {"schedule", "unroll_threshold", "cache_size", "max_duration_cycles", "loop_exit"},
         decorator,
-        message,
+        "Use only schedule, unroll_threshold, cache_size, max_duration_cycles, and loop_exit "
+        "as explicit kernel keywords.",
     )
-    schedule = keywords.get("schedule")
+    kernel_option(
+        keywords,
+        "schedule",
+        lambda value: value in ("asap", "alap"),
+        'Choose a literal kernel schedule of "asap", "alap", or None. '
+        "RCP policies apply to whole-program compilation.",
+    )
+    unroll = kernel_option(
+        keywords,
+        "unroll_threshold",
+        lambda value: type(value) is int and value >= 0,
+        "Use a non-negative integer literal or None for unroll_threshold.",
+    )
+    kernel_option(
+        keywords,
+        "cache_size",
+        lambda value: type(value) is int and value > 0,
+        "Use a positive integer literal or None for cache_size.",
+    )
+    kernel_option(
+        keywords,
+        "max_duration_cycles",
+        lambda value: type(value) is int and 0 < value < 2**53,
+        "Use a positive integer literal below 2**53 or None for max_duration_cycles.",
+    )
+    loop_exit = kernel_option(
+        keywords,
+        "loop_exit",
+        lambda value: value == "run_out",
+        'Choose a literal loop_exit of "run_out" or None. The host policy is unavailable.',
+    )
     require(
-        schedule is None or isinstance(schedule, ast.Constant) and schedule.value == "asap",
-        decorator,
-        message,
+        loop_exit is None or unroll in (None, 0),
+        keywords.get("unroll_threshold", decorator),
+        'Use unroll_threshold=0 or None with loop_exit="run_out" to retain the loops.',
     )
-    unroll = keywords.get("unroll_threshold")
-    require(
-        unroll is None
-        or isinstance(unroll, ast.Constant)
-        and type(unroll.value) is int
-        and unroll.value == 0,
-        decorator,
-        message,
-    )
-    return unroll is not None
 
 
 def program(source, path):
@@ -1470,7 +1498,11 @@ def staged_imports(imports, workspace):
 
 def validate(tree, kernel, inverter, device, constants, supplied):
     symbol(kernel.name, kernel, RESERVED | {inverter} | constants.keys())
-    retained = retains_loops(kernel)
+    validate_kernel_settings(kernel)
+    early_exit = next(
+        (node for node in ast.walk(kernel) if isinstance(node, (ast.Break, ast.Continue))), None
+    )
+    require(early_exit is None, early_exit, "Use the native Lab for loops with break or continue.")
     qudits, bindings, reserved = parameters(
         kernel, len(device["layout"]), inverter, constants, supplied
     )
@@ -1484,7 +1516,7 @@ def validate(tree, kernel, inverter, device, constants, supplied):
     measurement_loop = bool(readouts and statements and isinstance(statements[-1], ast.For))
     if measurement_loop:
         driven, measurement, events, cycles = retained_reset(
-            statements, ports, readouts, numbers, reserved, inverter, retained
+            statements, ports, readouts, numbers, reserved, inverter
         )
     else:
         body, measurement, measurement_events, measurement_cycles = terminal_measurement(
@@ -1551,6 +1583,7 @@ def capture(
         workspace = json.loads(workspace_text) if workspace_text else {}
         supplied = json.loads(bindings_text) if bindings_text else {}
         import cudaq_pulse as pulse
+        from cudaq_pulse.kernel._unroll import resolve_unroll_threshold
         from cudaq_pulse.kernel.bytecode_bridge import _trace_kernel_with_builder
         from cudaq_pulse.kernel.ir_builder import Parameter
 
@@ -1586,7 +1619,12 @@ def capture(
             )
             builder.machine = types.SimpleNamespace(controller=controller, _system=None)
         kernel = namespace[name]
-        builder.unroll_threshold = 8 if kernel.unroll_threshold is None else kernel.unroll_threshold
+        loop_exit = getattr(kernel, "loop_exit", None)
+        builder.unroll_threshold = (
+            0 if loop_exit is not None else resolve_unroll_threshold(kernel.unroll_threshold)
+        )
+        if loop_exit is not None:
+            builder.loop_exit = loop_exit
         params = tuple(Parameter(param, index, "f64") for index, param in enumerate(bindings))
         _trace_kernel_with_builder(kernel.__wrapped__, builder, (*qudits, *params))
         words = builder.get_buffer()
@@ -1598,6 +1636,8 @@ def capture(
         return json.dumps(
             {
                 "name": name,
+                "schedule": kernel.schedule or "asap",
+                "max_duration_cycles": kernel.max_duration_cycles,
                 "parameters": bindings,
                 "words": list(map(str, words)),
                 "locations": builder.source_locations(),

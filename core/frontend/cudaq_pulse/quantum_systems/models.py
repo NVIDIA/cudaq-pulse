@@ -115,7 +115,10 @@ class SimulationModel:
 
     def energies_hz(self, qudit: PhysicalQudit, levels: int) -> list[float]:
         """The energies of *qudit*'s first *levels* levels, in Hz from its ground
-        level: evenly spaced by its 0-1 frequency."""
+        level: evenly spaced by its 0-1 frequency; a qudit that gives its own
+        (``energies_hz``) has those."""
+        if qudit.energies_hz is not None:
+            return _own_energies(qudit, levels)
         return [k * qudit._frame_hz for k in range(levels)]
 
     def transitions_hz(self, qudit: PhysicalQudit, levels: int) -> dict[tuple[int, int], float]:
@@ -170,7 +173,10 @@ class OscillatorModel(SimulationModel):
     def energies_hz(self, qudit: PhysicalQudit, levels: int) -> list[float]:
         """The energies of *qudit*'s first *levels* levels, in Hz from its ground
         level: level ``k`` at ``k f01 + k (k - 1) / 2 alpha``, with ``alpha`` 0
-        for a qudit that gives no anharmonicity (a linear mode)."""
+        for a qudit that gives no anharmonicity (a linear mode); a qudit that
+        gives its own (``energies_hz``) has those."""
+        if qudit.energies_hz is not None:
+            return _own_energies(qudit, levels)
         f01, alpha = qudit._frame_hz, qudit.anharmonicity_hz
         if alpha is None:
             alpha = 0.0
@@ -212,7 +218,10 @@ class TransmonModel(OscillatorModel):
         or more levels that gives neither a frequency nor an anharmonicity has
         every level at 0 Hz, each transition at a carrier of its own (see the
         class); one that gives a frequency but no anharmonicity raises
-        ``InvalidValueError``."""
+        ``InvalidValueError``. A qudit that gives its own energies
+        (``energies_hz``) has those."""
+        if qudit.energies_hz is not None:
+            return _own_energies(qudit, levels)
         f01, alpha = qudit._frame_hz, qudit.anharmonicity_hz
         if alpha is None:
             if levels > 2:
@@ -226,3 +235,17 @@ class TransmonModel(OscillatorModel):
                 )
             alpha = 0.0
         return [k * f01 + k * (k - 1) / 2 * alpha for k in range(levels)]
+
+
+def _own_energies(qudit: PhysicalQudit, levels: int) -> list[float]:
+    """The first *levels* of the energies *qudit* gives (``energies_hz``);
+    more levels than it gives is an ``InvalidValueError``."""
+    own = qudit.energies_hz
+    assert own is not None
+    if levels > len(own):
+        raise InvalidValueError(
+            f"qudit {qudit.index} gives the energies of {len(own)} levels (energies_hz), and "
+            f"is simulated with {levels}; simulate it with {len(own)} or fewer, or give more "
+            "(PhysicalQudit.from_spectrum(..., levels=...))"
+        )
+    return list(own[:levels])

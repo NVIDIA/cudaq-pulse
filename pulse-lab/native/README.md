@@ -4,7 +4,15 @@ Pulse Lab starts these workers as separate processes. A worker reads one JSON re
 
 ## Pulse MLIR and packed input
 
-The default `mlir`, `packed`, and `native` routine kinds use `worker.py`, which loads the selected CUDA-Q Pulse C library directly. Configure `environment.capi_library` or `CUDAQ_PULSE_CAPI_LIBRARY` with the absolute library path. The adapter accepts public ABI 0.33 through 0.58. The loaded library checks MLIR dialects and rejects incompatible bytecode or packed schema. Use assembly for portable fixtures and preserve the bytecode and runtime build stamp with runs.
+The default `mlir`, `packed`, and `native` routine kinds use `worker.py`, which loads the selected CUDA-Q Pulse C library directly. Configure `environment.capi_library` or `CUDAQ_PULSE_CAPI_LIBRARY` with the absolute library path. The adapter accepts public ABI 0.33 through 0.59. Imported spectra require ABI 0.59. The loaded library checks MLIR dialects and rejects incompatible bytecode or packed schema. Use assembly for portable fixtures and preserve the bytecode and runtime build stamp with runs.
+
+Attach an exported system or target profile and set `use_target_profile` to carry
+the selected physical carriers' energies, adjacent drive elements, and supported
+scalar model settings into CPU simulation. Run models with explicit operator
+couplings, drift, or level-specific decay through the native Python adapter.
+From a compatible completed run, **Download browser experiment** or
+**Download browser point** includes the resolved simulation settings. Replaying
+imported spectra needs a browser engine that advertises `cpu_qudit_spectra`.
 
 For MLIR, name the desired function in `routine.entry` and the numeric inputs in the module's `pulse.param_names`. The default worker binds named `f64` and `i64` scalars, places runtime qudits, specializes each point, schedules it, and checks the native program limits. Configure hardware-independent target facts in `routine.options`: `clock_ghz`, `carriers`, `drive_frequencies_hz`, `readout_frequencies_hz`, and optional native scheduler and CPU simulation settings. Numeric bindings are in Hz and nanoseconds where the name includes those units. Set `concrete: true` when importing an already scheduled physical program, such as a Pulse Lab `schedule.mlirbc` artifact, and use an empty parameter object. Retained waveform inputs use the language frontend workers.
 
