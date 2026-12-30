@@ -502,7 +502,7 @@ def completed_keyword_options(symbols: dict[str, Any]) -> Iterator[tuple[str, di
                 yield f"{name}.{option}", row
 
 
-def check_keyword_evidence(root: Path, symbols: dict[str, Any]) -> list[str]:
+def check_parity_evidence(root: Path, symbols: dict[str, Any]) -> list[str]:
     errors = []
     missing = 0
     functions: dict[Path, set[str]] = {}
@@ -511,10 +511,20 @@ def check_keyword_evidence(root: Path, symbols: dict[str, Any]) -> list[str]:
         r"(?:async\s+)?fn\s+([a-zA-Z_]\w*)\b",
         re.MULTILINE,
     )
-    for name, row in completed_keyword_options(symbols):
+    doctest = re.compile(
+        r"^\s*//[/!] ```compile_fail[^\n]*\n"
+        r"\s*//[/!] # // parity: ([a-z][a-z_0-9]*)$",
+        re.MULTILINE,
+    )
+    entries = [(name, row) for name, row in symbols.items() if row["status"] in {"done", "waived"}]
+    entries.extend(completed_keyword_options(symbols))
+    for name, row in entries:
         evidence = row.get("test")
         if evidence is None:
-            missing += 1
+            if name in symbols:
+                errors.append(f"{PARITY}: {name} needs a Rust test reference")
+            else:
+                missing += 1
             continue
         if not isinstance(evidence, str) or not evidence.strip():
             errors.append(f"{PARITY}: {name} needs a nonempty Rust test reference")
@@ -533,6 +543,7 @@ def check_keyword_evidence(root: Path, symbols: dict[str, Any]) -> list[str]:
                     for attributes, name in test_function.findall(text)
                     if "#[test]" in attributes
                 }
+                functions[path].update(f"compile_fail_{name}" for name in doctest.findall(text))
                 if path.parts[:2] in {("docs", "rust"), ("examples", "rust")} and re.search(
                     r"^\s*fn\s+main\s*\(", text, re.MULTILINE
                 ):
@@ -1139,7 +1150,7 @@ def main(argv: list[str] | None = None) -> int:
             if not errors:
                 if args.require_complete:
                     errors.extend(check_pending_entries(symbols))
-                errors.extend(check_keyword_evidence(root, symbols))
+                errors.extend(check_parity_evidence(root, symbols))
         if not errors:
             error_classes = error_class_table(inventory["errors"], definitions, aliases, symbols)
             generated = {

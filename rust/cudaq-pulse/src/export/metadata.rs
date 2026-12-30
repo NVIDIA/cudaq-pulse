@@ -6,7 +6,7 @@ use std::{cmp::Ordering, collections::BTreeMap, io::Read, ops::Range, str};
 use serde_json::{Map, Value, json, value::RawValue};
 
 use super::ExportOptions;
-use crate::{Error, Target, target::write_json};
+use crate::{Error, Module, Target, target::write_json};
 
 mod sharing;
 
@@ -100,10 +100,12 @@ pub(crate) fn refused_tone_capabilities(options: &ExportOptions<'_>) -> u8 {
 }
 
 pub(crate) fn finish(
+    module: &Module,
     options: &ExportOptions<'_>,
     bytes: &[u8],
     places: &[i64],
     write_frequencies: bool,
+    mut line_places: Option<&mut Vec<(i64, usize)>>,
 ) -> Result<Vec<u8>, Error> {
     let Some(target) = options.target else {
         return Ok(bytes.to_vec());
@@ -149,7 +151,31 @@ pub(crate) fn finish(
             }
         }
         let limits = controller_limits(own)?;
-        sharing::renumber(&mut program, own, places, options, write_frequencies)?;
+        if let Some(output) = line_places.as_deref_mut() {
+            let lines = items(&program["lines"]);
+            if lines.len() != places.len() {
+                return Err(Error::InvalidExport(
+                    "native line placement count differs from the program",
+                ));
+            }
+            for (line, &place) in lines.iter().zip(places) {
+                let qudit = line["qudits"][0]
+                    .as_i64()
+                    .ok_or(Error::InvalidExport("native line has no carrier"))?;
+                let place = usize::try_from(place)
+                    .map_err(|_| Error::InvalidExport("native line has an invalid placement"))?;
+                output.push((qudit, place));
+            }
+        }
+        sharing::renumber(
+            module,
+            &mut program,
+            own,
+            places,
+            options,
+            write_frequencies,
+            line_places,
+        )?;
         program["controller"] = Value::Object(limits);
     }
     annotate_links(&mut program, links, true);
@@ -158,7 +184,11 @@ pub(crate) fn finish(
     Ok(text.into_bytes())
 }
 
-pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn finish_flat(
+    module: &Module,
+    options: &ExportOptions<'_>,
+    bytes: &[u8],
+) -> Result<Vec<u8>, Error> {
     let Some(target) = options.target else {
         return Ok(bytes.to_vec());
     };
@@ -196,7 +226,7 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
             program["reference_clock_ghz"] = json!(reference);
         }
         let limits = flat_controller_limits(own)?;
-        sharing::decorate_flat(&mut program, own)?;
+        sharing::decorate_flat(module, &mut program, own)?;
         program["limits"] = limits;
     }
     annotate_links(&mut program, links, false);

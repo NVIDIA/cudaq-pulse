@@ -222,7 +222,7 @@ jobs:
         working-directory: rust
         run: |
           cargo clippy --locked -p cudaq-pulse --no-default-features -- -D warnings
-          cargo test --locked -p cudaq-pulse --no-default-features --lib
+          cargo test --locked -p cudaq-pulse --no-default-features --lib --test loader
       - name: Measure compile scaling with private Rust contexts
         if: matrix.platform == 'linux-aarch64'
         working-directory: rust

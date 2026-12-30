@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use cudaq_pulse::{
     Argument, BuildResult, CompileError, CompileOptions, ControllerLimits, Error, ErrorKind,
-    LoadOptions, LoopMode, Param, Target,
+    LoadOptions, LoadValue, LoopMode, Param, Scheduled, Target,
     backends::{Backend, BackendError, FlatProgram},
     compile,
     compiler::ShotTimingOptions,
@@ -48,6 +48,12 @@ fn python_reference() -> PythonSplit {
 }
 
 fn target_with_budget(instructions: u64, programs: u64, supports: &[&str]) -> Target {
+    system_with_budget(instructions, programs, supports)
+        .target()
+        .unwrap()
+}
+
+fn system_with_budget(instructions: u64, programs: u64, supports: &[&str]) -> QuantumSystem {
     let mut controller = json!({
         "drive_lines": [0],
         "max_line_instructions": {"drive": instructions},
@@ -73,8 +79,6 @@ fn target_with_budget(instructions: u64, programs: u64, supports: &[&str]) -> Ta
         }],
         "control_system": {"controllers": [controller]},
     }))
-    .unwrap()
-    .target()
     .unwrap()
 }
 
@@ -117,6 +121,15 @@ fn plays(program: &cudaq_pulse::Scheduled, target: &Target, shift: i64) -> Vec<(
                 event["duration_cycles"].as_i64().unwrap(),
             )
         })
+        .collect()
+}
+
+fn piece_exports(program: &Scheduled, target: &Target) -> Vec<Vec<u8>> {
+    let options = ExportOptions::new("split", target);
+    program
+        .programs()
+        .iter()
+        .map(|piece| piece.export_v2(&options).unwrap())
         .collect()
 }
 
@@ -170,6 +183,76 @@ fn windows_keep_the_original_schedule_and_include_the_shot_gap() {
     let difference = split.shot_duration(&options).unwrap().as_nanoseconds()
         - full.shot_duration(&options).unwrap().as_nanoseconds();
     assert_eq!(difference, expected.gap_ns);
+}
+
+#[test]
+fn compiled_bindings_rebuild_the_existing_explicit_program_cuts() {
+    #[kernel]
+    fn driven_rounds() -> BuildResult<()> {
+        let amplitude = Param::<f64>::new(0, "amplitude");
+        let width = Param::<i64>::new(1, "width");
+        let mut line = drive_line(&qudit(0)?)?;
+        let wave = square(width.expr(), amplitude.expr())?;
+        repeat(0..6, LoopMode::Recorded, {
+            drive(&mut line, wave)?;
+            wait(&mut line, 8)?;
+        })
+    }
+
+    let target = Target::from_json(TARGET).unwrap();
+    let kernel = driven_rounds(&target).unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    let shot = Shot::new(ShotOptions {
+        program_gap: Some(2000.0),
+        programs_per_shot: Some(3),
+        tones_across_programs: Some(ShotTones::Continue),
+        ..ShotOptions::default()
+    })
+    .unwrap();
+    let cuts = [32, 64];
+    let original = compiled
+        .lower(&[Argument::Float(0.125), Argument::Integer(8)])
+        .unwrap()
+        .with_program_cuts(&cuts, &shot)
+        .unwrap();
+    let original_pieces = piece_exports(&original, &target);
+    let same = original
+        .rebind(&[("amplitude", LoadValue::Float(0.125))])
+        .unwrap();
+    assert!(std::ptr::eq(same.programs(), original.programs()));
+    assert_eq!(piece_exports(&same, &target), original_pieces);
+
+    let fresh = compiled
+        .lower(&[Argument::Float(0.375), Argument::Integer(8)])
+        .unwrap()
+        .with_program_cuts(&cuts, &shot)
+        .unwrap();
+    let expected = piece_exports(&fresh, &target);
+    assert_ne!(expected, original_pieces);
+    for rebound in [
+        original
+            .rebind(&[("amplitude", LoadValue::Float(0.375))])
+            .unwrap(),
+        original
+            .generic()
+            .bind(&[LoadValue::Float(0.375), LoadValue::Integer(8)])
+            .unwrap(),
+    ] {
+        assert_eq!(rebound.program_starts(), [0, 32, 64]);
+        assert_eq!(piece_exports(&rebound, &target), expected);
+    }
+
+    let incompatible = compiled
+        .lower(&[Argument::Float(0.125), Argument::Integer(36)])
+        .unwrap()
+        .with_program_cuts(&cuts, &shot)
+        .unwrap_err();
+    let refused = original
+        .rebind(&[("width", LoadValue::Integer(36))])
+        .unwrap_err();
+    assert_eq!(refused.to_string(), incompatible.to_string());
+    assert_eq!(original.program_starts(), [0, 32, 64]);
+    assert_eq!(piece_exports(&original, &target), original_pieces);
 }
 
 #[test]
@@ -462,13 +545,12 @@ fn backend_native_budget_drives_the_split_search() {
 }
 
 #[test]
-fn loaded_timing_can_be_split_without_rescheduling() {
-    let mlir = br#"module {
-      func.func @shot(%q: !pulse.qudit) attributes {
+fn loaded_timing_can_be_split_and_rebound_without_rescheduling() {
+    let mlir = br#"module attributes {pulse.param_names = ["amplitude"]} {
+      func.func @shot(%amplitude: f64, %q: !pulse.qudit) attributes {
           pulse.schedule_state = #pulse.schedule_state<timed>} {
         %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
         %duration = arith.constant 16 : i64
-        %amplitude = arith.constant 0.1 : f64
         %zero = arith.constant 0.0 : f64
         %wave = pulse.square %duration, %amplitude, %zero : i64, f64, f64 -> !pulse.waveform
         %d1, %t1 = pulse.drive %d, %wave, %t <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> :
@@ -479,13 +561,18 @@ fn loaded_timing_can_be_split_without_rescheduling() {
       }
     }"#;
     let target = target_with_budget(1, 2, &[]);
-    let loaded = load(
-        mlir,
-        &target,
-        &[0],
-        &LoadOptions::new("shot", target.clock_ghz(), 1),
-    )
-    .unwrap();
+    let load_amplitude = |target: &Target, amplitude| {
+        load(
+            mlir,
+            target,
+            &[0],
+            &LoadOptions {
+                values: &[("amplitude", LoadValue::Float(amplitude))],
+                ..LoadOptions::new("shot", target.clock_ghz(), 1)
+            },
+        )
+    };
+    let loaded = load_amplitude(&target, 0.125).unwrap();
     assert_eq!(loaded.program_starts(), [0, 16]);
     let pieces = loaded
         .programs()
@@ -494,4 +581,156 @@ fn loaded_timing_can_be_split_without_rescheduling() {
         .flat_map(|(piece, &start)| plays(piece, &target, start))
         .collect::<Vec<_>>();
     assert_eq!(pieces, [(0, 16), (24, 16)]);
+
+    let original = piece_exports(&loaded, &target);
+    let rebound = loaded
+        .rebind(&[("amplitude", LoadValue::Float(0.375))])
+        .unwrap();
+    let fresh = load_amplitude(&target, 0.375).unwrap();
+    assert_eq!(rebound.program_starts(), loaded.program_starts());
+    assert_eq!(
+        piece_exports(&rebound, &target),
+        piece_exports(&fresh, &target)
+    );
+    assert_ne!(piece_exports(&rebound, &target), original);
+    assert_eq!(piece_exports(&loaded, &target), original);
+
+    let shot = Shot::new(ShotOptions {
+        program_gap: Some(750.0),
+        programs_per_shot: Some(2),
+        tones_across_programs: Some(ShotTones::Continue),
+        ..ShotOptions::default()
+    })
+    .unwrap();
+    let explicit = loaded.with_program_cuts(&[24], &shot).unwrap();
+    let rebound = explicit
+        .rebind(&[("amplitude", LoadValue::Float(0.375))])
+        .unwrap();
+    let expected = fresh.with_program_cuts(&[24], &shot).unwrap();
+    assert_eq!(rebound.program_starts(), [0, 24]);
+    assert_eq!(
+        piece_exports(&rebound, &target),
+        piece_exports(&expected, &target)
+    );
+    let timing = ShotTimingOptions::default();
+    assert_eq!(
+        rebound.shot_duration(&timing).unwrap(),
+        expected.shot_duration(&timing).unwrap()
+    );
+    assert_eq!(explicit.program_starts(), [0, 24]);
+
+    let single = target_with_budget(1, 1, &[]);
+    let refused = load_amplitude(&single, 0.125).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::ControllerLimit);
+    assert!(
+        refused.to_string().contains("runs one program a shot"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn split_loaded_program_replans_after_named_and_definition_rebinds() {
+    const ENTRY: &[u8] = br#"
+module attributes {pulse.param_names = ["rounds"]} {
+  func.func @shot(%rounds: i64, %q: !pulse.qudit) {
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    %lower = arith.constant 0 : index
+    %upper = arith.index_cast %rounds : i64 to index
+    %step = arith.constant 1 : index
+    %n = arith.constant 40 : i64
+    %amp = arith.constant 0.125 : f64
+    %gap = arith.constant 8 : i64
+    %delay = pulse.duration_from_int %gap : (i64) -> !pulse.duration
+    %done:2 = scf.for %round = %lower to %upper step %step
+        iter_args(%line = %d, %tone = %t) -> (!pulse.drive_line, !pulse.tone) {
+      %d1, %t1 = pulse.call @x(%n, %amp, %line, %tone)
+          : (i64, f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)
+      %d2 = pulse.wait %d1, %delay : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line
+      scf.yield %d2, %t1 : !pulse.drive_line, !pulse.tone
+    }
+    return
+  }
+}
+"#;
+    let definition = include_str!("../../../tests/parity/fixtures/load_calibration_x.mlir");
+    let target_for = |definition: &str| {
+        let mut system = system_with_budget(4, 3, &["play", "wait", "sync"]);
+        system
+            .replace_mlir_definitions(BTreeMap::from([("x".into(), definition.into())]))
+            .unwrap();
+        system.target().unwrap()
+    };
+    let load_rounds = |target: &Target, rounds| {
+        load(
+            ENTRY,
+            target,
+            &[0],
+            &LoadOptions {
+                schedule: Some("asap"),
+                values: &[("rounds", LoadValue::Integer(rounds))],
+                ..LoadOptions::new("shot", target.clock_ghz(), 1)
+            },
+        )
+    };
+    let target = target_for(definition);
+    let original = load_rounds(&target, 6).unwrap();
+    let original_pieces = piece_exports(&original, &target);
+    assert_eq!(original.program_starts(), [0, 96, 192]);
+    assert_eq!(check(&original, None).unwrap().violation_count, 0);
+
+    let changed = definition.replace("arith.constant 0.0", "arith.constant 0.125");
+    let rebound = original.rebind_definitions(&[("x", &changed)]).unwrap();
+    let fresh_target = target_for(&changed);
+    let fresh = load_rounds(&fresh_target, 6).unwrap();
+    assert_eq!(rebound.program_starts(), fresh.program_starts());
+    assert_eq!(rebound.program_starts(), original.program_starts());
+    let rebound_pieces = piece_exports(&rebound, &target);
+    assert_eq!(rebound_pieces, piece_exports(&fresh, &target));
+    assert_ne!(rebound_pieces, original_pieces);
+
+    let shot = Shot::new(ShotOptions {
+        program_gap: Some(750.0),
+        programs_per_shot: Some(3),
+        tones_across_programs: Some(ShotTones::Continue),
+        ..ShotOptions::default()
+    })
+    .unwrap();
+    let cuts = &original.program_starts()[1..];
+    let explicit = original.with_program_cuts(cuts, &shot).unwrap();
+    let rebound_explicit = explicit.rebind_definitions(&[("x", &changed)]).unwrap();
+    let expected_explicit = fresh.with_program_cuts(cuts, &shot).unwrap();
+    assert_eq!(rebound_explicit.program_starts(), explicit.program_starts());
+    assert_eq!(
+        piece_exports(&rebound_explicit, &target),
+        piece_exports(&expected_explicit, &target)
+    );
+    let refused = rebound_explicit
+        .rebind(&[("rounds", LoadValue::Integer(7))])
+        .unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::ControllerLimit);
+    assert!(refused.to_string().contains("program 2:"), "{refused}");
+
+    let fewer = rebound
+        .rebind(&[("rounds", LoadValue::Integer(2))])
+        .unwrap();
+    let fresh = load_rounds(&fresh_target, 2).unwrap();
+    assert_eq!(fewer.program_starts(), [0]);
+    assert_eq!(check(&fewer, None).unwrap().violation_count, 0);
+    assert_eq!(
+        piece_exports(&fewer, &target),
+        piece_exports(&fresh, &target)
+    );
+
+    let refused = rebound
+        .rebind(&[("rounds", LoadValue::Integer(8))])
+        .unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::ControllerLimit);
+    assert!(
+        refused.to_string().contains("needs at least 4 programs"),
+        "{refused}"
+    );
+    assert_eq!(rebound.program_starts(), [0, 96, 192]);
+    assert_eq!(piece_exports(&rebound, &target), rebound_pieces);
+    assert_eq!(original.program_starts(), [0, 96, 192]);
+    assert_eq!(piece_exports(&original, &target), original_pieces);
 }

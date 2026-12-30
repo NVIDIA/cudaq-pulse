@@ -299,6 +299,42 @@ impl Module {
         Self::from_raw(out, "load module function")
     }
 
+    pub(crate) fn bind_waveform_values(
+        &self,
+        numbers: &[f64],
+        waveforms: &[Option<&[f64]>],
+    ) -> Result<Self, Error> {
+        let span = |values: &[f64]| sys::cqp_span_f64 {
+            size: mem::size_of::<sys::cqp_span_f64>(),
+            data: values.as_ptr(),
+            count: values.len(),
+        };
+        let rows = waveforms
+            .iter()
+            .map(|samples| match samples {
+                Some(samples) => span(samples),
+                None => sys::cqp_span_f64 {
+                    size: 0,
+                    data: ptr::null(),
+                    count: 0,
+                },
+            })
+            .collect::<Vec<_>>();
+        let mut out = ptr::null_mut();
+        // SAFETY: The module and all input spans are live through the call.
+        // On success the writable slot receives an independently owned module.
+        check_status(unsafe {
+            sys::cqp_module_bind_waveforms(
+                self.raw.as_ptr(),
+                span(numbers),
+                rows.as_ptr(),
+                rows.len(),
+                &mut out,
+            )
+        })?;
+        Self::from_raw(out, "bind module waveform values")
+    }
+
     pub(crate) fn classical_declarations(&self) -> Result<Vec<ClassicalDeclaration>, Error> {
         const OPERATION: &str = "read classical declarations";
         let mut out = sys::cqp_classical_declaration_table {

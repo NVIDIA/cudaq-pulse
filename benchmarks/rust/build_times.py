@@ -5,6 +5,7 @@
 
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import tempfile
@@ -15,9 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 RUST = ROOT / "rust"
 TARGET = RUST / "cudaq-pulse-bench/fixtures/target.json"
 PROGRAM = ROOT / "tests/parity/fixtures/load_width.mlir"
-CLEAN_LIMIT = 30
-EDIT_LIMIT = 2
-MACROS_LIMIT = 12
+BUDGETS = {
+    "Load-only clean": 30,
+    "Load-only one-line edit": 2,
+    "Macros clean": 30,
+    "Macros one-line edit": 2,
+    "Macros added clean build time": 12,
+}
 
 LOADED_APPLICATION = """\
 use cudaq_pulse::{LoadOptions, LoadValue, Target, compiler::load};
@@ -103,7 +108,39 @@ def measure(application: Path, output: Path, mode: str, macros: bool) -> dict[st
 
     clean = timed_build("clean")
     main.write_text(template.replace("@DURATION@", "42"))
-    return {"clean": clean, "edit": timed_build("edit")}
+    edit = timed_build("edit")
+    executable = target_dir / "debug/pulse-build-benchmark"
+    duration = subprocess.check_output([executable], cwd=RUST, text=True).strip()
+    if duration != "42":
+        raise ValueError(f"{mode} application returned {duration!r}, expected 42 cycles")
+    return {"clean": clean, "edit": edit}
+
+
+def read_build_times(summary: Path, commit: str) -> dict[str, float]:
+    """Validate the revision, all measured durations, and their recorded budgets."""
+    data = json.loads(summary.read_bytes())
+    if not isinstance(data, dict) or data.get("commit") != commit:
+        raise ValueError("Rust build timings identify a different commit")
+    checks = data.get("checks")
+    if not isinstance(checks, dict) or checks.keys() != BUDGETS.keys():
+        raise ValueError("Rust build timings must include all five budget checks")
+    durations = {}
+    for name, limit in BUDGETS.items():
+        row = checks[name]
+        if not isinstance(row, dict) or row.get("limit_seconds") != limit:
+            raise ValueError(f"Rust build timing has the wrong budget for {name}")
+        elapsed = row.get("seconds")
+        if type(elapsed) not in (int, float) or not math.isfinite(elapsed):
+            raise ValueError(f"Rust build timing has an invalid duration for {name}")
+        durations[name] = elapsed
+    added = "Macros added clean build time"
+    if any(elapsed <= 0 for name, elapsed in durations.items() if name != added):
+        raise ValueError("Measured Rust build durations must be positive")
+    if not math.isclose(
+        durations[added], durations["Macros clean"] - durations["Load-only clean"], abs_tol=1e-9
+    ):
+        raise ValueError("Reported Rust macros build overhead does not match the clean timings")
+    return durations
 
 
 def main() -> int:
@@ -118,24 +155,25 @@ def main() -> int:
         plain = measure(workspace / "loaded", args.output, "loaded", macros=False)
         macros = measure(workspace / "macros", args.output, "macros", macros=True)
 
-    budgets = {
-        "Load-only clean": (plain["clean"], CLEAN_LIMIT),
-        "Load-only one-line edit": (plain["edit"], EDIT_LIMIT),
-        "Macros clean": (macros["clean"], CLEAN_LIMIT),
-        "Macros one-line edit": (macros["edit"], EDIT_LIMIT),
-        "Macros added clean build time": (macros["clean"] - plain["clean"], MACROS_LIMIT),
+    durations = {
+        "Load-only clean": plain["clean"],
+        "Load-only one-line edit": plain["edit"],
+        "Macros clean": macros["clean"],
+        "Macros one-line edit": macros["edit"],
+        "Macros added clean build time": macros["clean"] - plain["clean"],
     }
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     cargo = subprocess.check_output(["cargo", "--version"], cwd=RUST, text=True).strip()
     checks = {
-        name: {"seconds": elapsed, "limit_seconds": limit, "pass": elapsed <= limit}
-        for name, (elapsed, limit) in budgets.items()
+        name: {"seconds": elapsed, "limit_seconds": BUDGETS[name], "pass": elapsed <= BUDGETS[name]}
+        for name, elapsed in durations.items()
     }
     summary = {"commit": commit, "cargo": cargo, "checks": checks}
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print("### Rust user build time\n")
     print("| Build | Seconds | Budget | Result |\n| --- | ---: | ---: | --- |")
-    for name, (elapsed, limit) in budgets.items():
+    for name, elapsed in durations.items():
+        limit = BUDGETS[name]
         result = "pass" if checks[name]["pass"] else "over budget"
         print(f"| {name} | {elapsed:.3f} | {limit} | {result} |")
     return int(args.strict and any(not check["pass"] for check in checks.values()))

@@ -21,10 +21,11 @@ use crate::{
 /// before applying the target's line delays.
 ///
 /// The clock and qudit count in the native load options must match the target
-/// and placement. Supply the entry's named numeric arguments in the load
-/// options. The loader folds lengths into the schedule and binds remaining
-/// floating-point values by name. Classical link IDs and declaration
-/// overrides can also be supplied explicitly.
+/// and placement. Supply the entry's named numeric and waveform arguments in
+/// the load options. The loader folds lengths into the schedule and binds
+/// remaining values by name. Pass waveform arguments with
+/// [`LoadValue::WaveformSamples`], using one finite sample per cycle. Classical link IDs and declaration overrides can also be supplied
+/// explicitly.
 #[doc = include_str!("../python_links/compiler/load.md")]
 pub fn load(
     bytes: &[u8],
@@ -250,7 +251,7 @@ fn load_entry(
     let loaded = load_function()?;
     let given = options.values.iter().copied().collect::<BTreeMap<_, _>>();
     let arguments = loaded.loaded_arguments()?;
-    let floats = argument_values(&arguments, |name| given.get(name).copied())?;
+    let inputs = argument_values(&arguments, |name| given.get(name).copied())?;
     let used_links = options
         .link_ids
         .iter()
@@ -282,16 +283,16 @@ fn load_entry(
         (concrete, None, placed)
     } else {
         match scheduled {
-            Ok((symbolic, placed)) => (
-                symbolic.bind_values(&floats)?,
-                Some(Arc::new(symbolic)),
-                placed,
-            ),
+            Ok((symbolic, placed)) => (inputs.bind(&symbolic)?, Some(Arc::new(symbolic)), placed),
             Err(_) => {
                 // A retained value may affect scheduling through a foreign call.
                 // Retry with a fresh entry and bind it before scheduling.
-                let concrete =
-                    load_function()?.specialize_placed(&floats, &[], carriers, drive, readout)?;
+                let module = load_function()?;
+                let concrete = if inputs.waveforms.is_empty() {
+                    module.specialize_placed(&inputs.numbers, &[], carriers, drive, readout)?
+                } else {
+                    inputs.bind(&module.place_qudits_owned(carriers, drive, readout)?)?
+                };
                 let (concrete, placed) = place_and_schedule(concrete)?;
                 (concrete, None, placed)
             }
@@ -306,7 +307,7 @@ fn load_entry(
     )?;
     let metrics = CompileMetrics {
         op_count: module.root_operation_count()?,
-        parameter_count: floats.len(),
+        parameter_count: inputs.numbers.len(),
     };
     Ok((
         Scheduled {
@@ -339,17 +340,49 @@ fn load_entry(
         },
     ))
 }
+struct LoadedInputs<'a> {
+    numbers: Vec<f64>,
+    waveforms: Vec<Option<&'a [f64]>>,
+}
+
+impl LoadedInputs<'_> {
+    fn bind(&self, module: &Module) -> Result<Module, Error> {
+        if self.waveforms.is_empty() {
+            module.bind_values(&self.numbers)
+        } else {
+            module.bind_waveform_values(&self.numbers, &self.waveforms)
+        }
+    }
+}
+
+fn valid_waveform(samples: &[f64]) -> bool {
+    !samples.is_empty() && samples.iter().all(|sample| sample.is_finite())
+}
+
+const INVALID_WAVEFORM: Error =
+    Error::InvalidLoadInput("a waveform argument requires nonempty finite samples");
+
 fn argument_values<'a>(
     arguments: &[LoadedArgument],
     find: impl Fn(&str) -> Option<LoadValue<'a>>,
-) -> Result<Vec<f64>, Error> {
-    arguments
+) -> Result<LoadedInputs<'a>, Error> {
+    let mut waveforms = Vec::new();
+    let numbers = arguments
         .iter()
-        .map(|argument| {
+        .enumerate()
+        .map(|(index, argument)| {
             if argument.kind == LoadedArgumentKind::Waveform {
-                return Err(Error::InvalidLoadInput(
-                    "a retained waveform argument cannot be bound by this loader",
-                ));
+                let Some(LoadValue::WaveformSamples(samples)) = find(&argument.name) else {
+                    return Err(INVALID_WAVEFORM);
+                };
+                if !valid_waveform(samples) {
+                    return Err(INVALID_WAVEFORM);
+                }
+                if waveforms.is_empty() {
+                    waveforms.resize(arguments.len(), None);
+                }
+                waveforms[index] = Some(samples);
+                return Ok(0.0);
             }
             match find(&argument.name) {
                 Some(LoadValue::Float(value)) if value.is_finite() => Ok(value),
@@ -359,7 +392,8 @@ fn argument_values<'a>(
                 )),
             }
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(LoadedInputs { numbers, waveforms })
 }
 
 fn verify_bound(
@@ -648,7 +682,7 @@ impl GenericSchedule<'_> {
         }
     }
 
-    /// Print the Pulse IR with the numeric arguments still symbolic.
+    /// Print the Pulse IR with the retained arguments still symbolic.
     pub fn mlir(&self) -> Result<String, Error> {
         self.source().print(IrLevel::Pulse)
     }
@@ -745,8 +779,9 @@ impl Scheduled {
     /// again. A compiled call bound to runtime qudits, checked with a specific
     /// backend or controller cost summary, or modified by idle replacement must
     /// be lowered again through its original entry point.
-    /// A loaded program needs a scheduling policy to change a value that sets
-    /// the schedule.
+    /// A loaded program can replace waveform samples at the same length
+    /// without rescheduling. Changing a value that sets the schedule, such
+    /// as a waveform's length, requires a scheduling policy.
     #[doc = include_str!("../python_links/Scheduled/rebind.md")]
     pub fn rebind(&self, values: &[(&str, LoadValue<'_>)]) -> Result<Self, Error> {
         if values.is_empty() {
@@ -773,15 +808,26 @@ impl Scheduled {
             let old = updated_values.get_mut(name).ok_or(Error::InvalidLoadInput(
                 "rebind name is not an argument of the loaded program",
             ))?;
+            if let LoadValue::WaveformSamples(samples) = value
+                && !valid_waveform(samples)
+            {
+                return Err(INVALID_WAVEFORM);
+            }
             let value = OwnedValue::from(value);
             if *old == value {
                 continue;
             }
-            if !updated
-                .bindings
-                .arguments
-                .iter()
-                .any(|argument| argument.name == name)
+            let changes_waveform_length = matches!(
+                (&*old, &value),
+                (OwnedValue::WaveformSamples(before), OwnedValue::WaveformSamples(after))
+                    if before.len() != after.len()
+            );
+            if changes_waveform_length
+                || !updated
+                    .bindings
+                    .arguments
+                    .iter()
+                    .any(|argument| argument.name == name)
             {
                 changes_schedule = true;
                 if !updated.source.config.schedule {
@@ -797,10 +843,10 @@ impl Scheduled {
             return Ok(self.clone());
         }
         if !changes_schedule && let Some(symbolic) = &updated.bindings.symbolic {
-            let floats = argument_values(&updated.bindings.arguments, |name| {
+            let inputs = argument_values(&updated.bindings.arguments, |name| {
                 updated.values.get(name).map(OwnedValue::as_load_value)
             })?;
-            let concrete = symbolic.bind_values(&floats)?;
+            let concrete = inputs.bind(symbolic)?;
             let source = &updated.source;
             verify_bound(
                 &concrete,
@@ -866,16 +912,28 @@ impl Scheduled {
         kernel: &Arc<super::CompiledState>,
         arguments: &[Argument],
     ) -> Result<Self, Error> {
-        CompiledKernel {
+        let compiled = CompiledKernel {
             state: Arc::clone(kernel),
             metrics: self.metrics,
-            call_target: Arc::clone(&self.target),
-        }
-        .lower_placed(arguments, self.carriers())
-        .map_err(|error| match error {
+            call_target: self.binding_target(),
+        };
+        let rebind_error = |error| match error {
             CompileError::Native { error, .. } => error,
             _ => Error::InvalidRebindInput(error.to_string()),
-        })
+        };
+        if let Some((cuts, shot)) = self.explicit_program_cuts() {
+            let rebound = compiled
+                .lower_placed_unchecked(arguments, self.carriers())
+                .map_err(rebind_error)?;
+            return rebound.rebuild_explicit_program_cuts(
+                cuts,
+                shot,
+                kernel.check_instruction_limits,
+            );
+        }
+        compiled
+            .lower_placed(arguments, self.carriers())
+            .map_err(rebind_error)
     }
 
     /// Reload with replacements for definitions invoked by the loaded program.
@@ -964,10 +1022,10 @@ impl Scheduled {
             }
             if let Some(module) = swapped {
                 let concrete = if original.bindings.symbolic.is_some() {
-                    let floats = argument_values(&updated.bindings.arguments, |name| {
+                    let inputs = argument_values(&updated.bindings.arguments, |name| {
                         updated.values.get(name).map(OwnedValue::as_load_value)
                     })?;
-                    let concrete = module.bind_values(&floats)?;
+                    let concrete = inputs.bind(&module)?;
                     updated.bindings.symbolic = Some(Arc::new(module));
                     concrete
                 } else {

@@ -322,7 +322,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::units::Time",
-        "test": "rust/cudaq-pulse/src/units.rs::Time compile-fail doctests"
+        "test": "rust/cudaq-pulse/src/units.rs::compile_fail_time_product; rust/cudaq-pulse/src/units.rs::compile_fail_time_plus_cycles"
       }
     ]
   },
@@ -367,7 +367,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::ClassicalFunction::specialize",
-        "test": "rust/cudaq-pulse/tests/fixed_bit_host.rs::fixed_width_recovers_a_value_dependent_result; rust/cudaq-pulse/src/builder/classical.rs::ClassicalFunction::specialize compile-fail doctest"
+        "test": "rust/cudaq-pulse/tests/fixed_bit_host.rs::fixed_width_recovers_a_value_dependent_result; rust/cudaq-pulse/src/builder/classical.rs::compile_fail_fixed_result_length"
       }
     ]
   },
@@ -376,7 +376,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::classical::HostFunction::fixed_bits",
-        "test": "rust/cudaq-pulse/tests/fixed_bit_host.rs::fixed_width_recovers_when_python_inference_cannot_follow_the_loop; tests/parity/test_fixed_bit_host.py::test_fixed_width_recovers_when_inference_cannot_follow_the_loop"
+        "test": "rust/cudaq-pulse/tests/fixed_bit_host.rs::fixed_width_recovers_when_python_inference_cannot_follow_the_loop; rust/cudaq-pulse/tests/fixed_bit_host.rs::fixed_width_recovers_when_python_inference_cannot_follow_the_loop"
       }
     ]
   },
@@ -385,7 +385,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::classical::HostFunction::fixed",
-        "test": "rust/cudaq-pulse/tests/fixed_bit_host.rs::a_runtime_integer_has_a_fixed_typed_reply; tests/parity/test_fixed_bit_host.py::test_runtime_integer_requires_a_fixed_result_length; rust/cudaq-pulse/src/classical/host/fixed.rs::HostFunction::fixed compile-fail doctest"
+        "test": "rust/cudaq-pulse/tests/fixed_bit_host.rs::a_runtime_integer_has_a_fixed_typed_reply; rust/cudaq-pulse/tests/fixed_bit_host.rs::a_runtime_integer_has_a_fixed_typed_reply; rust/cudaq-pulse/src/classical/host/fixed.rs::compile_fail_variable_result"
       }
     ]
   },
@@ -406,7 +406,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::Chosen",
-        "test": "rust/cudaq-pulse/src/builder/chosen.rs::Chosen compile-fail doctest"
+        "test": "rust/cudaq-pulse/src/builder/chosen.rs::compile_fail_missing_chosen_method"
       }
     ]
   },
@@ -433,7 +433,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::kernel",
-        "test": "rust/cudaq-pulse/src/lib.rs::measured branch local compile-fail doctest"
+        "test": "rust/cudaq-pulse/src/lib.rs::compile_fail_measured_branch_local"
       }
     ]
   },
@@ -491,7 +491,7 @@
     "rust": [
       {
         "path": "cudaq_pulse::Expr",
-        "test": "rust/cudaq-pulse/src/builder/numeric.rs::Expr compile-fail doctest"
+        "test": "rust/cudaq-pulse/src/builder/numeric.rs::compile_fail_symbolic_float"
       }
     ]
   },

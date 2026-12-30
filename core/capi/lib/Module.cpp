@@ -2963,6 +2963,46 @@ cqp_status cqp_module_bind(cqp_module module, const double *values,
   });
 }
 
+cqp_status cqp_module_bind_waveforms(cqp_module module, cqp_span_f64 values,
+                                     const cqp_span_f64 *waveforms,
+                                     size_t waveform_count, cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    const auto numbers = inputSpan(values, "values");
+    const auto rows = inputSpan(waveforms, waveform_count, "waveforms");
+    std::lock_guard guard(handle.mutex);
+    auto source = *handle.decoded.module;
+    auto main = mainFunction(source);
+    if (!main || main.isExternal() ||
+        main.getNumArguments() != numbers.size() ||
+        rows.size() != numbers.size())
+      throw InvalidValue(
+          "binding requires one value and waveform span per argument");
+    std::map<int64_t, std::vector<double>> samples;
+    for (size_t index = 0; index < rows.size(); ++index) {
+      const auto row = inputSpan(rows[index], "waveform samples");
+      const auto type = main.getArgumentTypes()[index];
+      if (mlir::isa<pulse::WaveformType>(type)) {
+        if (row.empty() || !llvm::all_of(row, [](double value) {
+              return std::isfinite(value);
+            }))
+          throw InvalidValue(
+              "a waveform argument requires nonempty finite samples");
+        samples.try_emplace(index, row.begin(), row.end());
+      } else if (!type.isF64() || !row.empty() ||
+                 !std::isfinite(numbers[index])) {
+        throw InvalidValue("a scalar argument requires a finite number and no "
+                           "waveform samples");
+      }
+    }
+    result = derivedModule(
+        handle,
+        bindModuleValues(source, {numbers.data(), numbers.size()}, samples));
+  });
+}
+
 cqp_status cqp_module_bind_and_schedule(cqp_module module, cqp_span_f64 values,
                                         const cqp_schedule_options *options,
                                         cqp_module *out) {

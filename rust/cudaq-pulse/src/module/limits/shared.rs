@@ -34,6 +34,15 @@ mod timed;
 const COUNT_OVERFLOW: Error = Error::UnsupportedControllerReport("shared tone count overflows");
 
 impl Module {
+    pub(crate) fn check_export_shared_tone_capacity(&self, limits: &Value) -> Result<(), Error> {
+        let violations = SharedOutputs::new([(limits, None)]).configured_violations(self)?;
+        if violations.is_empty() {
+            Ok(())
+        } else {
+            Err(crate::controller::limit_error(violations, false))
+        }
+    }
+
     pub(crate) fn check_shared_output_capacity(
         &self,
         configuration: ControllerConfiguration<'_>,

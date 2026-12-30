@@ -33,7 +33,13 @@ def test_seeded_nightly_corpus_retains_loops_and_binds_parameters(tmp_path):
         assert opcodes.count(_FOR_BEGIN) == opcodes.count(_FOR_END) == index % 2
         assert opcodes.count(_PARAM) == index // 2
 
-        flat = json.loads(case["flat"])
+        initial = case["initial"]
+        simulation = initial["simulation"]
+        assert simulation["dims"] == [2, 2]
+        assert len(simulation["density"]) == 16
+        assert len(simulation["measurements"]) == bool(spec.feedback)
+
+        flat = json.loads(initial["flat"])
         assert flat["format"] == "cudaq-pulse.controller/1"
         drives = [event for event in flat["events"] if event["kind"] == "drive"]
         if spec.loop is not None:
@@ -41,9 +47,14 @@ def test_seeded_nightly_corpus_retains_loops_and_binds_parameters(tmp_path):
                 [iteration] for iteration in range(spec.loop.count)
             ]
         if spec.bound_amplitude is None:
-            assert case["arguments"] == []
+            assert initial["arguments"] == []
+            assert "alternate" not in case
         else:
-            assert case["arguments"] == [spec.bound_amplitude]
+            assert initial["arguments"] == [spec.bound_amplitude]
             first_drive = next(event for event in drives if event["qudit"] == 0)
             expected = spec.bound_amplitude * spec.operations[0].amplitude
             assert first_drive["amplitude"]["re"] == expected
+            alternate = case["alternate"]
+            assert alternate["arguments"] == [spec.bound_amplitude / 2]
+            assert alternate["flat"] != initial["flat"]
+            assert alternate["simulation"]["density"] != simulation["density"]

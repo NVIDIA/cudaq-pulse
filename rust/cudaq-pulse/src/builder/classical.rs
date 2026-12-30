@@ -206,6 +206,7 @@ impl ClassicalFunction {
     /// into the wire reply. Rust checks that every path returns that length.
     ///
     /// ```compile_fail,E0308
+    /// # // parity: fixed_result_length
     /// use cudaq_pulse::classical::Bits;
     ///
     /// fn dependent_result(bits: Bits<4>) -> Bits<4> {

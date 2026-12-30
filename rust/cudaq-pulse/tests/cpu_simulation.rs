@@ -139,3 +139,81 @@ fn propagates_a_concrete_rabi_schedule() {
         Err(Error::InvalidSimulationInput(_))
     ));
 }
+
+#[test]
+fn recorded_kernel_runtime_rebind_and_carrier_placement_keep_the_rabi_evolution()
+-> Result<(), Box<dyn std::error::Error>> {
+    use cudaq_pulse::{
+        Argument, BuildResult, CompileOptions, LoadValue, NS, Target, compile, kernel,
+        simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
+    };
+
+    #[kernel]
+    fn fixed_rabi(#[runtime] amplitude: f64) -> BuildResult<()> {
+        let _spectator = qudit(1)?;
+        let mut line = drive_line(&qudit(0)?)?;
+        drive(&mut line, square(NS.checked_scale(20.0)?, amplitude)?)
+    }
+
+    #[kernel]
+    fn placed_rabi(#[runtime] carrier: Qudit, #[runtime] amplitude: f64) -> BuildResult<()> {
+        let mut line = drive_line(&carrier)?;
+        drive(&mut line, square(NS.checked_scale(20.0)?, amplitude)?)
+    }
+
+    let target = Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))?;
+    let levels = vec![2; target.qudit_frequencies_hz().len()];
+    let no_decay = vec![0.0; levels.len()];
+    let scales = vec![1.0; levels.len()];
+    let options = SimOptions {
+        program: CpuProgramOptions {
+            level_counts: &levels,
+            t1_ns: &no_decay,
+            t2_ns: &no_decay,
+            drive_scale_rad_per_ns: &scales,
+            ..CpuProgramOptions::default()
+        },
+        dt_ns: Some(0.05),
+        ..SimOptions::default()
+    };
+    let compile_options = CompileOptions::default();
+    let fixed = compile(&fixed_rabi(&target)?, &compile_options)?;
+    let placed = compile(&placed_rabi(&target)?, &compile_options)?;
+    let angle = std::f64::consts::FRAC_PI_2;
+    let amplitudes = [angle / 20.0, angle / 40.0];
+    let rows = amplitudes.map(|amplitude| [Argument::Float(amplitude)]);
+    let expected = [0.5, (angle / 4.0).sin().powi(2)];
+    let check = |actual: f64, expected: f64| assert!((actual - expected).abs() < 1e-8);
+
+    let original = fixed.lower(&rows[0])?;
+    let rebound = original.rebind(&[("amplitude", LoadValue::Float(amplitudes[1]))])?;
+    assert_eq!(original.duration_cycles()?, rebound.duration_cycles()?);
+    for ((program, args), expected) in [original, rebound].iter().zip(rows).zip(expected) {
+        let result = simulate(program, &options)?;
+        assert_eq!(result.qudits, [0]);
+        check(result.level_population(0, 1).unwrap(), expected);
+
+        let runtime_placed = placed.lower_placed(&args, &[0])?;
+        let result = simulate(
+            &runtime_placed,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    ..options.program
+                },
+                ..options
+            },
+        )?;
+        check(result.level_population(0, 1).unwrap(), expected);
+    }
+    let sweep = simulate_sweep(&fixed, &[2], rows, &options)?;
+    assert_eq!(sweep.shape(), &[2]);
+    let populations = sweep.level_population(0, 1).unwrap();
+    assert_eq!(populations.len(), expected.len());
+    for (actual, expected) in populations.into_iter().zip(expected) {
+        check(actual, expected);
+    }
+    Ok(())
+}

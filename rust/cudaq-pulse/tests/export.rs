@@ -12,6 +12,155 @@ use cudaq_pulse::{
 };
 use serde::Deserialize;
 
+fn line_export_system() -> serde_json::Value {
+    let systems: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/parity/controller_instruction_placement.json"
+    ))
+    .unwrap();
+    systems["shared_output_active_tones"]["system"].clone()
+}
+
+#[test]
+fn rolled_shared_exports_assign_stable_slots_and_reject_over_capacity() {
+    use cudaq_pulse::{Error, Schedule, system::QuantumSystem};
+    use serde_json::{Value, json};
+
+    let target_with_tones = |tones| {
+        let mut system = line_export_system();
+        system["control_system"]["controllers"][0]["readout_lines"] =
+            json!([{"qudits": [0, 1], "max_concurrent_tones": tones}, 2, 3]);
+        QuantumSystem::from_dict(&system).unwrap().target().unwrap()
+    };
+    #[kernel]
+    fn repeated_readout() -> BuildResult<()> {
+        let mut first = readout_line(&qudit(0)?)?;
+        let mut second = readout_line(&qudit(1)?)?;
+        repeat(0..3, LoopMode::Recorded, {
+            readout(&mut first, square(40, 0.05)?)?;
+            readout(&mut second, square(40, 0.05)?)?;
+            sync(&mut first, &mut second)?;
+        })?;
+        Ok(())
+    }
+
+    let target = target_with_tones(2);
+    let scheduled = compile(
+        &repeated_readout(&target).unwrap(),
+        &CompileOptions {
+            schedule: Schedule::Asap,
+            passes: &[],
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap()
+    .lower(&[])
+    .unwrap();
+    let options = ExportOptions::new("feedline", &target);
+    let compact: Value = serde_json::from_slice(&scheduled.export_v2(&options).unwrap()).unwrap();
+    let flat: Value =
+        serde_json::from_slice(&scheduled.export_v1(&options, None).unwrap()).unwrap();
+    let line = &compact["lines"][0];
+    assert_eq!(compact["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(line["qudits"], json!([0, 1]));
+    assert_eq!(line["max_concurrent_tones"], 2);
+    let rolled = compact["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["kind"] == "loop")
+        .unwrap();
+    assert_eq!(rolled["trips"], 3);
+    let slots = |events: &Value, compact: bool| {
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["kind"] == "readout")
+            .map(|event| {
+                let qudit = if compact {
+                    &event["qudits"][0]
+                } else {
+                    &event["qudit"]
+                };
+                (
+                    qudit.as_i64().unwrap(),
+                    event["tone_slot"].as_u64().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(slots(&rolled["body"], true), [(0, 0), (1, 1)]);
+    assert_eq!(slots(&flat["events"], false), [(0, 0), (1, 1)].repeat(3));
+
+    let limited = target_with_tones(1);
+    let options = ExportOptions::new("one-tone feedline", &limited);
+    for export in [
+        scheduled.export_v1(&options, None),
+        scheduled.export_v2(&options),
+    ] {
+        let Err(Error::ControllerLimit { violations }) = export else {
+            panic!("a one-tone feedline must reject simultaneous readouts");
+        };
+        assert!(violations.iter().any(|message| message.contains("tones")));
+    }
+}
+
+#[test]
+fn named_shared_export_resolves_the_same_carrier_on_a_dedicated_line() {
+    use cudaq_pulse::system::QuantumSystem;
+    use serde_json::{Value, json};
+
+    let mut system = line_export_system();
+    system["control_system"]["controllers"][0]["drive_lines"] = json!([
+        {"qudit": 0, "name": "solo"},
+        {"qudits": [0, 1], "max_concurrent_tones": 2, "name": "shared"},
+        2,
+        3
+    ]);
+    let target = QuantumSystem::from_dict(&system).unwrap().target().unwrap();
+    #[kernel]
+    fn selected_outputs() -> BuildResult<()> {
+        let carrier = qudit(0)?;
+        let mut solo = drive_line_named(&carrier, "solo")?;
+        let mut shared = drive_line_named(&carrier, "shared")?;
+        drive(&mut solo, square(20, 0.05)?)?;
+        drive(&mut shared, square(40, 0.05)?)
+    }
+    let scheduled = compile(
+        &selected_outputs(&target).unwrap(),
+        &CompileOptions {
+            passes: &[],
+            check_program_limits: false,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap()
+    .lower(&[])
+    .unwrap();
+    let options = ExportOptions::new("mixed", &target);
+    for bytes in [
+        scheduled.export_v1(&options, None),
+        scheduled.export_v2(&options),
+    ] {
+        let program: Value = serde_json::from_slice(&bytes.unwrap()).unwrap();
+        let events = program["events"].as_array().unwrap();
+        for (duration, expected_slot) in [(20, Value::Null), (40, json!(0))] {
+            let event = events
+                .iter()
+                .find(|event| event["duration_cycles"] == duration)
+                .unwrap();
+            assert_eq!(event["tone_slot"], expected_slot);
+            let line = &program["lines"][event["line"].as_u64().unwrap() as usize];
+            if duration == 40 {
+                assert_eq!(line["qudits"], json!([0, 1]));
+                assert_eq!(line["max_concurrent_tones"], 2);
+            } else {
+                assert!(line["max_concurrent_tones"].is_null());
+            }
+        }
+    }
+}
+
 #[test]
 fn controller_v2_with_role_matches_python_bound_exports() {
     use cudaq_pulse::Schedule;

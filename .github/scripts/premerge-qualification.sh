@@ -39,10 +39,10 @@ cp rust/cudaq-pulse/tests/fixtures/nightly_kernel_spec.rs "$generated_test"
 (
   cd rust
   cargo test --locked -p cudaq-pulse --test nightly_generated_kernel_spec
-) | tee "$QUALIFICATION_EVIDENCE_DIR/kernel-and-controller-v1.log"
-grep -Fxq 'test seeded_kernel_language_and_flat_exports_match_python ... ok' \
-  "$QUALIFICATION_EVIDENCE_DIR/kernel-and-controller-v1.log"
-printf '%s\n' '- Seeded Rust and Python kernel specs and controller format /1 passed.' \
+) | tee "$QUALIFICATION_EVIDENCE_DIR/kernel-export-runtime.log"
+grep -Fxq 'test seeded_kernel_language_export_and_runtime_match_python ... ok' \
+  "$QUALIFICATION_EVIDENCE_DIR/kernel-export-runtime.log"
+printf '%s\n' '- Seeded Rust and Python kernel specs, controller format /1 and CPU results passed.' \
   >> "$GITHUB_STEP_SUMMARY"
 
 uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=compare \

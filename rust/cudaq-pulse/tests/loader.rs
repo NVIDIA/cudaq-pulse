@@ -227,6 +227,133 @@ module attributes {pulse.param_names = ["alpha", "width", "shape"]} {
 }
 
 #[test]
+fn timed_load_binds_and_rebinds_mixed_waveform_arguments() {
+    let ir = br#"
+module attributes {pulse.param_names = ["gain", "left", "right"]} {
+  func.func @shot(%gain: f64, %q: !pulse.qudit, %left: !pulse.waveform, %right: !pulse.waveform)
+      attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
+    %line, %tone = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    %n = arith.constant 16 : i64
+    %zero = arith.constant 0.0 : f64
+    %baseline = pulse.square %n, %gain, %zero : i64, f64, f64 -> !pulse.waveform
+    %sum = pulse.add %left, %right : !pulse.waveform
+    %wave = pulse.add %sum, %baseline : !pulse.waveform
+    %next, %changed = pulse.drive %line, %wave, %tone <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> :
+        !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+    return
+  }
+}
+"#;
+    let target = Target::from_json(TARGET).unwrap();
+    let left = std::array::from_fn::<_, 16, _>(|index| index as f64 / 128.0);
+    let right = [0.125; 16];
+    let values = [
+        ("right", LoadValue::WaveformSamples(&right)),
+        ("gain", LoadValue::Float(0.25)),
+        ("left", LoadValue::WaveformSamples(&left)),
+    ];
+    let options = LoadOptions {
+        values: &values,
+        ..LoadOptions::new("shot", target.clock_ghz(), 1)
+    };
+    let original = load(ir, &target, &[0], &options).unwrap();
+    assert_eq!(original.generic().parameters(), ["gain", "left", "right"]);
+    assert!(original.generic().scheduled().unwrap());
+    let samples = |program: &Scheduled| {
+        assert_events(program, &[("drive", 0, 0, 16)]);
+        let detail = program.detail().unwrap();
+        let wave = detail.waveform(detail.pulses[0].waveform.unwrap()).unwrap();
+        sample_waveform(wave, 16, 1, 1).unwrap().re
+    };
+    let expected = left.map(|sample| sample + 0.375);
+    assert_eq!(samples(&original), expected);
+
+    let changed = [0.0625; 16];
+    let replacement = [
+        LoadValue::Float(0.125),
+        LoadValue::WaveformSamples(&changed),
+        LoadValue::WaveformSamples(&right),
+    ];
+    let rebound = original.generic().bind(&replacement).unwrap();
+    let revised_values = [
+        ("gain", replacement[0]),
+        ("left", replacement[1]),
+        ("right", replacement[2]),
+    ];
+    let fresh = load(
+        ir,
+        &target,
+        &[0],
+        &LoadOptions {
+            values: &revised_values,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_eq!(samples(&rebound), [0.3125; 16]);
+    assert_eq!(rebound.detail().unwrap(), fresh.detail().unwrap());
+    assert_eq!(samples(&original), expected);
+    for invalid in [
+        LoadValue::Float(0.25),
+        LoadValue::WaveformSamples(&[]),
+        LoadValue::WaveformSamples(&[f64::NAN; 16]),
+    ] {
+        assert!(
+            original
+                .rebind(&[("left", invalid)])
+                .unwrap_err()
+                .to_string()
+                .contains("waveform argument")
+        );
+    }
+    assert!(
+        original
+            .rebind(&[("left", LoadValue::WaveformSamples(&[0.125; 8]))])
+            .unwrap_err()
+            .to_string()
+            .contains("requires a load with a scheduling policy")
+    );
+}
+
+#[test]
+fn waveform_length_changes_reschedule_an_unscheduled_entry() {
+    let ir = br#"
+module attributes {pulse.param_names = ["shape"]} {
+  func.func @shot(%shape: !pulse.waveform, %q: !pulse.qudit) {
+    %line, %tone = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    %next, %changed = pulse.drive %line, %shape, %tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+    return
+  }
+}
+"#;
+    let target = Target::from_json(TARGET).unwrap();
+    let values = [("shape", LoadValue::WaveformSamples(&[0.125; 16]))];
+    let options = LoadOptions {
+        schedule: Some("asap"),
+        values: &values,
+        ..LoadOptions::new("shot", target.clock_ghz(), 1)
+    };
+    let original = load(ir, &target, &[0], &options).unwrap();
+    assert_eq!(original.generic().parameters(), ["shape"]);
+    assert_events(&original, &[("drive", 0, 0, 16)]);
+    let longer = [("shape", LoadValue::WaveformSamples(&[0.25; 32]))];
+    let rebound = original.rebind(&longer).unwrap();
+    let fresh = load(
+        ir,
+        &target,
+        &[0],
+        &LoadOptions {
+            values: &longer,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_events(&rebound, &[("drive", 0, 0, 32)]);
+    assert_eq!(rebound.detail().unwrap(), fresh.detail().unwrap());
+    assert_events(&original, &[("drive", 0, 0, 16)]);
+}
+
+#[test]
 fn loaded_numeric_arguments_keep_signature_order_after_length_folding() {
     let target = Target::from_json(TARGET).unwrap();
     let values = [

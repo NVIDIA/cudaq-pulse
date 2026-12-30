@@ -1602,6 +1602,14 @@ static void check_loaded_arguments(void) {
          CQP_ERR_ABI);
   assert(loaded == NULL);
   options.link_id_count = 0;
+  _Alignas(double) char unaligned_samples[sizeof(samples) + 1] = {0};
+  const double *misaligned_samples =
+      (const double *)((uintptr_t)unaligned_samples + 1);
+  values[0].samples.data = misaligned_samples;
+  assert(cqp_module_load_function(source, &options, &loaded, NULL) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(loaded == NULL && strstr(cqp_last_error()->message, "samples"));
+  values[0].samples.data = samples;
   assert(cqp_module_load_function(source, &options, &loaded, NULL) == CQP_OK);
   assert(cqp_module_load_function(source, &options, &rejected, NULL) == CQP_OK);
   assert(cqp_module_load_function(source, &options, &rejected_span, NULL) ==
@@ -1659,6 +1667,44 @@ static void check_loaded_arguments(void) {
   assert(cqp_module_loaded_arguments(placed, &arguments) == CQP_OK);
   assert(arguments.count == 2 && arguments.names[0].kind == CQP_LOAD_FLOAT);
   cqp_buffer_free(arguments.storage);
+
+  const double numbers[] = {0.75, 0.0};
+  const cqp_span_f64 scalars = {sizeof(scalars), numbers, 2};
+  const cqp_span_f64 samples_row = {sizeof(samples_row), samples, 2};
+  cqp_span_f64 waves[] = {{0}, samples_row};
+  cqp_module bound = NULL;
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 1, &bound) ==
+         CQP_ERR_INVALID_VALUE);
+  waves[1].size--;
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 2, &bound) ==
+         CQP_ERR_ABI);
+  waves[1] = samples_row;
+  waves[1].data = misaligned_samples;
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 2, &bound) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(bound == NULL &&
+         strstr(cqp_last_error()->message, "waveform samples"));
+  waves[1] = samples_row;
+  waves[0] = samples_row;
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 2, &bound) ==
+         CQP_ERR_INVALID_VALUE);
+  waves[0] = (cqp_span_f64){0};
+  const double invalid[] = {0.25, INFINITY};
+  waves[1].data = invalid;
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 2, &bound) ==
+         CQP_ERR_INVALID_VALUE);
+  waves[1] = (cqp_span_f64){0};
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 2, &bound) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(bound == NULL);
+  waves[1] = samples_row;
+  assert(cqp_module_bind_waveforms(placed, scalars, waves, 2, &bound) ==
+         CQP_OK);
+  assert(cqp_module_print(bound, CQP_IR_PULSE, &owned_ir) == CQP_OK);
+  assert(strstr(owned_ir.data, "pulse.custom_samples"));
+  assert(strstr(owned_ir.data, "7.500000e-01"));
+  cqp_buffer_free(owned_ir);
+  cqp_module_free(bound);
   cqp_module_free(placed);
 }
 

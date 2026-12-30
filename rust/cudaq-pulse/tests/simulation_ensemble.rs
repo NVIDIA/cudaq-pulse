@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, BuildResult, ClassicalArgument, ClassicalFunction, ClassicalType, CompileOptions,
-    Error, ErrorKind, Param, PulseWarning, Schedule, Scheduled, Target, compile, kernel,
+    Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalCallTiming,
+    ClassicalFunction, ClassicalType, CompileOptions, Error, ErrorKind, Param, PulseWarning,
+    Schedule, Scheduled, Target, compile, kernel,
     simulation::{
-        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, ReadoutAssignment,
-        SimOptions, SimulationIntegrator, SimulationResult, qubit_gate_metrics, simulate,
-        simulate_sweep,
+        BranchCoverage, CallRecord, ClassicalHandler, ClassicalHandlerWithHistory, Complex64,
+        CpuProgramOptions, ReadoutAssignment, SimOptions, SimulationIntegrator, SimulationResult,
+        qubit_gate_metrics, simulate, simulate_sweep,
     },
     system::QuantumSystem,
     wire::Value,
@@ -751,6 +752,224 @@ fn simulation_call_records_match_python() -> Result<(), Box<dyn std::error::Erro
     assert!(matches!(error, Error::NotFound(_)));
     assert_eq!(error.to_string(), case.missing);
     Ok(())
+}
+
+#[test]
+fn stateful_simulation_callback_sees_only_its_measurement_branch()
+-> Result<(), Box<dyn std::error::Error>> {
+    #[kernel]
+    fn call_then_recall(
+        remember: &ClassicalFunction,
+        recall: &ClassicalFunction,
+    ) -> BuildResult<()> {
+        let mut line = readout_line(&qudit(0)?)?;
+        let probe = square(32, 0.05)?;
+        let measured = readout(&mut line, probe)?;
+        let mut call = submit_classical(remember, &[ClassicalArgument::Measurements(&[measured])])?;
+        let reply = wait_classical(&mut call, None)?;
+        let [ClassicalAnswer::Number(value)] = reply.answers.as_slice() else {
+            return Err(BuildError::InvalidInput("expected a numeric reply"));
+        };
+        let mut call = submit_classical(
+            recall,
+            &[ClassicalArgument::Numbers(std::slice::from_ref(value))],
+        )?;
+        wait_classical(&mut call, None)?;
+        Ok(())
+    }
+
+    let fixture: Fixture = serde_json::from_str(include_str!(
+        "../../../tests/parity/simulation_ensemble.json"
+    ))?;
+    let target = Target::from_json(fixture.target.to_string())?;
+    let mut remember = ClassicalFunction::new("remember_bit", 12.0);
+    remember.args = vec![ClassicalType::Bits(1)];
+    remember.results = vec![ClassicalType::I64];
+    let mut recall = ClassicalFunction::new("recall_bit", 12.0);
+    recall.args = vec![ClassicalType::I64];
+    recall.results = vec![ClassicalType::I64];
+    let program = compile(
+        &call_then_recall(&target, &remember, &recall)?,
+        &CompileOptions {
+            schedule: Schedule::Asap,
+            ..Default::default()
+        },
+    )?
+    .lower(&[])?;
+    let remember_bit = |arguments: &[Value]| {
+        let [Value::U8(bits)] = arguments else {
+            panic!("expected one measurement argument");
+        };
+        let [bit] = bits.as_slice() else {
+            panic!("expected one measured bit");
+        };
+        Ok(vec![Value::I64(vec![11 + i64::from(*bit)])])
+    };
+    let recall_bit = |arguments: &[Value], history: &[CallRecord]| {
+        let [prior] = history else {
+            panic!("expected one earlier call from this branch");
+        };
+        assert_eq!(prior.declared_name(), "remember_bit");
+        assert!(prior.in_time);
+        assert_eq!(prior.answer.as_slice(), arguments);
+        let [Value::I64(values)] = prior.answer.as_slice() else {
+            panic!("expected one numeric answer");
+        };
+        let [value] = values.as_slice() else {
+            panic!("expected one numeric result");
+        };
+        Ok(vec![Value::I64(vec![100 + *value])])
+    };
+    let result = simulate(
+        &program,
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[2],
+                ..Default::default()
+            },
+            initial_state_vector: Some(&[Complex64::new(std::f64::consts::FRAC_1_SQRT_2, 0.0); 2]),
+            handlers: &[ClassicalHandler {
+                function: &remember.name,
+                handle: &remember_bit,
+            }],
+            handlers_with_history: &[ClassicalHandlerWithHistory {
+                function: &recall.name,
+                handle: &recall_bit,
+            }],
+            ..Default::default()
+        },
+    )?;
+    assert!(result.records.is_none());
+    assert_eq!(result.branches.len(), 2);
+    for (level, bit) in [(0, 0), (1, 1)] {
+        let branch = result
+            .branches
+            .iter()
+            .find(|b| b.levels == [level])
+            .unwrap();
+        close(branch.probability, 0.5);
+        let [first, second] = branch.calls.as_slice() else {
+            panic!("expected the two callbacks on each branch");
+        };
+        assert_eq!(first.arguments, [Value::U8(vec![bit])]);
+        assert_eq!(second.declared_name(), "recall_bit");
+        assert_eq!(second.answer, [Value::I64(vec![111 + level])]);
+    }
+    Ok(())
+}
+
+#[test]
+fn simulation_timeout_uses_nominal_latency_without_shots_unless_requested()
+-> Result<(), Box<dyn std::error::Error>> {
+    #[kernel]
+    fn timed_call(inspect: &ClassicalFunction) -> BuildResult<()> {
+        let mut line = readout_line(&qudit(0)?)?;
+        let probe = square(32, 0.05)?;
+        let measured = readout(&mut line, probe)?;
+        let mut call = submit_classical(inspect, &[ClassicalArgument::Measurements(&[measured])])?;
+        wait_classical(&mut call, Some(20.0))?;
+        Ok(())
+    }
+
+    let fixture: Fixture = serde_json::from_str(include_str!(
+        "../../../tests/parity/simulation_ensemble.json"
+    ))?;
+    let target = Target::from_json(fixture.target.to_string())?;
+    let mut inspect = ClassicalFunction::new("timed_inspect", 50.0);
+    inspect.minimum_ns = 10.0;
+    inspect.nominal_ns = 20.0;
+    inspect.args = vec![ClassicalType::Bits(1)];
+    inspect.results = vec![ClassicalType::I64];
+    let program = compile(
+        &timed_call(&target, &inspect)?,
+        &CompileOptions {
+            schedule: Schedule::Asap,
+            ..Default::default()
+        },
+    )?
+    .lower(&[])?;
+    let reply = |_: &[Value]| Ok(vec![Value::I64(vec![19])]);
+    let handlers = [ClassicalHandler {
+        function: &inspect.name,
+        handle: &reply,
+    }];
+    // At the mode, the triangular CDF is (20 - 10) / (50 - 10).
+    for (shots_count, latency_branching, timely_probability) in [
+        (None, false, 1.0),
+        (None, true, 0.25),
+        (Some(12), false, 0.25),
+    ] {
+        let result = simulate(
+            &program,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    level_counts: &[2],
+                    ..Default::default()
+                },
+                initial_state_vector: Some(&[Complex64::new(1.0, 0.0), Complex64::default()]),
+                handlers: &handlers,
+                shots_count,
+                seed: Some(7),
+                latency_branching,
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(result.records.as_ref().map(Vec::len), shots_count);
+        for (in_time, weight) in [
+            (true, timely_probability),
+            (false, 1.0 - timely_probability),
+        ] {
+            let mut matching = result
+                .branches
+                .iter()
+                .filter(|branch| branch.calls[0].in_time == in_time);
+            if weight == 0.0 {
+                assert!(matching.next().is_none());
+                continue;
+            }
+            let branch = matching.next().unwrap();
+            assert!(matching.next().is_none());
+            close(branch.probability, weight);
+            let [call] = branch.calls.as_slice() else {
+                panic!("expected one timed callback per branch");
+            };
+            assert_eq!(call.timing.timeout_ns, Some(20.0));
+            if in_time {
+                assert_eq!(call.answer, [Value::I64(vec![19])]);
+            } else {
+                assert!(call.answer.is_empty());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn triangular_latency_cdf_handles_both_sides_and_degenerate_bounds() {
+    for ([minimum_ns, nominal_ns, maximum_ns], timeout_ns, expected) in [
+        ([10.0, 20.0, 50.0], None, 1.0),
+        ([10.0, 20.0, 50.0], Some(9.0), 0.0),
+        ([10.0, 20.0, 50.0], Some(10.0), 0.0),
+        ([10.0, 20.0, 50.0], Some(15.0), 1.0 / 16.0),
+        ([10.0, 20.0, 50.0], Some(35.0), 13.0 / 16.0),
+        ([10.0, 20.0, 50.0], Some(50.0), 1.0),
+        ([10.0, 10.0, 50.0], Some(30.0), 0.75),
+        ([10.0, 50.0, 50.0], Some(30.0), 0.25),
+        ([20.0, 20.0, 20.0], Some(19.0), 0.0),
+        ([20.0, 20.0, 20.0], Some(20.0), 1.0),
+    ] {
+        let timing = ClassicalCallTiming {
+            minimum_ns,
+            nominal_ns,
+            maximum_ns,
+            timeout_ns,
+            due_ns: 0.0,
+            taken_ns: None,
+        };
+        close(timing.in_time_probability(), expected);
+    }
 }
 
 #[test]

@@ -18,6 +18,7 @@ const MAX_OUTCOMES: usize = 64;
 /// Use [`Chosen::map`] to apply a method available on the value type.
 ///
 /// ```compile_fail,E0599
+/// # // parity: missing_chosen_method
 /// use cudaq_pulse::Chosen;
 ///
 /// let choice = Chosen::value(1.0_f64);

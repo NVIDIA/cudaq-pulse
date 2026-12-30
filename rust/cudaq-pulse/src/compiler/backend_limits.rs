@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::backends::{Backend, FlatLine, FlatProgram};
+use crate::backends::{Backend, FlatProgram};
 use crate::export::ExportOptions;
 use crate::formatting::PythonString;
 use crate::{Error, Scheduled, target::line_carriers};
@@ -43,9 +43,10 @@ pub(super) fn physical_limit<'a>(
     role: &'a str,
     carriers: &[i64],
     limits: &'a Value,
+    place: Option<usize>,
 ) -> Option<PhysicalLine<'a>> {
     let &(_, field) = LINE_ROLES.iter().find(|(name, _)| *name == role)?;
-    let (index, record) = limits[field]
+    let mut matching = limits[field]
         .as_array()?
         .iter()
         .enumerate()
@@ -59,8 +60,12 @@ pub(super) fn physical_limit<'a>(
                     .first()
                     .is_some_and(|carrier| line_carriers(item).any(|qudit| qudit == *carrier))
             }
-        })
-        .min_by_key(|(_, item)| item["name"].is_string())?;
+        });
+    let (index, record) = if let Some(place) = place.filter(|_| role != "coupling") {
+        matching.nth(place)
+    } else {
+        matching.min_by_key(|(_, item)| item["name"].is_string())
+    }?;
     let limit = record["max_instructions"]
         .as_u64()
         .or_else(|| limits["max_line_instructions"][role].as_u64())?;
@@ -72,6 +77,14 @@ pub(super) fn physical_limit<'a>(
         index,
         record,
         limit,
+    })
+}
+
+pub(super) fn has_named_outputs(limits: &Value) -> bool {
+    ["drive_lines", "readout_lines"].into_iter().any(|field| {
+        limits[field]
+            .as_array()
+            .is_some_and(|lines| lines.iter().any(|line| line["name"].is_string()))
     })
 }
 
@@ -119,18 +132,32 @@ pub(super) fn backend_budget(
         ))
     };
     let program = FlatProgram::from_bytes(&bytes).map_err(backend_failure)?;
-    let limited = program
-        .lines
-        .iter()
-        .filter_map(|line: &FlatLine| {
-            let carriers = line
-                .qudits
-                .as_deref()
-                .filter(|qudits| !qudits.is_empty())
-                .unwrap_or(std::slice::from_ref(&line.qudit));
-            Some((line.line, physical_limit(&line.role, carriers, limits)?))
-        })
-        .collect::<Vec<_>>();
+    let allocated = has_named_outputs(limits)
+        .then(|| scheduled.module.allocated_lines())
+        .transpose()?;
+    let mut limited = Vec::new();
+    for line in &program.lines {
+        let mut carriers = line
+            .qudits
+            .as_deref()
+            .filter(|qudits| !qudits.is_empty())
+            .unwrap_or(std::slice::from_ref(&line.qudit));
+        let place = if let Some(allocated) = &allocated {
+            let origin = usize::try_from(line.line)
+                .ok()
+                .and_then(|index| allocated.get(index))
+                .ok_or(Error::InvalidExport("native line has no placement"))?;
+            if line.role != "coupling" {
+                carriers = std::slice::from_ref(&line.qudit);
+            }
+            Some(origin.place)
+        } else {
+            None
+        };
+        if let Some(physical) = physical_limit(&line.role, carriers, limits, place) {
+            limited.push((line.line, physical));
+        }
+    }
     if limited.is_empty() {
         return Ok(None);
     }
@@ -140,10 +167,19 @@ pub(super) fn backend_budget(
     else {
         return Ok(None);
     };
-    if let Some(line) = reported
-        .keys()
-        .find(|&&line| usize::try_from(line).map_or(true, |line| line >= program.lines.len()))
-    {
+    let partition_ids = partition.map(|_| {
+        program
+            .lines
+            .iter()
+            .map(|line| line.line)
+            .collect::<BTreeSet<_>>()
+    });
+    if let Some(line) = reported.keys().find(|&&line| {
+        partition_ids.as_ref().map_or_else(
+            || usize::try_from(line).map_or(true, |line| line >= program.lines.len()),
+            |ids| !ids.contains(&line),
+        )
+    }) {
         return Err(Error::InvalidBackendInstructionCounts(format!(
             "backend {}: count_instructions() counts line {line}, and the program has {} lines",
             PythonString(backend.name()),

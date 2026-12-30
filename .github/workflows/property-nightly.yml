@@ -127,7 +127,7 @@ jobs:
           uv run --no-sync python -m tests.parity.make_system_nightly --seed "$SEED" "$CUDAQ_PULSE_NIGHTLY_SYSTEM_CASES"
           cargo test --manifest-path rust/Cargo.toml --locked --test system_corpus nightly_inline_systems_match_python -- --ignored
 
-      - name: Compare seeded Python and Rust kernels and controller format /1
+      - name: Compare seeded Python and Rust kernels, controller format /1 and CPU results
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.python == '3.12' }}
         env:
           PYTHONPATH: build/dev/python

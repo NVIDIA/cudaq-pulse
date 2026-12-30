@@ -139,6 +139,7 @@ pub mod __rt;
 /// A value bound only inside a measured branch cannot be read after it.
 ///
 /// ```compile_fail,E0425
+/// # // parity: measured_branch_local
 /// use cudaq_pulse::{BuildResult, Measurement, kernel};
 ///
 /// #[kernel]

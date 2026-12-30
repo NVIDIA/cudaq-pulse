@@ -715,20 +715,19 @@ impl Scheduled {
     }
 
     pub(crate) fn simulation_carriers(&self) -> Result<Vec<i64>, Error> {
-        let mut carriers = self.module.events(-1)?.qudits_by_line;
-        carriers.retain(|carrier| *carrier >= 0);
-        if !self.target().export_coupling_lines().is_empty() {
-            carriers.extend(
-                self.module
-                    .allocated_lines()?
-                    .into_iter()
-                    .filter(|line| line.role == crate::export::LineRole::Coupling)
-                    .flat_map(|line| line.qudits)
-                    .filter(|carrier| *carrier >= 0),
-            );
-        }
+        // Line allocations include every physical member of a broadcast or coupling line.
+        let mut carriers: Vec<_> = self
+            .module
+            .allocated_lines()?
+            .into_iter()
+            .flat_map(|line| line.qudits)
+            .filter(|carrier| *carrier >= 0)
+            .collect();
         if carriers.is_empty() {
             carriers.extend_from_slice(self.shot_qudits.as_deref().unwrap_or_default());
+            if carriers.is_empty() {
+                return Ok(self.qudits());
+            }
         }
         carriers.sort_unstable();
         carriers.dedup();

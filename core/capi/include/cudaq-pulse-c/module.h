@@ -183,6 +183,16 @@ CQP_API cqp_status cqp_module_splice_idle_drives(
 CQP_API cqp_status cqp_module_serialize(cqp_module module, cqp_buffer *out);
 CQP_API cqp_status cqp_module_bind(cqp_module module, const double *values,
                                    size_t count, cqp_module *out);
+/* Bind a copy of the entry with scalar values and sampled waveforms (ABI 1.1).
+ * Both arrays follow entry argument order. Use an empty waveform span for a
+ * scalar argument and a nonempty span of finite samples for a waveform.
+ * A waveform's corresponding scalar is ignored. Inputs are borrowed for
+ * this call. Release *out with cqp_module_free on success. */
+CQP_API cqp_status cqp_module_bind_waveforms(cqp_module module,
+                                             cqp_span_f64 values,
+                                             const cqp_span_f64 *waveforms,
+                                             size_t waveform_count,
+                                             cqp_module *out);
 /* Bind, fold and schedule a copy of a packed kernel entry whose qudits are
  * already placed. Values and options are borrowed. Release *out with
  * cqp_module_free on success. */

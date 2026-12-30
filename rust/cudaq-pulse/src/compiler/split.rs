@@ -10,14 +10,18 @@ use std::{
 
 use serde_json::Value;
 
+use super::ScheduleTarget;
 use super::backend_limits::{
-    InstructionBudget, PhysicalLine, backend_budget, has_instruction_limits, physical_limit,
+    InstructionBudget, PhysicalLine, backend_budget, has_instruction_limits, has_named_outputs,
+    physical_limit,
 };
 use crate::{
     Error, Module, Scheduled,
     backends::{Backend, FlatProgram},
     controller::{ProgramCut, Shot, ShotTones},
-    export::{ControllerEvent, ControllerProgram, EventKind, ExportOptions, LineRole},
+    export::{
+        ControllerEvent, ControllerLine, ControllerProgram, EventKind, ExportOptions, LineRole,
+    },
     module::{InstructionEvent, InstructionKind},
     system::ControllerConfiguration,
 };
@@ -47,6 +51,7 @@ pub(super) struct ProgramSplit {
     starts: Box<[i64]>,
     pieces: Box<[Scheduled]>,
     gap_ns: f64,
+    explicit_shot: Option<Shot>,
 }
 
 struct WindowCutter<'a> {
@@ -120,6 +125,8 @@ impl Scheduled {
     /// Cut this schedule at explicit cycles using the controller's shot rules.
     /// Each piece starts at cycle zero and preserves the original measurement
     /// iteration coordinates. A cut through an operation or a dependency is refused.
+    /// Rebinding rebuilds the pieces at these cuts. A cut that no longer fits
+    /// the rebound schedule returns an error.
     pub fn with_program_cuts(&self, cuts: &[i64], shot: &Shot) -> Result<Self, Error> {
         let mut base = self.clone();
         if base.target.split_programs.is_some() {
@@ -165,6 +172,7 @@ impl Scheduled {
             starts,
             pieces,
             gap_ns: gap,
+            explicit_shot: Some(shot.clone()),
         }))
     }
 
@@ -180,8 +188,49 @@ impl Scheduled {
             .map(|split| split.gap_ns)
     }
 
+    pub(super) fn binding_target(&self) -> Arc<ScheduleTarget> {
+        let mut target = Arc::clone(&self.target);
+        if target.split_programs.is_some() {
+            Arc::make_mut(&mut target).split_programs = None;
+        }
+        target
+    }
+
+    pub(super) fn explicit_program_cuts(&self) -> Option<(&[i64], &Shot)> {
+        let split = self.target.split_programs.as_deref()?;
+        Some((&split.starts[1..], split.explicit_shot.as_ref()?))
+    }
+
+    pub(super) fn rebuild_explicit_program_cuts(
+        &self,
+        cuts: &[i64],
+        shot: &Shot,
+        check_instruction_limits: bool,
+    ) -> Result<Self, Error> {
+        let rebound = self.with_program_cuts(cuts, shot)?;
+        if !check_instruction_limits || !self.target().has_instruction_limits() {
+            return Ok(rebound);
+        }
+        let mut violations = total_instructions::violations(self)?;
+        for (index, piece) in rebound.programs().iter().enumerate() {
+            violations.extend(
+                instruction_violations(piece)?
+                    .into_iter()
+                    .map(|problem| format!("program {index}: {problem}")),
+            );
+        }
+        if violations.is_empty() {
+            Ok(rebound)
+        } else {
+            Err(self.instruction_limit_error(violations))
+        }
+    }
+
     pub(super) fn apply_instruction_limits(mut self) -> Result<Self, Error> {
-        if self.target.split_programs.is_some() {
+        if let Some(split) = self.target.split_programs.as_deref() {
+            if let Some(shot) = &split.explicit_shot {
+                return self.rebuild_explicit_program_cuts(&split.starts[1..], shot, true);
+            }
             Arc::make_mut(&mut self.target).split_programs = None;
         }
         if !self.target().has_instruction_limits() {
@@ -311,14 +360,29 @@ fn instruction_budget(
     scheduled: &Scheduled,
 ) -> Result<(ControllerProgram, InstructionBudget), Error> {
     let target = scheduled.target();
-    let program = controller_program(scheduled)?;
-    let mut counts = BTreeMap::new();
-    count_events(&program.events, 1, None, &mut counts);
     let control = target.export_control_system();
     let controllers = control["controllers"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
+    let mut line_places = controllers
+        .iter()
+        .any(|row| has_named_outputs(&row["limits"]))
+        .then(Vec::new);
+    let program = if let Some(places) = &mut line_places {
+        let bytes = scheduled.module.export_with_line_places(
+            &ExportOptions::new("", target),
+            scheduled.schedule.policy,
+            None,
+            Some(places),
+        )?;
+        ControllerProgram::from_bytes(&bytes)
+            .map_err(|_| Error::InvalidExport("could not read the program's instruction counts"))?
+    } else {
+        controller_program(scheduled)?
+    };
+    let mut counts = BTreeMap::new();
+    count_events(&program.events, 1, None, &mut counts);
     let mut budget = InstructionBudget::default();
     for (controller, row) in controllers.iter().enumerate() {
         let limits = &row["limits"];
@@ -350,7 +414,9 @@ fn instruction_budget(
             {
                 continue;
             }
-            let Some(physical_line) = physical_limit(role, &line.qudits, limits) else {
+            let Some(physical_line) =
+                compact_line_limit(line, role, limits, line_places.as_deref())?
+            else {
                 continue;
             };
             let Some(played) = counts.get(&line.line) else {
@@ -367,6 +433,27 @@ fn instruction_budget(
         }
     }
     Ok((program, budget))
+}
+
+fn compact_line_limit<'a>(
+    line: &ControllerLine,
+    role: &'a str,
+    limits: &'a Value,
+    places: Option<&[(i64, usize)]>,
+) -> Result<Option<PhysicalLine<'a>>, Error> {
+    if let Some(places) = places.filter(|_| line.role != LineRole::Coupling) {
+        let (qudit, place) = places
+            .get(line.line)
+            .ok_or(Error::InvalidExport("native line has no placement"))?;
+        Ok(physical_limit(
+            role,
+            std::slice::from_ref(qudit),
+            limits,
+            Some(*place),
+        ))
+    } else {
+        Ok(physical_limit(role, &line.qudits, limits, None))
+    }
 }
 
 pub(crate) fn check_line_instructions(
@@ -390,7 +477,7 @@ pub(crate) fn check_line_instructions(
             LineRole::Coupling => "coupling",
         };
         if let Some(played) = counts.get(&index)
-            && let Some(output) = physical_limit(role, &line.qudits, &limits)
+            && let Some(output) = physical_limit(role, &line.qudits, &limits, Some(line.place))
         {
             let position = *indices.entry((role, output.index)).or_insert_with(|| {
                 outputs.push((output, LineCount::default()));
@@ -869,6 +956,7 @@ impl CutSearch<'_> {
                         starts: starts.into_boxed_slice(),
                         pieces,
                         gap_ns: self.cutter.gap_ns,
+                        explicit_shot: None,
                     });
                 }
                 if (starts.len() as u64) < self.most
@@ -900,5 +988,33 @@ impl CutSearch<'_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_named_output_places_do_not_change_coupling_members() {
+        let limits = serde_json::json!({
+            "drive_lines": [{"qudit": 0, "name": "named", "max_instructions": 1}],
+            "coupling_lines": [
+                {"qudits": [0], "max_instructions": 1},
+                {"qudits": [0, 2], "max_instructions": 5}
+            ]
+        });
+        let line = ControllerLine {
+            line: 1,
+            role: LineRole::Coupling,
+            qudits: vec![2, 0],
+            native_frequencies_hz: Vec::new(),
+            max_concurrent_tones: None,
+        };
+        let placements = [(0, 0)];
+        let limit = compact_line_limit(&line, "coupling", &limits, Some(&placements))
+            .unwrap()
+            .unwrap();
+        assert_eq!((limit.index, limit.limit), (1, 5));
     }
 }

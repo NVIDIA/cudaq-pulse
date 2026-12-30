@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Generate a seeded kernel corpus and independent Python language and /1 references."""
+"""Generate seeded kernels and Python recording, export and CPU simulation references."""
 
 from __future__ import annotations
 
@@ -18,6 +18,11 @@ from cudaq_pulse.kernel.ir_builder import Parameter
 from cudaq_pulse.kernel.packed_ir_builder import PackedIRBuilder
 
 from tests.export_v2.plugin import canonical
+
+# The first four cases cover every variant. Limit CPU simulation to those
+# cases so growing the corpus does not increase the runtime of the CPU checks.
+SIMULATED_CASES = 4
+SIMULATION_STEP_NS = 0.05
 
 
 @dataclass(frozen=True)
@@ -168,12 +173,32 @@ def generate_specs(seed: int, count: int) -> list[KernelSpec]:
     return specs
 
 
+def result_snapshot(program, arguments: list[float], *, simulate: bool) -> dict:
+    result = {
+        "arguments": arguments,
+        "flat": canonical(pulse.controller.export(program, version=1)).decode(),
+    }
+    if simulate:
+        ensemble = pulse.simulate(program, backend="cpu", levels=2, dt_ns=SIMULATION_STEP_NS)
+        result["simulation"] = {
+            "dims": list(ensemble.dims),
+            "times_ns": list(ensemble.times_ns),
+            "measurements": [
+                [m.readout, list(m.iteration), m.qudit, m.start_ns, m.end_ns]
+                for m in ensemble.measurements
+            ],
+            "branches": [[list(branch.levels), branch.probability] for branch in ensemble.branches],
+            "density": [[float(z.real), float(z.imag)] for z in ensemble.density_matrix.flat],
+        }
+    return result
+
+
 def python_cases(source: Path, specs: list[KernelSpec], seed: int) -> dict:
     namespace = runpy.run_path(str(source))
     system = pulse.quantum_system("transmon_surface17")
     qudits = list(system.qudits[:2])
     cases = []
-    for spec in specs:
+    for index, spec in enumerate(specs):
         kernel = namespace[spec.name]
         builder = PackedIRBuilder(name=spec.name, clock_ghz=system.clock_ghz)
         builder.line_tones = system._line_tones
@@ -181,18 +206,28 @@ def python_cases(source: Path, specs: list[KernelSpec], seed: int) -> dict:
         parameters = [] if spec.bound_amplitude is None else [Parameter("amplitude", 0, "f64")]
         arguments = [] if spec.bound_amplitude is None else [spec.bound_amplitude]
         _trace_kernel_with_builder(kernel.__wrapped__, builder, [*qudits, *parameters])
-        program = pulse.compile(kernel, quantum_system=system, unroll_threshold=0).lower(
-            *qudits, *arguments
-        )
-        cases.append(
-            {
-                "name": spec.name,
-                "packed_words": list(builder.get_buffer()),
-                "arguments": arguments,
-                "flat": canonical(pulse.controller.export(program, version=1)).decode(),
-            }
-        )
-    return {"seed": seed, "quantum_system": system.name, "target": export(system), "cases": cases}
+        compiled = pulse.compile(kernel, quantum_system=system, unroll_threshold=0)
+        simulate = index < SIMULATED_CASES
+        case = {
+            "name": spec.name,
+            "packed_words": list(builder.get_buffer()),
+            "initial": result_snapshot(
+                compiled.lower(*qudits, *arguments), arguments, simulate=simulate
+            ),
+        }
+        if spec.bound_amplitude is not None:
+            changed = [spec.bound_amplitude / 2]
+            case["alternate"] = result_snapshot(
+                compiled.lower(*qudits, *changed), changed, simulate=simulate
+            )
+        cases.append(case)
+    return {
+        "seed": seed,
+        "quantum_system": system.name,
+        "target": export(system),
+        "simulation_step_ns": SIMULATION_STEP_NS,
+        "cases": cases,
+    }
 
 
 def write_corpus(output: Path, seed: int, count: int) -> None:

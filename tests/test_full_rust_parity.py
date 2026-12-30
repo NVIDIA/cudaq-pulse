@@ -87,7 +87,14 @@ def test_owner_accepted_ratio_miss_only_covers_its_named_ratio(tmp_path, monkeyp
         },
     }
     write_json(artifact / "compile-counts.json", counts)
-    timings = {"commit": head, "checks": {"cold": {"seconds": 29, "limit_seconds": 30}}}
+    timing_tool = runpy.run_path(str(ROOT / "benchmarks/rust/build_times.py"))
+    timings = {
+        "commit": head,
+        "checks": {
+            name: {"seconds": elapsed, "limit_seconds": timing_tool["BUDGETS"][name]}
+            for name, elapsed in zip(timing_tool["BUDGETS"], (27, 1, 29, 1, 2), strict=True)
+        },
+    }
     write_json(artifact / "build-times/summary.json", timings)
     write(scaling / "commit.txt", head)
     scaling_data = {
@@ -102,6 +109,7 @@ def test_owner_accepted_ratio_miss_only_covers_its_named_ratio(tmp_path, monkeyp
         "complete_frontend.py": {"paired_observations": lambda *_: pairs},
         "native_floor.py": {"measure_floors": lambda *_: native_floors},
         "native_budgets.py": {"measure_budgets": lambda *_: native_budgets},
+        "build_times.py": timing_tool,
     }
     monkeypatch.setitem(
         measure.__globals__, "runpy", SimpleNamespace(run_path=lambda path: tools[Path(path).name])
@@ -152,7 +160,8 @@ def test_owner_accepted_ratio_miss_only_covers_its_named_ratio(tmp_path, monkeyp
     counts["crossings_within_budget"] = False
     write_json(artifact / "compile-counts.json", counts)
     write(artifact / "comparison.log", "Candidate different commit")
-    timings["checks"]["cold"]["seconds"] = 31
+    timings["checks"]["Macros clean"]["seconds"] = 31
+    timings["checks"]["Macros added clean build time"]["seconds"] = 4
     write_json(artifact / "build-times/summary.json", timings)
     scaling_data["one_worker_seconds"] = [2] * 5
     write_json(scaling / "scaling.json", scaling_data)
@@ -168,6 +177,17 @@ def test_owner_accepted_ratio_miss_only_covers_its_named_ratio(tmp_path, monkeyp
         "Private-context speedup",
     ):
         assert any(gate in problem for problem in problems)
+
+    timings["checks"]["Macros clean"]["limit_seconds"] = 60
+    write_json(artifact / "build-times/summary.json", timings)
+    with pytest.raises(ValueError, match="wrong budget"):
+        audit()
+    timings["checks"]["Macros clean"]["limit_seconds"] = 30
+
+    timings["checks"].pop("Macros one-line edit")
+    write_json(artifact / "build-times/summary.json", timings)
+    with pytest.raises(ValueError, match="all five budget checks"):
+        audit()
 
     write(findings, record.replace("[findings.small_compile.", "[findings.fixed."))
     with pytest.raises(ValueError, match="does not name a benchmark with this ratio target"):

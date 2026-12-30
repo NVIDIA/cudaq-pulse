@@ -160,7 +160,7 @@ loader::GivenValue argument(const cqp_load_value &value) {
   case CQP_LOAD_WAVEFORM: {
     result.listed = true;
     const auto count = capi::spanCount(value.samples, "waveform samples");
-    const auto samples = input(value.samples.data, count, "samples");
+    const auto samples = capi::inputSpan(value.samples.data, count, "samples");
     if (!samples.empty())
       result.samples.assign(samples.begin(), samples.end());
     break;

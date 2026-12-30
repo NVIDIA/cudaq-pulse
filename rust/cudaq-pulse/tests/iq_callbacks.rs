@@ -1,14 +1,19 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{cell::RefCell, collections::BTreeMap, f64::consts::FRAC_1_SQRT_2};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    f64::consts::FRAC_1_SQRT_2,
+};
 
 use cudaq_pulse::{
     BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
     CompileOptions, Target, compile, kernel,
     simulation::{
-        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, IqAmplifier,
-        IqCallbackModel, IqResonator, ReadoutAssignment, SimOptions, simulate,
+        BranchCoverage, CallRecord, ClassicalHandler, ClassicalHandlerWithHistory, Complex64,
+        CpuProgramOptions, IqAmplifier, IqCallbackModel, IqResonator, ReadoutAssignment,
+        SimOptions, simulate,
     },
     wire::Value,
 };
@@ -408,4 +413,101 @@ fn timed_out_callbacks_keep_each_iq_argument() {
             .all(|shot| shot.branch == 0 && shot.samples.len() == 2)
     );
     assert_eq!(late.records.as_ref().unwrap().len(), shots.len());
+}
+
+#[test]
+fn history_aware_callback_keeps_iq_draws_with_identical_replies_distinct() {
+    const SHOTS: usize = 8;
+
+    #[kernel]
+    fn sample_then_recall() -> BuildResult<()> {
+        let mut sample = ClassicalFunction::new("sample_iq", 50.0);
+        sample.args = vec![ClassicalType::Iq(1)];
+        sample.results = vec![ClassicalType::I64];
+        let mut recall = ClassicalFunction::new("recall_iq", 50.0);
+        recall.args = vec![ClassicalType::I64];
+        recall.results = vec![ClassicalType::I64];
+        let mut receiver = readout_line(&qudit(0)?)?;
+        let envelope = square(400, 0.08)?;
+        let measured = readout(&mut receiver, envelope)?;
+        let mut request =
+            submit_classical(&sample, &[ClassicalArgument::Measurements(&[measured])])?;
+        let reply = wait_classical(&mut request, None)?;
+        let [ClassicalAnswer::Number(value)] = reply.answers.as_slice() else {
+            unreachable!("one numeric reply")
+        };
+        let mut request = submit_classical(
+            &recall,
+            &[ClassicalArgument::Numbers(std::slice::from_ref(value))],
+        )?;
+        wait_classical(&mut request, None)?;
+        Ok(())
+    }
+
+    let target = target();
+    let kernel = sample_then_recall(&target).unwrap();
+    let program = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let sample = |_: &[Value]| Ok(vec![Value::I64(vec![1])]);
+    let recall = |arguments: &[Value], history: &[CallRecord]| {
+        let [prior] = history else {
+            panic!("expected one earlier call for this shot");
+        };
+        assert_eq!(arguments, &[Value::I64(vec![1])]);
+        assert_eq!(prior.declared_name(), "sample_iq");
+        let [Value::F32(point)] = prior.arguments.as_slice() else {
+            panic!("expected the IQ argument from the earlier call");
+        };
+        let [i, _] = point.as_slice() else {
+            panic!("expected one interleaved IQ pair");
+        };
+        Ok(vec![Value::I64(vec![i64::from(i.to_bits())])])
+    };
+    let result = simulate(
+        &program,
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[2],
+                ..Default::default()
+            },
+            shots_count: Some(SHOTS),
+            seed: Some(17),
+            branches: BranchCoverage::Sampled,
+            handlers: &[ClassicalHandler {
+                function: "sample_iq",
+                handle: &sample,
+            }],
+            handlers_with_history: &[ClassicalHandlerWithHistory {
+                function: "recall_iq",
+                handle: &recall,
+            }],
+            iq_callbacks: &[iq_model()],
+            retain_callback_iq: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let shots = result.callback_iq().unwrap();
+    assert_eq!(shots.len(), SHOTS);
+    let mut points = BTreeSet::new();
+    for shot in shots {
+        let [sample] = shot.samples.as_slice() else {
+            panic!("expected one retained point on each shot");
+        };
+        assert_eq!(sample.call, 0);
+        let [first, second] = result.branches[shot.branch].calls.as_slice() else {
+            panic!("expected two calls on each shot");
+        };
+        assert_eq!(first.arguments, [Value::F32(sample.point.to_vec())]);
+        assert_eq!(first.answer, [Value::I64(vec![1])]);
+        assert_eq!(
+            second.answer,
+            [Value::I64(vec![i64::from(sample.point[0].to_bits())])]
+        );
+        points.insert(sample.point.map(f32::to_bits));
+    }
+    assert!(points.len() > 1, "the fixture needs distinct IQ draws");
 }

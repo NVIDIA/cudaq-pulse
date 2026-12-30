@@ -171,6 +171,7 @@ jobs:
         if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
         env:
           CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/dev/core/capi
         run: |
           result="$RUNNER_TEMP/rust-callgrind"
           uv run --no-sync python benchmarks/rust/build_times.py "$result/build-times" --strict \

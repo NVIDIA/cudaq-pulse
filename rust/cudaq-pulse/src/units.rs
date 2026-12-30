@@ -4,11 +4,13 @@
 //! Exact wall-clock times and program-clock rounding.
 //!
 //! ```compile_fail,E0369
+//! # // parity: time_product
 //! use cudaq_pulse::{NS, US};
 //! let time_squared = NS * US;
 //! ```
 //!
 //! ```compile_fail,E0369
+//! # // parity: time_plus_cycles
 //! use cudaq_pulse::NS;
 //! let time_plus_cycles = NS + 2_i64;
 //! ```

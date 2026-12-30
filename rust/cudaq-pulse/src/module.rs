@@ -597,6 +597,16 @@ impl Module {
         schedule: &str,
         role: Option<&crate::export::ExportRole<'_>>,
     ) -> Result<Vec<u8>, Error> {
+        self.export_with_line_places(options, schedule, role, None)
+    }
+
+    pub(crate) fn export_with_line_places(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        schedule: &str,
+        role: Option<&crate::export::ExportRole<'_>>,
+        line_places: Option<&mut Vec<(i64, usize)>>,
+    ) -> Result<Vec<u8>, Error> {
         use crate::export::metadata;
         metadata::qualify(options)?;
         let system = c_string(options.quantum_system, "quantum system")?;
@@ -610,7 +620,7 @@ impl Module {
             data: ptr::null(),
             size: 0,
         });
-        let place_out = if metadata::needs_places(options) {
+        let place_out = if line_places.is_some() || metadata::needs_places(options) {
             &raw mut places.0
         } else {
             ptr::null_mut()
@@ -643,7 +653,14 @@ impl Module {
             .map(i64::from_ne_bytes)
             .collect::<Vec<_>>();
         let write_frequencies = role.is_none_or(|role| role.slot_carriers.is_empty());
-        metadata::finish(options, out.bytes()?, &places, write_frequencies)
+        metadata::finish(
+            self,
+            options,
+            out.bytes()?,
+            &places,
+            write_frequencies,
+            line_places,
+        )
     }
 
     /// Write every event occurrence as canonical controller /1 bytes.
@@ -730,7 +747,7 @@ impl Module {
                 sys::cqp_export_controller_v1(self.raw.as_ptr(), &native, selector, &mut out.0)
             })?;
         }
-        metadata::finish_flat(options, out.bytes()?)
+        metadata::finish_flat(self, options, out.bytes()?)
     }
 
     fn with_export_role(

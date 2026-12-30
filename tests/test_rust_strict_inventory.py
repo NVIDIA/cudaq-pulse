@@ -106,7 +106,7 @@ def test_completion_requires_direct_keyword_evidence(tmp_path):
             "options": {"timing": option},
         },
     }
-    check = tools["check_keyword_evidence"]
+    check = tools["check_parity_evidence"]
     assert check(tmp_path, symbols) == [
         f"{tools['PARITY']}: 1 done keyword options lack a direct Rust test reference"
     ]
@@ -117,6 +117,28 @@ def test_completion_requires_direct_keyword_evidence(tmp_path):
     ]
     option["test"] = "reader.rs::reports_timing"
     assert check(tmp_path, symbols) == []
+
+
+def test_parity_evidence_requires_existing_rust_tests_and_tagged_compile_fail_doctests(tmp_path):
+    source = tmp_path / "reader.rs"
+    source.write_text(
+        "/// ```compile_fail,E0308\n"
+        "/// # // parity: bad_timing\n"
+        '/// let _: u64 = "late";\n'
+        "/// ```\n"
+        "fn helper() {}\n"
+    )
+    name = "cudaq_pulse.Reader"
+    symbols = {name: {"status": "done", "test": "reader.rs::compile_fail_bad_timing"}}
+    check = checker()["check_parity_evidence"]
+    assert check(tmp_path, symbols) == []
+
+    symbols[name]["test"] = "reader.rs::helper"
+    assert any("cites a missing Rust test" in error for error in check(tmp_path, symbols))
+
+    symbols[name]["test"] = "reader.rs::compile_fail_bad_timing"
+    source.write_text(source.read_text().replace("compile_fail,E0308", "rust"))
+    assert any("cites a missing Rust test" in error for error in check(tmp_path, symbols))
 
 
 def test_public_field_parity_compiles_the_field_access():

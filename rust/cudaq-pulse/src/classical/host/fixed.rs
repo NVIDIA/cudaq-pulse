@@ -35,6 +35,7 @@ impl<F> HostFunction<F> {
     /// type still has to specify the number of wire elements.
     ///
     /// ```compile_fail,E0277
+    /// # // parity: variable_result
     /// use cudaq_pulse::{ClassicalFunction, classical::HostFunction};
     ///
     /// let _ = HostFunction::fixed(ClassicalFunction::new("variable", 20.0),

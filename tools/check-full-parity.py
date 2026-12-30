@@ -217,12 +217,11 @@ def performance_evidence(
         report_limit(passing, len(budgets), "measured Rust-native budgets pass")
     timing_path = artifact / "build-times/summary.json"
     if timing_path.is_file():
-        timings = json.loads(timing_path.read_bytes())
-        if timings["commit"] != commit:
-            raise ValueError("Rust build timings identify a different commit")
-        checks = timings["checks"]
-        passing = sum(row["seconds"] <= row["limit_seconds"] for row in checks.values())
-        report_limit(passing, len(checks), "hosted Rust build-time budgets pass")
+        observer = runpy.run_path(str(root / "benchmarks/rust/build_times.py"))
+        durations = observer["read_build_times"](timing_path, commit)
+        budgets = observer["BUDGETS"]
+        passing = sum(elapsed <= budgets[name] for name, elapsed in durations.items())
+        report_limit(passing, len(budgets), "hosted Rust build-time budgets pass")
     if scaling is not None:
         if (scaling / "commit.txt").read_text().strip() != commit:
             raise ValueError("Private-context scaling identifies a different commit")
@@ -364,7 +363,7 @@ def summarize(
             "with matching Rust test targets",
         ),
         ("E9", "Python instruction-count gate requires hosted CI evidence for this revision"),
-        ("E10", "Stable ABI 1.0 comparison requires built-library and release lock evidence"),
+        ("E10", "Stable C ABI comparison requires built-library and release lock evidence"),
         ("E11", "Sustained acceptance on main requires release history"),
         ("E12", performance),
     ]

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::{ON_LINE, items, visit_events};
-use crate::{Error, export::ExportOptions};
+use crate::{Error, Module, export::ExportOptions};
 
 struct PhysicalLine {
     qudits: Vec<i64>,
@@ -86,11 +86,13 @@ fn shared_group(
 }
 
 pub(super) fn renumber(
+    module: &Module,
     program: &mut Value,
     own: &Value,
     places: &[i64],
     options: &ExportOptions<'_>,
     write_frequencies: bool,
+    line_places: Option<&mut Vec<(i64, usize)>>,
 ) -> Result<(), Error> {
     let (positions, groups) = physical_lines(own)?;
     if groups.is_empty() {
@@ -157,6 +159,17 @@ pub(super) fn renumber(
     if shared_lines.is_empty() {
         return Ok(());
     }
+    if let Some(places) = line_places {
+        // Collapsed lines keep the placement of their first contributing handle.
+        let mut next = 0;
+        let mut index = 0;
+        places.retain(|_| {
+            let keep = handles[index].line == next;
+            next += usize::from(keep);
+            index += 1;
+            keep
+        });
+    }
 
     let mut by_line: Vec<Vec<Placed>> = (0..groups.len()).map(|_| Vec::new()).collect();
     collect(
@@ -170,7 +183,7 @@ pub(super) fn renumber(
         0,
         &mut Vec::new(),
     )?;
-    let (slots, handle_slots) = assign_slots(&groups, &by_line)?;
+    let (slots, handle_slots) = assign_slots(module, own, &groups, &by_line)?;
     program["lines"] = Value::Array(lines);
     let mut order = 0;
     visit_events(&mut program["events"], &mut |event| {
@@ -230,7 +243,23 @@ pub(super) fn renumber(
 
 type Slots = BTreeMap<usize, usize>;
 
-fn assign_slots(groups: &[PhysicalLine], by_line: &[Vec<Placed>]) -> Result<(Slots, Slots), Error> {
+fn assign_slots(
+    module: &Module,
+    own: &Value,
+    groups: &[PhysicalLine],
+    by_line: &[Vec<Placed>],
+) -> Result<(Slots, Slots), Error> {
+    // Slot zero can be reused between iterations and mutually exclusive
+    // branches. Check actual concurrency before using that assignment.
+    if groups.iter().zip(by_line).any(|(group, placed)| {
+        let mut played = placed.iter().filter(|event| event.plays);
+        group.tones == 1
+            && played
+                .next()
+                .is_some_and(|first| played.any(|event| event.handle != first.handle))
+    }) {
+        module.check_export_shared_tone_capacity(&own["limits"])?;
+    }
     let mut slots = BTreeMap::new();
     let mut handle_slots = BTreeMap::new();
     for (group, placed) in groups.iter().zip(by_line) {
@@ -278,11 +307,20 @@ fn assign_slots(groups: &[PhysicalLine], by_line: &[Vec<Placed>]) -> Result<(Slo
 }
 
 /// Flat events keep the logical handles and global event indices.
-pub(super) fn decorate_flat(program: &mut Value, own: &Value) -> Result<(), Error> {
+pub(super) fn decorate_flat(
+    module: &Module,
+    program: &mut Value,
+    own: &Value,
+) -> Result<(), Error> {
     let (positions, groups) = physical_lines(own)?;
     if groups.is_empty() {
         return Ok(());
     }
+    let allocated = positions
+        .values()
+        .any(|matches| matches.windows(2).any(|pair| pair[0] != pair[1]))
+        .then(|| module.allocated_lines())
+        .transpose()?;
 
     let mut handles = Vec::new();
     let mut indices = BTreeMap::new();
@@ -299,7 +337,11 @@ pub(super) fn decorate_flat(program: &mut Value, own: &Value) -> Result<(), Erro
             .and_then(|index| usize::try_from(index).ok())
             .ok_or(Error::InvalidExport("native line has no index"))?;
         indices.insert(native_index, handles.len());
-        let shared = shared_group(positions.get(&(role, qudit)).map(Vec::as_slice), None)?;
+        let place = allocated
+            .as_deref()
+            .and_then(|lines| lines.get(native_index))
+            .map(|line| line.place);
+        let shared = shared_group(positions.get(&(role, qudit)).map(Vec::as_slice), place)?;
         if let Some(group) = shared {
             line["qudits"] = json!(groups[group].qudits);
             line["max_concurrent_tones"] = json!(groups[group].tones);
@@ -326,7 +368,7 @@ pub(super) fn decorate_flat(program: &mut Value, own: &Value) -> Result<(), Erro
         0,
         &mut Vec::new(),
     )?;
-    let (slots, handle_slots) = assign_slots(&groups, &by_line)?;
+    let (slots, handle_slots) = assign_slots(module, own, &groups, &by_line)?;
     for (position, event) in events.iter_mut().enumerate() {
         if let Some(&slot) = slots.get(&position) {
             event["tone_slot"] = json!(slot);

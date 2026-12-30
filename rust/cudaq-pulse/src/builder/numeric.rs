@@ -88,6 +88,7 @@ impl<T> From<&Param<T>> for Expr {
 /// and supply it to a pulse operation.
 ///
 /// ```compile_fail,E0277
+/// # // parity: symbolic_float
 /// use cudaq_pulse::Param;
 ///
 /// let theta = Param::<f64>::new(0, "theta").expr();
