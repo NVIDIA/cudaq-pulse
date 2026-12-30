@@ -804,6 +804,7 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
             : simulation::cpuEliminatedCatDimension(program, catPairs);
     if (result_count < n * n)
       throw InvalidValue("CPU simulation result span is too small");
+    capi::inputSpan(result, n * n, "CPU simulation result");
     simulation::CpuAccuracy accuracy;
     if (n > simulation::CpuPropagator::maxDimension)
       if (const auto cycle = prepared->attributes.getAs<mlir::FloatAttr>(

@@ -232,6 +232,13 @@ static void check_scheduled_cpu_simulation(void) {
   assert(cqp_module_simulate_cpu(module, &options, density, 3, &dimension) ==
          CQP_ERR_INVALID_VALUE);
   assert(dimension == 0);
+  _Alignas(cqp_complex_f64) char unaligned_density[sizeof(density) + 1] = {0};
+  cqp_complex_f64 *misaligned_density =
+      (cqp_complex_f64 *)((uintptr_t)unaligned_density + 1);
+  assert(cqp_module_simulate_cpu(module, &options, misaligned_density, 4,
+                                 &dimension) == CQP_ERR_INVALID_VALUE);
+  assert(dimension == 0 &&
+         strstr(cqp_last_error()->message, "CPU simulation result"));
   assert(cqp_module_simulate_cpu(module, &options, density, 4, &dimension) ==
          CQP_OK);
   assert(dimension == 2 && fabs(density[3].real - 0.5) < 1e-9);
