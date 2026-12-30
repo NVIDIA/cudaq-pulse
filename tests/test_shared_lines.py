@@ -1708,3 +1708,41 @@ def test_an_arm_and_a_tone_beside_it_still_overlap(schedule):
         "play some after the others end (a sync of their lines between them), or raise its "
         "max_concurrent_tones"
     ]
+
+
+def test_undelayed_handles_dedicated_lines_and_preserves_line_subclasses():
+    dedicated = DriveLine(0, delay_ns=5.0)
+    assert dedicated._undelayed() == DriveLine(0)
+    assert dedicated._undelayed().delay_ns == 0.0
+
+    limited_drive = DriveLine(0, delay_ns=5.0, max_slew_per_ns=0.2)
+    assert limited_drive._undelayed().delay_ns == 0.0
+    assert limited_drive._undelayed().max_slew_per_ns == 0.2
+
+    cs_dedicated = pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(
+                drive_lines=[limited_drive],
+                readout_lines=[ReadoutLine(0, delay_ns=3.0)],
+            )
+        ]
+    )
+    undelayed_dedicated = cs_dedicated._undelayed()
+    line0 = undelayed_dedicated.controllers[0].drive_lines[0]
+    assert line0.delay_ns == 0.0
+    assert line0.max_slew_per_ns == 0.2
+    assert undelayed_dedicated.controllers[0].readout_lines[0] == ReadoutLine(0)
+
+    cs_shared = pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(
+                drive_lines=[limited_drive, DriveLine(1)],
+                readout_lines=[ReadoutLine([0, 1], delay_ns=3.0, max_concurrent_tones=2)],
+            )
+        ]
+    )
+    undelayed_shared = cs_shared._undelayed()
+    shared_line0 = undelayed_shared.controllers[0].drive_lines[0]
+    assert shared_line0.delay_ns == 0.0
+    assert shared_line0.max_slew_per_ns == 0.2
+    assert undelayed_shared.controllers[0].readout_lines[0].delay_ns == 0.0
