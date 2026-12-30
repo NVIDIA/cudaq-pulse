@@ -23,8 +23,8 @@ Each of these classes includes the ones after it, so ``native=true`` comes
 with ``python=true`` and ``docs=true``. A change of none of the three (a file
 of ``META``, which no test reads) needs lint alone.
 
-* ``console``: it can reach Pulse Lab's browser console (``CONSOLE``, and
-  what the console job reads, ``CONSOLE_INPUTS``). The console job runs. This
+* ``console``: it changes Pulse Lab's browser console (``CONSOLE``) or the
+  console job's workflow (``CONSOLE_INPUTS``). The console job runs. This
   class stands apart from the three: a native change is not a console change,
   and a change of ``CONSOLE`` alone is none of the three, so it runs lint and
   the console job.
@@ -91,17 +91,10 @@ PYTHON = (
 # Pulse Lab's browser console, a React and TypeScript app that only the
 # console job checks.
 CONSOLE = ("pulse-lab/console/",)
-# What else the console job reads, each also native: its workflow, and the
-# files of Pulse Lab that the console imports, which its tests and its
-# build take in.
-CONSOLE_INPUTS = (
-    ".github/workflows/pulse-lab-console.yml",
-    "pulse-lab/web/",
-    "pulse-lab/browser-starter/",
-    "pulse-lab/examples/starters/",
-    "pulse-lab/pulselab/electronics.py",
-    "pulse-lab/pulselab/python_provenance.py",
-)
+# The console job's own workflow, which also stays native. The rest of
+# Pulse Lab does not run the job, though the console imports some of it;
+# the nightly Pulse Lab preview runs the console's tests with them.
+CONSOLE_INPUTS = (".github/workflows/pulse-lab-console.yml",)
 
 
 def _in(path: str, names: tuple[str, ...]) -> bool:

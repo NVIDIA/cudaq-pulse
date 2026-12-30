@@ -153,14 +153,15 @@ EVERY = NATIVE_CONSOLE
         (["pulse-lab/console/src/App.tsx", "README.md"], {**DOCS, "console": True}),
         (["pulse-lab/console/src/App.tsx", "tests/test_units.py"], {**PYTHON, "console": True}),
         (["pulse-lab/console/src/App.tsx", "core/mlir/Pass.cpp"], NATIVE_CONSOLE),
-        # What the console job reads beside the console stays native: its
-        # workflow and the Pulse Lab files the console imports.
+        # The console job's own workflow runs it, and stays native.
         ([".github/workflows/pulse-lab-console.yml"], NATIVE_CONSOLE),
-        (["pulse-lab/web/visual.js"], NATIVE_CONSOLE),
-        (["pulse-lab/browser-starter/devices/transmons.json"], NATIVE_CONSOLE),
-        (["pulse-lab/examples/starters/transmons/lab.json"], NATIVE_CONSOLE),
-        (["pulse-lab/pulselab/electronics.py"], NATIVE_CONSOLE),
-        # The rest of Pulse Lab is native, and no job of it is the console's.
+        # The rest of Pulse Lab is native and does not run the console job,
+        # even the files the console imports.
+        (["pulse-lab/web/visual.js"], NATIVE),
+        (["pulse-lab/browser-starter/devices/transmons.json"], NATIVE),
+        (["pulse-lab/examples/starters/transmons/lab.json"], NATIVE),
+        (["pulse-lab/pulselab/electronics.py"], NATIVE),
+        (["pulse-lab/pulselab/python_provenance.py"], NATIVE),
         (["pulse-lab/pulselab/server.py"], NATIVE),
         (["pulse-lab/native/src/engine.cpp"], NATIVE),
         (["pulse-lab/console-notes.txt"], NATIVE),
@@ -191,15 +192,14 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     assert _classify(["pulse-lab/console/src/main.tsx"]) == CONSOLE
 
 
-def test_what_the_console_job_reads_exists_and_stays_native():
-    """CONSOLE_INPUTS names files and directories of the tree that the
-    console job reads beside the console; each is also native, as it was."""
+def test_the_console_job_runs_for_the_console_and_its_own_workflow_alone():
+    """Beside the console, only the job's workflow runs the console job, and
+    it stays native."""
     module = _module()
-    for name in module.CONSOLE_INPUTS:
-        assert (_ROOT / name.rstrip("/")).exists(), name
-        path = name + "x" if name.endswith("/") else name
-        assert _classify([path]) == NATIVE_CONSOLE, name
     assert module.CONSOLE == ("pulse-lab/console/",)
+    assert module.CONSOLE_INPUTS == (".github/workflows/pulse-lab-console.yml",)
+    assert (_ROOT / module.CONSOLE_INPUTS[0]).exists()
+    assert _classify(list(module.CONSOLE_INPUTS)) == NATIVE_CONSOLE
 
 
 def test_every_compiled_source_and_cmake_file_is_native():
@@ -1147,11 +1147,12 @@ def test_the_action_asks_for_every_job_when_it_cannot_compare(tmp_path, event, b
     ("after", "pushed_over", "expected"),
     [
         # A push runs every job; the console's only when it changes the
-        # console or what that job reads.
+        # console or that job's workflow.
         ({"SUPPORT.md": "b"}, "base", NATIVE),
         ({"SUPPORT.md": "a", "core/mlir/New.cpp": "b"}, "base", NATIVE),
         ({"SUPPORT.md": "a", "pulse-lab/console/src/App.tsx": "b"}, "base", EVERY),
-        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", EVERY),
+        ({"SUPPORT.md": "a", ".github/workflows/pulse-lab-console.yml": "b"}, "base", EVERY),
+        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", NATIVE),
         # A tip it cannot compare with (a new branch, a force push): every job.
         ({"SUPPORT.md": "b"}, "0" * 40, EVERY),
         ({"SUPPORT.md": "b"}, "", EVERY),

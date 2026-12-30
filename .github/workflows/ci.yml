@@ -39,7 +39,7 @@ jobs:
   # them lint alone. A path the tool does not name is native. "console"
   # stands apart and runs the console job alone beside lint. Only a pull
   # request is classed: a push and a manual run are native, and a push is
-  # console when it changes what the console job checks. The ci-ok job
+  # console when it changes the console or its workflow. The ci-ok job
   # holds the run to these answers (tools/ci-ok.py): a job's condition here
   # and its line in that tool's plan say the same.
   changes:
@@ -107,8 +107,8 @@ jobs:
 
   # Pulse Lab's browser console (pulse-lab/console): its type check, its
   # Vitest suite and its production build, in one small job
-  # (pulse-lab-console.yml). It runs for a change of the console or of what
-  # it reads, never otherwise; a change of the console alone runs it and
+  # (pulse-lab-console.yml). It runs for a change of the console or of that
+  # workflow, never otherwise; a change of the console alone runs it and
   # lint, and none of the native jobs.
   console:
     name: pulse-lab console

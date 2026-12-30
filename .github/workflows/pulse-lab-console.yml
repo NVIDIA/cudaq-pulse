@@ -4,7 +4,7 @@
 name: pulse-lab console
 
 # Pulse Lab's browser console (pulse-lab/console), called by ci.yml's
-# console job for a change of the console or of what it reads
+# console job for a change of the console or of this workflow
 # (tools/ci-changes.py, CONSOLE and CONSOLE_INPUTS), so ci-ok holds its
 # result and ci.yml's concurrency stops a superseded run. One job: the
 # lockfile's install, the type check, the Vitest suite and the production
