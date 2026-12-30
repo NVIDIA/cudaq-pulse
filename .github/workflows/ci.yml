@@ -130,10 +130,13 @@ jobs:
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
 
   rust:
+    # Share the performance lane with ARM Rust so it does not queue behind
+    # both the x86 and macOS Rust legs on staging.
     concurrency:
       group: >-
         ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-1'
+        && (matrix.platform == 'linux-aarch64' && 'pulse-rust-staging-native-3'
+            || 'pulse-rust-staging-native-1')
         || format('ci-rust-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
@@ -141,7 +144,9 @@ jobs:
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
     needs: changes
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # Linked tests, doctests, and runnable examples can take more than 45
+    # minutes on the hosted Linux runners, including the SDK build.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
