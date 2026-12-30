@@ -2934,6 +2934,7 @@ class ControlSystem:
 
                 controllers = undelayed(self.controllers)
             else:
+
                 def _plain_undelayed(lines: Sequence[Any]) -> list[Any]:
                     return [
                         each[0]
