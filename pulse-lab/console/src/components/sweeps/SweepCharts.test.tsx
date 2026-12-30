@@ -11,7 +11,7 @@ import { COLORMAP_NAMES, colormapEntries, type Colormap } from "./colormaps";
 import Heatmap from "./Heatmap";
 import SweepBuilder from "./SweepBuilder";
 import SweepResults from "./SweepResults";
-import type { RecipeFile, SweepRun } from "./sweepData";
+import { metricValues, type RecipeFile, type SweepRun } from "./sweepData";
 import type { SweepDraft } from "./sweepDrafts";
 
 vi.mock("../../pulse/rpc", () => ({ rpc: vi.fn(() => new Promise(() => {})), scopedUrl: (url: string) => url }));
@@ -58,6 +58,118 @@ it("draws continuous colormaps with the origin at the bottom-left", () => {
   expect(screen.getByRole("status")).toHaveTextContent("Selected region: 2 points. Mean 0.5, minimum 0, maximum 1.");
 });
 
+function mockHeatmapRaster() {
+  const raster = { setTransform: vi.fn(), clearRect: vi.fn(), drawImage: vi.fn(), imageSmoothingEnabled: false, imageSmoothingQuality: "low" };
+  const buffer = {
+    createImageData: vi.fn((width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) })),
+    putImageData: vi.fn(),
+  };
+  const overlay = { ...raster, fillRect: vi.fn(), strokeRect: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn() };
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+    if (this.getAttribute("aria-label") === "2D sweep heatmap") return raster as unknown as CanvasRenderingContext2D;
+    if (this.getAttribute("aria-hidden") === "true") return overlay as unknown as CanvasRenderingContext2D;
+    if (!this.getAttribute("aria-label")) return buffer as unknown as CanvasRenderingContext2D;
+    return null;
+  } as typeof HTMLCanvasElement.prototype.getContext);
+  return { raster, buffer, overlay, restore: () => context.mockRestore() };
+}
+
+it("reuses the cell raster when changing selection or interpolation", () => {
+  const { raster, buffer, overlay, restore } = mockHeatmapRaster();
+  try {
+    render(<Heatmap {...projection} heatmapData={heatmap} selectedIndex={null} onSelect={vi.fn()} controls={null} valueLabel="population" />);
+    const canvas = screen.getByRole("img", { name: "2D sweep heatmap" });
+    expect(buffer.putImageData).toHaveBeenCalledTimes(1);
+    expect(raster.drawImage).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(canvas, { key: "ArrowLeft", shiftKey: true });
+    expect(overlay.strokeRect).toHaveBeenCalledTimes(1);
+    expect(buffer.putImageData).toHaveBeenCalledTimes(1);
+    expect(raster.drawImage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Smooth" }));
+    expect(buffer.putImageData).toHaveBeenCalledTimes(1);
+    expect(raster.drawImage).toHaveBeenCalledTimes(2);
+    expect(raster.imageSmoothingEnabled).toBe(true);
+    fireEvent.change(screen.getByRole("combobox", { name: "Colormap" }), { target: { value: "Magma" } });
+    expect(buffer.putImageData).toHaveBeenCalledTimes(2);
+    expect(raster.drawImage).toHaveBeenCalledTimes(3);
+  } finally {
+    restore();
+  }
+});
+
+it("reuses the raster for linked points in one slice and redraws for a new slice or result", () => {
+  const { raster, buffer, restore } = mockHeatmapRaster();
+  try {
+    const axes = ["amplitude", "detuning", "phase"].map(name => ({ name, values: [0, 1] }));
+    const results = Array.from({ length: 8 }, (_, index) => ({
+      index, point: { amplitude: index % 2, detuning: Math.floor(index / 2) % 2, phase: Math.floor(index / 4) },
+      metrics: { population: [0, 1, 0.4, 0.6][index % 4] },
+    }));
+    const partial: SweepRun = {
+      id: "volume", status: "running", action: "run", recipe_path: "experiments/volume.lab.json", recipe_revision: "r1",
+      recipe: { name: "Volume", target: "device", routine: { kind: "mlir", source: "volume.mlir", entry: "run" }, axes },
+      point_count: 8, completed_points: 7, results: results.slice(0, 7),
+    };
+    const select = vi.fn();
+    const view = (run: SweepRun, index: number) => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <SweepResults run={run} runs={[run]} experimentMode initialPoint={index} onPointSelect={select} />
+    </MemoryRouter>;
+    const { rerender } = render(view(partial, 0));
+    expect(raster.drawImage).toHaveBeenCalledTimes(1);
+    expect(buffer.putImageData).toHaveBeenCalledTimes(1);
+    rerender(view(partial, 1));
+    expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("1");
+    expect(raster.drawImage).toHaveBeenCalledTimes(1);
+    expect(buffer.putImageData).toHaveBeenCalledTimes(1);
+    rerender(view(partial, 5));
+    expect(screen.getByRole("combobox", { name: "phase" })).toHaveValue("1");
+    expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("5");
+    expect(raster.drawImage).toHaveBeenCalledTimes(2);
+    expect(buffer.putImageData).toHaveBeenCalledTimes(2);
+    rerender(view({ ...partial, status: "succeeded", completed_points: 8, results }, 7));
+    expect(screen.getByRole("combobox", { name: "Point" })).toHaveValue("7");
+    expect(raster.drawImage).toHaveBeenCalledTimes(3);
+    expect(buffer.putImageData).toHaveBeenCalledTimes(3);
+  } finally {
+    restore();
+  }
+});
+
+it("selects a heatmap region from two corner clicks without dragging", () => {
+  const select = vi.fn();
+  render(<Heatmap {...projection} heatmapData={heatmap} selectedIndex={null} onSelect={select} controls={null} />);
+  const canvas = screen.getByRole("img", { name: "2D sweep heatmap" });
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    x: 0, y: 0, top: 0, left: 0, right: 100, bottom: 120, width: 100, height: 120, toJSON() {},
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Inspect region" }));
+  fireEvent.click(canvas, { clientX: 10, clientY: 10 });
+  expect(screen.getByText("Select the opposite corner.")).toBeVisible();
+  fireEvent.click(canvas, { clientX: 90, clientY: 110 });
+  expect(screen.getByRole("status")).toHaveTextContent("Selected region: 6 points.");
+  fireEvent.click(screen.getByRole("button", { name: "Open peak point" }));
+  expect(select).toHaveBeenCalledWith(5);
+});
+
+it("cancels queued hover when switching from pointer to keyboard navigation", () => {
+  const request = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(123);
+  const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+  try {
+    render(<Heatmap {...projection} heatmapData={heatmap} selectedIndex={null} onSelect={vi.fn()} controls={null} />);
+    const canvas = screen.getByRole("img", { name: "2D sweep heatmap" });
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 120));
+    fireEvent(canvas, new MouseEvent("pointermove", { bubbles: true, clientX: 10, clientY: 10 }));
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(canvas, { key: "ArrowDown" });
+    expect(cancel).toHaveBeenCalledWith(123);
+    expect(screen.getByRole("status")).toHaveTextContent("Detuning 10 Hz");
+  } finally {
+    request.mockRestore();
+    cancel.mockRestore();
+  }
+});
+
 function lightness([r, g, b]: readonly [number, number, number]) {
   const linear = (channel: number) => {
     const value = channel / 255;
@@ -85,7 +197,8 @@ it("builds 256-entry perceptual LUTs that match published endpoints and rise in 
   }
 });
 
-it("selects 1-D sweep points with chart dots and a single keyboard stop", () => {
+it("selects 1-D sweep points with chart dots and a single keyboard stop", async () => {
+  await import("./SweepLineCharts");
   const axis = { name: "amplitude", label: "Drive amplitude", unit: "V", start: 0, stop: 1, count: 3 };
   const run: SweepRun = {
     id: "line-run", status: "running", action: "run", recipe_path: "experiments/rabi.lab.json", recipe_revision: "r1",
@@ -98,7 +211,7 @@ it("selects 1-D sweep points with chart dots and a single keyboard stop", () => 
   </MemoryRouter>);
   const point = screen.getByRole("combobox", { name: "Point" });
   expect(point).toHaveValue("");
-  const plot = screen.getByRole("group", { name: "Sweep plot" });
+  const plot = await screen.findByRole("group", { name: "Sweep plot" });
   const dots = plot.querySelectorAll(".sweep-line-dot");
   expect(dots).toHaveLength(3);
   expect(plot).toHaveAttribute("tabindex", "0");
@@ -114,6 +227,20 @@ it("selects 1-D sweep points with chart dots and a single keyboard stop", () => 
 it("picks the diverging map for comparisons", () => {
   render(<Heatmap {...projection} heatmapData={heatmap} selectedIndex={null} onSelect={vi.fn()} controls={null} valueLabel="Δ population" />);
   expect(screen.getByRole("combobox", { name: "Colormap" })).toHaveValue("Diverging");
+});
+
+it("matches comparison deltas when string coordinates contain separator characters", () => {
+  const first = { x: "foo\u001fy\u001estring:bar", y: "baz" };
+  const second = { x: "foo", y: "bar\u001fy\u001estring:baz" };
+  const points = [first, second].map((point, index) => ({ index, point, metrics: { population: 0 } }));
+  const comparison = {
+    matched_points: 2,
+    points: [
+      { point: first, delta: { population: 0.25 } },
+      { point: { y: second.y, x: second.x }, delta: { population: -0.5 } },
+    ],
+  };
+  expect([...metricValues(points, "population", comparison)]).toEqual([[0, 0.25], [1, -0.5]]);
 });
 
 it("requires a drive amplitude axis for Rabi analysis in results and the browser runtime", () => {

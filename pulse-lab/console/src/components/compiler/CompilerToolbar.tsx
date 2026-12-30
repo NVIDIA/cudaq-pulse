@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import type { RecipeItem } from "./pulseCompiler";
 
 type ToolbarProps = {
@@ -13,13 +12,11 @@ type ToolbarProps = {
   point: number;
   points: number;
   onPoint: (index: number) => void;
-  dirty: boolean;
-  requiresSave: boolean;
 };
 
 const CompilerToolbar = ({
   onCompile, onCancel, canCompile, isCompiling, canCancel, autoCompile, setAutoCompile,
-  recipe, point, points, onPoint, dirty, requiresSave,
+  recipe, point, points, onPoint,
 }: ToolbarProps) => {
   return (
     <div role="group" aria-label="Compile controls"
@@ -47,17 +44,14 @@ const CompilerToolbar = ({
             className="w-16 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)]" />
         </label>
       )}
-      {recipe && dirty && <span role="status" className="text-xs text-[var(--muted)]">
-        {requiresSave ? "Save the working source to compile and run it." : "Save this draft to run your changes."}
-      </span>}
     </div>
   );
 };
 export default CompilerToolbar;
 
-export function CompilerExperimentActions({ recipe, recipes, onRecipe, onConfigure, onEdit, ready }: {
+export function CompilerExperimentActions({ recipe, recipes, onRecipe, onConfigure, onEdit }: {
   recipe?: string; recipes: RecipeItem[]; onRecipe: (path: string) => void;
-  onConfigure: () => void; onEdit: () => void; ready: boolean;
+  onConfigure: () => void; onEdit: () => void;
 }) {
   return <div className="space-y-2">
     {recipes.length > 1 && <label className="grid min-w-0 gap-1 text-[var(--pl-fg-muted)]">
@@ -68,12 +62,8 @@ export function CompilerExperimentActions({ recipe, recipes, onRecipe, onConfigu
         {recipes.map(item => <option key={item.path} value={item.path}>{item.name}</option>)}
       </select>
     </label>}
-    <div className="flex flex-wrap gap-1">
-      {recipe
-        ? <button type="button" className="pl-button pl-button--sm" onClick={onEdit} data-command="edit-experiment">Edit experiment</button>
-        : <button type="button" className="pl-button pl-button--sm" onClick={onConfigure}>Set up run</button>}
-      {recipe && ready && <Link className="pl-button pl-button--sm"
-        to={{ pathname: "/run", search: new URLSearchParams({ recipe }).toString() }}>Open in Run</Link>}
-    </div>
+    {recipe
+      ? <button type="button" className="pl-button pl-button--sm" onClick={onEdit} data-command="edit-experiment">Edit experiment</button>
+      : <button type="button" className="pl-button pl-button--sm" onClick={onConfigure}>Set up run</button>}
   </div>;
 }

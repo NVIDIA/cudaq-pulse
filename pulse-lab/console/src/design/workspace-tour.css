@@ -1,0 +1,62 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pl-tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--pl-fg);
+}
+
+.pl-tour[data-highlighted="false"] { background: var(--pl-scrim); }
+.pl-tour::backdrop { background: transparent; }
+.pl-tour__highlight {
+  position: absolute;
+  border-radius: var(--pl-radius-md);
+  outline: 2px solid var(--pl-accent);
+  box-shadow: 0 0 0 120vmax var(--pl-scrim);
+  pointer-events: none;
+}
+
+.pl-tour__card {
+  position: absolute;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  width: min(25rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  overflow-y: auto;
+  padding: var(--pl-space-4);
+  border: 1px solid var(--pl-line-strong);
+  border-radius: var(--pl-radius-lg);
+  background: var(--pl-surface-1);
+  box-shadow: var(--pl-shadow-3);
+}
+
+.pl-tour[data-panel="top"] .pl-tour__card {
+  inset-block-end: auto;
+  inset-block-start: max(1rem, env(safe-area-inset-top));
+}
+
+.pl-tour__head, .pl-tour__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-space-2);
+}
+.pl-tour__head { justify-content: space-between; color: var(--pl-fg-muted); font-size: var(--pl-text-sm); }
+.pl-tour__card h2 { font-size: var(--pl-text-xl); font-weight: var(--pl-weight-semibold); }
+.pl-tour__card > p { margin-block-start: var(--pl-space-2); font-size: var(--pl-text-sm); color: var(--pl-fg-muted); }
+.pl-tour__actions { flex-wrap: wrap; justify-content: flex-end; margin-block-start: var(--pl-space-4); }
+.pl-tour__actions > button:first-child:not(:disabled):not(:last-child) { margin-inline-end: auto; }
+
+@media (pointer: coarse) {
+  .pl-tour__head .pl-icon-button { min-width: var(--pl-touch-target); min-height: var(--pl-touch-target); }
+}

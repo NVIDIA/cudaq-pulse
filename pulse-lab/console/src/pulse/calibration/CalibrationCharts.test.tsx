@@ -44,7 +44,7 @@ it("shows truncated revision and run hashes that copy the full value", async () 
   render(<MemoryRouter future={router}><PulseCalibration /></MemoryRouter>);
   const copy = await screen.findByRole("button", { name: "Copy revision 01234567" });
   expect(screen.getByTitle(revision)).toHaveTextContent(/^01234567$/);
-  expect(screen.getByRole("link", { name: "Source run" })).toHaveAttribute("href", "/run?run=fedcba9876543210#program");
+  expect(screen.getByRole("link", { name: "Source run" })).toHaveAttribute("href", "/run?run=fedcba9876543210#recorded-run");
   fireEvent.click(copy);
   await waitFor(() => expect(copy).toHaveTextContent("Copied"));
   expect(writeText).toHaveBeenCalledWith(revision);
@@ -81,8 +81,8 @@ it("selects a qudit from the per-qudit value chart", async () => {
   const field = await screen.findByRole("combobox", { name: "Chart field" });
   expect(field).toHaveValue("frequency_hz");
   expect(screen.getByRole("button", { name: "Copy revision rev" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Select q13, frequency 6.328 GHz" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select Z1 (q13), frequency 6.328 GHz" }));
   expect(screen.getByRole("button", { name: "Z1, Qudit 13" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(field, { target: { value: "t1_us" } });
-  expect(screen.getByRole("button", { name: "Select q0, t1 29.1 µs" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "Select D1 (q0), t1 29.1 µs" })).toHaveAttribute("aria-pressed", "false");
 });

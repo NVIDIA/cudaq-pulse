@@ -30,6 +30,29 @@ it("leaves the output unmapped when decoding changes the traced operations", () 
   ])).toEqual([]);
 });
 
+it("keeps exact expression sites and preserves pulse links if arithmetic expands during decoding", () => {
+  const mlir = [
+    "module {",
+    "  %gain = arith.mulf %arg, %factor : f64",
+    "  %offset = arith.addf %gain, %bias : f64",
+    "  %waveform = pulse.square %duration, %offset, %zero : i64, f64, f64 -> !pulse.waveform",
+    "}",
+  ].join("\n");
+  const recording = [
+    { operation: "arith.mulf", location: { line: 1, column: 8 } },
+    { operation: "arith.addf", location: null },
+    { operation: "pulse.square", location: { line: 3, column: 1 } },
+  ];
+  const source = { path: "example.py", text: "gain = amp * 0.5\n\nwaveform = square(16, gain)" };
+  const origins = pythonMlirLocations(mlir, recording);
+  expect(origins).toEqual([{ line: 1, column: 8, outputLine: 2 }, { line: 3, column: 1, outputLine: 4 }]);
+  const annotated = annotateCapturedPythonMlir(mlir, source, origins);
+  expect(annotated).toContain('%factor : f64 loc("example.py":1:8)');
+  expect(annotated).not.toContain('%bias : f64 loc(');
+  const expanded = mlir.replace("  %offset =", "  %internal = arith.addf %gain, %zero : f64\n  %offset =");
+  expect(pythonMlirLocations(expanded, recording)).toEqual([{ line: 3, column: 1, outputLine: 5 }]);
+});
+
 it("does not attach an out-of-bounds location or a location to a comment", () => {
   const source = { path: "example.py", text: "drive(q, envelope)" };
   expect(annotateCapturedPythonMlir(text, source, [{ outputLine: 3, line: 2, column: 1 }])).toBeUndefined();

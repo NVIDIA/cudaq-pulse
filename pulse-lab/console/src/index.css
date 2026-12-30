@@ -20,6 +20,8 @@
 
 :root {
   font-size: calc(clamp(87.5%, 83.333% + 0.15vw, 93.75%) * var(--pulse-font-scale, 1));
+  /* Step the font size to reduce page-wide layout recalculation during resize. */
+  font-size: round(nearest, calc(clamp(87.5%, 83.333% + 0.15vw, 93.75%) * var(--pulse-font-scale, 1)), 0.25px);
 }
 
 body {

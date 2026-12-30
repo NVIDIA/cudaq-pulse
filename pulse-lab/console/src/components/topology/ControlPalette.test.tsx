@@ -69,3 +69,22 @@ it("removes the selected part with Delete inside the canvas and clears history w
   expect(history.snapshot().canUndo).toBe(false);
   expect(partIds()).toEqual([]);
 });
+
+it("lets narrow screens opt into panning the diagram", () => {
+  const width = window.innerWidth;
+  vi.stubGlobal("innerWidth", 390);
+  try {
+    render(<ControlComposer workspace={workspace} experiment={null} />);
+    const canvas = screen.getByRole("region", { name: "Wiring canvas" });
+    const pan = screen.getByRole("button", { name: "Pan wiring" });
+    expect(pan).toHaveAttribute("aria-pressed", "false");
+    expect(canvas).toHaveClass("control-wiring__canvas--scroll");
+    fireEvent.click(pan);
+    expect(pan).toHaveAttribute("aria-pressed", "true");
+    expect(canvas).toHaveClass("control-wiring__canvas--pan");
+    fireEvent.click(pan);
+    expect(canvas).toHaveClass("control-wiring__canvas--scroll");
+  } finally {
+    vi.stubGlobal("innerWidth", width);
+  }
+});

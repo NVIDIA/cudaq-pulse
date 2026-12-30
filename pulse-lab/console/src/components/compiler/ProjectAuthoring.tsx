@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { rpc } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import SimulationTerms from "../../pulse/SimulationTerms";
+import LearnButton from "../common/LearnButton";
 import MeasuredDriveFields from "./MeasuredDriveFields";
 import { describeError, type ProjectFile, type Recipe, type RecipeItem } from "./pulseCompiler";
 import {
@@ -17,21 +18,34 @@ const control = "w-full min-w-0 rounded-md border border-[var(--border)] bg-[var
 const secondary = "rounded-md border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-xs font-medium disabled:opacity-50";
 const primary = "rounded-md bg-[var(--accent)] px-3 py-2 text-xs font-bold text-black disabled:opacity-50";
 
-function Modal({ title, children, busy, close }: { title: string; children: ReactNode; busy: boolean; close: () => void }) {
+function Modal({ title, helpTopic, children, busy, close }: {
+  title: string; helpTopic?: string; children: ReactNode; busy: boolean; close: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement>();
   const heading = useId();
   useEffect(() => {
     const dialog = ref.current;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !dialog?.contains(active)) opener.current = active;
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
+  function dismiss() {
+    ref.current?.close();
+    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    close();
+  }
   return (
     <dialog ref={ref} aria-labelledby={heading}
-      onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}
+      onCancel={(event) => { event.preventDefault(); if (!busy) dismiss(); }}
       className="fixed max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] backdrop:bg-black/60">
       <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
         <h2 id={heading} className="text-sm font-bold">{title}</h2>
-        <button type="button" className={secondary} onClick={close} disabled={busy}>Close</button>
+        <div className="flex shrink-0 items-center gap-2">
+          {helpTopic && <LearnButton topic={helpTopic} compact />}
+          <button type="button" className={secondary} onClick={dismiss} disabled={busy}>Close</button>
+        </div>
       </div>
       {children}
     </dialog>
@@ -596,7 +610,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
     !/\.(?:lab|pulse|pulsemap)\.json$/i.test(path) && path !== "pulse-lab.json"))];
   const backendOptions = [...new Set(["simulator", ...hardware.map(name => "hardware:" + name), original?.backend].filter(Boolean))] as string[];
   const exampleAxis = '[{"name":"delay","unit":"ns","type":"integer","spacing":"values","values":[10,20]}]';
-  return <Modal title={existing ? "Edit experiment" : "Set up run"} busy={busy} close={close}>
+  return <Modal title={existing ? "Edit experiment" : "Set up run"} helpTopic="pulse_lab_experiment_recipe" busy={busy} close={close}>
     <form className="space-y-3 p-4" onSubmit={submit} onChange={() => setValidation("")}>
       <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2" disabled={busy}>
         <Field label="Experiment name">

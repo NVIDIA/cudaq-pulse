@@ -13,11 +13,11 @@
 .pl-gantt__body { display: grid; gap: 2px; padding: 0.25rem 0.75rem 0.5rem; max-height: 9rem; overflow-y: auto; }
 .pl-gantt__lane { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; }
 .pl-gantt__lane-name { font-family: var(--pl-font-mono); font-size: 10px; color: var(--pl-fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-gantt__track { position: relative; height: 28px; border-radius: var(--pl-radius-xs); background: var(--pl-surface-0); background-image: linear-gradient(90deg, var(--pl-grid-line) 1px, transparent 1px); background-size: 10% 100%; }
+.pl-gantt__track { --gantt-row-height: 28px; position: relative; height: calc(var(--gantt-row-height) * var(--gantt-rows, 1)); border-radius: var(--pl-radius-xs); background: var(--pl-surface-0); background-image: linear-gradient(90deg, var(--pl-grid-line) 1px, transparent 1px); background-size: 10% 100%; }
 .pl-gantt__bar-item {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: calc(2px + var(--gantt-row-height) * var(--gantt-row, 0));
+  height: calc(var(--gantt-row-height) - 4px);
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -30,6 +30,11 @@
 .pl-gantt__bar-item.is-instant { width: 0; padding: 0; border: 0; border-left: 2px solid var(--tone); border-radius: 0; background: transparent; overflow: visible; }
 .pl-gantt__bar-item:hover, .pl-gantt__bar-item.is-linked { background: color-mix(in srgb, var(--tone) 45%, var(--pl-surface-1)); box-shadow: 0 0 0 2px var(--tone); z-index: 1; }
 .pl-gantt__bar-item.is-linked { transform: scaleY(1.15); }
+.pl-gantt__track.is-stacked .pl-gantt__bar-item.is-linked { transform: none; }
+.pulse-compiler.is-compact .pl-gantt__track { --gantt-row-height: max(48px, calc(var(--pl-touch-target) + 4px)); }
+@media (pointer: coarse) {
+  .pl-gantt__track { --gantt-row-height: calc(var(--pl-touch-target) + 4px); }
+}
 .pl-gantt__label { font-family: var(--pl-font-mono); font-size: 10px; white-space: nowrap; color: var(--pl-fg); pointer-events: none; }
 .pl-gantt__bar-item.is-instant .pl-gantt__label { display: none; }
 

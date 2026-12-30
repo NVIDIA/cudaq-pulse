@@ -312,6 +312,7 @@ def scheduled(program):
     duration = float(program.duration)
     return {
         "clock_ghz": clock,
+        "layout": "flat",
         "duration_cycles": round(duration * clock),
         "duration_ns": duration,
         "events": events,
@@ -551,19 +552,24 @@ def run(request):
         root, routine, visual or request.get("visual_schedule_source")
     )
     capture_source = (
-        (str(_contained(root, routine["source"])), routine["source"])
-        if action == "compile" and not visual
+        {
+            str(_contained(root, path)): path
+            for path in (routine["source"], *routine.get("dependencies", []))
+            if path.lower().endswith(".py")
+        }
+        if not visual
         else None
     )
     for index, point in enumerate(request.get("points", [request["point"]])):
         keyword = dict(options.get("kwargs", {})) | point
-        if capture_sweep or capture_source:
+        keep_artifacts = index == 0 or options.get("artifacts_per_point", False)
+        if capture_sweep or (capture_source and keep_artifacts):
             program, symbolic, captured_mlir = lower_and_capture(
                 entry,
                 positional,
                 keyword,
                 sweep_axes if capture_sweep else None,
-                source=capture_source,
+                source=capture_source if keep_artifacts else None,
             )
         else:
             program, symbolic, captured_mlir = entry.lower(*positional, **keyword), None, None
@@ -573,7 +579,6 @@ def run(request):
                 if hint := visual_hints.get(event["operation"]):
                     event["source"] = hint
         result = {"point": point, "schedule": schedule, "metrics": {}}
-        keep_artifacts = index == 0 or options.get("artifacts_per_point", False)
         if keep_artifacts:
             point_directory = directory / f"point-{index:05d}"
             result["artifacts"], diagnostics = write_artifacts(

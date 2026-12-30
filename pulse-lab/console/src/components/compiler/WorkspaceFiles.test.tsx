@@ -14,14 +14,14 @@ it("groups old and new starter sources in Examples while preserving their exact 
   expect(screen.getAllByRole("button", { name: "Examples" })).toHaveLength(1);
   expect(screen.queryByRole("heading", { name: "Experiments" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "routines" })).not.toBeInTheDocument();
-  const python = screen.getByRole("button", { name: /Transmon Hahn echo.*\.py/ });
-  const mlir = screen.getByRole("button", { name: /Transmon Rabi amplitude sweep.*\.mlir/ });
+  const python = screen.getByRole("button", { name: "Hahn echo .py" });
+  const mlir = screen.getByRole("button", { name: "Rabi drive .mlir" });
   expect(python.compareDocumentPosition(mlir) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   fireEvent.click(mlir);
   expect(onOpen).toHaveBeenCalledWith("routines/rabi.mlir");
   fireEvent.change(screen.getByRole("searchbox", { name: "Filter workspace files" }), { target: { value: "hahn py" } });
   expect(python).toHaveAttribute("title", "examples/transmon-hahn-echo.py");
-  expect(screen.queryByRole("button", { name: /Transmon Rabi amplitude sweep/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Rabi drive .mlir" })).not.toBeInTheDocument();
 });
 
 it("opens the browser tutorials by name from the Examples folder", () => {
@@ -32,10 +32,10 @@ it("opens the browser tutorials by name from the Examples folder", () => {
   const examples = screen.getByRole("button", { name: "Examples" });
   expect(examples).toHaveAttribute("aria-expanded", "true");
   const tutorials = [
-    ["Repeated transmon drive .py", "routines/browser-python-drive.py"],
-    ["Independent drive on two transmons .py", "routines/browser-python-independent-pair.py"],
+    ["Repeated drive .py", "routines/browser-python-drive.py"],
+    ["Independent pair .py", "routines/browser-python-independent-pair.py"],
     ["Waveform envelopes .py", "routines/browser-python-waveform-suite.py"],
-    ["Flux tuning on a transmon pair .py", "routines/browser-python-flux-pair.py"],
+    ["Flux-tuned pair .py", "routines/browser-python-flux-pair.py"],
     ["Terminal readout .py", "routines/browser-python-readout.py"],
   ];
   for (const [name, path] of tutorials) {
@@ -46,5 +46,5 @@ it("opens the browser tutorials by name from the Examples folder", () => {
   }
   expect(screen.queryByRole("button", { name: /Run Pulse MLIR from Python/ })).not.toBeInTheDocument();
   fireEvent.click(examples);
-  expect(screen.queryByRole("button", { name: "Repeated transmon drive .py" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Repeated drive .py" })).not.toBeInTheDocument();
 });

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { decodeIqSamples, type IqRecording, type IqSample } from "../../pulse/recordedIq";
 import { rpc } from "../../pulse/rpc";
+import LearnButton from "../common/LearnButton";
 import { formatValue, type RecordedArtifact } from "./recordedTypes";
 
 const palette = ["#76b900", "#38bdf8", "#fb923c", "#c084fc", "#f472b6", "#2dd4bf", "#facc15", "#a3a3a3"];
@@ -134,6 +135,7 @@ export default function RecordedIqScatter({ artifact, download, downloadName, lo
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
+        <LearnButton topic="pulse_lab_iq" compact />
         {download && <a className="text-[var(--accent)] underline underline-offset-2" href={download} download={downloadName}>Download IQ samples</a>}
         {transfer && <button type="button" disabled={exportPending || artifact?.encoding === "download"}
           className="rounded border border-[var(--border)] px-2 py-1 hover:border-[var(--accent)] disabled:opacity-40"

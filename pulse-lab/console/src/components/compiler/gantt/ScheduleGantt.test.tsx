@@ -38,6 +38,28 @@ describe("schedule ↔ output linking", () => {
     expect(toEvent.get(2)).toBe(2);
   });
 
+  it("distinguishes equal-time branch arms and resolves repeated loop rounds in a verified flat walk", () => {
+    const lines = rows([
+      "func.func @main() {",
+      "  %z = arith.constant 0 : index",
+      "  %one = arith.constant 1 : index",
+      "  %two = arith.constant 2 : index",
+      "  scf.for %i = %z to %two step %one {",
+      "    scf.if %measured {",
+      "      pulse.drive %a, %then, %t <{duration_cycles = 8 : i64, period_cycles = array<i64: 16>, start_cycles = 0 : i64}>",
+      "    } else {",
+      "      pulse.drive %a, %else, %t <{duration_cycles = 8 : i64, period_cycles = array<i64: 16>, start_cycles = 0 : i64}>",
+      "    }",
+      "  }",
+      "}",
+    ]);
+    const events = [0, 0, 16, 16].map(start_cycles => ({ operation: "drive", start_cycles, duration_cycles: 8 }));
+    const { toLine, toEvent } = linkLines(events, lines, "scheduled_mlir", lines);
+    expect([...toLine]).toEqual([[0, 7], [1, 9], [2, 7], [3, 9]]);
+    expect(toEvent.size).toBe(0);
+    expect(linkLines([...events].reverse(), lines, "scheduled_mlir", lines).toLine.size).toBe(0);
+  });
+
   it("leaves missing or ambiguous schedule coordinates unlinked", () => {
     const duplicate = { ...events[0], channel: "line.1" };
     expect(linkLines([events[0], duplicate], rows([mlir[3]]), "scheduled_mlir").toLine.size).toBe(0);
@@ -72,5 +94,14 @@ describe("schedule ↔ output linking", () => {
     fireEvent.click(bar);
     expect(onLink).toHaveBeenCalledWith(2);
     expect(onPick).toHaveBeenCalledWith(2);
+  });
+
+  it("places overlapping instructions on separate tracks while reusing a finished track", () => {
+    const concurrent = [events[0], { ...events[0], id: "op-branch" }, events[1]];
+    render(<ScheduleGantt events={concurrent} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    for (const [index, row] of ["0", "1", "0"].entries()) {
+      const bar = screen.getByRole("button", { name: new RegExp(`Instruction ${index} drive`) });
+      expect(bar.style.getPropertyValue("--gantt-row")).toBe(row);
+    }
   });
 });

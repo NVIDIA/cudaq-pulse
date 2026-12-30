@@ -101,10 +101,12 @@ def lower_and_capture(entry, positional, keyword, axes=None, *, source=None):
                         "drive_frequencies_hz": list(map(float, args[3])),
                         "readout_frequencies_hz": list(map(float, kwargs.get("readout_freqs", ()))),
                     }
-                    if source and last_buffer and args[0] is last_buffer[0]:
-                        located = annotated_python_mlir(
-                            captures[0]["mlir"], source[1], last_buffer[1]
-                        )
+                    if (
+                        source
+                        and last_buffer
+                        and (args[0] is last_buffer[0] or args[0] == last_buffer[0])
+                    ):
+                        located = annotated_python_mlir(captures[0]["mlir"], last_buffer[1])
                 except (AttributeError, ValueError, TypeError, RuntimeError):
                     pass
             return module
@@ -115,7 +117,7 @@ def lower_and_capture(entry, positional, keyword, axes=None, *, source=None):
             try:
                 from cudaq_pulse.kernel import packed_ir_builder
 
-                recording = source_recording_builder(source[0], record_buffer)
+                recording = source_recording_builder(source, record_buffer)
             except (ImportError, AttributeError):
                 pass
             else:
@@ -246,8 +248,8 @@ def export_python_sweep(plan, captured, point, concrete_mlir, capture, source_re
         "parameters": fixed,
         "routine": {**point_routine, "source": path, "options": options},
     }
-    source = f"// Captured Python source SHA-256 {source_revision}\n{mlir}"
-    return export_browser_bundle(
+    bundle = export_browser_bundle(
         {"recipe": portable_recipe, "execution": {"shots": 1}},
-        {**captured, path: source.encode("utf-8")},
+        {**captured, path: mlir.encode("utf-8")},
     )
+    return {**bundle, "python_capture": {"source_revision": source_revision}}

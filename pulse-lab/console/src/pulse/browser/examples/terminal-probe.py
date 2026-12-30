@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Integrate a 16-cycle acquisition window four cycles into the probe.
+# The final argument supplies the two discriminator rows.
+
 import cudaq_pulse as pulse
 
 

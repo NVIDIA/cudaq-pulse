@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Opposite phases make the two equal envelopes cancel.
+
 """Find the relative phase that returns the storage mode to vacuum."""
 
 import cudaq_pulse as pulse

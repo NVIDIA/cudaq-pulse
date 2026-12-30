@@ -9,7 +9,7 @@ import type { PortableExperiment } from "../../pulse/browser/portable";
 import { record, type RecordedPoint, type RecordedRun } from "./recordedTypes";
 
 const finished = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
-type Action = "reproduce" | "cancel" | "download";
+type Action = "reproduce" | "cancel" | "download" | "archive";
 
 export default function RecordedSimulationRun({ run, point, disabled, refresh }: {
   run: RecordedRun;
@@ -40,6 +40,7 @@ export default function RecordedSimulationRun({ run, point, disabled, refresh }:
   const downloadPoint = motionPoint ?? portablePoint;
   const canExport = !browserRuntime && run.status === "succeeded" &&
     (motionPoint !== undefined || (canReproduce && (portable || portablePoint !== undefined)));
+  const canArchive = browserRuntime && run.status === "succeeded" && canReproduce;
 
   function openRun(id: string) {
     const params = new URLSearchParams({ run: id });
@@ -53,15 +54,17 @@ export default function RecordedSimulationRun({ run, point, disabled, refresh }:
     setError(undefined);
     setPending(action);
     try {
-      if (action === "download") {
-        const bundle = await rpc<PortableExperiment>("export_browser_run", {
-          id: run.id, input_revision: inputRevision, ...(downloadPoint !== undefined && { index: downloadPoint }),
-        });
-        const url = URL.createObjectURL(new Blob([JSON.stringify(bundle)], { type: "application/json" }));
+      if (action === "download" || action === "archive") {
+        const payload = action === "archive"
+          ? await rpc<string>("export_browser_recording", { id: run.id, index: point?.index })
+          : JSON.stringify(await rpc<PortableExperiment>("export_browser_run", {
+            id: run.id, input_revision: inputRevision, ...(downloadPoint !== undefined && { index: downloadPoint }),
+          }));
+        const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
         const link = document.createElement("a");
         link.href = url;
-        const pointSuffix = downloadPoint === undefined ? "" : `-point-${downloadPoint + 1}`;
-        const kind = motionPoint === undefined ? "experiment" : "motion";
+        const pointSuffix = action === "archive" || downloadPoint === undefined ? "" : `-point-${downloadPoint + 1}`;
+        const kind = action === "archive" ? "recorded-run" : motionPoint === undefined ? "experiment" : "motion";
         link.download = `pulse-${kind}-${run.id.slice(0, 12)}${pointSuffix}.json`;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -96,17 +99,22 @@ export default function RecordedSimulationRun({ run, point, disabled, refresh }:
     </p>}
     <div className="flex flex-wrap gap-2">
       {(canReproduce || canCancel) && <button type="button" disabled={disabled || Boolean(pending)} aria-describedby={canReproduce ? note : undefined}
-        className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 hover:border-[var(--accent)] disabled:opacity-40"
+        className="pl-button"
         onClick={() => void updateRun(canReproduce ? "reproduce" : "cancel")}>
         {canReproduce ? pending === "reproduce" ? "Starting simulation…" : "Reproduce simulation"
           : pending === "cancel" ? "Cancelling simulation…" : "Cancel reproduced simulation"}
       </button>}
       {canExport && <button type="button" disabled={disabled || Boolean(pending)} aria-describedby={motionPoint === undefined ? undefined : note}
-        className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 hover:border-[var(--accent)] disabled:opacity-40"
+        className="pl-button"
         onClick={() => void updateRun("download")}>{pending === "download" ? "Preparing download…"
           : motionPoint !== undefined ? "Download browser motion capture"
             : portablePoint === undefined ? "Download browser experiment" : `Download browser point ${portablePoint + 1}`}</button>}
+      {canArchive && <button type="button" disabled={disabled || Boolean(pending)} className="pl-button"
+        onClick={() => void updateRun("archive")}>
+        {pending === "archive" ? "Preparing download…" : "Download recorded run"}
+      </button>}
     </div>
+    {canArchive && <p className="text-[var(--muted)]">The recording includes this run’s captured inputs and outputs. Reopen it with Share → Open bundle.</p>}
     {submitted && <p role="status">Reproduction submitted. <Link to={openRun(submitted)}
       className="text-[var(--accent)] underline underline-offset-2">Inspect new run</Link></p>}
     {error && <p role="alert" className="break-words text-[var(--danger)]">{error}</p>}

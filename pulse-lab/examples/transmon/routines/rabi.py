@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The sweep adjusts amplitude and detuning on one transmon drive line.
+
 """A 32 ns Gaussian Rabi drive on one transmon."""
 
 import cudaq_pulse as pulse

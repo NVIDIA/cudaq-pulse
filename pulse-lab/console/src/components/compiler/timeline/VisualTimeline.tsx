@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { rpc } from "../../../pulse/rpc";
+import { browserRuntime } from "../../../pulse/runtimeMode";
 import { recordChange } from "../../../design/history";
 import { Icon } from "../../../design/icons";
 import {
@@ -21,8 +22,8 @@ const BASE_GRIDS: SnapGrid[] = [
   { label: "No snapping", step: 0, minimum: 0, source: "off" },
 ];
 
-type Drag = { key: string; mode: "move" | "resize" | "amplitude"; pointer: number; x: number; y: number; moved: boolean; ampScale: number };
 type Preview = { key: string; start?: number; duration?: number; amplitude?: number };
+type Drag = { key: string; mode: "move" | "resize" | "amplitude"; pointer: number; x: number; y: number; ampScale: number; preview?: Preview };
 
 function laneTone(kind: string | undefined, block?: Block) {
   if (block?.kind === "wait") return "wait";
@@ -56,7 +57,7 @@ function envelopePath(block: Block, width: number, amplitude: number, ampScale: 
 }
 
 async function loadGrids(): Promise<SnapGrid[]> {
-  const files = await rpc<Array<{ path: string }>>("list_files");
+  const files = await rpc<Array<{ path: string }>>("list_files", browserRuntime ? { paths_only: true } : undefined);
   const compositions = files.map(file => file.path).filter(path => path.endsWith(".electronics.json")).slice(0, 6);
   const grids: SnapGrid[] = [];
   for (const path of compositions) {
@@ -175,7 +176,7 @@ export default function VisualTimeline({ text, path, readOnly, onEdit }: {
     if (!mode) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { key: block.key, mode, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, ampScale };
+    drag.current = { key: block.key, mode, pointer: event.pointerId, x: event.clientX, y: event.clientY, ampScale };
   }
 
   function moveDrag(event: ReactPointerEvent<HTMLDivElement>) {
@@ -184,15 +185,15 @@ export default function VisualTimeline({ text, path, readOnly, onEdit }: {
     if (!active || !block || active.pointer !== event.pointerId || !program) return;
     const dx = (event.clientX - active.x) / scale;
     const dy = event.clientY - active.y;
-    if (!active.moved && Math.abs(event.clientX - active.x) + Math.abs(dy) < 3) return;
-    active.moved = true;
+    if (!active.preview && Math.abs(event.clientX - active.x) + Math.abs(dy) < 3) return;
     if (active.mode === "move") {
-      setPreview({ key: block.key, start: Math.max(earliestStart(program, block), snapped(block.start + dx)) });
+      active.preview = { key: block.key, start: Math.max(earliestStart(program, block), snapped(block.start + dx)) };
     } else if (active.mode === "resize") {
-      setPreview({ key: block.key, duration: Math.max(grid.minimum || 0.25, snapped(block.duration + dx)) });
+      active.preview = { key: block.key, duration: Math.max(grid.minimum || 0.25, snapped(block.duration + dx)) };
     } else if (block.amplitude) {
-      setPreview({ key: block.key, amplitude: round(Math.max(-1, Math.min(1, Math.round((block.amplitude.value - dy / active.ampScale) / 0.005) * 0.005)), 4) });
+      active.preview = { key: block.key, amplitude: round(Math.max(-1, Math.min(1, Math.round((block.amplitude.value - dy / active.ampScale) / 0.005) * 0.005)), 4) };
     }
+    setPreview(active.preview);
   }
 
   function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
@@ -200,7 +201,8 @@ export default function VisualTimeline({ text, path, readOnly, onEdit }: {
     if (!active || active.pointer !== event.pointerId) return;
     drag.current = null;
     const block = blockFor(active.key);
-    if (active.moved && block && preview?.key === block.key) applyPreview(block, preview);
+    // A release can arrive before React has rendered the final preview.
+    if (block && active.preview) applyPreview(block, active.preview);
     setPreview(undefined);
   }
 

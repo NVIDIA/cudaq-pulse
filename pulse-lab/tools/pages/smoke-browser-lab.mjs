@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { smokeBrowserWorkspaceEntry, smokeCompilerLayout, smokeSourceInputs } from "./smoke-browser-source-inputs.mjs";
+import { smokePhoneLayout } from "./smoke-browser-phone.mjs";
+import { smokeBrowserTour } from "./smoke-browser-tour.mjs";
 import { smokePythonScript } from "./smoke-browser-python-script.mjs";
 import { smokePythonFlux } from "./smoke-browser-python-flux.mjs";
 import { smokePythonEnvelopes } from "./smoke-browser-python-envelopes.mjs";
@@ -223,10 +225,11 @@ try {
   // Each caller waits for its own readiness condition. Schedule navigation
   // after the CDP reply so the old document cannot retire the command mid-call.
   const navigate = target => evaluate(`setTimeout(() => location.assign(${JSON.stringify(target)}), 0)`);
-  const openWorkspace = async target => {
+  const openWorkspace = async (target, initialize) => {
     const { success } = await cdp("Target.closeTarget", { targetId: tab.targetId });
     assert(success, "Chrome could not close the previous workspace");
     tab = await openPage();
+    if (initialize) await page("Page.addScriptToEvaluateOnNewDocument", { source: initialize });
     const result = await page("Page.navigate", { url: target });
     assert(!result.errorText, result.errorText);
   };
@@ -236,6 +239,13 @@ try {
     button.click();
     return true;
   })()`), `the ${label} button`);
+  const showWorkspaceFiles = () => until(() => evaluate(`(() => {
+    if (document.querySelector("#compiler-workspace-files")?.getClientRects().length) return true;
+    const buttons = [...document.querySelectorAll(".pulse-compiler button")];
+    buttons.find(button => button.getClientRects().length && (button.textContent.trim() === "Show workspace files" ||
+      button.getAttribute("aria-controls") === "compiler-workspace-files"))?.click();
+    return false;
+  })()`), "the workspace files pane");
   const startRun = () => clickButton("Run experiment");
   const noProgramPanels = `!document.querySelector('#recorded-run :is(#pulse-timeline, #program, #board, #registers, #instructions)') &&
     ![...document.querySelectorAll('#recorded-run h2, #recorded-run h3')].some(node => node.textContent.trim() === "Recorded runs")`;
@@ -277,8 +287,38 @@ try {
     "the initial automatic compilation");
   const sourcePane = ".pulse-compiler-source";
   const outputPane = "#compiler-output";
-  const codeLine = (pane, pattern) => `[...document.querySelectorAll(${JSON.stringify(pane + " .view-line")})].find(node =>
-    new RegExp(${JSON.stringify(pattern.source)}).test(node.textContent.replaceAll(String.fromCharCode(160), " ")))`;
+  function compilerEditor(pane) {
+    const root = document.querySelector(`${pane} .monaco-editor`);
+    for (let node = root; node; node = node.parentElement) {
+      const key = Object.keys(node).find(name => name.startsWith("__reactFiber$"));
+      for (let fiber = key && node[key]; fiber; fiber = fiber.return) {
+        for (let hook = fiber.memoizedState; hook && typeof hook === "object"; hook = hook.next) {
+          const editor = hook.memoizedState?.current;
+          if (editor?.getDomNode?.() === root) return editor;
+        }
+      }
+    }
+  }
+  const withCodeLine = (pane, pattern, check) => evaluate(`(() => {
+    const editor = (${compilerEditor})(${JSON.stringify(pane)});
+    const model = editor?.getModel();
+    if (!model) return false;
+    const pattern = new RegExp(${JSON.stringify(pattern.source)}, ${JSON.stringify(pattern.flags)});
+    const lines = model.getLinesContent();
+    const index = lines.findIndex(text => pattern.test(text));
+    if (index < 0) return false;
+    return (${check})(editor, model, index + 1);
+  })()`);
+  const codePointer = (pane, pattern) => until(() => withCodeLine(pane, pattern, (editor, model, lineNumber) => {
+    const column = model.getLineFirstNonWhitespaceColumn(lineNumber) || 1;
+    const pos = editor.getScrolledVisiblePosition({ lineNumber, column });
+    if (!pos) return false;
+    const bounds = editor.getDomNode().getBoundingClientRect();
+    const x = bounds.left + pos.left + 1, y = bounds.top + pos.top + pos.height / 2;
+    if (editor.getTargetAtClientPoint(x, y)?.position?.lineNumber === lineNumber) return { x, y };
+    editor.revealLineInCenterIfOutsideViewport(lineNumber);
+    return false;
+  }), `the ${pattern} line in ${pane}`);
   const pointer = (target, label) => until(() => evaluate(`(() => {
     const node = ${target};
     if (!node) return false;
@@ -293,24 +333,35 @@ try {
     await page("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...point });
     await page("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...point });
   }
-  const linkedCodeLine = (pane, pattern, decoration = ".pulse-code-link") => until(() => evaluate(`(() => {
-    const row = ${codeLine(pane, pattern)};
-    if (!row) return false;
-    const bounds = row.getBoundingClientRect();
-    const markers = [...document.querySelectorAll(${JSON.stringify(pane + " " + decoration)})];
-    return markers.length > 0 && markers.every(marker =>
-      Math.abs(marker.getBoundingClientRect().top - bounds.top) < bounds.height / 3);
-  })()`), `the matching ${pattern} line in ${pane}`);
+  const linkedCodeLine = (pane, pattern, decoration = "pulse-code-link") => until(() => withCodeLine(pane, pattern,
+    `(editor, model, lineNumber) => {
+      const decoration = ${JSON.stringify(decoration)};
+      const markers = model.getAllDecorations().filter(marker => marker.options.className === decoration);
+      return Boolean(editor.getDomNode().querySelector("." + decoration)) && markers.length > 0 &&
+        markers.every(marker => marker.range.startLineNumber === lineNumber && marker.range.endLineNumber === lineNumber);
+    }`), `the matching ${pattern} line in ${pane}`);
   async function hoverCodeLink(source, output) {
     for (const [from, fromLine, to, toLine] of [[sourcePane, source, outputPane, output], [outputPane, output, sourcePane, source]]) {
-      const origin = await pointer(codeLine(from, fromLine), `the ${fromLine} line in ${from}`);
+      const origin = await codePointer(from, fromLine);
       await movePointer(origin);
       await linkedCodeLine(to, toLine);
       await leavePanes();
     }
   }
   await hoverCodeLink(/\bpulse\.drive\b/, /\bpulse\.drive\b/);
-  console.log("Chrome verified automatic compilation and code highlighting in both directions.");
+  assert.deepEqual(await evaluate(`(${JSON.stringify([sourcePane, outputPane])}).map(pane => {
+    const { wordWrap, wordWrapColumn, wrappingIndent } = (${compilerEditor})(pane).getRawOptions();
+    return [wordWrap, wordWrapColumn, wrappingIndent];
+  })`), [["bounded", 81, "same"], ["bounded", 81, "same"]]);
+  assert.equal(await evaluate(`Boolean(document.querySelector('#compiler-output select option[value="schedule"]'))`), false);
+  await clickButton("Code links");
+  await movePointer(await codePointer(sourcePane, /\bpulse\.drive\b/));
+  assert.equal(await evaluate(`document.querySelector('#compiler-output button.compiler-code-links').getAttribute('aria-pressed')`), "false");
+  assert.equal(await evaluate(`Boolean(document.querySelector('.pulse-compiler :is(.pulse-code-link, .pulse-source-mapped-line)'))`), false);
+  await leavePanes();
+  await clickButton("Code links");
+  await hoverCodeLink(/\bpulse\.drive\b/, /\bpulse\.drive\b/);
+  console.log("Chrome verified automatic compilation, 81-column soft wrapping, and code highlighting in both directions.");
   await evaluate(`document.querySelector(${JSON.stringify(autoCompile)}).click()`);
   const sidebarGrip = '[aria-label="Resize workspace files"]';
   const sidebarWidth = () => evaluate('document.querySelector("#compiler-workspace-files")?.getBoundingClientRect().width');
@@ -333,11 +384,19 @@ try {
     new KeyboardEvent("keydown", { key: "Home", bubbles: true }))`);
   await until(async () => await sidebarWidth() === 160, "the workspace sidebar keyboard resize");
   await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 840, deviceScaleFactor: 1, mobile: false });
+  await until(() => evaluate(`(() => {
+    const files = document.querySelector('[aria-label="Compiler workspace view"] [aria-controls="compiler-workspace-files"]');
+    if (!files) return false;
+    files.click();
+    return true;
+  })()`), "the compact workspace file picker");
   await until(() => evaluate(`innerWidth === 390 && document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
-    !document.querySelector(${JSON.stringify(sidebarGrip)}).getClientRects().length &&
-    document.querySelector("#compiler-workspace-files").getBoundingClientRect().width > 300`),
-  "the workspace sidebar stacks on a narrow screen");
+    !document.querySelector(${JSON.stringify(sidebarGrip)})?.getClientRects().length &&
+    document.querySelector("#compiler-workspace-files")?.getBoundingClientRect().width > 300`),
+  "the workspace files use a full-width pane on a narrow screen");
   await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false });
+  await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(sidebarGrip)})?.getClientRects().length)`),
+    "the workspace resize handle after restoring the desktop viewport");
   await evaluate(`document.querySelector(${JSON.stringify(sidebarGrip)}).dispatchEvent(
     new MouseEvent("dblclick", { bubbles: true }))`);
   await until(async () => await sidebarWidth() === initialSidebarWidth, "the workspace sidebar restores its default width");
@@ -1189,7 +1248,7 @@ try {
   assert.equal(broadcastLine.broadcast, true);
   assert.deepEqual(broadcastLine.qudits, broadcastDrive.qudits);
   await until(() => evaluate(`document.querySelector('#envelopes select[aria-label="Recorded waveform envelope"]') &&
-    [...document.querySelectorAll('#recorded-run dt')].some(term => term.textContent === "population") && ${noProgramPanels}`),
+    document.querySelector('#recorded-run [data-metric="population"]') && ${noProgramPanels}`),
     "the broadcast population and waveform in recorded outputs");
   console.log("Chrome edited a visual broadcast lane and verified both carriers evolved on one physical output.");
 
@@ -1229,17 +1288,17 @@ try {
       ];
       for (const { source, output } of drives) await hoverCodeLink(source, output);
       const [first, second] = drives;
-      await clickPointer(await pointer(codeLine(sourcePane, first.source), "the first Cat drive in source"));
+      await clickPointer(await codePointer(sourcePane, first.source));
       await leavePanes();
       await linkedCodeLine(outputPane, first.output);
-      await clickPointer(await pointer(codeLine(outputPane, second.output), "the second Cat drive in scheduled output"));
+      await clickPointer(await codePointer(outputPane, second.output));
       await leavePanes();
       await linkedCodeLine(sourcePane, second.source);
       for (const [index, { source, output, start }] of drives.entries()) {
         const bar = `#compiler-output button[aria-label="Instruction ${index} drive on line 0 at ${start} ns for 48 ns"]`;
         await clickPointer(await pointer(`document.querySelector(${JSON.stringify(bar)})`, `Cat drive ${index + 1} in the Gantt chart`));
         await leavePanes();
-        await linkedCodeLine(outputPane, output, ".pl-mlir-link");
+        await linkedCodeLine(outputPane, output, "pl-mlir-link");
         await linkedCodeLine(sourcePane, source);
       }
       console.log("Chrome verified the exact two Cat drive lines from both editors and the schedule bars.");
@@ -1307,7 +1366,7 @@ try {
     const populations = run.results.map(point => point.metrics.population);
     assert(Math.max(...populations) - Math.min(...populations) > 0.01, `${workspace} sweep response`);
     await until(() => evaluate(`document.querySelector('#results [aria-label="2D sweep heatmap"]')?.getClientRects().length &&
-      [...document.querySelectorAll('#recorded-run dt')].some(term => term.textContent === "population") && ${noProgramPanels}`),
+      document.querySelector('#recorded-run [data-metric="population"]') && ${noProgramPanels}`),
     `${workspace} renders its population heatmap and recorded metric in Run`);
     assert(await evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)} &&
       document.querySelectorAll('#run [data-command="run"]').length === 1 &&
@@ -1359,7 +1418,7 @@ try {
       await until(() => evaluate(`window.innerWidth === 390 && document.documentElement.scrollWidth <= window.innerWidth &&
         Boolean(document.querySelector('#calibration-database [aria-label="Calibration qudit graph"]')?.getClientRects().length)`),
       "the Calibration workspace at a 390px viewport without page overflow");
-      await page("Emulation.clearDeviceMetricsOverride");
+      await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false });
     }
 
     if (family === "neutral-atoms") {
@@ -1440,9 +1499,7 @@ try {
   await until(() => evaluate(`location.href === ${JSON.stringify(recordingRoute.href)} &&
     document.querySelector('.pulse-compiler-source button[aria-pressed=true][title]')?.title === "routines/rabi.mlir"`),
   "the working transmon source before opening the example");
-  if (!await evaluate('Boolean(document.querySelector("#compiler-workspace-files")?.getClientRects().length)')) {
-    await clickButton("Show workspace files");
-  }
+  await showWorkspaceFiles();
   await clickButton("Simulated I/Q recording");
   await waitIqDialog();
   assert.equal(await evaluate("location.href"), recordingRoute.href, "The I/Q example stays on the current Compiler source");
@@ -1508,9 +1565,7 @@ try {
       await navigate(pythonRoute.href);
     }
     async function openPythonSettings() {
-      if (!await evaluate('Boolean(document.querySelector("#compiler-workspace-files")?.getClientRects().length)')) {
-        await clickButton("Show workspace files");
-      }
+      await showWorkspaceFiles();
       await until(() => evaluate(`(() => {
         const settings = document.querySelector('select[aria-label="Python device profile"]')?.closest("details");
         if (!settings) return false;
@@ -1531,25 +1586,15 @@ try {
       assert.notEqual(original, draft);
       // Select the matched value by offset so reflowing a call or signature preserves the edit.
       await until(() => evaluate(`(() => {
-        const root = document.querySelector('.pulse-compiler-source .monaco-editor');
-        for (let node = root; node; node = node.parentElement) {
-          const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'));
-          for (let fiber = key && node[key]; fiber; fiber = fiber.return) {
-            for (let hook = fiber.memoizedState; hook && typeof hook === 'object'; hook = hook.next) {
-              const editor = hook.memoizedState?.current;
-              if (!root || editor?.getDomNode?.() !== root) continue;
-              const model = editor.getModel();
-              if (model.getValue() !== ${JSON.stringify(original)}) return false;
-              const start = model.getPositionAt(${start});
-              const end = model.getPositionAt(${end});
-              editor.setSelection({ startLineNumber: start.lineNumber, endLineNumber: end.lineNumber,
-                startColumn: start.column, endColumn: end.column });
-              editor.focus();
-              return editor.hasTextFocus();
-            }
-          }
-        }
-        return false;
+        const editor = (${compilerEditor})(${JSON.stringify(sourcePane)});
+        const model = editor?.getModel();
+        if (!model || model.getValue() !== ${JSON.stringify(original)}) return false;
+        const start = model.getPositionAt(${start});
+        const end = model.getPositionAt(${end});
+        editor.setSelection({ startLineNumber: start.lineNumber, endLineNumber: end.lineNumber,
+          startColumn: start.column, endColumn: end.column });
+        editor.focus();
+        return editor.hasTextFocus();
       })()`), "the Python value selected in Monaco");
       await page("Input.insertText", { text: replacement });
       await until(() => evaluate('document.querySelector(".pulse-compiler-source")?.textContent.includes("Draft")'), "the edited Python draft");
@@ -1557,7 +1602,7 @@ try {
       return draft;
     }
 
-    async function capturePython(draft, { viaRunTab = false } = {}) {
+    async function capturePython(draft, { viaRunTab = false, onPreview } = {}) {
       const source = await evaluate('document.querySelector(".pulse-compiler-source button[aria-pressed=true][title]")?.title');
       const savedBefore = await rpc("read_file", { path: source });
       const recipesBefore = await rpc("list_recipes");
@@ -1573,7 +1618,18 @@ try {
       assert.deepEqual(await rpc("list_recipes"), recipesBefore, "Preview compilation does not register an experiment");
       const preview = (await rpc("list_runs")).find(run => run.action === "compile" && run.files?.[source]?.revision === sha256(draft));
       assert(preview, "The compile output records the exact Python editor draft");
+      assert.equal(preview.python_capture.source_revision, sha256(draft));
+      assert.equal(preview.python_capture.cpython, "3.12.7");
+      assert.equal(preview.python_capture.pyodide, "0.27.7");
       assert((await rpc("read_artifact", { id: preview.id, name: "scheduled_mlir", index: preview.point_index })).text.includes("module"));
+      if (onPreview) {
+        await evaluate(`(() => {
+          const format = document.querySelector('#compiler-output select[aria-label="Compiler output"]');
+          format.value = 'scheduled_mlir';
+          format.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await onPreview(preview);
+      }
       if (viaRunTab) {
         await evaluate(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a')]
           .find(item => item.textContent.trim() === "Run").click()`);
@@ -1583,9 +1639,20 @@ try {
       const recipe = (await rpc("read_recipe", { path })).recipe;
       assert.equal(recipe.routine.kind, "mlir");
       const mlir = (await rpc("read_file", { path: recipe.routine.source })).text;
-      assert(mlir.includes(`Python source SHA-256 ${sha256(draft)}`), "The portable MLIR records the exact Python draft");
-      assert.match(mlir, /CPython 3\.12\.7 \(Pyodide 0\.27\.7\)/);
-      return { path, recipe, mlir };
+      const portable = await rpc("export_browser_experiment", { path });
+      assert.equal(portable.source, mlir);
+      assert.deepEqual(portable.python_capture, preview.python_capture);
+      assert.doesNotMatch(mlir, /SHA-256|CUDA-Q Pulse Python capture/);
+      return { path, recipe, mlir, provenance: portable.python_capture, preview };
+    }
+
+    async function linkScheduleBar(event, source, output) {
+      await until(() => withCodeLine(outputPane, output, () => true), "the scheduled instruction in the loaded MLIR model");
+      const selector = `#compiler-output button[aria-label="Instruction ${event.index} ${event.operation} on ${event.channel} at ${event.start_ns} ns for ${event.duration_ns} ns"]`;
+      await clickPointer(await pointer(`document.querySelector(${JSON.stringify(selector)})`, "the exact Python scheduled instruction"));
+      await leavePanes();
+      await linkedCodeLine(outputPane, output, "pl-mlir-link");
+      await linkedCodeLine(sourcePane, source);
     }
 
     async function runPythonExperiment(path) {
@@ -1717,7 +1784,7 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     const pairOptions = capturedPair.recipe.routine.options;
     const profile = (await rpc("read_file", { path: devicePath })).text;
     assert.equal((await rpc("read_file", { path: pairOptions.target_profile })).text, profile);
-    assert(capturedPair.mlir.includes(`Python device SHA-256 ${sha256(profile)}`), "The captured MLIR records the selected device revision");
+    assert.equal(capturedPair.provenance.device_revision, sha256(profile));
     assert.deepEqual(pairOptions.drive_frequencies_hz, [4.8e9, 5.3e9]);
     assert.deepEqual(pairOptions.drive_scale_rad_per_ns, [0.9, 1.35]);
     assert.deepEqual(pairOptions.modes, [0, 1]);
@@ -1752,7 +1819,29 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     pythonRoute.hash = "/?" + new URLSearchParams({ source: syncPath });
     await navigate(pythonRoute.href);
     const editedSync = await editPythonValue(syncPath, /\bphase_rad\s*:\s*float\s*=\s*(?<value>0\.25)(?=\s*[,)]\s*)/, "0.5");
-    const syncCapture = await capturePython(editedSync);
+    const syncCapture = await capturePython(editedSync, { onPreview: async preview => {
+      await hoverCodeLink(/\bwait\(left_port,/, /\bpulse\.wait\b/);
+      await hoverCodeLink(/\bsync\(left_port, right_port\)/, /\bpulse\.sync\b/);
+      await hoverCodeLink(/\bshift_frequency\(right_port\.tone,/, /\bpulse\.shift_frequency\b/);
+      const captured = await rpc("read_artifact", { id: preview.id, name: "captured_mlir", index: preview.point_index });
+      for (const [expression, operation] of [
+        ["5.3e9 + detuning_hz", "arith.addf"], ["-detuning_hz", "arith.negf"], ["-phase_rad", "arith.negf"],
+      ]) {
+        const line = editedSync.split("\n").findIndex(text => text.includes(expression)) + 1;
+        assert(line && captured.text.split("\n").some(row => row.includes(operation) && row.includes(`loc("${syncPath}":${line}:`)),
+          `Captured arithmetic must link to the authored ${expression} on line ${line}`);
+      }
+      await evaluate(`(() => {
+        const format = document.querySelector('#compiler-output select[aria-label="Compiler output"]');
+        format.value = 'captured_mlir';
+        format.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await until(() => withCodeLine(outputPane, /\barith\.addf\b/, (_editor, model) =>
+        !/\bloc\(/.test(model.getValue())), "captured MLIR displays without inline source annotations");
+      await movePointer(await codePointer(outputPane, /\barith\.addf\b/));
+      await linkedCodeLine(sourcePane, /5\.3e9 \+ detuning_hz/);
+      await leavePanes();
+    } });
     assert.equal(syncCapture.recipe.parameters.phase_rad, 0.5);
     for (const [index, expected] of syncFixture.points.entries()) {
       const path = `experiments/browser-python-sync-${index + 1}.lab.json`;
@@ -1776,7 +1865,7 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     const editedReadout = await editPythonValue(readoutPath, readoutCycles, "36");
     const readoutCapture = await capturePython(editedReadout);
     const profileText = (await rpc("read_file", { path: savedReadoutProfile })).text;
-    assert(readoutCapture.mlir.includes(`Python device SHA-256 ${sha256(profileText)}`));
+    assert.equal(readoutCapture.provenance.device_revision, sha256(profileText));
     assert.match(readoutCapture.mlir, /pulse\.readout /);
     assert.deepEqual(readoutCapture.recipe.routine.options.readout_frequencies_hz, [6.71e9]);
     assert.equal(readoutCapture.recipe.shots, 0);
@@ -1789,7 +1878,7 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     await navigate(pythonRoute.href);
     const editedProbe = await editPythonValue(probePath, /\bacquire\s*\(\s*probe_pulse\s*,\s*(?<value>4)\s*,/, "6");
     const probeCapture = await capturePython(editedProbe);
-    assert(probeCapture.mlir.includes(`Python device SHA-256 ${sha256(profileText)}`));
+    assert.equal(probeCapture.provenance.device_revision, sha256(profileText));
     assert.match(probeCapture.mlir, /pulse\.probe /);
     assert.match(probeCapture.mlir, /pulse\.acquire /);
     assert.equal(probeCapture.recipe.routine.options.controller_export, false);
@@ -1831,7 +1920,13 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
       await until(() => evaluate(`[...document.querySelector(${JSON.stringify(select)})?.options ?? []]
         .some(option => option.value === ${JSON.stringify(savedReadoutProfile)})`), "the dispersive device profile available to Python");
       await chooseDevice(savedReadoutProfile);
-      const captured = await capturePython(resetDraft);
+      const captured = await capturePython(resetDraft, { onPreview: positive ? async preview => {
+        await hoverCodeLink(/\bif measured:/, /\bscf\.if\b/);
+        const run = await rpc("get_run", { id: preview.id });
+        const events = run.schedule.events.map((event, index) => ({ ...event, index }));
+        await linkScheduleBar(events.find(event => event.operation === "drive" && event.start_cycles > 0),
+          /\bdrive\(drive_line, square\(16, reset_amplitude\)\)/, /\bpulse\.drive\b.*start_cycles = 52 : i64/);
+      } : undefined });
       assert.match(captured.mlir, /scf\.if/);
       const path = `experiments/browser-python-reset-${positive ? "excited" : "ground"}.lab.json`;
       const point = await runSeededPythonPoint(path, name, captured.recipe, { amplitude: 0.125, reset_amplitude: 0.25 });
@@ -1890,7 +1985,15 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
       pythonRoute.hash = "/?" + new URLSearchParams({ source });
       await navigate(pythonRoute.href);
       const draft = await editPythonValue(source, ...edit);
-      const capture = await capturePython(draft);
+      const capture = await capturePython(draft, { onPreview: acquisition ? undefined : async preview => {
+        await hoverCodeLink(/\bfor _ in range\(/, /\bscf\.for\b/);
+        await hoverCodeLink(/\bif measured:/, /\bscf\.if\b/);
+        const run = await rpc("get_run", { id: preview.id });
+        const events = run.schedule.events.map((event, index) => ({ ...event, index }));
+        const secondRound = events.find(event => event.operation === "drive" && event.start_cycles === 112);
+        await linkScheduleBar(secondRound, /\bdrive\(drive_line, square\(16, reset_amplitude\)\)/,
+          /\bpulse\.drive\b.*start_cycles = 48 : i64/);
+      } });
       assert.equal((capture.mlir.match(/\bscf\.for\b/g) ?? []).length, 1);
       assert.equal((capture.mlir.match(/\bscf\.if\b/g) ?? []).length, 1);
       assert.deepEqual(capture.recipe.routine.options.controller, acquisition ? undefined : { version: 2 });
@@ -1924,7 +2027,7 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     await smokePythonScript({ url, navigate, clickButton, evaluate, until, rpc, editPythonValue });
     await smokePythonFlux({ url, navigate, clickButton, until, rpc, editPythonValue, capturePython });
     await smokePythonEnvelopes({ url, navigate, clickButton, until, rpc, editPythonValue, capturePython });
-    await smokePythonFeedback({ url, navigate, clickButton, evaluate, until, rpc, editPythonValue, capturePython });
+    await smokePythonFeedback({ url, navigate, clickButton, evaluate, until, rpc, editPythonValue, capturePython, linkScheduleBar });
     await smokePythonJointReadout({ url, navigate, rpc, until, editPythonValue, capturePython, revision });
 
     const calibratedSource = "routines/browser-python-calibrated-ramsey.py";
@@ -2049,7 +2152,7 @@ def independent_register(
       "an actionable error for the missing saved module");
     await rpc("create_file", { path: calibrationFile, text: calibration });
     const capturedRegister = await capturePython(registerDraft);
-    assert(capturedRegister.mlir.includes(`Python import SHA-256 ${sha256(calibration)} "${calibrationFile}"`));
+    assert.deepEqual(capturedRegister.provenance.imports, [{ path: calibrationFile, revision: sha256(calibration) }]);
     assert.deepEqual(capturedRegister.recipe.parameters, { amplitude: 0.125 });
     assert.deepEqual(capturedRegister.recipe.routine.options.modes, [0, 1, 2, 3]);
     assert.equal(capturedRegister.recipe.routine.options.population_level, 15);
@@ -2116,6 +2219,11 @@ def independent_register(
   await smokeCompilerLayout({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, page, python });
   await cdp("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: profile });
   await smokeBrowserWorkspaceEntry({ url, openWorkspace, navigate, rpc, evaluate, until, clickButton, downloadDirectory: profile });
+  await smokePhoneLayout({ url, openWorkspace, evaluate, until, page });
+  await smokeBrowserTour({ url, openWorkspace, evaluate, until, page });
+  for (const family of ["transmons", "neutral-atoms", "cat-qubits"]) {
+    assert(served.has(`${base}starter/packs/${family}.json`), `Chrome did not load the ${family} starter pack`);
+  }
   assert(!requests.some(({ method, path }) => method !== "GET" || /(?:^|\/)api(?:\/|$)/.test(path)), "The static runtime attempted a host API request");
   assert.deepEqual([...exceptions.values()], []);
   console.log(`Chrome ran ${job.points} WebAssembly sweep points at ${base}, verified calibrated graph preview, device setup, checkpoints, seeded feedback, adaptive waits, compile-only transport inspection, and starter workspaces.`);

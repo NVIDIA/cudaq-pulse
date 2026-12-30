@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import "../../pulse/monaco";
 import { useCompilerStore } from "../../stores/compilerStore";
@@ -11,6 +11,7 @@ import PulseBuilderFrame from "../../pulse/PulseBuilderFrame";
 import VisualTimeline from "./timeline/VisualTimeline";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import ToolchainReadiness, { type ToolchainAccess } from "../../pulse/ToolchainReadiness";
+import LearnButton from "../common/LearnButton";
 import SourceEditor, { GateSourceEditor, type LineFocus, type SourceJump } from "./SourceEditor";
 import OutputPanel from "./OutputPanel";
 import ProjectJsonOutput from "./ProjectJsonOutput";
@@ -35,7 +36,9 @@ const FILES_WIDTH_KEY = "pulse-console-compiler-files-width";
 const MIN_FILES_WIDTH = 160;
 const DEFAULT_FILES_WIDTH = 232;
 const MAX_FILES_WIDTH = 352;
+const COMPACT_QUERY = "(max-width: 47.99rem)";
 type PaneView = "output" | "timeline" | "json";
+type CompactPane = "files" | "source" | "output";
 type CodeFocus = { pane: "source" | "output"; focus: LineFocus };
 const isJsonFile = (path: string) => /\.(?:jsonc?|json5|jsonl|ndjson)$/i.test(path);
 const stripButton = "rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--muted)] hover:text-[var(--text)]";
@@ -70,6 +73,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const { search } = useLocation();
   const navigate = useNavigate();
   const autoCompile = useCompilerStore((state) => state.autoCompile);
+  const codeLinks = useCompilerStore((state) => state.codeLinks);
   const fontScale = useExperimentStore((state) => state.fontScale);
   const setWorkspaceRecipe = useExperimentStore(state => state.setWorkspaceRecipe);
   const setCompilerExperiment = useExperimentStore(state => state.setCompilerExperiment);
@@ -82,9 +86,12 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const [filesOpen, showFiles] = useState(() => window.matchMedia("(min-width: 64rem)").matches);
   const [pulseControlsOpen, showPulseControls] = useState(false);
   const [pythonCompiler, setPythonCompiler] = useState<PythonCompiler | null>(null);
+  const [pythonOpened, setPythonOpened] = useState(false);
   const [pythonToolsHost, setPythonToolsHost] = useState<HTMLDivElement | null>(null);
   const [pythonReportHost, setPythonReportHost] = useState<HTMLDivElement | null>(null);
   const [paneView, setPaneView] = useState<{ key: string; view: PaneView; timelineOpened: boolean }>();
+  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_QUERY).matches);
+  const [compactSelection, setCompactSelection] = useState<{ key: string; pane: CompactPane }>();
   const [openFiles, setOpenFiles] = useState<string[]>([]);
   const rightPane = useRef<HTMLDivElement>(null);
   const [authoring, setAuthoring] = useState<
@@ -94,13 +101,15 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const [mappedLines, setMappedLines] = useState<number[]>([]);
   const [codeFocus, setCodeFocus] = useState<{ hover?: CodeFocus; selected?: CodeFocus }>({});
   const focusCode = useCallback((pane: CodeFocus["pane"], focus?: LineFocus, select = focus?.follow ?? false) => {
+    if (!codeLinks) return;
     setCodeFocus(current => {
       if (select) return { selected: focus && { pane, focus } };
       if (!focus) return current.hover?.pane === pane ? { ...current, hover: undefined } : current;
-      return current.hover?.pane === pane && current.hover.focus.line === focus.line
+      return current.hover?.pane === pane && current.hover.focus.line === focus.line &&
+        current.hover.focus.column === focus.column && current.hover.focus.outputLine === focus.outputLine
         ? current : { ...current, hover: { pane, focus } };
     });
-  }, []);
+  }, [codeLinks]);
   const [localJump, setLocalJump] = useState<SourceJump>();
   const jumpCounter = useRef(0);
   const isPulse = mode === "pulse";
@@ -109,16 +118,22 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const hasTimeline = isPulse && /\.pulse\.json$/i.test(compiler.path);
   const builderOnly = hasTimeline && builderActive;
   const paneKey = JSON.stringify([compiler.path, compiler.snapshot]);
+  const outputOnly = projectJson && !hasTimeline;
+  const defaultCompactPane = outputOnly ? "output" : "source";
+  // Files can open while the selected source is still loading.
+  const compactPane = compactSelection?.key === (compactSelection?.pane === "files" ? search : paneKey)
+    ? compactSelection.pane : defaultCompactPane;
+  const filesVisible = isPulse && (compact ? compactPane === "files" : filesOpen);
   const requested = new URLSearchParams(search);
   const directJson = requested.get("source") === compiler.path && !requested.has("recipe") && !requested.has("visual");
   const selectedView = paneView?.key === paneKey ? paneView : undefined;
   const view = projectJson
     ? !hasTimeline ? "json" : selectedView?.view ?? (directJson ? "json" : "output")
     : "output";
-  const focus = codeFocus.hover ?? codeFocus.selected;
-  const sourceHighlight = focus && view === "output" ? { line: focus.focus.line, follow: focus.pane === "output" } : undefined;
-  const outputHighlight = focus && view === "output" ? { line: focus.focus.line, follow: focus.pane === "source" } : undefined;
-  useEffect(() => setCodeFocus({}), [active, paneKey, view, compiler.text]);
+  const focus = codeLinks ? codeFocus.hover ?? codeFocus.selected : undefined;
+  const sourceHighlight = focus && view === "output" ? { ...focus.focus, follow: focus.pane === "output" } : undefined;
+  const outputHighlight = focus && view === "output" ? { ...focus.focus, follow: focus.pane === "source" } : undefined;
+  useEffect(() => setCodeFocus({}), [active, paneKey, view, compiler.text, codeLinks]);
   const timelineMounted = hasTimeline && !compiler.loading && selectedView?.timelineOpened;
   const hasSourceTab = !compiler.snapshot && compiler.path && !projectJson;
   const tabs = [...new Set([...openFiles, ...(hasSourceTab ? [compiler.path] : [])])];
@@ -130,12 +145,24 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     history.clear("timeline:");
   }, [compiler.path, compiler.snapshot]);
 
+  useEffect(() => {
+    const media = window.matchMedia(COMPACT_QUERY);
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  function selectCompactPane(pane: CompactPane) {
+    setCompactSelection({ key: pane === "files" ? search : paneKey, pane });
+  }
+
   function selectPaneView(view: PaneView) {
     setPaneView({ key: paneKey, view, timelineOpened: view === "timeline" || Boolean(selectedView?.timelineOpened) });
   }
 
   function openWorkingFile(path: string) {
     setLocalJump(undefined);
+    if (compact) selectCompactPane(isJsonFile(path) && !/\.pulse\.json$/i.test(path) ? "output" : "source");
     if (isJsonFile(path) && path === compiler.path && !compiler.snapshot) selectPaneView("json");
     else compiler.selectPath(path);
   }
@@ -174,9 +201,9 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const [vSplitRatio, setVSplitRatio] = useState(() => savedRatio("pulse-console-compiler-vertical", DEFAULT_VERTICAL));
   const [filesWidth, setFilesWidth] = useState(initialFilesWidth);
   const [dragging, setDragging] = useState(false);
-  const stacked = dimensions.width < STACK_WIDTH * fontScale;
+  const stacked = compact || dimensions.width < STACK_WIDTH * fontScale;
   const minPaneWidth = MIN_PANE_WIDTH * fontScale;
-  const editorFontSize = Math.round((stacked ? 12 : 13) * fontScale);
+  const editorFontSize = Math.round((compact ? 14 : stacked ? 12 : 13) * fontScale);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -212,12 +239,19 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
 
   const { compile: compileSource, save, busy, dirty, lastAttempt, externalLine, text: sourceText } = compiler;
   const pythonSource = Boolean(browserRuntime && BrowserPythonCompile && !compiler.snapshot && /\.py$/i.test(compiler.path));
+  useEffect(() => {
+    if (pythonSource) setPythonOpened(true);
+  }, [pythonSource]);
   const python = pythonSource && pythonCompiler?.path === compiler.path ? pythonCompiler : undefined;
   const canCompile = pythonSource ? Boolean(python && !python.runningScript && !compiler.loading && sourceText.trim()) : compiler.canCompile;
   const canAutoCompile = canCompile && (!python || python.automatic);
   const compileKey = python ? JSON.stringify([python.path, python.key, compiler.revision, sourceText]) : compiler.compileKey;
+  const preparedCapture = useRef<AbortController>();
   const compile = useCallback(() => {
-    if (canCompile) void compileSource(python, compileKey);
+    if (canCompile) {
+      preparedCapture.current = undefined;
+      void compileSource(python, compileKey);
+    }
   }, [canCompile, compileKey, compileSource, python]);
   const { explicitRecipe } = compiler;
   const experimentPath = compiler.recipe?.path ?? "";
@@ -225,6 +259,8 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     compiler.result.draftSource === compiler.path && compiler.result.draftText === sourceText &&
     compiler.result.captureKey === python.key ? compiler.result.capture : undefined;
   const recordedSource = Boolean(compiler.snapshot || requested.has("run"));
+  const selectedRecipe = recordedSource ? compiler.result?.run.recipe : compiler.recipe?.recipe;
+  const experimentName = isPulse && !compiler.loading && selectedRecipe?.name;
   useEffect(() => {
     if (active || compiledCapture) {
       if (recordedSource) return;
@@ -237,9 +273,20 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   }, [active, compiler.loading, explicitRecipe, setWorkspaceRecipe]);
   useEffect(() => {
     if (!active || authoring || !autoCompile || !isPulse || !canAutoCompile || busy || lastAttempt.current === compileKey) return;
+    const preparation = !dirty && python?.prepare ? new AbortController() : undefined;
+    if (preparation) {
+      preparedCapture.current = preparation;
+      python?.prepare?.(preparation.signal);
+    }
     const timer = window.setTimeout(compile, 650);
-    return () => window.clearTimeout(timer);
-  }, [active, authoring, autoCompile, isPulse, canAutoCompile, busy, compileKey, compile, lastAttempt]);
+    return () => {
+      window.clearTimeout(timer);
+      if (preparation && preparedCapture.current === preparation) {
+        preparedCapture.current = undefined;
+        preparation.abort();
+      }
+    };
+  }, [active, authoring, autoCompile, isPulse, canAutoCompile, busy, compileKey, compile, dirty, lastAttempt, python]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -309,13 +356,47 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const jump = useMemo(() => localJump ?? (externalLine ? { line: externalLine, sequence: 0 } : undefined), [localJump, externalLine]);
   const toggleBuilder = () => setBuilderActive(!builderActive);
   const closeAuthoring = () => setAuthoring(undefined);
+  const compileToolbar = isPulse && <div className="compiler-compile-toolbar shrink-0">
+    <CompilerToolbar
+      onCompile={() => {
+        if (compact) {
+          selectPaneView("output");
+          selectCompactPane("output");
+        }
+        compile();
+      }}
+      onCancel={compiler.cancel} canCompile={canCompile} isCompiling={busy}
+      canCancel={Boolean(compiler.pendingRun || (python && busy))} autoCompile={autoCompile} setAutoCompile={setAutoCompile}
+      recipe={compiler.loading ? "" : compiler.recipe?.path ?? ""} point={compiler.point} points={compiler.points}
+      onPoint={compiler.selectPoint}
+    />
+    {active && !compiler.loading && compiler.recipe && !compiler.snapshot && (
+      <ToolchainReadiness path={compiler.recipe.path} revision={compiler.recipe.revision} action="compile" access={toolchain} />
+    )}
+  </div>;
+  const fileTools = active && !compiler.snapshot && <div className="space-y-2">
+    <LearnButton topic="pulse_lab_compiler" compact />
+    {compiler.path && !compiler.loading && (!projectJson || hasTimeline) && <CompilerExperimentActions
+      recipe={compiler.recipe?.path} recipes={compiler.recipes}
+      onRecipe={compiler.selectRecipe}
+      onConfigure={() => setAuthoring({ type: "experiment", source: compiler.path })}
+      onEdit={() => setAuthoring({ type: "experiment", source: compiler.path, editing: true })} />}
+    {hasPulseControls && <button type="button" className="pl-button pl-button--sm" aria-expanded={pulseControlsOpen}
+      aria-controls="browser-pulse-controls" disabled={compiler.loading}
+      onClick={() => {
+        showPulseControls(open => !open);
+        if (compact) selectCompactPane("source");
+      }}>Pulse controls</button>}
+    {pythonSource && <div ref={setPythonToolsHost} />}
+  </div>;
 
   return (
-    <div ref={explorerRef} className={`pulse-compiler flex min-w-0 flex-col gap-3 ${stacked ? "is-stacked" : ""} ${dragging ? "is-dragging" : ""}`}
+    <div ref={explorerRef} className={`pulse-compiler flex min-w-0 flex-col gap-3 ${stacked ? "is-stacked" : ""} ${compact ? "is-compact" : ""} ${dragging ? "is-dragging" : ""}`}
       style={stacked ? undefined : { height: verticalBudget }}>
       {active && authoring?.type === "source" && (
         <NewSourceDialog close={closeAuthoring} recorded={authoring.recorded} imported={authoring.imported} onCreated={(file) => {
           closeAuthoring();
+          if (compact) selectCompactPane("source");
           compiler.openCreatedSource(file);
         }} />
       )}
@@ -328,48 +409,68 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
         />
       )}
       <header className="compiler-heading flex flex-wrap items-center justify-between gap-2">
-        <h1 className="pl-page-head__title">Compiler Explorer</h1>
-        {isPulse && browserRuntime && BrowserPythonCompile && <Suspense fallback={null}>
+        <div className="min-w-0 flex-1">
+          <h1 className="pl-page-head__title">Compiler Explorer</h1>
+          {experimentName && <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-[var(--pl-fg-muted)]">
+            <p className="min-w-0 break-words">
+              {recordedSource ? "Recorded experiment" : "Experiment"} · <span className="font-medium text-[var(--pl-fg)]">{experimentName}</span>
+            </p>
+            {!recordedSource && dirty && <span role="status" className="min-w-0 break-words">
+              {compiler.requiresSave ? "Save the working source to compile and run it." : "Save this draft to run your changes."}
+            </span>}
+          </div>}
+        </div>
+        {!recordedSource && experimentPath && canCompile && !dirty && <Link className="pl-button pl-button--sm compiler-run-link"
+          to={{ pathname: "/run", search: new URLSearchParams({ recipe: experimentPath }).toString() }}>Open in Run</Link>}
+        {isPulse && (pythonSource || pythonOpened) && BrowserPythonCompile && <Suspense fallback={null}>
           <BrowserPythonCompile ref={setPythonCompiler} path={compiler.path} paths={compiler.paths} source={sourceText}
             loading={compiler.loading} compiling={busy} visible={active && pythonSource}
-            toolsHost={pythonToolsHost} reportHost={pythonReportHost} />
+            toolsHost={pythonToolsHost} reportHost={pythonReportHost}
+            onJump={line => {
+              if (compact) selectCompactPane("source");
+              setLocalJump({ line, sequence: ++jumpCounter.current });
+            }}
+            onRunScript={compact ? () => selectCompactPane("output") : undefined} />
         </Suspense>}
       </header>
 
+      {compact && <div className="compiler-mobile-nav pl-segmented" role="group" aria-label="Compiler workspace view">
+        {isPulse && <button type="button" aria-pressed={compactPane === "files"} aria-controls="compiler-workspace-files"
+          onClick={() => selectCompactPane("files")}><Icon name="folder" size={15} />Files</button>}
+        <button type="button" aria-pressed={compactPane === "source"} aria-controls="compiler-left-pane"
+          disabled={outputOnly} onClick={() => selectCompactPane("source")}>{hasTimeline ? "Builder" : "Source"}</button>
+        <button type="button" aria-pressed={compactPane === "output"} aria-controls="compiler-right-pane"
+          onClick={() => selectCompactPane("output")}>Output</button>
+      </div>}
       <div className="compiler-workbench flex min-h-0 min-w-0 flex-1 gap-2"
         style={{ "--compiler-files-width": `${filesWidth}px` } as CSSProperties}>
-        {isPulse && filesOpen && <><WorkspaceFiles paths={compiler.paths} starter={starter}
+        {isPulse && (filesOpen || compact) && <><WorkspaceFiles paths={compiler.paths} starter={starter}
+          hidden={!filesVisible} compact={compact}
           activePath={compiler.snapshot ? "" : compiler.path} drafts={compiler.draftPaths}
-          onOpen={source => { if (source !== compiler.path || compiler.snapshot || projectJson) openWorkingFile(source); }}
+          onOpen={source => {
+            if (source !== compiler.path || compiler.snapshot || projectJson) openWorkingFile(source);
+            else if (compact) selectCompactPane("source");
+          }}
           onNew={() => setAuthoring({ type: "source" })} onClose={() => showFiles(false)}
           onImport={(file, folder) => setAuthoring({ type: "source", imported: { file, folder } })}
-          tools={active && !compiler.snapshot && <div className="space-y-2">
-            {compiler.path && !compiler.loading && (!projectJson || hasTimeline) && <CompilerExperimentActions
-              recipe={compiler.recipe?.path} recipes={compiler.recipes}
-              onRecipe={compiler.selectRecipe} ready={canCompile && !dirty}
-              onConfigure={() => setAuthoring({ type: "experiment", source: compiler.path })}
-              onEdit={() => setAuthoring({ type: "experiment", source: compiler.path, editing: true })} />}
-            {hasPulseControls && <button type="button" className="pl-button pl-button--sm" aria-expanded={pulseControlsOpen}
-              aria-controls="browser-pulse-controls" disabled={compiler.loading}
-              onClick={() => showPulseControls(open => !open)}>Pulse controls</button>}
-            {pythonSource && <div ref={setPythonToolsHost} />}
-          </div>} />
-          <div className="compiler-files-separator pulse-compiler-separator group -mx-1 hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center rounded hover:bg-[var(--accent)]/30"
+          tools={fileTools} />
+          {!compact && <div className="compiler-files-separator pulse-compiler-separator group -mx-1 hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center rounded hover:bg-[var(--accent)]/30"
             onPointerDown={startFilesDrag} onPointerMove={dragFiles} onLostPointerCapture={() => setDragging(false)}
             onKeyDown={keyResizeFiles} onDoubleClick={() => setFilesWidth(DEFAULT_FILES_WIDTH)} tabIndex={0}
             role="separator" aria-orientation="vertical" aria-label="Resize workspace files" aria-controls="compiler-workspace-files"
             aria-valuemin={MIN_FILES_WIDTH} aria-valuemax={MAX_FILES_WIDTH} aria-valuenow={filesWidth}>
             <div className="h-8 w-0.5 rounded-full bg-[var(--muted)]/30 transition-colors group-hover:bg-[var(--accent)]" />
-          </div>
+          </div>}
         </>}
-        <div ref={containerRef} className="pulse-compiler-panes flex min-w-0 flex-1 overflow-hidden rounded-lg border border-[var(--border)]">
-        <div ref={leftPaneRef} className="pulse-compiler-left flex min-w-0 flex-col overflow-hidden"
+        <div ref={containerRef} hidden={compact && compactPane === "files"} className="pulse-compiler-panes flex min-w-0 flex-1 overflow-hidden rounded-lg border border-[var(--border)]">
+        {compact && compactPane !== "files" && (!outputOnly || compiler.result) && compileToolbar}
+        <div ref={leftPaneRef} id="compiler-left-pane" hidden={compact && compactPane !== "source"} className="pulse-compiler-left flex min-w-0 flex-col overflow-hidden"
           style={stacked ? undefined : { width: `${actualHorizontal * 100}%` }}>
-          {(!isPulse || !filesOpen || stacked) && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--pl-line)] bg-[var(--pl-surface-1)] px-2 py-1.5">
+          {(!isPulse || (!compact && (!filesOpen || stacked))) && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--pl-line)] bg-[var(--pl-surface-1)] px-2 py-1.5">
             {!isPulse && <button type="button" className="pl-button pl-button--sm" onClick={() => setMode("pulse")}>Pulse Compiler</button>}
             {isPulse && !filesOpen && <button type="button" className="pl-button pl-button--sm"
               onClick={() => showFiles(true)}><Icon name="folder" size={14} /> Show workspace files</button>}
-            {isPulse && stacked && <button type="button" className="pl-button pl-button--sm" onClick={() => {
+            {isPulse && stacked && !compact && <button type="button" className="pl-button pl-button--sm" onClick={() => {
               if (hasTimeline && view === "timeline") selectPaneView("output");
               rightPane.current?.focus({ preventScroll: true });
               rightPane.current?.scrollIntoView({ block: "start" });
@@ -409,13 +510,13 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
           {hasPulseControls && pulseControlsOpen && <BrowserPulseControls key={compiler.path} source={sourceText}
             disabled={compiler.loading} onEdit={compiler.edit} />}
           <div className={`pulse-compiler-source flex min-h-0 min-w-0 flex-col overflow-hidden ${builderOnly ? "is-builder-only shrink-0" : "flex-1"}`}>
-            {isPulse && (tabs.length > 0 || (compiler.snapshot && !projectJson)) && <div className="flex min-w-0 shrink-0 items-stretch overflow-x-auto border-b border-[var(--border)] bg-[var(--bg)]" aria-label="Open files">
+            {isPulse && (tabs.length > 0 || (compiler.snapshot && !projectJson)) && <div className="compiler-open-files flex min-w-0 shrink-0 items-stretch overflow-x-auto border-b border-[var(--border)] bg-[var(--bg)]" role="group" aria-label="Open files">
               {tabs.map(path => {
                 const active = !compiler.snapshot && compiler.path === path;
                 const filename = path.split("/").pop();
                 return <div key={path} className={`flex shrink-0 items-stretch border-r border-[var(--border)] ${active ? "bg-[var(--panel)] text-[var(--text)]" : "text-[var(--muted)]"}`}>
-                  <button type="button" title={path} aria-pressed={active} className="px-2.5 py-2 text-xs" onClick={() => { if (!active) compiler.selectPath(path); }}>
-                    {filename}{compiler.draftPaths.includes(path) && <span aria-label="Unsaved changes"> ●</span>}
+                  <button type="button" title={path} aria-pressed={active} className="compiler-open-file truncate px-2.5 py-2 text-xs" onClick={() => { if (!active) compiler.selectPath(path); }}>
+                    {filename}{compiler.draftPaths.includes(path) && <span role="img" aria-label="Unsaved changes"> ●</span>}
                   </button>
                   <button type="button" className="min-w-[24px] px-2 text-xs hover:bg-[var(--border)]/30" aria-label={`Close ${path}`} onClick={() => closeFile(path)}>×</button>
                 </div>;
@@ -427,8 +528,11 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
             {!builderOnly && <div className="min-h-0 min-w-0 flex-1">
             {isPulse ? <SourceEditor
               path={compiler.path}
+              compact={compact}
               value={sourceText} snapshot={compiler.snapshot} loading={compiler.loading} notice={compiler.notice} fontSize={editorFontSize}
-              dirty={dirty} mappedLines={mappedLines} highlight={sourceHighlight} onLineFocus={focus => focusCode("source", focus)} jump={jump} builderActive={builderActive} projectJson={projectJson}
+              dirty={dirty} mappedLines={mappedLines} highlight={sourceHighlight}
+              onLineFocus={codeLinks ? focus => focusCode("source", focus) : undefined}
+              jump={jump} builderActive={builderActive} projectJson={projectJson}
               toggleBuilder={toggleBuilder} onPath={openWorkingFile}
               onNewSource={() => setAuthoring({ type: "source" })}
               capturedInput={compiler.sourceInput}
@@ -436,7 +540,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
               onUseCapturedDraft={compiler.sourceInput && !compiler.loading && compiler.paths.includes(compiler.path)
                 ? () => void compiler.editGenerated({ path: compiler.path, text: sourceText }) : undefined}
               onEdit={compiler.edit} onSave={save} onReload={compiler.reload}
-            /> : <GateSourceEditor toggle={toggleBuilder} expanded={builderActive} fontSize={editorFontSize} />}
+            /> : <GateSourceEditor toggle={toggleBuilder} expanded={builderActive} fontSize={editorFontSize} compact={compact} />}
             </div>}
           </div>
         </div>
@@ -450,12 +554,12 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
           <div className="h-8 w-0.5 rounded-full bg-[var(--muted)]/30 transition-colors group-hover:bg-[var(--accent)]" />
         </div>}
 
-        <div ref={rightPane} id="compiler-right-pane" tabIndex={-1}
+        <div ref={rightPane} id="compiler-right-pane" hidden={compact && compactPane !== "output"} tabIndex={-1}
           className="pulse-compiler-output flex min-h-0 min-w-0 flex-1 scroll-mt-24 flex-col overflow-hidden">
           {hasTimeline && <div className="shrink-0 border-b border-[var(--border)] bg-[var(--panel)] px-3 py-2">
             <div className="pl-segmented" role="group" aria-label="Compiler pane view">
               <button type="button" aria-pressed={view === "output"} aria-controls="compiler-output" onClick={() => selectPaneView("output")}>
-                Output
+                {compact ? "Artifacts" : "Output"}
               </button>
               <button type="button" aria-pressed={view === "timeline"} aria-controls="compiler-timeline" disabled={compiler.loading}
                 onClick={() => selectPaneView("timeline")}>Timeline</button>
@@ -465,24 +569,15 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
           </div>}
           <div id="compiler-output" hidden={view !== "output"} role="region" aria-label="Compiler output"
             className={`${view === "output" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}>
-            {isPulse && <div className="shrink-0">
-              <CompilerToolbar
-                onCompile={compile} onCancel={compiler.cancel} canCompile={canCompile} isCompiling={busy}
-                canCancel={Boolean(compiler.pendingRun || (python && busy))} autoCompile={autoCompile} setAutoCompile={setAutoCompile}
-                recipe={compiler.loading ? "" : compiler.recipe?.path ?? ""} point={compiler.point} points={compiler.points}
-                onPoint={compiler.selectPoint} dirty={dirty} requiresSave={compiler.requiresSave}
-              />
-              {active && !compiler.loading && compiler.recipe && !compiler.snapshot && (
-                <ToolchainReadiness path={compiler.recipe.path} revision={compiler.recipe.revision} action="compile" access={toolchain} />
-              )}
-            </div>}
+            {!compact && compileToolbar}
             {pythonSource && <div ref={setPythonReportHost} className="shrink-0" />}
             <div className="min-h-0 flex-1">
             {isPulse ? <OutputPanel
-              result={compiler.result} busy={busy} error={compiler.error} source={compiler.path} sourceText={sourceText} fontSize={editorFontSize}
+              result={compiler.result} busy={busy} error={compiler.error} source={compiler.path} sourceText={sourceText} fontSize={editorFontSize} compact={compact}
               revision={compiler.revision} recipeRevision={compiler.recipe?.revision} selectedPoint={compiler.recipe ? compiler.point : undefined} saved={!dirty} snapshot={compiler.snapshot}
-              onJump={(path, line, run, openSnapshot, point) => {
-                if (openSnapshot) { setLocalJump(undefined); compiler.showSource(path, line, run, point); }
+              onJump={(path, line, run, openSnapshot, point, sourceInput) => {
+                if (compact && !projectJson) selectCompactPane("source");
+                if (openSnapshot) { setLocalJump(undefined); compiler.showSource(path, line, run, point, sourceInput); }
                 else {
                   setLocalJump({ line, sequence: ++jumpCounter.current });
                   if (projectJson) selectPaneView("json");

@@ -55,8 +55,7 @@ button {
     border-color var(--pl-dur-fast) var(--pl-ease-standard),
     color var(--pl-dur-fast) var(--pl-ease-standard),
     box-shadow var(--pl-dur-fast) var(--pl-ease-standard),
-    transform var(--pl-dur-instant) var(--pl-ease-standard),
-    opacity var(--pl-dur-fast) var(--pl-ease-standard);
+    transform var(--pl-dur-instant) var(--pl-ease-standard);
 }
 button:not(:disabled):active { transform: translateY(0.5px) scale(0.985); }
 button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
@@ -246,7 +245,10 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 
 /* Coarse pointers get full touch targets. */
 @media (pointer: coarse) {
-  button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), summary { min-height: var(--pl-touch-target); }
+  :root { --pl-touch-target: max(44px, 2.75rem); }
+  button, select, .pl-setting select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), summary { min-height: var(--pl-touch-target); }
+  button.pl-icon-button { min-width: var(--pl-touch-target); }
 }
 
 /* Retro bevels. */
@@ -257,3 +259,12 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 /* Graph attribution stays legible on every theme. */
 .react-flow__attribution { background: color-mix(in srgb, var(--pl-surface-1) 85%, transparent) !important; }
 .react-flow__attribution a { color: var(--pl-fg-muted) !important; }
+
+@media (pointer: coarse) {
+  .react-flow__attribution a, .pl-graph-attribution {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--pl-touch-target);
+    padding-inline: var(--pl-space-2);
+  }
+}

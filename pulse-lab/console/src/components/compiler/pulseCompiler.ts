@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { rpc } from "../../pulse/rpc";
+import { waitForRunUpdate } from "../../pulse/runUpdates";
 import { pythonStarters } from "../../pulse/browser/pythonStarters";
 import type { PythonMlirLocation } from "../../pulse/browser/pythonMlirLocations";
 import { browserRuntime } from "../../pulse/runtimeMode";
@@ -30,7 +31,13 @@ export type ScheduleEvent = {
   source_line?: number;
   location?: ScheduleEvent["source"];
 };
-export type Schedule = { events?: ScheduleEvent[]; instructions?: ScheduleEvent[]; motion_events?: unknown[]; truncated?: boolean };
+export type Schedule = {
+  events?: ScheduleEvent[];
+  instructions?: ScheduleEvent[];
+  motion_events?: unknown[];
+  layout?: "flat" | "loops" | "calls";
+  truncated?: boolean;
+};
 export type Run = {
   id: string;
   action: string;
@@ -41,7 +48,8 @@ export type Run = {
   input_revision?: string;
   recipe?: Recipe["recipe"];
   point_index?: number;
-  results?: Array<{ index: number; metrics?: Record<string, unknown> }>;
+  point?: Record<string, unknown>;
+  results?: Array<{ index: number; point?: Record<string, unknown>; metrics?: Record<string, unknown> }>;
   started_at?: string;
   finished_at?: string;
   source_revision?: string;
@@ -51,6 +59,7 @@ export type Run = {
   schedule?: Schedule;
   artifacts?: Record<string, Artifact>;
   files?: Record<string, { revision: string }>;
+  source_inputs?: Array<{ path: string; revision: string }>;
 };
 export type Result = {
   run: Run; draftText?: string; draftSource?: string; pointIndex?: number; capture?: PythonCapture; captureKey?: string;
@@ -61,6 +70,7 @@ export type PythonCompiler = {
   automatic: boolean;
   runningScript: boolean;
   capture: (text: string, signal: AbortSignal) => Promise<PythonCapture>;
+  prepare?: (signal: AbortSignal) => void;
 };
 export type PythonCapture = {
   payload: string;
@@ -75,7 +85,6 @@ type Catalog = { workspace: Workspace; recipes: RecipeItem[]; paths: string[]; s
 const drafts = new Map<string, Draft>();
 const activePhases = new Set(["queued", "running", "pending", "cancelling", "cancel_requested"]);
 const draftKinds = new Set(["visual", "python", "mlir", "native"]);
-const pause = () => new Promise<void>((resolve) => window.setTimeout(resolve, 300));
 const filesMatch = (path: string) => !/\.(?:lab\.json|pulsemap\.json)$/i.test(path);
 const codeMatch = (path: string) => /\.(?:py|mlir|sh|js|ts|jl|rb|lua|cpp|c)$/i.test(path);
 const visualOrBinaryMatch = (path: string) => /\.(?:mlirbc|packed|pulse\.json)$/i.test(path);
@@ -110,6 +119,7 @@ function route(intent: Intent) {
   if (intent.recipe) params.set("recipe", intent.recipe);
   if (intent.line) params.set("line", String(intent.line));
   if (intent.point !== undefined) params.set("point", String(intent.point));
+  if (intent.sourceInput) params.set("source_input", "1");
   return { pathname: "/", search: params.size ? `?${params}` : "" };
 }
 
@@ -171,7 +181,7 @@ export function usePulseCompiler(savedRevision = 0) {
     Promise.all([
       rpc<Workspace>("workspace"),
       rpc<RecipeItem[]>("list_recipes"),
-      rpc<Array<{ path: string }>>("list_files"),
+      rpc<Array<{ path: string }>>("list_files", browserRuntime ? { paths_only: true } : undefined),
     ]).then(([workspace, recipes, files]) => {
       if (!use) return;
       const registered = new Set(recipes.flatMap((item) => item.source ? [item.source] : []));
@@ -457,7 +467,8 @@ export function usePulseCompiler(savedRevision = 0) {
       }
       if (mounted.current) setPendingRun(run.id);
       while (activePhases.has(run.status) && mounted.current && !controller?.signal.aborted) {
-        await pause();
+        await waitForRunUpdate(run.id, 300, controller?.signal);
+        if (!mounted.current || controller?.signal.aborted) return;
         run = await rpc<Run>("get_run", { id: run.id });
       }
       if (!mounted.current || request.context !== contextRef.current || controller?.signal.aborted) return;
@@ -508,7 +519,8 @@ export function usePulseCompiler(savedRevision = 0) {
     ...selection, edit, save, selectPath, openCreatedSource, openSavedRecipe,
     selectRecipe: (recipe: string) => navigate(route({ recipe })),
     selectPoint: (value: number) => setPoint(value),
-    showSource: (source: string, line: number, run?: string, point?: number) => navigate(route({ source, line, run, point })),
+    showSource: (source: string, line: number, run?: string, point?: number, sourceInput?: boolean) =>
+      navigate(route({ source, line, run, point, sourceInput })),
     showController: (run: Run, pointIndex?: number) => navigate({
       pathname: "/run",
       search: `?run=${encodeURIComponent(run.id)}${pointIndex === undefined ? "" : `&point=${pointIndex}`}`,

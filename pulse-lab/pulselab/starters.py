@@ -93,6 +93,28 @@ PREVIOUS_DEVICE_RECIPE_REVISIONS = {
     "surface17-rabi.lab.json": "6a8ca795877edc1b3b0935ed5ce69404e95bfc8f38cd355c50823efcab4baee1",
 }
 
+# These exact, unannotated Python sources remain eligible for device upgrades.
+UNANNOTATED_ROUTINE_REVISIONS = {
+    "routines/displacement-cancellation.py": (
+        "a74f31f3b7ef95680219d956fb6cb346e703a246cb18212308739ec023c71acd"
+    ),
+    "routines/storage-displacement.py": (
+        "59603472008035c546f80902e5b7f9c530659235d96da5c62960772e454c0ec7"
+    ),
+    "routines/rydberg-rabi.py": (
+        "002bf378df18aafe6c2f9803ad33a62f3d29c79d7f493ae4c7af68e5133ea214"
+    ),
+    "routines/rydberg-ramsey.py": (
+        "abc60c34a8eab8d5e0c175e6241c2cceda3224dfa9096de8485b7c6040a6d3c1"
+    ),
+    "routines/transmon-drive.py": (
+        "f629ca52f806dd0cbc5721ac5d7e77724976c6fff969c3aabff685ce6d0c1fad"
+    ),
+    "routines/transmon-ramsey.py": (
+        "7162ee96c2f49c169d7c584c9201dcbb3519f780ec8e1edf99de714c2f22df06"
+    ),
+}
+
 
 @dataclass(frozen=True)
 class Starter:
@@ -224,7 +246,11 @@ def _matches_example(root: Path, bundle: Path, relative: str) -> bool:
     if not source.is_file():
         return False
     with source.open("rb") as stream:
-        return stream.read(TEXT_LIMIT + 1) == (bundle / relative).read_bytes()
+        raw = stream.read(TEXT_LIMIT + 1)
+    if raw == (bundle / relative).read_bytes():
+        return True
+    previous = UNANNOTATED_ROUTINE_REVISIONS.get(relative)
+    return previous is not None and content_revision(raw) == previous
 
 
 def _install_starter_device_profiles(

@@ -235,7 +235,7 @@ export default function WorkspaceHardwareTab({
   }, [path, recipe, runId, deviceKey, refreshVersion]);
 
   return (
-    <div id="device" className="min-w-0 space-y-4 scroll-mt-24" aria-label="Device configuration">
+    <div id="device" role="region" className="min-w-0 space-y-4 scroll-mt-24" aria-label="Device configuration">
       <div id="device-quantum" role="region" aria-label="Quantum" hidden={view === "control-system"} className="min-w-0 space-y-4 scroll-mt-24">
         {overview && <h2 className="text-base font-semibold text-[var(--pl-fg)]">Quantum</h2>}
         <section id="target" className="scroll-mt-24">
@@ -297,9 +297,8 @@ export default function WorkspaceHardwareTab({
         hidden={!controlVisible} className="min-w-0 space-y-4 scroll-mt-24">
         {overview && <h2 className="text-base font-semibold text-[var(--pl-fg)]">Control System</h2>}
         {!recorded && <section id="control-composition" className="space-y-2 scroll-mt-24">
-          {rackNotice}
           <ControlComposer key={workspace.root} workspace={workspace} starter={starter} experiment={experiment}
-            experimentPending={experimentPending} onAttached={onAttached}
+            experimentPending={experimentPending} onAttached={onAttached} attachmentHint={rackNotice}
             deviceCarriers={target?.carriers?.flatMap(carrier => typeof carrier.id === "number" ? [carrier.id] : [])}
             quditLabels={target?.carriers && Object.fromEntries(physicalCarriers.flatMap(carrier =>
               typeof carrier.id === "number" && carrier.label ? [[carrier.id, carrier.label] as const] : []))} />

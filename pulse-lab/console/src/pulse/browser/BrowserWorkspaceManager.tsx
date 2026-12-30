@@ -5,7 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import Panel from "../../components/common/Panel";
 import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
-import { type WorkspaceEntry, type WorkspacePage, workspaceUrl } from "../Workspace";
+import { type WorkspaceEntry, type WorkspacePage, workspaceRecordingUrl, workspaceUrl } from "../Workspace";
 import WorkspaceDownload from "../WorkspaceDownload";
 import { workspaceBundleFromFile, type WorkspaceBundle } from "../workspaceTransfer";
 
@@ -20,6 +20,7 @@ const action = "w-fit rounded-md border border-[var(--border)] px-3 py-1.5 text-
 const primary = "w-fit rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-black disabled:opacity-50";
 const generatedDirectories = new Set(["node_modules", "__pycache__", "target"]);
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+const browserLanguages = import.meta.env.VITE_PULSE_PYTHON_RUNTIME === "1" ? "Python and Pulse MLIR" : "Pulse MLIR";
 
 async function projectFiles(picked: File[]) {
   const files: ProjectFile[] = [];
@@ -93,7 +94,8 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
         payload: source?.kind === "bundle" ? source.payload : undefined,
         bundle: source?.kind === "workspace" ? source.bundle : undefined,
       });
-      window.location.assign(workspaceUrl(entry, currentPage));
+      const recording = source.kind === "workspace" && workspaceRecordingUrl(entry, source.bundle);
+      window.location.assign(recording || workspaceUrl(entry, currentPage));
     } catch (cause) { setImportError(messageOf(cause)); }
     finally { setBusy(false); }
   }
@@ -158,7 +160,7 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
             </p>}
             {importError && <p role="alert" className="break-words text-[var(--danger)]">{importError}</p>}
             <button type="submit" className={primary} disabled={blocked || !name.trim() || source?.kind !== mode}>Import workspace</button>
-            <p className="text-[var(--muted)]">Files and runs are stored in this browser. Imported Pulse MLIR recipes can run on the browser CPU simulator.</p>
+            <p className="text-[var(--muted)]">Files and runs are stored in this browser. Supported {browserLanguages} recipes can run on the browser CPU simulator.</p>
           </form>
         </details>
       </div>
@@ -199,7 +201,7 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
           </li>)}
         </ul>}
       {projects.length > 0 && <p className="mt-3 text-xs text-[var(--muted)]">
-        Open a downloaded workspace in the local Lab to run its Python sources.
+        Open a downloaded workspace in the local Lab to use your installed toolchain or a hardware adapter.
       </p>}
     </Panel>
   </div>;

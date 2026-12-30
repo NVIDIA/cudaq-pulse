@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import LearnButton from "../components/common/LearnButton";
 import Panel from "../components/common/Panel";
 import { rpc } from "./rpc";
 import { type WorkspaceEntry, workspaceUrl } from "./Workspace";
@@ -49,6 +50,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
   const [name, setName] = useState("");
   const busy = opening !== undefined;
   const current = entries.find(entry => entry.root === currentRoot);
+  const currentStarter = starters?.find(starter => current?.id === starter.id || current?.starter === starter.id);
   const recent = entries.filter(entry => !starters?.some(starter => starter.id === entry.starter));
 
   useEffect(() => {
@@ -94,7 +96,10 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
   return (
     <div className="grid gap-4">
       <section aria-labelledby={starterHeading}>
-        <h2 id={starterHeading} className="mb-3 text-sm font-semibold text-[var(--muted)]">Simulated workspaces</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 id={starterHeading} className="text-sm font-semibold text-[var(--muted)]">Simulated workspaces</h2>
+          <LearnButton topic="pulse_lab_workspaces" compact />
+        </div>
         {loadError ? (
           <div className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--panel)] p-4">
             <p className="break-words text-xs text-rose-400" role="alert">{loadError}</p>
@@ -107,21 +112,22 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {starters.map(starter => {
-              const active = current?.id === starter.id || current?.starter === starter.id;
+              const active = current !== undefined && currentStarter?.id === starter.id;
               return <li key={starter.id} aria-current={active || undefined} className="pl-starter">
                 <StarterArt id={starter.id} />
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="pl-starter__heading flex flex-wrap items-center justify-between gap-2">
                   <h3 className="break-words text-base font-semibold">{starter.name}</h3>
                   {starter.simulated && <span className={simulatedBadge}>Simulated</span>}
                 </div>
-                <p className="break-words text-sm leading-relaxed text-[var(--muted)]">{starter.description}</p>
+                <p className="pl-starter__description break-words text-sm leading-relaxed text-[var(--muted)]">{starter.description}</p>
                 {starter.experiment && <p className="pl-starter__experiment">{starter.experiment}</p>}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
-                  <button type="button" disabled={busy || active} className={primary}
-                    aria-label={active ? `Current workspace: ${starter.name}` : `${starter.opened ? "Resume" : "Open"} ${starter.name}`}
+                <div className="pl-starter__actions mt-auto flex flex-wrap items-center gap-2 pt-2">
+                  {active ? <span className="pl-starter__current">Current workspace</span> :
+                    <button type="button" disabled={busy} className={primary}
+                    aria-label={`${starter.opened ? "Resume" : "Open"} ${starter.name}`}
                     onClick={() => void open("open_starter", { id: starter.id }, starter.id)}>
-                    {opening?.starter === starter.id ? "Opening…" : active ? "Open here" : starter.opened ? "Resume workspace" : "Open workspace"}
-                  </button>
+                    {opening?.starter === starter.id ? "Opening…" : starter.opened ? "Resume workspace" : "Open workspace"}
+                    </button>}
                   {active && <WorkspaceDownload project={current} className={action} disabled={busy} />}
                 </div>
                 {opening?.starter === starter.id && <p role="status" className="sr-only">Opening {starter.name}…</p>}
@@ -131,7 +137,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
           </ul>
         )}
       </section>
-      {browserRuntime && current?.starter && !starters?.some(starter => starter.id === current.starter) &&
+      {browserRuntime && current?.starter && starters && !currentStarter &&
         <WorkspaceDownload project={current} className={action} disabled={busy} />}
       {browserRuntime ? <BrowserWorkspaceManager entries={entries} currentRoot={currentRoot} currentPage={currentPage} onChanged={onChanged} disabled={busy} /> :
       <div className={recent.length ? "grid items-start gap-4 lg:grid-cols-2" : "grid max-w-2xl"}>
@@ -139,7 +145,7 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
         <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4">
           <summary className="cursor-pointer py-4 text-sm font-semibold">Open a local project folder</summary>
           <form onSubmit={openProject} className="grid gap-3">
-            <div className="flex flex-wrap gap-2" aria-label="Workspace action">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace action">
               {([false, true] as const).map(option => (
                 <button
                   key={String(option)}
@@ -226,13 +232,18 @@ interface WorkspaceDialogProps extends WorkspacePickerProps {
 export function WorkspaceDialog({ entries, currentRoot, onChanged, onClose }: WorkspaceDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => { element?.close(); };
+    const panel = dialog.current;
+    if (!panel) return;
+    const opener = document.activeElement;
+    panel.showModal();
+    return () => {
+      panel.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
 
   return (
-    <dialog ref={dialog} onCancel={onClose} aria-labelledby="workspace-dialog-title"
+    <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose(); }} aria-labelledby="workspace-dialog-title"
       className="fixed m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-5xl overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4 text-[var(--text)] shadow-2xl backdrop:bg-black/60 sm:p-6">
       <header className="mb-4 flex items-center justify-between gap-2">
         <h2 id="workspace-dialog-title" className="text-lg font-semibold">Switch workspace</h2>

@@ -4,6 +4,9 @@
 import type { AxisValue, Recipe, SweepAxis, SweepRun } from "../../components/sweeps/sweepData";
 import type { RecordedSourceInput } from "../../components/controller/recordedTypes";
 import { PulseRpcError, workspaceId } from "../rpc";
+import { utf8ByteLength } from "../utf8";
+import { notifyRunSettled } from "../runUpdates";
+import { capturedSimulationModel, hasComparablePopulation } from "../simulationModel";
 import { runEngine, type EnginePoint, type EngineRequest } from "./engine";
 import { BrowserStore } from "./storage";
 import { analyzePoints, requireRabiAmplitudeAxis } from "./analysis";
@@ -14,11 +17,12 @@ import { browserPythonExampleAssets } from "./pythonExamples";
 import { annotateCapturedPythonMlir } from "./pythonMlirLocations";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
-import { decodeShare, portableExperiment } from "./portable";
+import { decodeShare, portableExperiment, starterExampleShare, validPythonCapture,
+  type PortableExperiment, type PythonCaptureProvenance } from "./portable";
 import { compositionExtension, starterCompositionFile, starterCompositionPath } from "../../components/topology/controlComposition";
 import { parseTargetProfile, parseVisualChannels } from "../../components/topology/workspaceHardware";
 import type { WorkspaceEntry } from "../Workspace";
-import { isWorkspacePath, readWorkspaceBundle, workspaceFormat, type WorkspaceRecord } from "../workspaceTransfer";
+import { isWorkspacePath, readWorkspaceBundle, recordedRunTransferLimit, workspaceFormat, type WorkspaceRecord } from "../workspaceTransfer";
 import { decodeIqSamples, validateIqRecording, type IqRecording } from "../recordedIq";
 import {
   browserVisualCatalog, emitGraph, encodeGraph, graphExtension, matchingVisualLink, parseGraph, sourceLinkPath,
@@ -77,7 +81,10 @@ const cancellations = typeof BroadcastChannel === "function"
 if (cancellations) cancellations.onmessage = ({ data }) => {
   if (typeof data === "string") active.get(data)?.abort();
 };
-const bytes = (text: string) => new TextEncoder().encode(text);
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text);
+const previousTransmonScript = "routines/browser-python-mlir.py";
+const previousTransmonRevision = "921d3bbdda5eb735d67eae358cc2e9bdc0438c00fe07062ba67044683845cdf4";
 
 interface SourceFile {
   path: string;
@@ -121,6 +128,7 @@ interface BrowserRun {
   recipe: SourceFile;
   pythonScript?: SourceFile;
   capture?: { key: string; files: RecordedSourceInput[] };
+  python_capture?: PythonCaptureProvenance;
   profile?: SourceFile;
   inventory?: SourceFile;
   composition?: SourceFile;
@@ -135,6 +143,7 @@ interface BrowserRun {
 type ArchivedIq = Omit<IqRecording, "artifact"> & { id: string; artifact_size: number; artifact_revision: string };
 
 type BrowserStatus = SweepRun & { point_index?: number; editor_draft?: boolean };
+type BrowserRecipe = Recipe & { python_capture?: PythonCaptureProvenance & { mlir_revision: string } };
 export interface BrowserDeviceProfile {
   path: string;
   name?: string;
@@ -174,12 +183,12 @@ async function revision(text: string) {
 
 async function file(path: string, text: string): Promise<SourceFile> {
   if (text.includes("\0") || /\p{Surrogate}/u.test(text)) fail("Workspace files must contain readable UTF-8 text.");
-  if (bytes(text).byteLength > 2 * 1024 * 1024) fail("Workspace files can contain at most 2 MiB.", "too_large");
+  if (utf8ByteLength(text) > 2 * 1024 * 1024) fail("Workspace files can contain at most 2 MiB.", "too_large");
   return { path, text, revision: await revision(text) };
 }
 
 function sourceInput(input: SourceFile): RecordedSourceInput {
-  return { path: input.path, revision: input.revision, size: bytes(input.text).byteLength };
+  return { path: input.path, revision: input.revision, size: utf8ByteLength(input.text) };
 }
 
 function captureKey(source: SourceFile) {
@@ -196,7 +205,7 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
   const inputs = value.map(item => {
     const input = calibrationOptions(item, "Captured source");
     const path = projectPath(input.path);
-    if (path.includes(String.fromCharCode(127)) || bytes(path).byteLength > 512) {
+    if (path.includes(String.fromCharCode(127)) || utf8ByteLength(path) > 512) {
       fail("Captured sources require a readable project-relative path.");
     }
     if (paths.has(path)) fail(`Duplicate captured source: ${path}.`);
@@ -204,7 +213,7 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
     if (typeof input.text !== "string" || /\p{Surrogate}/u.test(input.text)) {
       fail(`Captured source must be UTF-8 text: ${path}.`);
     }
-    size += bytes(input.text).byteLength;
+    size += utf8ByteLength(input.text);
     return { path, text: input.text };
   });
   if (size > 6 * 1024 * 1024) fail("Captured source files can contain at most 6 MiB in total.", "too_large");
@@ -219,6 +228,7 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
 let seeded: Promise<void> | undefined;
 const unavailableStarterFiles = new Set<string>();
 let sharedOpening: { link: string; result: Promise<{ shared?: string; share_error?: string }> } | undefined;
+const starterPacks = new Map<string, Promise<Record<string, string> | undefined>>();
 
 function starterFiles(project: typeof catalog[number]) {
   return [
@@ -234,9 +244,30 @@ function starterFiles(project: typeof catalog[number]) {
   ];
 }
 
-async function readStarterAsset({ path, asset }: { path: string; asset: string }) {
-  const root = new URL(import.meta.env.BASE_URL, location.href);
-  const response = await fetch(new URL("starter/" + asset, root));
+function starterAssetUrl(asset: string) {
+  return new URL("starter/" + asset, new URL(import.meta.env.BASE_URL, location.href));
+}
+
+function starterPack(project: typeof catalog[number]) {
+  const family = project.starter;
+  let pack = starterPacks.get(family);
+  if (!pack) {
+    pack = fetch(starterAssetUrl(`packs/${family}.json`))
+      .then(response => response.ok ? response.json() as Promise<Record<string, string>> : undefined)
+      .catch(() => undefined)
+      .then(loaded => {
+        if (!loaded) starterPacks.delete(family);
+        return loaded;
+      });
+    starterPacks.set(family, pack);
+  }
+  return pack;
+}
+
+async function readStarterAsset({ path, asset }: { path: string; asset: string }, pack?: Record<string, string>) {
+  const text = pack?.[asset];
+  if (typeof text === "string") return file(path, text);
+  const response = await fetch(starterAssetUrl(asset));
   if (!response.ok) fail(`The public lab is missing ${path}.`, "starter_unavailable");
   return file(path, await response.text());
 }
@@ -244,10 +275,12 @@ async function readStarterAsset({ path, asset }: { path: string; asset: string }
 function seed() {
   seeded ??= (async () => {
     if (!starter) return;
-    const saved = new Set((await store.list<SourceFile>("file/")).map(({ path }) => path));
+    const saved = new Set(await store.keys("file/"));
     const missing = starterFiles(starter).filter(({ path }) => !saved.has(path));
     unavailableStarterFiles.clear();
-    const prepared = await Promise.allSettled(missing.map(readStarterAsset));
+    if (!missing.length) return;
+    const pack = await starterPack(starter);
+    const prepared = await Promise.allSettled(missing.map(input => readStarterAsset(input, pack)));
     const files = prepared.flatMap((result, index) => {
       if (result.status === "fulfilled") return [result.value];
       unavailableStarterFiles.add(missing[index].path);
@@ -262,16 +295,63 @@ function seed() {
   return seeded;
 }
 
-async function openSharedExperiment() {
+function sharedExperimentLink() {
   const query = location.hash.split("?")[1]?.split("#")[0];
-  const link = new URLSearchParams(query).get("share");
-  if (!link) return {};
+  return new URLSearchParams(query).get("share");
+}
+
+async function openSharedExperiment(link: string | null) {
+  if (!link) {
+    sharedOpening = undefined;
+    return {};
+  }
   if (sharedOpening?.link !== link) {
-    const result = Promise.resolve().then(async () => ({ shared: await importBundle(decodeShare(link)) }))
+    const opened = link === starterExampleShare ? openBundledStarter() : Promise.resolve().then(() => importBundle(decodeShare(link)));
+    const result = opened.then(shared => ({ shared }))
       .catch(error => ({ share_error: error instanceof Error ? error.message : "Unable to open the shared experiment." }));
     sharedOpening = { link, result };
   }
   return sharedOpening.result;
+}
+
+async function bundledStarterInputs(project: typeof catalog[number]) {
+  const files = new Map(starterFiles(project).map(asset => [asset.path, asset]));
+  const pack = await starterPack(project);
+  const asset = (path: unknown) => {
+    const entry = typeof path === "string" ? files.get(path) : undefined;
+    if (!entry) fail("A bundled starter input is unavailable.", "starter_unavailable");
+    return readStarterAsset(entry, pack);
+  };
+  const saved = await asset(project.default_recipe);
+  const recipe = recipeFrom(saved);
+  const { backend, routine } = recipe;
+  const options = routine?.options;
+  if (backend !== "simulator" || routine?.kind !== "mlir" || !routine.source.endsWith(".mlir") ||
+      "dependencies" in routine || options?.compile_only || options?.control_composition !== undefined) {
+    fail("The published starter needs a self-contained simulation recipe.", "starter_unavailable");
+  }
+  const [source, target, inventory] = await Promise.all([
+    asset(routine.source), asset(options?.target_profile), asset(options?.device_profile),
+  ]);
+  const inputs = [saved, source, target, inventory];
+  const portable: PortableExperiment = {
+    format: "cudaq-pulse.lab.experiment/1", recipe, source: source.text, target: target.text, inventory: inventory.text,
+  };
+  return { inputs, portable };
+}
+
+function matchesStarterInputs(expected: SourceFile[], actual: Array<SourceFile | undefined>) {
+  return expected.every(({ path, revision, text }, index) => {
+    const input = actual[index];
+    return input !== undefined && input.path === path && input.revision === revision && input.text === text;
+  });
+}
+
+async function openBundledStarter() {
+  if (!starter) fail("Choose the starter workspace from the published experiment link.", "starter_unavailable");
+  const bundled = await bundledStarterInputs(starter);
+  const current = await Promise.all(bundled.inputs.map(input => store.get<SourceFile>("file/" + input.path)));
+  return matchesStarterInputs(bundled.inputs, current) ? starter.default_recipe : importBundle(JSON.stringify(bundled.portable));
 }
 
 async function read(path: unknown): Promise<SourceFile> {
@@ -562,8 +642,11 @@ async function prepareBundle(payload: string, capture?: SourceFile[], suffix = "
   else delete options.target_profile;
   if (portable.electronics !== undefined) options.control_composition = compositionPath;
   else delete options.control_composition;
-  const recipe = { ...portable.recipe, routine: { ...portable.recipe.routine, source: sourcePath, options } };
   const source = await file(sourcePath, portable.source);
+  const recipe: BrowserRecipe = {
+    ...portable.recipe, routine: { ...portable.recipe.routine, source: sourcePath, options },
+    python_capture: portable.python_capture && { ...portable.python_capture, mlir_revision: source.revision },
+  };
   const target = portable.target === undefined ? undefined : await file(targetPath, portable.target);
   const inventory = portable.inventory === undefined ? undefined : await file(inventoryPath, portable.inventory);
   const composition = portable.electronics === undefined ? undefined : await file(compositionPath, portable.electronics);
@@ -587,7 +670,7 @@ async function importBundle(payload: string, sources?: unknown) {
 }
 
 function checkedBundle(payload: unknown): string {
-  if (typeof payload !== "string" || bytes(payload).byteLength > 5 * 1024 * 1024) fail("Choose a Pulse Lab bundle under 5 MiB.");
+  if (typeof payload !== "string" || utf8ByteLength(payload) > 5 * 1024 * 1024) fail("Choose a Pulse Lab bundle under 5 MiB.");
   return payload;
 }
 
@@ -673,6 +756,7 @@ async function restoredHistory(records: WorkspaceRecord[]) {
       const run = value as BrowserRun | null;
       checkRunStatus(run?.status, key);
       if (!run || !digest(run.input_revision) || !object(run.engine) || typeof run.engine.source !== "string" ||
+          (run.python_capture !== undefined && !validPythonCapture(run.python_capture)) ||
           !Array.isArray(run.engine.points) || !Array.isArray(run.displayed) || !Array.isArray(run.results) ||
           run.results.some(point => !object(point) || !count(point.index) || !object(point.point) ||
             !object(point.display_point) || (point.artifacts !== undefined &&
@@ -704,7 +788,7 @@ async function restoredHistory(records: WorkspaceRecord[]) {
       const artifact = entries.get("archive-artifact/" + id);
       if (!recording || !object(artifact) || recording.id !== id ||
           typeof artifact.text !== "string" || !digest(recording.artifact_revision) ||
-          recording.artifact_revision !== artifact.revision || recording.artifact_size !== bytes(artifact.text).byteLength ||
+          recording.artifact_revision !== artifact.revision || recording.artifact_size !== utf8ByteLength(artifact.text) ||
           !object(recording.origin) || typeof recording.origin.id !== "string" || !digest(recording.origin.input_revision) ||
           typeof recording.origin.name !== "string" || typeof recording.origin.target !== "string" ||
           !timestamp(recording.origin.created_at) || recording.origin.adapter !== "python" ||
@@ -715,7 +799,7 @@ async function restoredHistory(records: WorkspaceRecord[]) {
       restored.push({ key, value });
     } else if (/^archive-artifact\/iq-[a-f0-9]{32}$/.test(key)) {
       if (!object(value) || typeof value.text !== "string" || !digest(value.revision) ||
-          !entries.has("archive/" + key.slice("archive-artifact/".length)) || bytes(value.text).byteLength > 2 * 1024 * 1024 ||
+          !entries.has("archive/" + key.slice("archive-artifact/".length)) || utf8ByteLength(value.text) > 2 * 1024 * 1024 ||
           !decodeIqSamples(value.text) || await revision(value.text) !== value.revision) {
         fail("The workspace bundle contains an invalid I/Q artifact.");
       }
@@ -747,6 +831,14 @@ async function createWorkspace(params: Record<string, unknown>) {
   const workspace: UserWorkspace = { id, name, root: `browser/projects/${id}`, default_recipe: prepared.recipePath,
     preferred_recipe: prepared.preferredRecipe };
   const records = transfer?.history ? await restoredHistory(transfer.history) : [];
+  const opening = transfer?.opening_run;
+  if (opening) {
+    const run = records.find(record => record.key === `job/${opening.id}`)?.value as BrowserRun | undefined;
+    if (!run || run.status.action !== "run" || run.status.status !== "succeeded" ||
+        opening.point !== undefined && !run.results.some(point => point.index === opening.point)) {
+      fail("The workspace bundle is missing the selected recorded result.");
+    }
+  }
   await registry.createWorkspace(workspace, prepared.files, records);
   return workspace;
 }
@@ -777,9 +869,43 @@ async function exportWorkspace(id: unknown) {
   return { bundle, omitted };
 }
 
-function recipeFrom(saved: SourceFile): Recipe {
-  try { return JSON.parse(saved.text.replace(/^\uFEFF/, "")) as Recipe; }
+async function exportRecordedRun(id: unknown, index: unknown) {
+  const run = await getRun(id);
+  if (run.status.action !== "run" || run.status.status !== "succeeded") fail("Choose a completed simulation run.");
+  const point = index ?? run.results[0]?.index;
+  if (point !== undefined && !run.results.some(result => result.index === point)) fail("Choose a recorded result point.");
+  const files = [run.recipe, run.graph, run.source, run.profile, run.inventory, run.composition, run.sourceLink, run.pythonScript]
+    .filter((input): input is SourceFile => input !== undefined);
+  const history: WorkspaceRecord[] = [{ key: `job/${run.status.id}`, value: run }];
+  if (run.capture) {
+    const sources = await store.get<SourceFile[]>(run.capture.key);
+    if (!sources) fail("The captured source inputs for this recording are unavailable.");
+    history.push({ key: run.capture.key, value: sources });
+  }
+  const bundle = readWorkspaceBundle({
+    format: workspaceFormat,
+    name: `${run.status.recipe.name} · Recorded run`,
+    files: [...new Map(files.map(input => [input.path, input])).values()],
+    default_recipe: run.recipe.path,
+    history,
+    opening_run: { id: run.status.id, point },
+  });
+  const text = JSON.stringify(bundle);
+  if (utf8ByteLength(text) > recordedRunTransferLimit) {
+    fail("This recording exceeds the 32 MiB bundle limit. Use the individual output downloads for this run.", "too_large");
+  }
+  return text;
+}
+
+function recipeFrom(saved: SourceFile): BrowserRecipe {
+  try { return JSON.parse(saved.text.replace(/^\uFEFF/, "")) as BrowserRecipe; }
   catch { return fail(`${saved.path} must contain a JSON experiment.`); }
+}
+
+function pythonRevision(capture: BrowserRecipe["python_capture"], source: SourceFile) {
+  if (!capture || capture.mlir_revision !== source.revision || !validPythonCapture(capture)) return;
+  const { source_revision, device_revision, imports, cpython, pyodide, packed_schema } = capture;
+  return { source_revision, device_revision, imports, cpython, pyodide, packed_schema };
 }
 
 const scales: Record<string, number> = {
@@ -890,25 +1016,49 @@ async function plan(
       .map(parameter => [parameter.name, parameter.default])), ...parameters };
   }
   const names = new Set(Object.keys(recipe.parameters ?? {}));
-  let displayed: Array<Record<string, AxisValue>> = [{}];
-  const axes = recipe.axes.map(axis => {
+  const axes: Array<SweepAxis & { samples: AxisValue[] }> = [];
+  let totalPoints = 1;
+  for (let i = 0; i < recipe.axes.length; i++) {
+    const axis = recipe.axes[i];
     if (!axis.name?.trim() || names.has(axis.name)) fail("Experiment parameter names must be distinct.");
     names.add(axis.name);
     const samples = axisSamples(axis);
-    if (displayed.length * samples.length > 10_000) fail("The browser allows up to 10,000 points per run.");
-    displayed = displayed.flatMap(point => samples.map(value => ({ ...point, [axis.name]: value })));
-    return { ...axis, samples };
-  });
-  const points = displayed.map(point => ({
-    ...parameters,
-    ...Object.fromEntries(axes.map(axis => {
-      const value = point[axis.name];
+    if (totalPoints * samples.length > 10_000) fail("The browser allows up to 10,000 points per run.");
+    totalPoints *= samples.length;
+    axes.push({ ...axis, samples });
+  }
+  const axisCount = axes.length;
+  const axisScales = new Float64Array(axisCount);
+  for (let i = 0; i < axisCount; i++) {
+    const axis = axes[i];
+    const scale = axis.unit ? scales[axis.unit] : 1;
+    for (let j = 0; j < axis.samples.length; j++) {
+      const value = axis.samples[j];
       if (typeof value !== "number" || !Number.isFinite(value)) fail("Pulse MLIR parameters must be numeric.");
-      const scale = axis.unit ? scales[axis.unit] : 1;
       if (!scale || !Number.isFinite(value * scale)) fail(`Unsupported units for ${axis.name}.`);
-      return [axis.name, value * scale];
-    })),
-  }));
+    }
+    axisScales[i] = scale;
+  }
+  const displayed: Array<Record<string, AxisValue>> = new Array(totalPoints);
+  const points: Array<Record<string, unknown>> = new Array(totalPoints);
+  const strides = new Int32Array(axisCount);
+  let stride = 1;
+  for (let i = axisCount - 1; i >= 0; i--) {
+    strides[i] = stride;
+    stride *= axes[i].samples.length;
+  }
+  for (let index = 0; index < totalPoints; index++) {
+    const display: Record<string, AxisValue> = Object.create(null);
+    const scaled: Record<string, unknown> = Object.assign(Object.create(null), parameters);
+    for (let i = 0; i < axisCount; i++) {
+      const axis = axes[i];
+      const value = axis.samples[((index / strides[i]) | 0) % axis.samples.length] as number;
+      display[axis.name] = value;
+      scaled[axis.name] = value * axisScales[i];
+    }
+    displayed[index] = display;
+    points[index] = scaled;
+  }
   for (const parameter of emitted?.parameters ?? []) {
     if (points.some(point => {
       const value = point[parameter.name];
@@ -934,24 +1084,99 @@ async function plan(
   };
 }
 
+function explicitSimulationScope(options: Record<string, unknown>) {
+  if (options.compile_only === true || options.modes === undefined) return;
+  const modes = options.modes;
+  if (!Array.isArray(modes) || modes.some(id => !Number.isSafeInteger(id) || id < 0) ||
+      new Set(modes).size !== modes.length) {
+    fail("Choose distinct physical qudit IDs in Device → Quantum → CPU simulation scope.", "simulation_scope");
+  }
+  if (modes.length) return new Set<number>(modes);
+}
+
+function scheduleScopeMismatch(schedule: EnginePoint["schedule"], modes: Set<number>) {
+  const missing = new Set<number>();
+  if (!Array.isArray(schedule?.events)) return missing;
+  const events = schedule.events;
+  const rootEnd = schedule.layout === "calls" && typeof schedule.root_end === "number"
+    ? Math.min(events.length, schedule.root_end) : events.length;
+  for (let index = 0; index < rootEnd; index++) {
+    const event = events[index];
+    if (event.node === "loop" && event.trips === 0 && event.subtree_end > index) {
+      index = event.subtree_end - 1;
+      continue;
+    }
+    // An idle wait or raw acquisition can live on another physical line.
+    // Drives and projective readouts act on the simulator's register.
+    if (event.operation !== "drive" && event.operation !== "readout") continue;
+    const ids = Array.isArray(event.qudits) ? event.qudits : [event.qudit];
+    for (const id of ids) {
+      if (typeof id === "number" && Number.isSafeInteger(id) && id >= 0 && !modes.has(id)) missing.add(id);
+    }
+  }
+  return missing;
+}
+
+type BrowserPlan = Awaited<ReturnType<typeof plan>>;
+
+async function checkSimulationScope(recipe: Recipe, validated: BrowserPlan, modes: Set<number>) {
+  // Use the normal placement and scheduling pipeline. In particular, a
+  // logical qudit argument and its physical ID can differ after placement.
+  const [compiled] = await runEngine({
+    action: "compile", target: recipe.target, points: validated.points.slice(0, 1),
+    source: validated.emitted?.text ?? validated.source.text,
+    entry: validated.emitted?.entry ?? recipe.routine.entry,
+    options: { ...validated.options, controller_export: false },
+  }, new AbortController().signal);
+  const missing = scheduleScopeMismatch(compiled?.schedule, modes);
+  if (!missing.size) return;
+
+  const labels = new Map<number, string>();
+  for (const profile of [validated.profile, validated.inventory]) {
+    if (!profile) continue;
+    for (const { id, label } of parseTargetProfile(JSON.parse(profile.text))?.carriers ?? []) {
+      if (typeof id === "number" && label) labels.set(id, label);
+    }
+  }
+  const format = (ids: Set<number>) => [...ids].map(id =>
+    labels.has(id) ? `${labels.get(id)} (physical ID ${id})` : `qudit ${id}`,
+  ).join(", ");
+  fail(`This pulse program uses ${format(missing)}. The active CPU scope contains ${format(modes)}. Include the required qudits in Device → Quantum → CPU simulation scope, or retarget the program.`,
+    "simulation_scope");
+}
+
 const artifactIndex = (point?: BrowserPoint) => Object.fromEntries(Object.entries(point?.artifacts ?? {}).map(([name, text]) =>
-  [name, { path: name, size: bytes(text).byteLength }]));
+  [name, { path: name, size: utf8ByteLength(text) }]));
 
 function publicPoint(point: BrowserPoint) {
   return { ...point, metrics: point.metrics ?? {}, artifacts: artifactIndex(point) };
 }
 
+function runSimulationModel(run: BrowserRun) {
+  const labels = new Map<number, string>();
+  for (const input of [run.profile, run.inventory]) {
+    if (!input) continue;
+    try {
+      const carriers = parseTargetProfile(JSON.parse(input.text))?.carriers ?? [];
+      for (const item of carriers) if (typeof item.id === "number" && item.label) labels.set(item.id, item.label);
+    } catch { /* Fall back to the physical IDs in the captured options. */ }
+  }
+  return capturedSimulationModel(run.engine.options ?? {}, labels);
+}
+
 function publicRun(run: BrowserRun, summary = false) {
   const first = run.results[0];
   const files = [run.source, run.recipe, run.pythonScript, run.profile, run.inventory, run.composition, run.graph, run.sourceLink].flatMap(input =>
-    input ? [[input.path, { revision: input.revision, size: bytes(input.text).byteLength }]] : []);
+    input ? [[input.path, { revision: input.revision, size: utf8ByteLength(input.text) }]] : []);
   const script = run.pythonScript;
-  const inputs = run.capture?.files.filter(input => input.path !== script?.path) ?? [];
-  if (script) inputs.unshift(sourceInput(script));
+  const inputs = summary ? [] : run.capture?.files.filter(input => input.path !== script?.path) ?? [];
+  if (script && !summary) inputs.unshift(sourceInput(script));
   return { ...run.status, input_revision: run.input_revision,
     source_revision: (run.graph ?? run.source).revision, files: Object.fromEntries(files),
+    ...(run.python_capture && { python_capture: run.python_capture }),
     ...(!summary && inputs.length > 0 && { source_inputs: inputs }),
     ...(run.visual && { visual_source: run.visual }),
+    ...(!summary && run.status.action === "run" && { simulation_model: runSimulationModel(run) }),
     ...(!summary && { schedule: first?.schedule, artifacts: artifactIndex(first),
       results: run.results.map(({ index, display_point, point, metrics }) => ({ index, display_point, point, metrics })) }) };
 }
@@ -976,7 +1201,7 @@ async function importIqRecording(value: unknown) {
   }
   const id = "iq-" + metadataRevision.slice(0, 32);
   await store.saveRecording<ArchivedIq>(id, {
-    ...captured, id, artifact_size: bytes(artifact.text).byteLength, artifact_revision: artifact.revision,
+    ...captured, id, artifact_size: utf8ByteLength(artifact.text), artifact_revision: artifact.revision,
   }, artifact);
   return { id, point: captured.point.index };
 }
@@ -1024,8 +1249,38 @@ async function reconcileRun(run: BrowserRun) {
 
 async function getRun(id: unknown) {
   if (typeof id !== "string") fail("Choose a recorded run.");
-  const run = await store.get<BrowserRun>("job/" + id) ?? fail("Run unavailable in this browser.", "not_found");
-  return reconcileRun(run);
+  let loading = runReads.get(id);
+  if (!loading) {
+    loading = store.get<BrowserRun>("job/" + id).then(run =>
+      reconcileRun(run ?? fail("Run unavailable in this browser.", "not_found")),
+    ).finally(() => { runReads.delete(id); });
+    runReads.set(id, loading);
+  }
+  return loading;
+}
+
+const runReads = new Map<string, Promise<BrowserRun>>();
+
+async function listRunSummaries() {
+  const [ids, saved] = await Promise.all([store.keys("job/"), store.runSummaries<ReturnType<typeof publicRun>>()]);
+  const summaries = new Map(saved.map(summary => [summary.id, summary]));
+  const missing = ids.filter(id => !summaries.has(id));
+  if (missing.length) {
+    const runs = await store.getMany<BrowserRun>(missing.map(id => "job/" + id));
+    const completed: ReturnType<typeof publicRun>[] = [];
+    await Promise.all(runs.map(async run => {
+      if (!run) return;
+      const summary = publicRun(await reconcileRun(run), true);
+      summaries.set(summary.id, summary);
+      // Terminal runs are immutable. Imported and older records are indexed when first listed.
+      if (summary.status !== "running" && summary.status !== "queued") completed.push(summary);
+    }));
+    if (completed.length) void store.cacheRunSummaries(completed).catch(() => undefined);
+  }
+  return ids.flatMap(id => {
+    const summary = summaries.get(id);
+    return summary ? [summary] : [];
+  });
 }
 
 function proposalKey(id: unknown) {
@@ -1155,7 +1410,11 @@ async function start(
 
   async function finish() {
     try {
+      let lastProgressWrite = -Infinity;
       const resolved = await runEngine(engine, controller.signal, completed => {
+        const now = performance.now();
+        if (now - lastProgressWrite < 150) return;
+        lastProgressWrite = now;
         void store.update<BrowserRun>(key, existing => existing?.status.status === "running"
           ? { ...existing, status: { ...existing.status, completed_points: completed } } : existing ?? job)
           .catch(() => undefined);
@@ -1178,6 +1437,7 @@ async function start(
         : existing ?? job).catch(() => undefined);
     } finally {
       active.delete(id);
+      notifyRunSettled(id);
     }
   }
 }
@@ -1210,6 +1470,16 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
     pythonScript = await file(path, snapshot.text);
   }
   const validated = preview?.prepared.validated ?? await plan(recipe, input);
+  if (action === "run") {
+    const modes = explicitSimulationScope(validated.options);
+    const { carriers, place_qudits, concrete } = validated.options;
+    // Standard placement into a scope containing all assigned carriers needs
+    // no second compile. Run still checks every point in the simulator.
+    if (modes && !(place_qudits !== false && concrete !== true && Array.isArray(carriers) &&
+        carriers.length > 0 && carriers.every(id => modes.has(id)))) {
+      await checkSimulationScope(recipe, validated, modes);
+    }
+  }
   const index = action === "compile" ? Number(params.point_index ?? 0) : undefined;
   if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= validated.points.length)) fail("Choose a valid experiment point.");
   const points = index === undefined ? validated.points : [validated.points[index]];
@@ -1247,10 +1517,11 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
   const captured = preview?.sources ?? await store.get<SourceFile[]>(key);
   if (preview?.sources.length) await store.update<SourceFile[]>(key, () => preview.sources);
   const capture = captured?.length ? { key, files: captured.map(sourceInput) } : undefined;
+  const python_capture = pythonRevision(recipe.python_capture, input);
   const capturedMlir = pythonScript && preview?.sources.some(input => input.path === pythonScript.path &&
     input.revision === pythonScript.revision) ? annotateCapturedPythonMlir(source.text, pythonScript, params.source_locations) : undefined;
   return start({
-    source, recipe: saved, pythonScript, capture, profile, inventory, composition, graph, sourceLink, visual,
+    source, recipe: saved, pythonScript, capture, python_capture, profile, inventory, composition, graph, sourceLink, visual,
     input_revision: await revision(saved.revision + source.revision + (profile?.revision ?? "") + (inventory?.revision ?? "") +
       (composition?.revision ?? "") + (graph?.revision ?? "") + (sourceLink?.revision ?? "") +
       (pythonScript?.revision ?? "") + (capture?.key ?? "") + (seed ?? "")), displayed,
@@ -1269,34 +1540,16 @@ type StarterShowcaseResult =
 async function runStarterShowcase(project: typeof catalog[number]): Promise<StarterShowcaseResult> {
   if (!navigator.locks) return { skipped: "unavailable" };
   return navigator.locks.request(runLock("showcase:" + project.id), async () => {
-    const files = new Map(starterFiles(project).map(asset => [asset.path, asset]));
-    const asset = (path: unknown) => {
-      const entry = typeof path === "string" ? files.get(path) : undefined;
-      if (!entry) fail("The showcase depends on an unavailable bundled file.", "starter_unavailable");
-      return readStarterAsset(entry);
-    };
-
     let bundled: SourceFile[];
     try {
-      const saved = await asset(project.default_recipe);
-      const { backend, routine } = recipeFrom(saved);
-      const options = routine?.options;
-      if (backend !== "simulator" || routine?.kind !== "mlir" || !routine.source.endsWith(".mlir") ||
-          "dependencies" in routine || options?.compile_only || options?.control_composition !== undefined) {
-        return { skipped: "unavailable" };
-      }
-      bundled = [saved, ...await Promise.all([
-        asset(routine.source), asset(options?.target_profile), asset(options?.device_profile),
-      ])];
+      bundled = (await bundledStarterInputs(project)).inputs;
     } catch {
       return { skipped: "unavailable" };
     }
 
     const current = await Promise.all(bundled.map(input => store.get<SourceFile>("file/" + input.path)));
     if (current.some(input => !input)) return { skipped: "unavailable" };
-    if (bundled.some(({ text, revision }, index) => current[index]?.text !== text || current[index]?.revision !== revision)) {
-      return { skipped: "modified" };
-    }
+    if (!matchesStarterInputs(bundled, current)) return { skipped: "modified" };
     const runs = await store.list<BrowserRun>("job/");
     const latest = runs.filter(run => {
       const inputs = [run.recipe, run.source, run.profile, run.inventory];
@@ -1345,16 +1598,23 @@ export async function browserRpc(method: string, params: Record<string, unknown>
 
   const workspace = starter ?? (workspaceId && await registry.get<UserWorkspace>(userWorkspaceKey(workspaceId)));
   if (!workspace) fail("This browser project is unavailable. Choose a workspace to continue.", "workspace_not_found");
+  const link = sharedExperimentLink();
+  if (method === "workspace") {
+    const loading = seed();
+    if (link) await loading;
+    else void loading.catch(() => undefined);
+    const { shared, share_error } = await openSharedExperiment(link);
+    return { id: workspace.id, name: workspace.name, root: workspace.root,
+      default_recipe: shared ?? workspace.default_recipe,
+      default_calibration_recipe: starter?.default_calibration_recipe,
+      share_error, environment: {}, hardware_backends: {} };
+  }
   await seed();
-  const { shared, share_error } = await openSharedExperiment();
+  const { shared, share_error } = await openSharedExperiment(link);
   if (typeof params.id === "string" && /^iq-[a-f0-9]{32}$/.test(params.id)) {
     return recordedIqRpc(method, params, params.id);
   }
   switch (method) {
-    case "workspace": return { id: workspace.id, name: workspace.name, root: workspace.root,
-      default_recipe: shared ?? workspace.default_recipe,
-      default_calibration_recipe: starter?.default_calibration_recipe,
-      share_error, environment: {}, hardware_backends: {} };
     case "capabilities": return { api_version: 1, compiler_explorer: { source_drafts: true }, visual_program_version: 2,
       routine_adapters: { visual: { execution: "Pulse MLIR in WebAssembly", lowerings: ["mlir"], source_editing: true },
         mlir: { execution: "Pulse C ABI in WebAssembly", source_editing: true } },
@@ -1386,7 +1646,7 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     }
     case "visual_diff": return (await verifyGeneratedSource(params)).review;
     case "materialize_visual": return materializeVisual(params);
-    case "browser_device_profiles": return (await store.list<SourceFile>("file/"))
+    case "browser_device_profiles": return (await store.list<SourceFile>("file/", path => /\.json$/i.test(path)))
       .flatMap(saved => { const profile = deviceProfile(saved); return profile ? [profile] : []; });
     case "import_browser_device_profile": {
       const path = projectPath(params.path);
@@ -1401,12 +1661,24 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "attach_control_composition": return attachComposition(params);
     case "export_browser_experiment": {
       const saved = await read(params.path);
-      const recipe = recipeFrom(saved);
+      const { python_capture: recorded, ...recipe } = recipeFrom(saved);
       const validated = await plan(recipe);
+      const python_capture = pythonRevision(recorded, validated.source);
+      let starter_workspace: string | undefined;
+      if (params.include_starter && starter?.default_recipe === saved.path && !recorded) {
+        try {
+          const { inputs } = await bundledStarterInputs(starter);
+          if (matchesStarterInputs(inputs, [saved, validated.source, validated.profile, validated.inventory])) {
+            starter_workspace = starter.id;
+          }
+        } catch { /* The complete experiment bundle remains available. */ }
+      }
       return { format: "cudaq-pulse.lab.experiment/1", recipe,
         source: validated.source.text, target: validated.profile?.text, inventory: validated.inventory?.text,
-        electronics: validated.composition?.text };
+        electronics: validated.composition?.text, ...(python_capture && { python_capture }),
+        ...(starter_workspace && { starter_workspace }) };
     }
+    case "export_browser_recording": return exportRecordedRun(params.id, params.index);
     case "import_browser_experiment": {
       const payload = checkedBundle(params.payload);
       const document = JSON.parse(payload);
@@ -1420,15 +1692,24 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       if (!response.ok) fail("The simulated transmon I/Q recording is unavailable.", "starter_unavailable");
       return importIqRecording(await response.json());
     }
-    case "list_files": return (await store.list<SourceFile>("file/")).filter(file =>
+    case "list_files": {
+      const isTransmons = starter?.starter === "transmons";
+      if (params.paths_only === true) {
+        const paths = await store.keys("file/");
+        const previous = isTransmons && paths.includes(previousTransmonScript)
+          ? await store.get<SourceFile>("file/" + previousTransmonScript) : undefined;
+        return paths.filter(path => path !== previousTransmonScript || previous?.revision !== previousTransmonRevision)
+          .map(path => ({ path }));
+      }
       // Keep prior edits visible in workspaces that had the original bundled script.
-      !(starter?.starter === "transmons" && file.path === "routines/browser-python-mlir.py" &&
-        file.revision === "921d3bbdda5eb735d67eae358cc2e9bdc0438c00fe07062ba67044683845cdf4"))
-      .map(({ path, text }) => ({ path, size: bytes(text).byteLength }));
+      return (await store.list<SourceFile>("file/")).filter(saved =>
+        !(isTransmons && saved.path === previousTransmonScript && saved.revision === previousTransmonRevision))
+        .map(({ path, text }) => ({ path, size: utf8ByteLength(text) }));
+    }
     case "read_file": return read(params.path);
     case "write_file": return write(params.path, params.text, params.revision);
     case "create_file": return write(params.path, params.text, null);
-    case "list_recipes": return (await store.list<SourceFile>("file/")).filter(saved => saved.path.endsWith(".lab.json")).flatMap(saved => {
+    case "list_recipes": return (await store.list<SourceFile>("file/", path => path.endsWith(".lab.json"))).flatMap(saved => {
       try { const recipe = recipeFrom(saved); return [{ path: saved.path, name: recipe.name, backend: recipe.backend, ...recipe.routine }]; }
       catch { return []; }
     });
@@ -1448,7 +1729,10 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "validate": {
       const recipe = params.recipe as Recipe ?? recipeFrom(await read(params.path));
       const validated = await plan(recipe);
-      return { recipe, execution: validated.execution, point_count: validated.points.length };
+      const modes = explicitSimulationScope(validated.options);
+      if (modes) await checkSimulationScope(recipe, validated, modes);
+      return { recipe, execution: validated.execution, point_count: validated.points.length,
+        ...(modes && { scope_check: "first_point" }) };
     }
     case "toolchain_readiness": return { adapter: "mlir", status: "ready", checks: [] };
     case "run_starter_showcase": return starter && !shared && !share_error
@@ -1461,9 +1745,8 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       return submit({ ...params, action: "compile" }, false, undefined, { prepared, sources });
     }
     case "list_runs": {
-      const [runs, recordings] = await Promise.all([store.list<BrowserRun>("job/"), store.list<ArchivedIq>("archive/")]);
-      const reconciled = await Promise.all(runs.map(reconcileRun));
-      return [...reconciled.map(run => publicRun(run, true)), ...recordings.map(archived => archivedIqRun(archived, true))]
+      const [runs, recordings] = await Promise.all([listRunSummaries(), store.list<ArchivedIq>("archive/")]);
+      return [...runs, ...recordings.map(archived => archivedIqRun(archived, true))]
         .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
     }
     case "get_run": return publicRun(await getRun(params.id));
@@ -1501,7 +1784,7 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       const text = point?.artifacts?.[name] ?? fail("Artifact unavailable for this point.", "not_found");
       const query = new URLSearchParams({ id: run.status.id, name });
       if (params.index !== undefined) query.set("index", String(params.index));
-      return { name, text, encoding: "utf-8", size: bytes(text).byteLength, downloadUrl: "/artifact?" + query };
+      return { name, text, encoding: "utf-8", size: utf8ByteLength(text), downloadUrl: "/artifact?" + query };
     }
     case "cancel_run": {
       const run = await getRun(params.id);
@@ -1509,6 +1792,7 @@ export async function browserRpc(method: string, params: Record<string, unknown>
         ? { ...current, status: { ...current.status, status: "cancelled" } } : current ?? run);
       active.get(run.status.id)?.abort();
       cancellations?.postMessage(run.status.id);
+      notifyRunSettled(run.status.id);
       return publicRun(updated);
     }
     case "reproduce_run": {
@@ -1559,17 +1843,22 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "compare_runs": {
       const [first, second] = await Promise.all([getRun(params.first), getRun(params.second)]);
       if (first.status.status !== "succeeded" || second.status.status !== "succeeded") fail("Choose two completed runs to compare.");
+      const comparePopulation = first.status.recipe.target === second.status.recipe.target &&
+        hasComparablePopulation(runSimulationModel(first), runSimulationModel(second));
       const paired = new Map(second.results.map(point => [coordinate(point), point]));
       const points = first.results.flatMap(point => {
         const other = paired.get(coordinate(point));
         if (!other) return [];
         const delta = Object.fromEntries(Object.entries(point.metrics ?? {}).flatMap(([name, value]) => {
+          if (name === "population" && !comparePopulation) return [];
           const rhs = other.metrics?.[name];
           return typeof value === "number" && typeof rhs === "number" ? [[name, value - rhs]] : [];
         }));
         return [{ index: point.index, point: point.point, delta }];
       });
-      return { matched_points: points.length, points };
+      return { matched_points: points.length, points, ...(!comparePopulation && {
+        population_warning: "Choose runs on the same target with the same recorded qudit level or basis state to compare population.",
+      }) };
     }
     case "list_calibrations": return await store.get<BrowserCalibration[]>("calibrations") ?? [];
     case "agent_tools": return { protocol: "Browser", capabilities: ["agent_propose", "agent_list", "agent_status", "agent_apply", "agent_simulate"] };

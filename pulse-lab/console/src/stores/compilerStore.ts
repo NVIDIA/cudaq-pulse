@@ -24,6 +24,7 @@ interface CompilerState {
   target: CompileTarget;
   compilerFlags: string;
   autoCompile: boolean;
+  codeLinks: boolean;
   selectedExample: string;
 
   output: string;
@@ -44,6 +45,7 @@ interface CompilerState {
   setTarget: (target: CompileTarget) => void;
   setCompilerFlags: (flags: string) => void;
   setAutoCompile: (on: boolean) => void;
+  setCodeLinks: (on: boolean) => void;
   setSelectedExample: (id: string) => void;
   setFilter: (key: keyof OutputFilters, value: boolean) => void;
 
@@ -81,10 +83,16 @@ function applyFilters(raw: string, filters: OutputFilters): string {
 }
 
 const autoCompilePreference = "pulse-console-auto-compile";
+const codeLinksPreference = "pulse-console-code-links";
 
-function initialAutoCompile() {
-  try { return localStorage.getItem(autoCompilePreference) !== "false"; }
+function enabledPreference(name: string) {
+  try { return localStorage.getItem(name) !== "false"; }
   catch { return true; }
+}
+
+function rememberPreference(name: string, enabled: boolean) {
+  try { localStorage.setItem(name, String(enabled)); }
+  catch { /* The setting still applies to the current page. */ }
 }
 
 export const useCompilerStore = create<CompilerState>((set, get) => ({
@@ -92,7 +100,8 @@ export const useCompilerStore = create<CompilerState>((set, get) => ({
   language: "cpp",
   target: "quake",
   compilerFlags: "",
-  autoCompile: initialAutoCompile(),
+  autoCompile: enabledPreference(autoCompilePreference),
+  codeLinks: enabledPreference(codeLinksPreference),
   selectedExample: "bell_state",
 
   output: "",
@@ -118,9 +127,12 @@ export const useCompilerStore = create<CompilerState>((set, get) => ({
   setTarget: (target) => set({ target }),
   setCompilerFlags: (compilerFlags) => set({ compilerFlags }),
   setAutoCompile: (autoCompile) => {
-    try { localStorage.setItem(autoCompilePreference, String(autoCompile)); }
-    catch { /* Auto compile still works when the browser blocks preference storage. */ }
+    rememberPreference(autoCompilePreference, autoCompile);
     set({ autoCompile });
+  },
+  setCodeLinks: (codeLinks) => {
+    rememberPreference(codeLinksPreference, codeLinks);
+    set({ codeLinks });
   },
   setSelectedExample: (selectedExample) => set({ selectedExample }),
 

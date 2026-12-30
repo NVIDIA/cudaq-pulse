@@ -165,7 +165,11 @@ it("edits shared references and measured delay, derives, saves, and attaches the
   fireEvent.click(screen.getByRole("button", { name: "Measured delays (0)" }));
   fireEvent.click(screen.getByRole("button", { name: "Add measured delay" }));
   fireEvent.change(screen.getByLabelText("Measured time (ns)"), { target: { value: "28" } });
-  expect(screen.getByRole("button", { name: "Attach to experiment" })).toBeDisabled();
+  const actions = screen.getByRole("group", { name: "Composition actions" });
+  expect(within(actions).getByRole("button", { name: "Attach to experiment" })).toBeDisabled();
+  expect(within(actions).getByRole("button", { name: "Save composition" })).toHaveAccessibleDescription(
+    "Save the composition before attaching it to Reset.",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   expect(await screen.findByLabelText("Timing derivation")).toHaveTextContent("Derived 28 ns of feedback");
   expect(screen.queryByRole("list", { name: "Controller sample rates" })).not.toBeInTheDocument();
@@ -180,6 +184,9 @@ it("edits shared references and measured delay, derives, saves, and attaches the
   expect(rpc).toHaveBeenCalledWith("preview_control_composition", { document: next, recipe_path: experiment.path });
   fireEvent.click(screen.getByRole("button", { name: "Save composition" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Attach to experiment" })).toBeEnabled());
+  expect(within(actions).getByRole("button", { name: "Attach to experiment" })).toHaveAccessibleDescription(
+    "Attach the saved composition to Reset.",
+  );
   expect(rpc).toHaveBeenCalledWith("create_file", { path, text: JSON.stringify(next, null, 2) + "\n" });
   fireEvent.click(screen.getByRole("button", { name: "Attach to experiment" }));
   await waitFor(() => expect(onAttached).toHaveBeenCalledOnce());
@@ -283,6 +290,34 @@ it("opens an existing minimal document and preserves its revision when saving ch
   expect(screen.queryByRole("button", { name: "Attach to experiment" })).not.toBeInTheDocument();
 });
 
+it("validates changes to the attached file and allows saving rejected changes under a separate path", async () => {
+  const path = "devices/working.electronics.json";
+  const draft = "devices/draft.electronics.json";
+  const document = { version: 1, parts: [{ id: "source", kind: "Reference", fields: { ghz: 1 } }], lines: [] };
+  const selected = { ...experiment, recipe: { ...experiment.recipe,
+    routine: { ...experiment.recipe.routine, options: { control_composition: path } },
+  } };
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
+    if (method === "list_files") return [{ path }] as never;
+    if (method === "read_file") return { path, revision: "file-revision", text: JSON.stringify(document) } as never;
+    if (method === "preview_control_composition") throw new Error("Missing control line.");
+    if (method === "create_file") return { ...params, revision: "draft-revision" } as never;
+    throw new Error(method);
+  });
+  render(<ControlComposer workspace={workspace} experiment={selected} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open attached composition" }));
+  const frequency = await screen.findByLabelText("Reference clock (GHz)");
+  fireEvent.change(frequency, { target: { value: "2" } });
+  const save = screen.getByRole("button", { name: "Save composition" });
+  fireEvent.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Missing control line.");
+  expect(rpc).not.toHaveBeenCalledWith("write_file", expect.anything());
+  fireEvent.change(screen.getByLabelText("Composition path"), { target: { value: draft } });
+  fireEvent.click(save);
+  await screen.findByText(`Saved ${draft}.`);
+  expect(rpc).toHaveBeenCalledWith("create_file", { path: draft, text: expect.any(String) });
+});
+
 it.each([
   { kind: "visual", source: "visuals/reset.pulse.json", entry: "reset", options: { language: "mlir" } },
   { kind: "mlir", source: "routines/reset.mlir", entry: "reset", options: { place_qudits: false } },
@@ -342,9 +377,13 @@ it("derives a rack on its own when the opened browser experiment is already sche
     } as never;
     throw new Error(method);
   });
-  render(<ControlComposer workspace={workspace} experiment={concrete} />);
+  render(<ControlComposer workspace={workspace} experiment={concrete}
+    attachmentHint={<a href="/device?recipe=editable#control-actions">Open a compatible experiment</a>} />);
   fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.queryByRole("button", { name: "Attach to experiment" })).not.toBeInTheDocument();
+  const actions = within(screen.getByRole("group", { name: "Composition actions" }));
+  expect(actions.getByRole("link", { name: "Open a compatible experiment" })).toBeVisible();
+  expect(actions.getByRole("button", { name: "Save composition" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
   expect(await screen.findByLabelText("Timing derivation")).toHaveTextContent("Rack wiring derived");
   expect(rpc).toHaveBeenCalledWith("preview_control_composition", { document: exampleComposition() });

@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 
+import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse.quantum_systems.transmon_model import ChargeCoupledPair, TransmonCircuit
 
@@ -212,3 +213,27 @@ def test_flux_for_f01_returns_when_tol_is_below_float_spacing():
     default = circuit.flux_for_f01(3.9e9)
     tight = circuit.flux_for_f01(3.9e9, tol=1e-17)
     assert tight == pytest.approx(default, abs=1e-9)
+
+
+@pytest.mark.parametrize("level_count", [2.5, 5.0, True, False, None, "5"])
+def test_a_pair_refuses_a_level_count_that_is_not_an_int(level_count):
+    with pytest.raises(pulse.InvalidTypeError, match=r"level_count .* an int, got"):
+        ChargeCoupledPair(CIRCUITS["D4"], CIRCUITS["X2"], GOLDEN["g_c_hz"], level_count)
+
+
+@pytest.mark.parametrize("level_count", [1, 0, -2])
+def test_a_pair_refuses_a_level_count_below_2(level_count):
+    with pytest.raises(pulse.InvalidValueError, match=rf"at least 2 for \|11>, got {level_count}"):
+        ChargeCoupledPair(CIRCUITS["D4"], CIRCUITS["X2"], GOLDEN["g_c_hz"], level_count)
+
+
+@pytest.mark.parametrize("level_count", [1, 0, -2, 2.5, True, None])
+def test_the_calibration_pair_refuses_a_bad_level_count_when_it_is_made(level_count):
+    cal = pulse.quantum_system("transmon_surface17").calibration
+    with pytest.raises((pulse.InvalidTypeError, pulse.InvalidValueError), match="level_count"):
+        cal.pair("Z1-D1", level_count)
+
+
+def test_a_pair_keeps_working_for_an_int_level_count():
+    assert ChargeCoupledPair(CIRCUITS["D4"], CIRCUITS["X2"], GOLDEN["g_c_hz"], 2).level_count == 2
+    assert PAIR.level_count == 5

@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import LearnButton from "../common/LearnButton";
 import Panel from "../common/Panel";
 import ScrubNumber, { formatScrub } from "../../design/ScrubNumber";
@@ -40,6 +40,7 @@ interface SweepBuilderProps {
   onDismissHardware: () => void;
   message: string | null;
   error: string | null;
+  scopeError?: boolean;
 }
 
 const control = "w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1";
@@ -141,10 +142,10 @@ function toAxis(draft: AxisDraft): SweepAxis {
 
 const SweepBuilder = ({
   record, historyScope, experimentPicker, run, busy, draft, hardwareReview, hardwarePreview, onChange, onRebase, onDiscard, onAction, onCancel,
-  onConfirmHardware, onDismissHardware, message, error, executionOnly = false, calibration = false, readiness,
+  onConfirmHardware, onDismissHardware, message, error, scopeError, executionOnly = false, calibration = false, readiness,
   compilerBound = false, unsavedSource = false,
 }: SweepBuilderProps) => {
-  const { search } = useLocation();
+  const [search] = useSearchParams();
   const recipe = record.recipe;
   const previewText = hardwarePreview ? JSON.stringify(hardwarePreview, null, 2) : "";
   const draftAxes = executionOnly ? undefined : draft?.axes;
@@ -157,6 +158,7 @@ const SweepBuilder = ({
   const running = activeRun(run);
   const hardware = recipe.backend?.startsWith("hardware:");
   const compileOnly = recipe.routine.options?.compile_only === true;
+  const earlierRun = run?.recipe_path === record.path && Boolean(run.recipe_revision) && run.recipe_revision !== record.revision;
   const completed = run?.completed_points ?? 0;
   const percent = run?.point_count ? Math.round(100 * completed / run.point_count) : 0;
 
@@ -212,13 +214,18 @@ const SweepBuilder = ({
   const locked = busy || running || conflicted;
   const runLabel = hardware ? "Review hardware run" : executionOnly ? "Run experiment" : calibration ? "Run calibration" : "Run sweep";
   const compilerLink = `/?${new URLSearchParams({ recipe: record.path })}`;
+  const calibrationLink = `/calibration?${new URLSearchParams({ recipe: record.path })}#builder`;
+  const resultSearch = run ? new URLSearchParams({ recipe: record.path, run: run.id }) : undefined;
+  const selectedPoint = search.get("point");
+  if (selectedPoint !== null && search.get("run") === run?.id) resultSearch?.set("point", selectedPoint);
+  const composition = recipe.routine.options?.control_composition;
 
   return (
     <Panel title={compilerBound ? recipe.name : executionOnly ? "Execute experiment" : calibration ? "Calibration setup" : "Sweep Builder"} actions={executionOnly
       ? <Link className={button} to={compilerLink}>{unsavedSource ? "Save in Compiler" : "Open in Compiler"}</Link>
       : <div className="flex flex-wrap items-center gap-2">
         {calibration && <Link className={button} to={compilerLink}>Open in Compiler</Link>}
-        <LearnButton topic="parameter_sweep" />
+        {calibration ? <LearnButton topic="pulse_lab_sweep_spacing" compact /> : <LearnButton topic="parameter_sweep" />}
       </div>}>
       <div className="sweep-form min-w-0 space-y-4 text-xs">
         {calibration && <p id="program" className="scroll-mt-24 text-[var(--muted)]">
@@ -230,7 +237,9 @@ const SweepBuilder = ({
           ? "This experiment is compile-only. Compile to inspect its schedule."
           : "Compile this motion capture to inspect its schedule."}</p>}
         {unsavedSource && <p role="status" className="text-[var(--muted)]">Save your source in Compiler before running this experiment.</p>}
-        {executionOnly && !compilerBound && !compileOnly && <p className="text-[var(--muted)]">Run uses the saved recipe.{draft && " Your unsaved sweep draft is kept in Calibration."}</p>}
+        {executionOnly && draft && !compileOnly && <p className="text-[var(--muted)]">
+          Run uses the saved axes. <Link className="text-[var(--accent)] hover:underline" to={calibrationLink}>Review unsaved axes in Calibration</Link>.
+        </p>}
         {conflicted && (
           <div className="sweep-review space-y-2">
             <p role="alert">The saved recipe changed. Review the saved axes and choose how to continue with your draft.</p>
@@ -327,22 +336,40 @@ const SweepBuilder = ({
           {editAxis && <button type="button" className={button} disabled={busy || running || conflicted || axes.length >= 12} onClick={addAxis}>Add axis</button>}
         </div>}
         <div className="sweep-summary space-y-2">
+          {executionOnly && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span>Program</span><span className="min-w-0 break-all font-mono text-[var(--text)]">{recipe.routine.source}</span>
+          </div>}
+          {executionOnly && typeof composition === "string" && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span>Control composition</span><span className="min-w-0 break-all font-mono text-[var(--text)]">{composition}</span>
+          </div>}
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>Total points</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{points?.toLocaleString() ?? "—"}</span></div>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>Backend</span><span className="min-w-0 break-words text-[var(--text)]">{recipe.backend ?? "simulator"}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span>Backend</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="min-w-0 break-words text-[var(--text)]">{recipe.backend ?? "simulator"}</span>
+              {executionOnly && <LearnButton topic="pulse_lab_run_backend" compact />}
+            </div>
+          </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>Shots per point</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{recipe.shots ?? 1}</span></div>
           {run && (
             <div className="mt-2 space-y-2 border-t border-[var(--border)] pt-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>{run.status}</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{completed} / {run.point_count} ({percent}%)</span></div>
+              {earlierRun && <p className="text-[var(--muted)]" role="status">The recorded run used an earlier saved recipe.</p>}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <span>{executionOnly && (run.action === "compile" ? "Compile · " : "Run · ")}{run.status}</span>
+                <span className="min-w-0 break-words font-mono text-[var(--text)]">{completed} / {run.point_count} ({percent}%)</span>
+              </div>
               <progress aria-label={calibration ? "Calibration progress" : "Sweep progress"}
                 max={Math.max(1, run.point_count)} value={completed} className="block w-full" />
               {executionOnly && run.error && !localError && !error && (
                 <p role="alert" className="break-words text-[var(--danger)]">{run.error}</p>
               )}
-              {executionOnly && (run.status === "succeeded" || completed > 0) && <Link className="inline-block text-[var(--accent)] hover:underline"
-                to={{ pathname: "/run", search: new URLSearchParams({ recipe: record.path, run: run.id }).toString(), hash: "results" }}>Inspect results</Link>}
-              {calibration && run.action === "run" && (run.status === "succeeded" || completed > 0) &&
+              {executionOnly && resultSearch && (run.status === "succeeded" || completed > 0) && <Link className="inline-block text-[var(--accent)] hover:underline"
+                to={{ pathname: "/run", search: resultSearch.toString(), hash: "results" }}>
+                {run.action === "compile" ? "Inspect compile output" : "Inspect results"}
+              </Link>}
+              {calibration && resultSearch && run.action === "run" && (run.status === "succeeded" || completed > 0) &&
                 <Link className="inline-block text-[var(--accent)] hover:underline"
-                  to={{ pathname: "/calibration", search, hash: "heatmap" }}>View calibration results</Link>}
+                  to={{ pathname: "/calibration", search: resultSearch.toString(), hash: "heatmap" }}>View calibration results</Link>}
             </div>
           )}
         </div>
@@ -385,7 +412,7 @@ const SweepBuilder = ({
           <button type="button" className={button} disabled={busy || unsavedSource || Boolean(draftAxes) || running} onClick={() => action("compile")}
             data-command="compile-recipe" data-command-label="Compile recipe">Compile</button>
           {draftAxes && <>
-            <span className="text-[var(--muted)]">Unsaved sweep draft</span>
+            <span className="text-[var(--muted)]">Unsaved sweep draft{!conflicted && ". Save recipe before running."}</span>
             <button type="button" className={button} disabled={busy} onClick={() => {
               setLocalError(null);
               onDiscard();
@@ -393,6 +420,9 @@ const SweepBuilder = ({
           </>}
         </div>
         {(localError || error) && <p className="break-words text-[var(--danger)]" role="alert">{localError || error}</p>}
+        {scopeError && !localError && <Link className={button + " inline-block"} to={{
+          pathname: "/device", search: new URLSearchParams({ recipe: record.path, category: "quantum" }).toString(), hash: "target",
+        }}>Edit CPU simulation scope</Link>}
         {message && !localError && !error && <p className="break-words text-[var(--muted)]" role="status">{message}</p>}
       </div>
     </Panel>

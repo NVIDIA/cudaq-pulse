@@ -77,6 +77,42 @@ describe("calibration database workspace view", () => {
     expect(screen.getByText('calibrations.definitions["x_q13"]')).toBeInTheDocument();
   });
 
+  it("identifies the selected cat mode and shows configured values without inventing gate records", async () => {
+    const path = "devices/cat-system.json";
+    const recipePath = "experiments/cat.lab.json";
+    const saved = {
+      list_recipes: [{ name: "Cat displacement", path: recipePath }],
+      list_files: [{ path }],
+      read_recipe: { path: recipePath, revision: "recipe", recipe: {
+        name: "Cat displacement", target: "cat", axes: [],
+        routine: { kind: "mlir", source: "routines/cat.mlir", options: { device_profile: path } },
+      } },
+      read_file: { path, revision: "profile", text: JSON.stringify({
+        format: "cudaq-pulse.system/1",
+        name: "Cat chain",
+        qudits: [
+          { index: 4, label: "C2", frequency_hz: 4.4e9, t1_us: 100 },
+          { index: 5, label: "B2", frequency_hz: 7.4e9, t1_us: 0.016 },
+        ],
+      }) },
+    };
+    vi.mocked(rpc).mockImplementation(async method => saved[method as keyof typeof saved] as never);
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <CalibrationDatabase workspace={{ name: "Cat lab", root: "/lab", default_recipe: recipePath, environment: {} }} />
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "C2, Qudit 4" }));
+    expect(screen.getByText("C2 · Qudit 4")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Configured profile values" })).toBeInTheDocument();
+    expect(screen.getByTitle("4400000000 Hz")).toHaveTextContent("4.4 GHz");
+    expect(screen.getByTitle("100 µs")).toHaveTextContent("100 µs");
+    expect(screen.getByRole("button", { name: "Select C2 (q4), frequency 4.4 GHz" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("This selection has no stored gate calibration or called MLIR definition.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Published calibration record")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Select B2 (q5), frequency 7.4 GHz" }));
+    expect(screen.getByText("B2 · Qudit 5")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "B2, Qudit 5" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   const recorded = {
     id: "recorded",
     status: "succeeded",

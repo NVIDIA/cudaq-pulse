@@ -5,10 +5,11 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } fro
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { rpc } from "../../pulse/rpc";
-import { captureBrowserPython, MAX_BROWSER_PYTHON_CARRIERS } from "../../pulse/browser/pythonCapture";
+import { captureBrowserPython, MAX_BROWSER_PYTHON_CARRIERS, prepareBrowserPython } from "../../pulse/browser/pythonCapture";
 import { browserPythonExampleDevices, browserPythonExampleKernels } from "../../pulse/browser/pythonExamples";
 import { pythonStarters } from "../../pulse/browser/pythonStarters";
 import type { BrowserDeviceProfile } from "../../pulse/browser/workspace";
+import LearnButton from "../common/LearnButton";
 import { describeError, type ProjectFile, type PythonCapture, type PythonCompiler } from "./pulseCompiler";
 import BrowserPythonRun from "./BrowserPythonRun";
 
@@ -21,10 +22,12 @@ type BrowserPythonProps = {
   visible: boolean;
   toolsHost: HTMLElement | null;
   reportHost: HTMLElement | null;
+  onRunScript?: () => void;
+  onJump?: (line: number) => void;
 };
 
 const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(function BrowserPythonCompile({
-  path, paths, source, loading, compiling, visible, toolsHost, reportHost,
+  path, paths, source, loading, compiling, visible, toolsHost, reportHost, onRunScript, onJump,
 }, ref) {
   const navigate = useNavigate();
   const [latestCapture, setLatestCapture] = useState<{ path: string; draft: string; inputs: PythonCapture }>();
@@ -87,7 +90,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
   }, [bindingsText, devicePath, path, preset]);
 
   useImperativeHandle(ref, () => ({
-    path, key: JSON.stringify([devicePath, bindingsText]), automatic, runningScript, capture,
+    path, key: JSON.stringify([devicePath, bindingsText]), automatic, runningScript, capture, prepare: prepareBrowserPython,
   }), [automatic, bindingsText, capture, devicePath, path, runningScript]);
 
   if (!visible) return null;
@@ -109,8 +112,11 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
   }
   const isBusy = loading || compiling || runningScript;
   return <>
-    <BrowserPythonRun path={path} source={source} loading={loading || compiling} reportHost={reportHost}
-      onRunning={setRunningScript} />
+    <BrowserPythonRun path={path} source={source} loading={loading || compiling} reportHost={reportHost} onJump={onJump}
+      onRunning={running => {
+        setRunningScript(running);
+        if (running) onRunScript?.();
+      }} />
     {reportHost && current && !compiling && createPortal(<div className="flex flex-wrap items-center gap-2 border-b border-[var(--pl-line)] p-2">
       <button type="button" className="pl-button" disabled={opening} onClick={() => void openExperiment()}>Open Python experiment</button>
       {error && <p className="text-xs text-[var(--pl-danger-fg)]" role="alert">{error}</p>}
@@ -137,6 +143,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
               setLatestCapture(undefined);
             }} />
         </label>
+        <div><LearnButton topic="pulse_lab_python_bindings" compact /></div>
       </div>
     </details>, toolsHost)}
   </>;

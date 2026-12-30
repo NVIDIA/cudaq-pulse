@@ -6,6 +6,7 @@ import type { Location } from "react-router-dom";
 import { NAV_TABS, resolveDeviceCategory } from "../config/navigation";
 import { PulseRpcError, rpc, workspaceId } from "./rpc";
 import { browserRuntime, labRoot } from "./runtimeMode";
+import type { WorkspaceBundle } from "./workspaceTransfer";
 
 export interface Workspace {
   name: string;
@@ -38,16 +39,56 @@ export interface WorkspaceIndex {
 
 export type WorkspacePage = Pick<Location, "pathname" | "search" | "hash">;
 
+const recordedPointKey = (id: string) => `pulse-lab:${labRoot()}:recorded-point:${id}`;
+
+export function rememberWorkspaceRunPoint(id: string, search: URLSearchParams) {
+  if (!browserRuntime || !search.has("run") || search.has("share")) return;
+  const point = search.get("point");
+  const key = recordedPointKey(id);
+  try {
+    if (point === null || !/^\d+$/.test(point)) {
+      sessionStorage.removeItem(key);
+      return;
+    }
+    const saved = new URLSearchParams();
+    for (const field of ["recipe", "run", "point", "view"]) {
+      const value = search.get(field);
+      if (value) saved.set(field, value);
+    }
+    sessionStorage.setItem(key, saved.toString());
+  } catch {
+    // Workspace switching is available when the browser blocks storage.
+  }
+}
+
 export function workspaceUrl(project: Pick<WorkspaceEntry, "id" | "starter">, from?: WorkspacePage) {
   const route = NAV_TABS.find(tab => tab.to === from?.pathname)?.to ?? "/";
   const params = new URLSearchParams();
+  const destination = `${labRoot()}?${new URLSearchParams({ workspace: project.id })}#${route}`;
   if (route === "/device" && from) {
     const category = resolveDeviceCategory(from.search, from.hash);
     if (category !== "all") params.set("category", category);
   }
-  if (route === "/run" && browserRuntime && project.starter) params.set("preview", "starter");
+  if (route === "/run" && browserRuntime) {
+    try {
+      const recordedPoint = sessionStorage.getItem(recordedPointKey(project.id));
+      if (recordedPoint) return `${destination}?${recordedPoint}#recorded-run`;
+    } catch {
+      // Use the destination's default Run view without session storage.
+    }
+    if (project.starter) params.set("preview", "starter");
+  }
   const query = params.size ? `?${params}` : "";
-  return `${labRoot()}?${new URLSearchParams({ workspace: project.id })}#${route}${query}`;
+  return destination + query;
+}
+
+export function workspaceRecordingUrl(project: Pick<WorkspaceEntry, "id">, bundle: WorkspaceBundle) {
+  if (!bundle.opening_run) return;
+  const { id, point } = bundle.opening_run;
+  const params = new URLSearchParams({ run: id });
+  if (bundle.default_recipe) params.set("recipe", bundle.default_recipe);
+  if (point !== undefined) params.set("point", String(point));
+  return `${labRoot()}?${new URLSearchParams({ workspace: project.id })}#/run?${params}#recorded-run`;
 }
 
 export function usePulseWorkspace(sharedLink?: string) {

@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Compare shaped and sampled drives in the output envelopes. The
+# complex envelope puts the cosine derivative in its quadrature.
+
 import cudaq_pulse as pulse
 
 

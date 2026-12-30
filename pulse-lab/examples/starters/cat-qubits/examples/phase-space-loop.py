@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The first turns are fixed at a quarter turn. Scan the closing angle
+# to see where the four displacements bring the mode back to vacuum.
+
 """Sweep the angle of the last displacement in a square phase-space loop."""
 
 import cudaq_pulse as pulse

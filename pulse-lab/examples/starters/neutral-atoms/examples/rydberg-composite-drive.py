@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# A quarter-turn tone shift makes the second rotation perpendicular
+# to the first. Both rotations share the same swept amplitude.
+
 """Sweep the amplitude of two optical rotations with perpendicular axes."""
 
 import cudaq_pulse as pulse

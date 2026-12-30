@@ -3,6 +3,7 @@
 
 import type { RecipeFile, SweepRun } from "../../components/sweeps/sweepData";
 import { rpc, workspaceId } from "../rpc";
+import { waitForRunUpdate } from "../runUpdates";
 import { portableExperiment } from "./portable";
 
 type Action = "compile" | "run";
@@ -21,7 +22,7 @@ interface HostMessage {
 type ScriptOutput = { output: string; error?: string };
 type ScriptReport = ScriptOutput & { runs: RecordedPythonRun[] };
 
-async function waitForRun(id: string, checkOpen: () => void) {
+async function waitForRun(id: string, checkOpen: () => void, signal: AbortSignal) {
   while (true) {
     checkOpen();
     const run = await rpc<SweepRun>("get_run", { id });
@@ -30,7 +31,7 @@ async function waitForRun(id: string, checkOpen: () => void) {
     if (run.status !== "queued" && run.status !== "running") {
       throw new Error(run.error ?? `Pulse run ${run.status}.`);
     }
-    await new Promise(resolve => setTimeout(resolve, 75));
+    await waitForRunUpdate(id, 75, signal);
   }
 }
 
@@ -95,7 +96,7 @@ export function runPythonScript(source: string, path: string, signal: AbortSigna
       pending.add(id);
       try {
         checkOpen();
-        const recorded = await waitForRun(id, checkOpen);
+        const recorded = await waitForRun(id, checkOpen, signal);
         runs.push({ id, action, point: recorded.point_index ?? 0 });
         return recorded;
       } catch (error) {

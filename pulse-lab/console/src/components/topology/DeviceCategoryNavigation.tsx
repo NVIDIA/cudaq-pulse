@@ -27,6 +27,14 @@ export default function DeviceCategoryNavigation({ recorded }: { recorded: boole
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [expanded]);
 
+  const showBoth = view !== "all" && <Link
+    to={{ pathname, search: deviceCategorySearch(search, "all") }}
+    onClick={event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      setExpanded(undefined);
+      nav.current?.querySelector<HTMLElement>(".device-category__select")?.focus({ preventScroll: true });
+    }}>Show both</Link>;
+
   return <nav ref={nav} className="device-category-nav" aria-label="Device categories"
     onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(undefined);
@@ -44,7 +52,7 @@ export default function DeviceCategoryNavigation({ recorded }: { recorded: boole
         !(recorded && (section.id === "control-composition" || section.id === "adapters")) &&
         !(browserRuntime && section.id === "adapters"));
       const sectionSearch = deviceCategorySearch(search, view === "all" ? "all" : category.id);
-      return <div key={category.id} className="device-category" data-selected={selected || undefined}>
+      return <div key={category.id} className="device-category" data-category={category.id} data-selected={selected || undefined}>
         <Link className="device-category__select" aria-current={selected ? "page" : undefined}
           to={{ pathname, search: deviceCategorySearch(search, category.id) }}
           onClick={() => setExpanded(undefined)}>
@@ -67,15 +75,10 @@ export default function DeviceCategoryNavigation({ recorded }: { recorded: boole
               }
             }}>{section.label}</Link>
           </li>)}
+          {showBoth && <li className="device-category__show-both-menu">{showBoth}</li>}
         </ul>
       </div>;
     })}
-    {view !== "all" && <Link className="pl-button pl-button--quiet"
-      to={{ pathname, search: deviceCategorySearch(search, "all") }}
-      onClick={event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        setExpanded(undefined);
-        nav.current?.querySelector<HTMLElement>(".device-category__select")?.focus({ preventScroll: true });
-      }}>Show both</Link>}
+    {showBoth && <div className="device-category__show-both">{showBoth}</div>}
   </nav>;
 }

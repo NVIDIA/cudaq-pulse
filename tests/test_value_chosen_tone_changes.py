@@ -41,6 +41,8 @@ from cudaq_pulse.ops import (
     wait,
 )
 
+from tests._tools import under_sanitizers
+
 POLICIES = ("asap", "alap", "rcp", "alap_rcp")
 QS = pulse.quantum_system("transmon_surface17")
 Q, OTHER = QS.qudit("X1"), QS.qudit("D1")
@@ -571,7 +573,7 @@ def test_kept_rounds_retune_alike_skipped_and_walked():
         capture_output=True,
         text=True,
         check=True,
-        timeout=600,
+        timeout=1800 if under_sanitizers() else 600,
         cwd=Path(__file__).parent.parent,
     )
     walked = json.loads(run.stdout)

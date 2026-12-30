@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { toSource, useCircuitStore } from "../../stores/circuitStore";
 import type { SourceLanguage } from "../../stores/compilerStore";
 import type { editor } from "monaco-editor";
 import { monacoLanguage, configurePulseEditor } from "./mlirLanguage";
+import { compilerWordWrap } from "./editorOptions";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import { monacoThemeFor } from "../../pulse/monacoTheme";
 
 export type SourceJump = { line: number; sequence: number };
-export type LineFocus = { line: number; follow: boolean };
+export type LineFocus = { line: number; follow: boolean; column?: number; outputLine?: number };
 
 type SourceProps = {
   path: string;
@@ -19,6 +20,7 @@ type SourceProps = {
   notice: string;
   dirty: boolean;
   fontSize: number;
+  compact?: boolean;
   mappedLines: number[];
   highlight?: LineFocus;
   onLineFocus?: (focus?: LineFocus) => void;
@@ -41,7 +43,7 @@ const pulseLanguageNames: Record<string, string> = { python: "Python", mlir: "Pu
 const picker = "min-w-0 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs font-medium text-[var(--text)]";
 
 const SourceEditor = ({
-  path, value, snapshot, loading, notice, dirty, fontSize, mappedLines, highlight, onLineFocus, jump,
+  path, value, snapshot, loading, notice, dirty, fontSize, compact, mappedLines, highlight, onLineFocus, jump,
   builderActive, projectJson, capturedInput, toggleBuilder, onPath, showWorkingFile = true, onUseCapturedDraft, onNewSource, onEdit, onSave, onReload,
 }: SourceProps) => {
   const theme = useExperimentStore((state) => state.theme);
@@ -65,13 +67,13 @@ const SourceEditor = ({
     decorations.current = ed.createDecorationsCollection();
     activeDecoration.current = ed.createDecorationsCollection();
     ed.onMouseMove(({ target }) => focusListener.current?.(target.position
-      ? { line: target.position.lineNumber, follow: false } : undefined));
+      ? { line: target.position.lineNumber, column: target.position.column, follow: false } : undefined));
     ed.onMouseLeave(() => focusListener.current?.());
     ed.onMouseDown(({ target }) => {
-      if (target.position) focusListener.current?.({ line: target.position.lineNumber, follow: true });
+      if (target.position) focusListener.current?.({ line: target.position.lineNumber, column: target.position.column, follow: true });
     });
     ed.onDidChangeCursorPosition(event => {
-      if (event.source === "keyboard") focusListener.current?.({ line: event.position.lineNumber, follow: true });
+      if (event.source === "keyboard") focusListener.current?.({ line: event.position.lineNumber, column: event.position.column, follow: true });
     });
     setEditorReady(true);
   }, []);
@@ -104,10 +106,12 @@ const SourceEditor = ({
     })));
   }, [mappedLines, editorReady, modelPath, value]);
 
+  const mappedSet = useMemo(() => new Set(mappedLines), [mappedLines]);
+
   useEffect(() => {
     const ed = editorRef.current;
     const line = highlight?.line;
-    if (!ed || line === undefined || !mappedLines.includes(line) || line > (ed.getModel()?.getLineCount() ?? 0)) {
+    if (!ed || line === undefined || !mappedSet.has(line) || line > (ed.getModel()?.getLineCount() ?? 0)) {
       activeDecoration.current?.clear();
       return;
     }
@@ -116,7 +120,7 @@ const SourceEditor = ({
       options: { isWholeLine: true, className: "pulse-code-link", linesDecorationsClassName: "pulse-code-link-gutter" },
     }]);
     if (highlight?.follow) ed.revealLineInCenterIfOutsideViewport(line);
-  }, [highlight, mappedLines, editorReady, modelPath, value]);
+  }, [highlight, mappedSet, editorReady, modelPath, value]);
 
   useEffect(() => {
     const ed = editorRef.current;
@@ -125,21 +129,21 @@ const SourceEditor = ({
     if (jump.line > count || jump.line < 1) return;
     ed.setSelection({ startLineNumber: jump.line, startColumn: 1, endLineNumber: jump.line, endColumn: ed.getModel()?.getLineMaxColumn(jump.line) ?? 1 });
     ed.revealLineInCenter(jump.line);
-    ed.focus();
-  }, [jump, loading, editorReady]);
+    if (!compact) ed.focus();
+  }, [jump, loading, editorReady, compact]);
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3 py-2">
-        <span className="text-[10px] text-[var(--muted)]">
+      <div className="compiler-source-toolbar flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3 py-2">
+        {(!compact || snapshot || dirty) && <span className="text-[10px] text-[var(--muted)]">
           {snapshot ? `Recorded ${snapshot.slice(0, 8)}` : dirty ? "Draft" :
             path ? pulseLanguageNames[language] ?? "" : ""}
-        </span>
-        {sdkSource && <span className="text-[10px] text-[var(--muted)]">
+        </span>}
+        {sdkSource && (!compact || !browserPython) && <span className="text-[10px] text-[var(--muted)]">
           {browserPython ? "Browser Python" : "Runs in the local Pulse Lab"}
         </span>}
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-          <button type="button" className={control} onClick={onNewSource} disabled={loading}>New source</button>
+          {!compact && <button type="button" className={control} onClick={onNewSource} disabled={loading}>New source</button>}
           {snapshot
             ? <>
                 {showWorkingFile && <button className={control} onClick={() => onPath(path)}>Working file</button>}
@@ -155,7 +159,7 @@ const SourceEditor = ({
         </div>
       </div>
       {notice && <p role="status" className="border-b border-[var(--border)] px-3 py-1 text-xs text-[var(--muted)]">{notice}</p>}
-      <div className="min-h-0 flex-1">
+      <div className="compiler-editor-body min-h-0 flex-1">
         {path && !projectJson && !/\.(?:packed|mlirbc)$/i.test(path)
           ? <Editor
               height="100%"
@@ -179,7 +183,10 @@ const SourceEditor = ({
                 renderLineHighlight: isReadOnly ? "none" : "line",
                 automaticLayout: true,
                 padding: { top: 8, bottom: 8 },
-                wordWrap: "off",
+                ...compilerWordWrap,
+                lineNumbersMinChars: compact ? 2 : 5,
+                lineDecorationsWidth: compact ? 8 : 10,
+                folding: !compact,
                 tabSize: 2,
                 domReadOnly: isReadOnly,
               }}
@@ -195,7 +202,7 @@ const SourceEditor = ({
 let scratchLanguage: SourceLanguage = "cpp";
 let scratchDraft = "";
 
-export function GateSourceEditor({ toggle, expanded, fontSize }: { toggle: () => void; expanded: boolean; fontSize: number }) {
+export function GateSourceEditor({ toggle, expanded, fontSize, compact }: { toggle: () => void; expanded: boolean; fontSize: number; compact?: boolean }) {
   const [language, setLanguage] = useState<SourceLanguage>(scratchLanguage);
   const theme = useExperimentStore((state) => state.theme);
   const qubits = useCircuitStore((state) => state.numQubits);
@@ -223,14 +230,18 @@ export function GateSourceEditor({ toggle, expanded, fontSize }: { toggle: () =>
           {expanded ? "Hide Builder" : "Show Builder"}
         </button>
       </div>
-      <div className="min-h-0 flex-1">
+      <div className="compiler-editor-body min-h-0 flex-1">
         <Editor height="100%" path="gate-scratchpad" language={language} beforeMount={configurePulseEditor}
           value={synced ? generated : draft} onChange={(value) => { if (!synced) editDraft(value ?? ""); }}
           theme={monacoThemeFor(theme)}
-          options={{ automaticLayout: true, ariaLabel: "Gate source scratchpad", readOnly: synced, fontSize, lineHeight: 1.5, minimap: { enabled: false }, scrollBeyondLastLine: false }} />
+          options={{
+            automaticLayout: true, ariaLabel: "Gate source scratchpad", readOnly: synced, fontSize,
+            lineHeight: 1.5, minimap: { enabled: false }, scrollBeyondLastLine: false,
+            ...compilerWordWrap, lineNumbersMinChars: compact ? 2 : 5, lineDecorationsWidth: compact ? 8 : 10,
+          }} />
       </div>
     </div>
   );
 }
 
-export default SourceEditor;
+export default memo(SourceEditor);

@@ -11,7 +11,7 @@ import sysconfig
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
-from cudaq_pulse import InvalidValueError, viz
+from cudaq_pulse import InvalidValueError, NotFoundError, viz
 from cudaq_pulse.compiler import ScheduledEvent
 
 from tests._handles import Q
@@ -278,6 +278,31 @@ def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
     assert str(path) in str(raised.value)
     assert not path.exists()
     assert plt.get_fignums() == before
+
+
+def test_save_schedule_refuses_a_missing_folder_before_drawing(tmp_path, monkeypatch):
+    folder = tmp_path / "missing"
+    path = folder / "s.png"
+    before = plt.get_fignums()
+
+    def unexpected_draw(*args, **kwargs):
+        pytest.fail("save_schedule() drew the figure before checking the parent folder")
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "subplots", unexpected_draw)
+    with pytest.raises(NotFoundError, match=r"save_schedule\(\):.*folder.*missing") as raised:
+        viz.save_schedule([], path)
+
+    assert str(folder) in str(raised.value)
+    assert "does not create folders" in str(raised.value)
+    assert "os.makedirs" in str(raised.value)
+    assert not folder.exists()
+    assert plt.get_fignums() == before
+
+
+def test_save_schedule_writes_to_the_current_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    viz.save_schedule([], "s.png")
+    assert (tmp_path / "s.png").read_bytes().startswith(b"\x89PNG")
 
 
 def test_save_schedule_closes_its_figure_when_savefig_fails(lowered, tmp_path):

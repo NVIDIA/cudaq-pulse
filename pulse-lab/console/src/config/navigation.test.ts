@@ -24,6 +24,18 @@ it("links Run to the open Compiler configuration without reusing a separate cali
   expect(new URLSearchParams(workspaceRecipeSearch("/calibration", calibration, compiler)).get("recipe")).toBe(calibration);
 });
 
+it("keeps the loaded working Device recipe when opening Run", () => {
+  const compiler = "experiments/browser-rabi.lab.json";
+  const working = "experiments/browser-visual-rabi.lab.json";
+  const search = new URLSearchParams({ recipe: working }).toString();
+  const from = { pathname: "/device", search };
+  expect(workspaceRecipeSearch("/run", working, compiler, from)).toBe(search);
+  expect(workspaceRecipeSearch("/run", "", compiler, from)).toBe(new URLSearchParams({ recipe: compiler }).toString());
+  expect(workspaceRecipeSearch("/run", working, compiler, { ...from, search: search + "&run=recorded" }))
+    .toBe(new URLSearchParams({ recipe: compiler }).toString());
+  expect(workspaceRecipeSearch("/run", working, "", from)).toBe("");
+});
+
 it("opens recorded readout from a legacy QEC bookmark", () => {
   expect(legacyQecLocation("?run=partner-run&point=7&working_recipe=experiments%2Fworking.lab.json&overview=1"))
     .toEqual({

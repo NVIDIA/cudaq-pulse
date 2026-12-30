@@ -7,10 +7,18 @@
 // rounds on the first paces; the round that checks the jump comes out late
 // (the readouts took over right after the round the jump started from), and
 // the loop is split rather than the jump kept: every failed check is
-// redone (pulse.test_jump_checks: failed, redone).
+// redone (pulse.test_jump_checks: failed, redone). The induction indices
+// are wide enough that the split offset from the lower bound exceeds
+// INT64_MAX, even though the split index itself fits.
 // RUN: env CUDAQ_PULSE_TEST_JUMP_CHECKS=1 cudaq-pulse-opt --pulse-schedule-asap --pulse-verify %s | FileCheck %s
 
 // CHECK: func.func @main(){{.*}}pulse.test_jump_checks = array<i64: [[N:[1-9][0-9]*]], [[N]]>
+// CHECK: [[LOW:%[^ ]+]] = arith.constant -9000000000000000000 : index
+// CHECK: [[STEP:%[^ ]+]] = arith.constant 3500000000000000000 : index
+// CHECK: [[HIGH:%[^ ]+]] = arith.constant 8500000000000000000 : index
+// CHECK: [[SPLIT:%[^ ]+]] = arith.constant 1500000000000000000 : index
+// CHECK: scf.for {{%[^ ]+}} = [[LOW]] to [[SPLIT]] step [[STEP]]
+// CHECK: scf.for {{%[^ ]+}} = [[SPLIT]] to [[HIGH]] step [[STEP]]
 
 !d = !pulse.drive_line
 !r = !pulse.readout_line
@@ -31,10 +39,10 @@ func.func @main() {
   %held = arith.constant 105 : i64
   %length = pulse.duration_from_int %held : (i64) -> !pulse.duration
   %b0 = pulse.wait %b, %length : (!d, !pulse.duration) -> !d
-  %c0 = arith.constant 0 : index
-  %c1 = arith.constant 1 : index
-  %c5 = arith.constant 5 : index
-  %o:4 = scf.for %i = %c0 to %c5 step %c1
+  %lb = arith.constant -9000000000000000000 : index
+  %step = arith.constant 3500000000000000000 : index
+  %ub = arith.constant 8500000000000000000 : index
+  %o:4 = scf.for %i = %lb to %ub step %step
       iter_args(%rl = %p, %rt = %tp, %dl = %b0, %dt = %tb) -> (!r, !t, !d, !t) {
     %rl2, %rt2, %m = pulse.readout %rl, %w40, %rt, discriminated : !r, !w, !t -> !r, !t, !m
     %bit = pulse.is_set %m : !m -> i1

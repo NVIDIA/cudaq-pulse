@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useId, useMemo, useState } from "react";
+import LearnButton from "../common/LearnButton";
 
 type PulseKind = "square" | "gaussian";
 type Parameter = "duration" | "amplitude" | "sigma";
@@ -155,21 +156,23 @@ export default function BrowserPulseControls({ source, disabled, onEdit }: {
 
   return <section id="browser-pulse-controls" aria-label="Pulse controls"
     className="max-h-64 min-w-0 shrink-0 space-y-2 overflow-auto border-b border-[var(--border)] bg-[var(--panel)] p-3 text-xs">
-    {chosen ? <>
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <label className="flex min-w-0 flex-wrap items-center gap-2 font-medium">Waveform
-          <select className={`${control} max-w-full`} disabled={disabled} value={chosen.id} onChange={event => select(event.target.value)}>
-            {waveforms.map(entry => <option key={entry.id} value={entry.id}>
-              {entry.kind === "square" ? "Square" : "Gaussian"} · {entry.result} · line {entry.line}
-            </option>)}
-          </select>
-        </label>
-        <p className="text-[var(--muted)]">Edits update the MLIR draft.</p>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {chosen && <label className="flex min-w-0 flex-wrap items-center gap-2 font-medium">Waveform
+        <select className={`${control} max-w-full`} disabled={disabled} value={chosen.id} onChange={event => select(event.target.value)}>
+          {waveforms.map(entry => <option key={entry.id} value={entry.id}>
+            {entry.kind === "square" ? "Square" : "Gaussian"} · {entry.result} · line {entry.line}
+          </option>)}
+        </select>
+      </label>}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[var(--muted)]">{chosen ? "Edits update the MLIR draft." :
+          "This source has no supported square or Gaussian waveform definition."}</p>
+        <LearnButton topic="pulse_lab_waveform_controls" compact />
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
-        {chosen.operands.map(operand => <ConstantControl key={`${chosen.id}:${operand.parameter}:${operand.symbol}`}
-          operand={operand} kind={chosen.kind} disabled={disabled} onChange={apply} />)}
-      </div>
-    </> : <p className="text-[var(--muted)]">This source has no supported square or Gaussian waveform definition.</p>}
+    </div>
+    {chosen && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
+      {chosen.operands.map(operand => <ConstantControl key={`${chosen.id}:${operand.parameter}:${operand.symbol}`}
+        operand={operand} kind={chosen.kind} disabled={disabled} onChange={apply} />)}
+    </div>}
   </section>;
 }

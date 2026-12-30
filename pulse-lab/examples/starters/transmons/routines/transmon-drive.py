@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Keep duration and width fixed so the sweep isolates drive amplitude.
+
 """Sweep one Gaussian drive on the lattice transmon."""
 
 import cudaq_pulse as pulse

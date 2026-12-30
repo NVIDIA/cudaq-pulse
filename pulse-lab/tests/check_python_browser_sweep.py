@@ -143,10 +143,9 @@ def verify(profile, engine):
             and bundle["recipe"]["routine"]["options"]["place_qudits"]
         )
         assert bundle["recipe"]["parameters"] == {"phase_rad": 0.125}
-        assert (
-            "pulse.param_names" in bundle["source"]
-            and "Captured Python source SHA-256" in bundle["source"]
-        )
+        assert "pulse.param_names" in bundle["source"]
+        assert "Captured Python source SHA-256" not in bundle["source"]
+        assert bundle["python_capture"]["source_revision"] == compiled["source_revision"]
         try:
             host.call("export_browser_run", **{**parameters, "input_revision": "stale"}, sweep=True)
         except WorkspaceError as error:

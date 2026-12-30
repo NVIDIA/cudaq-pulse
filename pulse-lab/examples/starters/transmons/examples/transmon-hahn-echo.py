@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The inversion sits halfway between the two half rotations. Vary
+# the final phase to read out the refocused coherence.
+
 """Refocus a static detuning and sweep the final rotation's phase."""
 
 import cudaq_pulse as pulse

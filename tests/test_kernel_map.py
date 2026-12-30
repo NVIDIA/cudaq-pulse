@@ -20,6 +20,8 @@ from cudaq_pulse.quantum_systems import PhysicalQudit
 from cudaq_pulse.quantum_systems.drift import Drift
 from cudaq_pulse.runtime._map import KernelMap
 
+from tests._tools import under_sanitizers
+
 PI_AMP = math.pi / 20
 I2 = np.eye(2)
 
@@ -721,14 +723,22 @@ def test_a_measured_reset_in_every_round_keeps_one_tone():
     assert _probe_check(reset_rounds, qs, 0, args=(11,)) < 1e-9
 
 
-def test_a_refusal_comes_before_the_simulations():
+def test_a_refusal_comes_before_the_simulations(monkeypatch):
     import time
 
+    from cudaq_pulse.runtime import simulate as simulate_module
+
     result = _sampled(many_outcomes, _target().qudits[0], levels=2)
+
+    def unexpected_simulation(*args, **kwargs):
+        pytest.fail("the process map started a simulation before checking its outcome paths")
+
+    monkeypatch.setattr(simulate_module, "simulate", unexpected_simulation)
     started = time.perf_counter()
     with pytest.raises(pulse.UnsupportedError, match="more than 1024 paths"):
         result.leakage()
-    assert time.perf_counter() - started < 2.0
+    if not under_sanitizers():
+        assert time.perf_counter() - started < 2.0
 
 
 # ── Tones read from the program: which tone a change is on, and run-time values ─

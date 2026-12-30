@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The free-evolution wait lets phase accumulate. The second half
+# rotation converts phase into an excited-state population.
+
 """Sweep the second rotation's phase after a 60 ns Ramsey wait."""
 
 import cudaq_pulse as pulse

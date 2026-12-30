@@ -1406,8 +1406,14 @@ def test_a_refused_inner_stated_loop_names_the_least_period_found_before(seed, s
 
 
 @pytest.mark.level2
-def test_more_stated_period_nests_schedule_alike_skipped_and_walked():
-    compare([["seed", seed] for seed in [*range(320), *range(360, 400)]])
+@pytest.mark.parametrize(
+    "first_seed",
+    [pytest.param(seed, id=f"{seed}-{seed + 39}") for seed in range(0, 400, 40) if seed != 320],
+)
+def test_more_stated_period_nests_schedule_alike_skipped_and_walked(first_seed):
+    # The level-one test above covers 320–359. Each remaining batch can run
+    # in a separate CI shard and has its own walked subprocess timeout.
+    compare([["seed", seed] for seed in range(first_seed, first_seed + 40)])
 
 
 if __name__ == "__main__":

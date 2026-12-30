@@ -293,6 +293,15 @@ class UndecidableComparison(_UndecidableComparisons):
             f"the comparison {self.op}",
         )
 
+    # A number made of a comparison needs its outcome, as a condition does.
+    def _outcome(self, *_: Any) -> NoReturn:
+        bool(self)
+        raise InternalError(f"{self!r} was decided at trace time")
+
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _outcome
+    __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = _outcome
+    __mod__ = __rmod__ = __pow__ = __rpow__ = __neg__ = __pos__ = __abs__ = _outcome
+
     def __repr__(self) -> str:
         return shared_text(self, _node_repr, _leaf_repr)
 
@@ -303,9 +312,10 @@ class _SymbolicNumber(_UndecidableComparisons):
     __slots__ = ()
 
     # A pulse value is no number: Python then asks it, and the tracer reads
-    # an operator on a waveform as its waveform function.
+    # an operator on a waveform as its waveform function. A comparison says
+    # that its outcome is not known.
     def _binary(self, op: str, other: Any) -> ParameterExpression:
-        if other.__class__ is IRValue:
+        if other.__class__ is IRValue or other.__class__ is UndecidableComparison:
             return NotImplemented  # type: ignore[no-any-return]
         return ParameterExpression(op, self, other)
 
@@ -358,6 +368,9 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     def __neg__(self) -> ParameterExpression:
         return ParameterExpression("neg", self)
+
+    def __pos__(self) -> _SymbolicNumber:
+        return self
 
     def cast(self, dtype: str) -> ParameterExpression:
         if dtype not in ("i64", "f64"):

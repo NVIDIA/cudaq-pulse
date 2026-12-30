@@ -401,6 +401,20 @@ def shape_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
     exactly one, parameters that are not a mapping), raises
     ``InvalidValueError`` for a missing field and ``InvalidTypeError`` for
     one of the wrong type, naming the node.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = one_drive.lower(qs.qudits[0]).export_to_controller()
+        node = next(e["waveform"] for e in program["events"] if e["kind"] == "drive")
+        controller.shape_key(node)[0]  # 'gaussian'
     """
     if node is None:
         return None
@@ -467,6 +481,20 @@ def shape_known(node: Mapping[str, Any] | None) -> bool:
     The answer, and the error for a waveform that is not well formed, are
     those of ``shape_key``; a list of samples that are all floats is not
     read one by one.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = one_drive.lower(qs.qudits[0]).export_to_controller()
+        node = next(e["waveform"] for e in program["events"] if e["kind"] == "drive")
+        controller.shape_known(node)  # True
     """
     if node is None:
         return False
@@ -1574,6 +1602,19 @@ def export(
     its own tone (``_native_frequencies``). A program that measures with
     ``pulse.probe`` and ``pulse.acquire`` is an ``UnsupportedError``: a
     backend reads it through the walk.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lower = one_drive.lower(qs.qudits[0])
+        controller.export(lower)["format"]
     """
     if lowered.__class__ not in _SCHEDULED:
         _check_scheduled(lowered)

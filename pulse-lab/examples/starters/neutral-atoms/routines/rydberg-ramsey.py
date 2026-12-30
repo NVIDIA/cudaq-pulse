@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Two half rotations convert phase accumulated during the wait into
+# a measurable excited-state population.
+
 """Read out an optical Ramsey fringe by varying the final pulse phase."""
 
 import cudaq_pulse as pulse

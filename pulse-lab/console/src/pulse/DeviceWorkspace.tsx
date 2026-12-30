@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import DeviceCategoryNavigation from "../components/topology/DeviceCategoryNavigation";
+import LearnButton from "../components/common/LearnButton";
 import WorkspaceHardwareTab from "../components/topology/WorkspaceHardwareTab";
 import type { RecipeFile, RecipeSummary, SweepRun } from "../components/sweeps/sweepData";
 import { deviceCategorySearch, resolveDeviceCategory } from "../config/navigation";
@@ -45,14 +45,14 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
   const pinned = requestedRun && run?.id === requestedRun ? run : undefined;
   const pointIndex = requestedPoint && /^\d+$/.test(requestedPoint) ? Number(requestedPoint) : undefined;
   const point = pinned?.results?.find(item => item.index === pointIndex);
-  const measurements = point && query.get("view") === "measurements";
+  const measurements = pinned && query.get("view") === "measurements" && (requestedPoint === null || Boolean(point));
   const runPath = pinned ? [workingRecipe, path].find(candidate => recipes.some(item => item.path === candidate)) : path;
   const runQuery = new URLSearchParams();
   if (runPath) runQuery.set("recipe", runPath);
   if (pinned) runQuery.set("run", pinned.id);
   if (point) runQuery.set("point", String(point.index));
   if (measurements) runQuery.set("view", "measurements");
-  const anchor = measurements ? "#measurements" : pinned ? "#program" : "";
+  const anchor = measurements ? "#measurements" : pinned ? "#recorded-run" : "";
   const runLink = `/run?${runQuery}${anchor}`;
   const routine = experiment?.recipe.routine;
   const browserDeviceEditable = routine?.kind === "mlir" || (routine?.kind === "visual" && routine.options?.language === "mlir");
@@ -107,15 +107,17 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
         {pinned && <p className="pl-page-head__lede">Inspect the device configuration captured by this run.</p>}
       </div>
       <div className="flex flex-wrap gap-2">
+        {pinned && <Link className="pl-button pl-button--primary" to={runLink}>Back to recorded run</Link>}
         {pinned && <Link className="pl-button" to={{ pathname: "/device",
           search: deviceCategorySearch(runPath ? new URLSearchParams({ recipe: runPath }).toString() : "", view) }}>Open working device</Link>}
-        {(path || pinned) && <Link className="pl-button" to={runLink}>{pinned ? "Return to recorded run" : "Open in Run"}</Link>}
+        {!pinned && path && <Link className="pl-button" to={runLink}>Open in Run</Link>}
+        <LearnButton topic={view === "control-system" ? "pulse_lab_control" : "pulse_lab_device"} compact />
       </div>
     </header>
-    <DeviceCategoryNavigation recorded={Boolean(requestedRun)} />
     {experiment && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
       {pinned ? "Recorded experiment" : "Working experiment"}{" "}
       <strong className="text-[var(--pl-fg)]">{experiment.recipe.name}</strong>
+      {point && <> · Point {point.index + 1}</>}
     </p>}
     {error && <div className="space-y-2">
       <p role="alert" className="text-xs text-[var(--pl-danger-fg)]">{error}</p>
@@ -136,10 +138,10 @@ export default function DeviceWorkspace({ workspace, recipeRevision, refreshWork
       targetEditor={!requestedRun && browserRuntime && browserDeviceEditable && experiment && experiment.path === (requested ?? path) &&
         <BrowserDeviceSetup key={experiment.path} experiment={experiment} onSaved={reload} />}
       rackNotice={needsRackRecipe && <p className="text-xs text-[var(--pl-fg-muted)]">
-        Attaching a rack needs an experiment that still runs the scheduler.{" "}
+        To attach this wiring, open an editable simulator experiment.{" "}
         {alternate ? <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline"
           to={{ pathname: "/device", search: deviceCategorySearch(new URLSearchParams({ recipe: alternate.path }).toString(), view),
-            hash: "control-composition" }}>
+            hash: "control-actions" }}>
           Open {alternate.name}
         </Link> : <Link className="font-semibold text-[var(--pl-accent-fg)] hover:underline" to="/">Create a visual experiment in Compiler</Link>}
       </p>}

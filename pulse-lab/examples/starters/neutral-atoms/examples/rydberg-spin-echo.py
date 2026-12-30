@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Place a full inversion halfway through the waits to refocus static
+# detuning. The final half rotation converts phase into population.
+
 """Insert a Rydberg inversion between the two waits of a Ramsey sequence."""
 
 import cudaq_pulse as pulse

@@ -5,12 +5,16 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
+import { rememberWorkspaceRunPoint } from "../../pulse/Workspace";
+import { recordedMetricLabel } from "../../pulse/simulationModel";
+import LearnButton from "../common/LearnButton";
 import RecordedAcquisitionWindows from "./RecordedAcquisitionWindows";
 import RecordedDensityMatrix from "./RecordedDensityMatrix";
 import RecordedIqScatter from "./RecordedIqScatter";
 import RecordedMeasurements from "./RecordedMeasurements";
 import RecordedShotCounts from "./RecordedShotCounts";
 import RecordedSimulationRun from "./RecordedSimulationRun";
+import RecordedSimulationModel from "./RecordedSimulationModel";
 import RecordedSourceInputs from "./RecordedSourceInputs";
 import RecordedWaveforms from "./RecordedWaveforms";
 import {
@@ -56,10 +60,10 @@ function useArtifact(id: string | undefined, name: string | undefined, index: nu
   return { value: current?.value, error: current?.error, loading: Boolean(key && !current) };
 }
 
-function Facts({ values }: { values: Array<[string, unknown]> }) {
+function Metrics({ values, model }: { values: Array<[string, unknown]>; model?: RecordedRun["simulation_model"] }) {
   return <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
     {values.filter(([, value]) => value !== undefined && value !== null).map(([label, value]) => <div key={label} className="min-w-0">
-      <dt className="break-words text-[var(--pl-fg-muted)]">{label}</dt>
+        <dt data-metric={label} className="break-words text-[var(--pl-fg-muted)]">{recordedMetricLabel(label, model)}</dt>
       <dd className="break-words font-mono">{formatValue(value)}</dd>
     </div>)}
   </dl>;
@@ -78,10 +82,13 @@ export interface RecordedSelection {
   selectRun: (id: string) => void;
   refresh: () => void;
   plotPointPicker?: boolean;
+  workspaceId?: string;
   actions?: ReactNode;
 }
 
-export default function RecordedController({ run, runs, loading, selectRun, refresh, plotPointPicker = false, actions }: RecordedSelection) {
+export default function RecordedController({
+  run, runs, loading, selectRun, refresh, plotPointPicker = false, workspaceId, actions,
+}: RecordedSelection) {
   const location = useLocation();
   const navigate = useNavigate();
   const search = new URLSearchParams(location.search);
@@ -109,6 +116,11 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
   const pointState = pointKey && pointSnapshot?.key === pointKey ? pointSnapshot : undefined;
   const point = pointState?.point;
   const pointMissing = run && requestedPoint !== null && !pointSummary;
+  useEffect(() => {
+    if (!workspaceId || !runId || pointMissing) return;
+    const query = new URLSearchParams(location.search);
+    if (query.get("run") === runId) rememberWorkspaceRunPoint(workspaceId, query);
+  }, [workspaceId, runId, pointMissing, location.search]);
   const metrics = Object.entries(point?.metrics ?? pointSummary?.metrics ?? {});
   const runOnly = !points.length && requestedPoint === null;
   const names = getArtifacts(point?.artifacts ?? (runOnly ? run?.artifacts : undefined));
@@ -132,6 +144,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
   }, [controller.value]);
 
   const routine = run?.recipe?.routine;
+  const composition = routine?.options?.control_composition;
   const language = routine?.kind === "visual" ? routine.options?.language : routine?.kind;
   const sdkSimulation = run?.execution?.mode === "simulator" && language === "python";
   const snapshotsLoading = loading || Boolean(pointKey && !pointState);
@@ -164,7 +177,7 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
             <option value="" disabled>{loading ? "Loading runs…" : "Select a run"}</option>
             {runId && !runs.some(item => item.id === runId) && <option value={runId}>{runId.slice(0, 12)}</option>}
             {runs.map(item => <option key={item.id} value={item.id}>
-              {item.recipe?.name ?? item.recipe_path ?? "Run"} · {statusLabel(item.status)} · {item.id.slice(0, 8)}
+              {item.recipe?.name ?? item.recipe_path ?? "Run"} · {item.action === "compile" ? "Compile" : "Run"} · {statusLabel(item.status)} · {item.id.slice(0, 8)}
             </option>)}
           </select>
         </label>
@@ -184,18 +197,30 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
           disabled={loading || (!run && !runs.length)}>Refresh</button>
       </div>
       {run && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--pl-fg-muted)]">
+        {run.action === "compile" && <span>Compile output</span>}
         <span className="pl-badge">{statusLabel(run.status)}</span>
         {run.execution?.backend ?? run.execution?.mode}
         {points.length > 1 && <span>{run.completed_points ?? points.length} of {run.point_count ?? points.length} points recorded</span>}
       </div>}
+      {run?.action === "compile" && <p className="text-xs text-[var(--pl-fg-muted)]">
+        Choose Run experiment to simulate the saved experiment and generate results.
+      </p>}
+      {typeof composition === "string" && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
+        Recorded control composition <code>{composition}</code>
+      </p>}
       {statusError && <p role="alert" className="break-words text-xs text-[var(--pl-danger-fg)]">{statusError}</p>}
       {pointMissing && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">This point has no recorded result. Select another point to view its outputs.</p>}
+      {plotPointPicker && points.length > 1 && pointSummary && <p className="break-words text-xs text-[var(--pl-fg-muted)]">
+        Recorded point <span className="font-mono">{pointLabel(pointSummary)}</span>
+      </p>}
       {snapshotsLoading && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">Loading recorded outputs…</p>}
       {!run && !snapshotsLoading && <p className="text-xs text-[var(--pl-fg-muted)]">Run an experiment to record outputs here.</p>}
       {!snapshotsLoading && metrics.length > 0 && <div className="space-y-2">
         <h3 className="text-xs font-semibold">Metrics</h3>
-        <Facts values={metrics} />
+        <Metrics values={metrics} model={run?.simulation_model} />
       </div>}
+      {run?.simulation_model && <RecordedSimulationModel key={run.id} model={run.simulation_model}
+        populations={point?.populations} hasDensityMatrix={Boolean(densityName)} />}
       {(hasReadout || densityName || controllerName || hasDownloads) && <nav aria-label="Recorded output views" className="flex flex-wrap gap-2">
         {hasReadout && <Link className="pl-button pl-button--sm" to={{ search: location.search, hash: "measurements" }}>Readout</Link>}
         {iqName && <Link className="pl-button pl-button--sm" to={{ search: location.search, hash: "iq" }}>I/Q scatter</Link>}
@@ -210,8 +235,11 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
       {source && <Link className={linkStyle} to={source.href}>Open captured source</Link>}
     </div>
 
-    {run && !pointMissing && <section id="measurements" aria-labelledby="recorded-readout-title" className="scroll-mt-24 space-y-2">
-      <h3 id="recorded-readout-title" className="pl-section-title">Readout</h3>
+    {run && !pointMissing && (run.action !== "compile" || hasReadout) && <section id="measurements" aria-labelledby="recorded-readout-title" className="scroll-mt-24 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="recorded-readout-title" className="pl-section-title">Readout</h3>
+        {hasReadout && <LearnButton topic="pulse_lab_readout_counts" compact />}
+      </div>
       <div className={panelStyle}>
         {iqName && <div id="iq" className="scroll-mt-24">
           <RecordedIqScatter key={`${run.id}:${point?.index}`} artifact={iq.value}
@@ -254,7 +282,10 @@ export default function RecordedController({ run, runs, loading, selectRun, refr
     </section>}
 
     {run && hasDownloads && <section id="core" aria-labelledby="recorded-downloads-title" className="scroll-mt-24 space-y-2">
-      <h3 id="recorded-downloads-title" className="pl-section-title">Output downloads</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="recorded-downloads-title" className="pl-section-title">Output downloads</h3>
+        <LearnButton topic="pulse_lab_download_results" compact />
+      </div>
       <ul className={panelStyle}>
         {outputDownloads.map(name => <li key={name}>
           <a className={linkStyle} href={artifactHref(run, name, point?.index)} download={browserRuntime ? undefined : true}>

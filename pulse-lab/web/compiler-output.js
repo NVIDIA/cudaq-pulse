@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { formatValue, scheduleEvents } from "./charts.js";
+import { hideMlirLocations } from "./mlir-locations.js";
 import { waveformViewer } from "./waveforms.js";
 
 const pageSize = 1_200;
@@ -15,9 +16,9 @@ const knownArtifacts = new Map([
   ["qop", ["QOP MLIR", "ir"]],
   ["cudm", ["CuDM MLIR", "ir"]],
   ["llvm", ["LLVM IR", "ir"]],
-  ["schedule", ["Schedule JSON", "json"]],
   ["controller", ["Controller JSON", "json"]],
 ]);
+const mlirArtifacts = new Set(["captured_mlir", "scheduled_mlir", "pulse", "qop", "cudm"]);
 const filters = [
   ["comments", "Comments"],
   ["directives", "Directives"],
@@ -25,6 +26,7 @@ const filters = [
   ["labels", "Labels"],
 ];
 const traceName = "@schedule-trace";
+const legacyPythonBanner = /^(?:\/\/ (?:Python (?:source|device|import) SHA-256 [a-f0-9]{64}[^\r\n]*|Captured Python source SHA-256 [a-f0-9]{64}|CUDA-Q Pulse Python capture, CPython [^\r\n]*, packed schema [\d.]+)\r?\n)+/;
 
 function node(tag, classes, text) {
   const element = document.createElement(tag);
@@ -46,11 +48,12 @@ function artifactChoices(artifacts, schedule) {
     const name = item.name ?? item.path ?? item.id;
     if (!name || choices.has(name)) continue;
     const filename = (item.path ?? name).split("/").at(-1);
-    const format = /\.json$/i.test(filename) ? "json" : /\.(mlir|ll|qasm|asm)$/i.test(filename) ? "ir" : "text";
+    if (name === "schedule" || filename === "schedule.json") continue;
+    const mlir = mlirArtifacts.has(name) || /\.mlir$/i.test(filename);
+    const format = /\.json$/i.test(filename) ? "json" : mlir || /\.(ll|qasm|asm)$/i.test(filename) ? "ir" : "text";
     const [label, kind] = knownArtifacts.get(name) ?? [filename, format];
-    choices.set(name, { name, label, kind });
+    choices.set(name, { name, label, kind, mlir: kind === "ir" && mlir });
   }
-  if (schedule && !choices.has("schedule")) choices.set("schedule", { name: "schedule", label: "Schedule JSON", kind: "json", local: true });
   if (schedule) choices.set(traceName, { name: traceName, label: "Schedule trace", kind: "trace", local: true });
   const rank = name => {
     if (name === traceName) return knownArtifacts.size + 1;
@@ -89,7 +92,7 @@ function lineLocation(text, aliases, run) {
   return alias ? aliases.get(alias) ?? null : null;
 }
 
-function codeLines(source, kind, run) {
+function codeLines(source, kind, run, mlir) {
   const lines = source.split(/\r?\n/);
   if (lines.length > 1 && lines.at(-1) === "") lines.pop();
   const aliases = new Map();
@@ -99,7 +102,9 @@ function codeLines(source, kind, run) {
       if (alias) aliases.set(alias, lineLocation(text, aliases, run));
     }
   }
-  return lines.map((text, index) => {
+  return lines.flatMap((original, index) => {
+    const text = mlir ? hideMlirLocations(original) : original;
+    if (text === null) return [];
     const line = text.trim();
     let tag = "";
     if (!line) tag = "blanks";
@@ -108,7 +113,7 @@ function codeLines(source, kind, run) {
       else if (/^(#[\w.$-]+\s*=|\.[\w.$-]+\s)/.test(line)) tag = "directives";
       else if (/^\^?[\w.$-]+(?:\([^)]*\))?\s*:(?:\s*(?:\/\/.*)?$)/.test(line)) tag = "labels";
     }
-    return { number: index + 1, text, tag, location: kind === "ir" ? lineLocation(text, aliases, run) : null };
+    return [{ number: index + 1, text, tag, location: kind === "ir" ? lineLocation(original, aliases, run) : null }];
   });
 }
 
@@ -445,9 +450,10 @@ export function installCompilerOutput(root, { readArtifact, openSourceLine } = {
       const lines = traceLines(state.schedule, state.run);
       activeText = lines.map(line => line.text).join("\n");
       content(lines, "trace");
-    } else if (selected.local || (artifact && !["download", "base64"].includes(artifact.encoding))) {
-      const value = selected.local ? state.schedule : artifact.text ?? artifact.content ?? "";
-      activeText = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+    } else if (artifact && !["download", "base64"].includes(artifact.encoding)) {
+      const value = artifact.text ?? artifact.content ?? "";
+      const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      activeText = selected.kind === "ir" ? text.replace(legacyPythonBanner, "") : text;
       if (selected.name === "controller") {
         let program = null;
         try { program = JSON.parse(activeText); } catch { /* Keep showing the recorded file. */ }
@@ -458,7 +464,7 @@ export function installCompilerOutput(root, { readArtifact, openSourceLine } = {
           body.append(preview);
         }
       }
-      content(codeLines(activeText, selected.kind, state.run), selected.kind);
+      content(codeLines(activeText, selected.kind, state.run, selected.mlir), selected.kind);
     } else if (artifact) {
       const size = Number.isFinite(artifact.size) ? ` · ${artifact.size.toLocaleString()} bytes` : "";
       body.append(node("p", "compiler-output-placeholder", `Download the original artifact${size}.`));

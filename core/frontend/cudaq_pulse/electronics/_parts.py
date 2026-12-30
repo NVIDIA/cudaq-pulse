@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import math
+import numbers
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any
@@ -36,7 +37,7 @@ class Part:
 
 
 def _number(owner: str, name: str, value: Any, *, positive: bool = False) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise InvalidTypeError(f"{owner}.{name} must be a number, got {value!r}")
     if not math.isfinite(value) or value < 0 or (positive and value == 0):
         need = "positive" if positive else "zero or more"
@@ -45,11 +46,11 @@ def _number(owner: str, name: str, value: Any, *, positive: bool = False) -> flo
 
 
 def _count(owner: str, name: str, value: Any, *, least: int = 1) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
         raise InvalidTypeError(f"{owner}.{name} must be an int, got {value!r}")
     if value < least:
         raise InvalidValueError(f"{owner}.{name} must be at least {least}, got {value!r}")
-    return value
+    return int(value)
 
 
 def short(value: Any) -> str:
@@ -144,7 +145,7 @@ class Sequencer(Part):
         _set(self, "clock_ghz", _number("Sequencer", "clock_ghz", self.clock_ghz, positive=True))
         if self.reference is not None:
             _one_of("Sequencer", "reference", self.reference, Reference)
-        _count("Sequencer", "issue_cycles", self.issue_cycles)
+        _set(self, "issue_cycles", _count("Sequencer", "issue_cycles", self.issue_cycles))
 
 
 @dataclass(frozen=True, eq=False)
@@ -159,8 +160,8 @@ class DAC(Part):
 
     def __post_init__(self) -> None:
         _set(self, "rate_ghz", _number("DAC", "rate_ghz", self.rate_ghz, positive=True))
-        _count("DAC", "grid_samples", self.grid_samples)
-        _count("DAC", "min_samples", self.min_samples, least=0)
+        _set(self, "grid_samples", _count("DAC", "grid_samples", self.grid_samples))
+        _set(self, "min_samples", _count("DAC", "min_samples", self.min_samples, least=0))
 
 
 @dataclass(frozen=True, eq=False)
@@ -185,17 +186,17 @@ class Tones(Part):
     count: int
 
     def __post_init__(self) -> None:
-        _count("Tones", "count", self.count)
+        _set(self, "count", _count("Tones", "count", self.count))
 
     def __getitem__(self, k: int) -> Port:
-        if isinstance(k, bool) or not isinstance(k, int):
+        if isinstance(k, bool) or not isinstance(k, numbers.Integral):
             raise InvalidTypeError(f"a tone is taken by an int index, got {k!r}")
         if not 0 <= k < self.count:
             raise IndexOutOfRangeError(
                 f"tones[{k}] is out of range: this bank has {self.count} tones, "
                 f"tones[0] to tones[{self.count - 1}]"
             )
-        return Port(self, "tone", k)
+        return Port(self, "tone", int(k))
 
     def __len__(self) -> int:
         return self.count
@@ -211,7 +212,7 @@ class Memory(Part):
     samples: int
 
     def __post_init__(self) -> None:
-        _count("Memory", "samples", self.samples)
+        _set(self, "samples", _count("Memory", "samples", self.samples))
 
 
 @dataclass(frozen=True, eq=False)
@@ -339,17 +340,19 @@ class Stage(Part):
         kind = type(self).__name__
         _set(self, "delay_ns", _number(kind, "delay_ns", self.delay_ns))
         gain = self.gain_db
-        if isinstance(gain, bool) or not isinstance(gain, int | float):
+        if isinstance(gain, bool) or not isinstance(gain, numbers.Real):
             raise InvalidTypeError(f"{kind}.gain_db must be a number, got {gain!r}")
         if not math.isfinite(gain):
             raise InvalidValueError(f"{kind}.gain_db must be finite, got {gain!r}")
         _set(self, "gain_db", float(gain))
         if self.band_hz is not None:
-            band = self.band_hz
+            band: Any = self.band_hz
+            if hasattr(band, "tolist"):  # a NumPy array
+                band = band.tolist()
             if (
                 not isinstance(band, tuple | list)
                 or len(band) != 2
-                or any(isinstance(f, bool) or not isinstance(f, int | float) for f in band)
+                or any(isinstance(f, bool) or not isinstance(f, numbers.Real) for f in band)
             ):
                 raise InvalidTypeError(
                     f"{kind}.band_hz must be (low, high), two numbers of Hz, got {band!r}"
@@ -428,7 +431,8 @@ class QuantumElement:
     index: int
 
     def __post_init__(self) -> None:
-        _count("QuantumElement", "index", self.index, least=0)
+        index = _count("QuantumElement", "index", self.index, least=0)
+        object.__setattr__(self, "index", index)
 
     def __repr__(self) -> str:
         return f"QuantumElement({self.index})"
@@ -867,6 +871,10 @@ def replace[T](obj: T, select: Callable[[T], Any], new: Any) -> T:
     *obj* owns, of *new*'s type. A part beside a replaced one that uses a
     part inside it uses the part at the same place in *new*; one that uses
     a part *new* has no counterpart for is an ``InvalidValueError``."""
+    if not callable(select):
+        raise InvalidTypeError(
+            f"replace expects a function of the object, such as lambda c: c.tones, got {select!r}"
+        )
     picked = select(obj)
     several = isinstance(picked, list | tuple)
     spots = list(picked) if several else [picked]

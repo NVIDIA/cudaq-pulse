@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Send three identical square pulses with a four-cycle wait after each.
+# Vary amplitude to see how the rotations accumulate.
+
 import cudaq_pulse as pulse
 
 

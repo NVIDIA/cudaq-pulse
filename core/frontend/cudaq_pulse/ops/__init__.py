@@ -295,6 +295,15 @@ def get_coupling_line(*qudits: Any) -> Line:
     fetched once for the whole program, whatever the order of the qudits,
     and ``wait`` and ``sync`` take it.
 
+    Example::
+
+        @pulse.kernel
+        def detune(a, b, amplitude: float):
+            tuning = get_coupling_line(a)
+            pair = get_coupling_line(a, b)
+            drive(tuning, square(20 * pulse.ns, amplitude))
+            sync(tuning, pair)
+
     Args:
         qudits: The qudits whose control the line reaches.
     """

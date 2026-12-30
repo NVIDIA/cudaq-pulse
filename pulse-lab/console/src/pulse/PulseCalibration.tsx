@@ -98,7 +98,7 @@ export default function PulseCalibration({ refreshKey = 0 }: { refreshKey?: numb
               <Link className="text-[var(--accent-text)]" to={{ pathname: "/run",
                 search: new URLSearchParams({ run: record.run_id,
                   ...(record.analysis.point_index !== undefined ? { point: String(record.analysis.point_index) } : {}) }).toString(),
-                hash: "program" }}>Source run</Link>
+                hash: "recorded-run" }}>Source run</Link>
               {record.status === "proposed" && <button type="button" disabled={Boolean(busy)} className="text-[var(--accent-text)]"
                 onClick={() => void promote(record.id)}>Promote calibration</button>}
             </div>

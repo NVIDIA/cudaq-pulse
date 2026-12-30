@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Send the measured bit to a classical callable before choosing a drive.
+# The inverted reply applies the correction on a measured 0.
+
 import cudaq_pulse as pulse
 
 

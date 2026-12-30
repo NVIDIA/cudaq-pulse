@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import Panel from "../common/Panel";
 import SectionHeader from "../common/SectionHeader";
 import { PulseRpcError, rpc } from "../../pulse/rpc";
+import { waitForRunUpdate } from "../../pulse/runUpdates";
+import { browserRuntime } from "../../pulse/runtimeMode";
 import ToolchainReadiness, { type ToolchainAccess } from "../../pulse/ToolchainReadiness";
 import { useExperimentStore } from "../../stores/experimentStore";
 import SweepBuilder from "./SweepBuilder";
@@ -10,7 +12,7 @@ import SweepResults from "./SweepResults";
 import ExperimentPicker from "./ExperimentPicker";
 import "./sweeps.css";
 import RunHistory from "../history/RunHistory";
-import { activeRun, type Execution, type Recipe, type RecipeFile, type RecipeSummary, type SweepRun } from "./sweepData";
+import { activeRun, preferredSweepRecipe, requestedSweepRecipe, type Execution, type Recipe, type RecipeFile, type RecipeSummary, type SweepRun } from "./sweepData";
 import { deleteSweepDraft, readSweepDraft, saveSweepDraft, subscribeSweepDrafts, sweepEditBase, type AxisDraft, type SweepEditBase } from "./sweepDrafts";
 
 interface SweepsTabProps {
@@ -44,8 +46,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   const chosenRun = embedded ? params.get("run") : null;
-  const starterSetup = Boolean(defaultCalibrationRecipe) && chosenRun === null && params.get("setup") === "starter";
-  const requestedPath = starterSetup ? null : params.get("recipe");
+  const requestedPath = requestedSweepRecipe(params, defaultCalibrationRecipe);
   const compilerExperiment = useExperimentStore(state => state.compilerExperiment);
   const compilerPath = !compilerBound || chosenRun !== null || params.has("share") ? undefined : compilerExperiment?.path;
   const compilerCapture = requestedPath === null && compilerPath === "" ? compilerExperiment?.capture : undefined;
@@ -64,6 +65,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const [hardware, setHardware] = useState<HardwarePreflight | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [scopeError, setScopeError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const displayedRecord = useRef(record);
@@ -107,8 +109,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
         } else if (!mergedRun && selected && chosenRecipe !== null && selected.recipe_path !== chosenRecipe) {
           selectionError = "The recorded run belongs to a different experiment. Choose an experiment to continue.";
         }
-        const preferred = registered.find(recipe => recipe.path === defaultCalibrationRecipe) ??
-          registered.find(recipe => recipe.path === workspace.default_recipe) ?? registered[0];
+        const preferred = preferredSweepRecipe(registered, workspace.default_recipe, defaultCalibrationRecipe);
         const selectedRecipe = requestedRecipe === undefined ? preferred : exact;
         const path = selectionError ? undefined : selectedRecipe?.path;
         const matching = history.filter(item => item.recipe_path === path);
@@ -159,40 +160,42 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const runningId = activeRun(run) ? run?.id : undefined;
   const workingRunId = activeRun(executionRun) ? executionRun?.id : undefined;
   useEffect(() => {
-    let current = true;
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    function resume(id: string, delay: number) {
-      timers.set(id, setTimeout(() => void poll(id), delay));
-    }
+    const controller = new AbortController();
+    const { signal } = controller;
     async function poll(id: string) {
-      try {
-        const next = await rpc<SweepRun>("get_run", { id });
-        if (!current) return;
-        setRun(previous => previous?.id === next.id ? next : previous);
-        setRuns(previous => previous.map(item => item.id === next.id ? next : item));
-        if (activeRun(next)) resume(id, 650);
-      } catch (exception) {
-        if (current) {
+      if (!browserRuntime) await waitForRunUpdate(id, 300, signal);
+      while (!signal.aborted) {
+        let delay = 650;
+        try {
+          const next = await rpc<SweepRun>("get_run", { id });
+          if (signal.aborted) return;
+          setRun(previous => previous?.id === next.id ? next : previous);
+          setRuns(previous => previous.map(item => item.id === next.id ? next : item));
+          if (!activeRun(next)) return;
+        } catch (exception) {
+          if (signal.aborted) return;
           setError(messageOf(exception));
-          resume(id, 1800);
+          delay = 1800;
         }
+        await waitForRunUpdate(id, delay, signal);
       }
     }
-    if (runningId) resume(runningId, 300);
-    if (workingRunId && workingRunId !== runningId) resume(workingRunId, 300);
-    return () => {
-      current = false;
-      timers.forEach(timer => clearTimeout(timer));
-    };
+    if (runningId) void poll(runningId);
+    if (workingRunId && workingRunId !== runningId) void poll(workingRunId);
+    return () => controller.abort();
   }, [runningId, workingRunId]);
 
   async function work(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setScopeError(null);
     setMessage(null);
     try { await action(); }
-    catch (exception) { setError(messageOf(exception)); }
+    catch (exception) {
+      setError(messageOf(exception));
+      if (exception instanceof PulseRpcError && exception.code === "simulation_scope") setScopeError(messageOf(exception));
+    }
     finally { setBusy(false); }
   }
 
@@ -203,6 +206,10 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
         const next = new URLSearchParams(params);
         next.set("recipe", path);
         setSearch(next);
+      } else if (calibration) {
+        const next = new URLSearchParams({ recipe: path });
+        if (savedRun) next.set("run", savedRun.id);
+        navigate({ pathname, search: next.toString(), hash: savedRun ? "heatmap" : "builder" });
       } else {
         setSearch(savedRun ? { recipe: path, run: savedRun.id } : { recipe: path });
       }
@@ -249,6 +256,9 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     if (compilerBound) navigate({
       pathname, search: new URLSearchParams({ recipe: record.path, run: result.id }).toString(), hash: "results",
     });
+    else if (calibration) navigate({
+      pathname, search: new URLSearchParams({ recipe: record.path, run: result.id }).toString(), hash: "builder",
+    });
     else if (embedded) setSearch({ recipe: record.path, run: result.id });
   }
 
@@ -257,8 +267,11 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
     if (!record || !matchesRequestedRecipe || conflicted || unsavedSource) return;
     void work(async () => {
       if (action === "validate") {
-        const result = await rpc<{ point_count: number }>("validate", { recipe });
-        setMessage(result.point_count.toLocaleString() + " planned point" + (result.point_count === 1 ? "" : "s"));
+        const result = await rpc<{ point_count: number; scope_check?: "first_point" }>("validate", { recipe });
+        const count = result.point_count;
+        const planned = `${count.toLocaleString()} planned point${count === 1 ? "" : "s"}`;
+        const coverage = result.scope_check === "first_point" ? (count === 1 ? " · CPU scope checked" : " · CPU scope checked at the first point") : "";
+        setMessage(planned + coverage);
       } else if (action === "save") {
         if (!draft || experimentMode) return;
         // Other tabs can open this recipe while a save is pending. Remove only the submitted draft.
@@ -342,7 +355,8 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
                   await submit("run", hardware.approval);
                 });
               }}
-              onDismissHardware={() => setHardware(null)} message={message} error={error} />
+              onDismissHardware={() => setHardware(null)} message={message} error={error}
+              scopeError={Boolean(error && error === scopeError)} />
           ) : <Panel title={calibration ? "Calibration setup" : compilerBound ? "Experiment setup" : recipes.length ? "Choose an experiment" : "Saved experiments"}
             actions={!busy && (compilerBound || !recipes.length) && <Link className="text-xs text-[var(--accent)]" to="/">Open Compiler</Link>}>
             <div className="space-y-2">
@@ -366,9 +380,13 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
 
         {renderInspection && <div id={compilerBound ? "results" : undefined} className={part + " space-y-4"}>
           {resultActions && <div className="flex flex-wrap justify-end gap-2">{resultActions}</div>}
+          {run && record && run.recipe_path !== record.path && <p className="break-words text-xs text-[var(--muted)]">
+            Showing results from <strong>{run.recipe.name}</strong>. The Run controls use <strong>{record.recipe.name}</strong>.
+          </p>}
           {compilerBound && run?.action === "run" && run.recipe.axes.length > 0 &&
             <SweepResults key={run.id} run={run} runs={runs} experimentMode
               initialPoint={run.id === chosenRun ? chosenPoint : undefined}
+              defaultPoint={params.has("point") ? undefined : run.results?.[0]?.index}
               onPointSelect={selectResultPoint} />}
           {renderInspection({ recipe: record, run, runs, loading: busy,
           selectRun: id => {

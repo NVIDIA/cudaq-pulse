@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { compilerWrapColumn } from "./editorOptions";
 
 export interface ProjectJsonOutputProps {
   path: string;
@@ -71,9 +72,9 @@ export default function ProjectJsonOutput({
       {loading ? "Loading JSON…" : [notice, message].filter(Boolean).join(" ")}
     </p>}
     {!loading && <pre aria-label="JSON content" tabIndex={0}
-      className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono leading-relaxed text-[var(--pl-fg)]"
+      className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-3 font-mono leading-relaxed text-[var(--pl-fg)]"
       style={{ fontSize }}>
-      <code>{highlighted ? <>
+      <code className="block" style={{ maxInlineSize: `${compilerWrapColumn}ch`, overflowWrap: "anywhere" }}>{highlighted ? <>
         {highlighted.before}<mark ref={highlight} className="bg-[var(--pl-accent-soft)] text-[var(--pl-fg)]">{highlighted.active}</mark>{highlighted.after}
       </> : text}</code>
     </pre>}

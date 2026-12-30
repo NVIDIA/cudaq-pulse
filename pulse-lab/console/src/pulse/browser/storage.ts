@@ -3,6 +3,9 @@
 
 import type { WorkspaceRecord } from "../workspaceTransfer";
 
+// Increment when the saved history projection changes.
+const runSummaryDirectory = "job-summary/1/";
+
 function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -10,17 +13,24 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-const database = () => {
-  const request = indexedDB.open("cudaq-pulse-lab", 1);
-  request.onupgradeneeded = () => request.result.createObjectStore("documents");
-  return result(request);
-};
+let connection: Promise<IDBDatabase> | undefined;
+function database() {
+  connection ??= Promise.resolve().then(() => {
+    const request = indexedDB.open("cudaq-pulse-lab", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("documents");
+    return result(request);
+  }).then(db => {
+    db.onversionchange = () => { db.close(); connection = undefined; };
+    db.onclose = () => { connection = undefined; };
+    return db;
+  }).catch(error => { connection = undefined; throw error; });
+  return connection;
+}
 
 type WorkspaceFile = { path: string; revision: string };
 type ExpectedFile = { path: string; revision: string | null; conflict: () => never };
 
 export class BrowserStore {
-  private readonly connection = database();
   private readonly base: string;
   private readonly prefix: string;
   private readonly scope?: string;
@@ -32,18 +42,36 @@ export class BrowserStore {
   }
 
   async get<T>(key: string): Promise<T | undefined> {
-    const db = await this.connection;
+    const db = await database();
     return result(db.transaction("documents").objectStore("documents").get(this.prefix + key));
   }
 
-  async list<T>(directory: string): Promise<T[]> {
-    const db = await this.connection;
+  async getMany<T>(keys: string[]): Promise<Array<T | undefined>> {
+    const db = await database();
+    const store = db.transaction("documents").objectStore("documents");
+    return Promise.all(keys.map(key => result<T | undefined>(store.get(this.prefix + key))));
+  }
+
+  async list<T>(directory: string, matches?: (name: string) => boolean): Promise<T[]> {
+    const db = await database();
     const prefix = this.prefix + directory;
-    return result(db.transaction("documents").objectStore("documents").getAll(IDBKeyRange.bound(prefix, prefix + "\uffff")));
+    const store = db.transaction("documents").objectStore("documents");
+    const range = IDBKeyRange.bound(prefix, prefix + "\uffff");
+    if (!matches) return result(store.getAll(range));
+    const keys = await result(store.getAllKeys(range));
+    return Promise.all(keys.filter(key => matches(String(key).slice(prefix.length))).map(key => result<T>(store.get(key))));
+  }
+
+  async keys(directory: string) {
+    const db = await database();
+    const prefix = this.prefix + directory;
+    const keys = await result(db.transaction("documents").objectStore("documents")
+      .getAllKeys(IDBKeyRange.bound(prefix, prefix + "\uffff")));
+    return keys.map(key => String(key).slice(prefix.length));
   }
 
   async projectSnapshot<T, F>(id = this.scope) {
-    const db = await this.connection;
+    const db = await database();
     const store = db.transaction("documents").objectStore("documents");
     const prefix = this.base + (id ? id + "\0" : "");
     const range = (directory: string) => IDBKeyRange.bound(prefix + directory, prefix + directory + "\uffff");
@@ -62,7 +90,7 @@ export class BrowserStore {
   }
 
   private async write<T>(apply: (store: IDBObjectStore) => Promise<T> | T): Promise<T> {
-    const db = await this.connection;
+    const db = await database();
     const transaction = db.transaction("documents", "readwrite");
     const completed = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
@@ -92,6 +120,17 @@ export class BrowserStore {
       const updated = change(await result(store.get(this.prefix + key)));
       store.put(updated, this.prefix + key);
       return updated;
+    });
+  }
+
+  runSummaries<T>() {
+    return this.list<T>(runSummaryDirectory);
+  }
+
+  cacheRunSummaries<T extends { id: string }>(summaries: T[]) {
+    return this.write(async store => {
+      await this.requireWorkspace(store);
+      for (const summary of summaries) store.put(summary, this.prefix + runSummaryDirectory + summary.id);
     });
   }
 

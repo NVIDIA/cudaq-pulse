@@ -5,8 +5,10 @@
 import math
 import subprocess
 import sys
+from typing import Any
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 from cudaq_pulse.controller import DriveLine, ReadoutLine
 from cudaq_pulse.electronics import (
@@ -169,6 +171,18 @@ def test_a_selector_that_returns_a_list_replaces_each_part():
     assert shared.cores[1].out.tones is shared.cores[1].tones
 
 
+@pytest.mark.parametrize("select", ["tones", None])
+def test_replace_requires_a_callable_selector(select):
+    with pytest.raises(pulse.InvalidTypeError, match="lambda") as exc:
+        replace(AWGCore(), select, Tones(8))
+    assert repr(select) in str(exc.value)
+
+
+def test_replace_passes_on_errors_from_the_selector():
+    with pytest.raises(AttributeError, match="tonse"):
+        replace(AWGCore(), lambda c: c.tonse, Tones(8))  # type: ignore[attr-defined]
+
+
 def test_the_selector_must_pick_a_part_the_object_owns():
     awg = FourCoreAWG()
     with pytest.raises(pulse.InvalidValueError, match="not a part FourCoreAWG owns"):
@@ -267,6 +281,44 @@ def test_part_values_are_checked_where_they_are_made():
         Tones(0)
     with pytest.raises(pulse.InvalidTypeError, match="Output.tones must be a Tones"):
         Output(Sequencer(1.0), (DAC(1.0),), Memory(4), Memory(4))  # type: ignore[arg-type]
+
+
+def test_parts_take_numpy_numbers_and_store_plain_ones():
+    n: Any = np.int64(4)
+    x: Any = np.float32(2.5)
+    band: Any = np.array([4e9, 8e9])
+    # The repr of a NumPy number names its type, so equal reprs mean plain numbers.
+    for made, plain in (
+        (Tones(n), Tones(4)),
+        (Tones(8)[n], Tones(8)[4]),
+        (Memory(n), Memory(4)),
+        (Sequencer(x, issue_cycles=n), Sequencer(2.5, issue_cycles=4)),
+        (DAC(x, grid_samples=n, min_samples=n), DAC(2.5, grid_samples=4, min_samples=4)),
+        (QuantumElement(n), QuantumElement(4)),
+        (Stage(x, gain_db=-x, band_hz=band), Stage(2.5, gain_db=-2.5, band_hz=(4e9, 8e9))),
+        (Stage(band_hz=(n, x * 2)), Stage(band_hz=(4, 5))),
+    ):
+        assert repr(made) == repr(plain)
+    # An index is written into its repr as text, so its type is checked here.
+    assert type(Tones(8)[n].index) is int and type(QuantumElement(n).index) is int
+
+
+def test_parts_refuse_numpy_values_of_the_wrong_kind():
+    yes: Any = np.bool_(True)
+    x: Any = np.float32(4)
+    for make in (
+        lambda: Tones(yes),
+        lambda: Tones(4)[yes],
+        lambda: DAC(yes),
+        lambda: Tones(x),
+        lambda: Tones(8)[x],
+    ):
+        with pytest.raises(pulse.InvalidTypeError):
+            make()
+    bands: Any = (np.array([4e9]), np.array([True, True]), np.zeros((2, 2)), np.float64(4e9))
+    for band in bands:
+        with pytest.raises(pulse.InvalidTypeError, match=r"Stage.band_hz must be \(low, high\)"):
+            Stage(band_hz=band)
 
 
 # ---- clock rules ---------------------------------------------------------------

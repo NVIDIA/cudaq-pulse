@@ -12,6 +12,7 @@ export interface PaletteItem {
   label: string;
   hint?: string;
   keywords?: string;
+  aliases?: readonly string[];
   shortcut?: string[];
   icon?: IconName;
   run: () => void;
@@ -34,15 +35,15 @@ function pageActions(): PaletteItem[] {
   });
 }
 
-export default function CommandPalette({ open, onClose, items, loading }: {
-  open: boolean; onClose: () => void; items: PaletteItem[]; loading?: boolean;
+export default function CommandPalette({ open, onClose, items, loading, incomplete }: {
+  open: boolean; onClose: () => void; items: PaletteItem[]; loading?: boolean; incomplete?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [activeId, setActiveId] = useState<string>();
   const [dynamic, setDynamic] = useState<PaletteItem[]>([]);
 
   useEffect(() => {
@@ -51,16 +52,15 @@ export default function CommandPalette({ open, onClose, items, loading }: {
     if (open && !element.open) {
       setDynamic(pageActions());
       setQuery("");
-      setActive(0);
+      setActiveId(undefined);
       element.showModal();
       requestAnimationFrame(() => input.current?.focus());
     } else if (!open && element.open) element.close();
   }, [open]);
 
   const results = useMemo(() => searchPalette([...dynamic, ...items], query), [dynamic, items, query]);
-  const activeIndex = Math.max(0, Math.min(active, results.length - 1));
+  const activeIndex = Math.max(0, results.findIndex(item => item.id === activeId));
 
-  useEffect(() => { setActive(0); }, [query]);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, results]);
@@ -77,32 +77,42 @@ export default function CommandPalette({ open, onClose, items, loading }: {
     <div className="pl-palette__panel">
       <div className="pl-palette__search">
         <Icon name="search" size={18} />
-        <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
+        <input ref={input} role="combobox" aria-expanded={results.length > 0} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={results[activeIndex] ? `${listId}-${activeIndex}` : undefined} aria-label="Search workspaces, experiments, files and commands"
-          placeholder="Find an experiment, file, or command…" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Find an experiment, file, or command…" value={query} onChange={event => {
+            setQuery(event.target.value);
+            setActiveId(undefined);
+          }}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || !results.length) return;
-            if (event.key === "ArrowDown") { event.preventDefault(); setActive(Math.min(results.length - 1, activeIndex + 1)); }
-            else if (event.key === "ArrowUp") { event.preventDefault(); setActive(Math.max(0, activeIndex - 1)); }
-            else if (event.key === "Home") { event.preventDefault(); setActive(0); }
-            else if (event.key === "End") { event.preventDefault(); setActive(results.length - 1); }
+            if (event.key === "ArrowDown") { event.preventDefault(); setActiveId(results[Math.min(results.length - 1, activeIndex + 1)].id); }
+            else if (event.key === "ArrowUp") { event.preventDefault(); setActiveId(results[Math.max(0, activeIndex - 1)].id); }
+            else if (event.key === "Home") { event.preventDefault(); setActiveId(results[0].id); }
+            else if (event.key === "End") { event.preventDefault(); setActiveId(results[results.length - 1].id); }
             else if (event.key === "Enter") { event.preventDefault(); choose(results[activeIndex]); }
           }} />
-        <kbd>Esc</kbd>
+        <button type="button" className="pl-icon-button" aria-label="Close command palette" onClick={onClose}>
+          <Icon name="close" size={16} />
+        </button>
       </div>
-      <ul ref={list} id={listId} role="listbox" aria-label="Search results" className="pl-palette__list" aria-busy={Boolean(loading)}>
-        {results.length === 0 && <li className="pl-palette__empty" role="presentation">
-          {loading ? "Searching workspace files…" : "No matches. Try a name, file path, or action."}
-        </li>}
+      {results.length === 0 && <p role="status" className="pl-palette__empty">
+        {loading ? "Searching workspace and Learn topics…" : incomplete
+          ? "No matches in the available results. Close and reopen search to retry."
+          : "No matches. Try an experiment name, file path, or action."}
+      </p>}
+      <ul ref={list} id={listId} role="listbox" aria-label="Search results" className="pl-palette__list" hidden={results.length === 0} aria-busy={Boolean(loading)}>
         {results.map((item, index) => {
           const heading = item.group !== lastGroup && !query ? item.group : "";
           lastGroup = item.group;
           return <li key={item.id} role="presentation">
             {heading && <div className="pl-palette__group" role="presentation">{heading}</div>}
             <div id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} data-index={index}
-              className="pl-palette__item" onPointerMove={() => setActive(index)} onClick={() => choose(item)}>
+              className="pl-palette__item" onPointerMove={() => setActiveId(item.id)} onClick={() => choose(item)}>
               <span className="pl-palette__icon"><Icon name={item.icon ?? "chevronRight"} size={16} /></span>
-              <span className="pl-palette__label">{item.label}{item.hint && <span className="pl-palette__hint">{item.hint}</span>}</span>
+              <span className="pl-palette__label">
+                <span className="pl-palette__title">{item.label}</span>
+                {item.hint && <span className="pl-palette__hint">{item.hint}</span>}
+              </span>
               {query && <span className="pl-palette__tag">{item.group}</span>}
               {item.shortcut && <span className="pl-palette__keys">{item.shortcut.map(key => <kbd key={key}>{key}</kbd>)}</span>}
             </div>

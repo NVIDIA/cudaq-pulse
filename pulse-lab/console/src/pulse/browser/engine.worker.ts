@@ -3,18 +3,12 @@
 
 import type { SharedLineMembers } from "./electronics";
 import { exchangeElectronics } from "./electronicsRuntime";
+import { buildPackedMlir, openPulseRuntime, type PackedMlirInput } from "./buildPackedMlir";
 import { carrierPopulation, type PopulationProjection } from "./populationProjection";
 
 type OutputGroup = SharedLineMembers & { owner: number };
 
-interface EmscriptenModule {
-  ccall: (name: string, result: "number" | null, argumentTypes: string[], args: Array<string | number>) => number;
-  UTF8ToString: (address: number) => string;
-}
-
-interface EngineModule {
-  default: (options: { locateFile: (filename: string) => string }) => Promise<EmscriptenModule>;
-}
+type EmscriptenModule = Awaited<ReturnType<typeof openPulseRuntime>>["runtime"];
 
 interface JobRequest {
   action: string;
@@ -36,13 +30,7 @@ interface JobResponse extends PointResponse {
   error?: string;
 }
 
-let engine: Promise<EmscriptenModule> | undefined;
-
-async function openEngine(base: string) {
-  const entry = new URL("engine/pulse_engine.mjs", base);
-  const module = await import(/* @vite-ignore */ entry.href) as EngineModule;
-  return module.default({ locateFile: filename => new URL(filename, entry).href });
-}
+let engine: ReturnType<typeof openPulseRuntime> | undefined;
 
 async function execute(runtime: EmscriptenModule, request: JobRequest, base: string): Promise<JobResponse> {
   const address = runtime.ccall("pulse_engine_run_json", "number", ["string"], [JSON.stringify(request)]);
@@ -68,15 +56,25 @@ async function execute(runtime: EmscriptenModule, request: JobRequest, base: str
   }
   const { shared_drive_lines: drives, shared_readout_lines: readouts } = request.options ?? {};
   if (response.ok && (drives?.length || readouts?.length)) {
-    for (const point of response.results ?? [response]) {
-      const artifacts = point.artifacts;
+    const groupByOwner = (groups: OutputGroup[] = []) => {
+      const map = new Map<unknown, SharedLineMembers[]>();
+      for (const group of groups) {
+        let list = map.get(group.owner);
+        if (!list) { list = []; map.set(group.owner, list); }
+        list.push({ qudits: group.qudits, max_concurrent_tones: group.max_concurrent_tones });
+      }
+      return map;
+    };
+    const driveMap = groupByOwner(drives);
+    const readoutMap = groupByOwner(readouts);
+    const points = response.results ?? [response];
+    for (let i = 0; i < points.length; i++) {
+      const artifacts = points[i].artifacts;
       if (!artifacts?.controller) continue;
       const program = JSON.parse(artifacts.controller) as Record<string, unknown>;
       const owner = program.controller ?? 0;
-      const groupsFor = (groups: OutputGroup[] = []) => groups.filter(group => group.owner === owner)
-        .map(({ qudits, max_concurrent_tones }) => ({ qudits, max_concurrent_tones }));
-      const driveLines = groupsFor(drives);
-      const readoutLines = groupsFor(readouts);
+      const driveLines = driveMap.get(owner) ?? [];
+      const readoutLines = readoutMap.get(owner) ?? [];
       if (driveLines.length || readoutLines.length) {
         artifacts.controller = JSON.stringify(await exchangeElectronics(base, "decorate", {
           program, drive_lines: driveLines, readout_lines: readoutLines,
@@ -87,23 +85,38 @@ async function execute(runtime: EmscriptenModule, request: JobRequest, base: str
   return response;
 }
 
-self.onmessage = async (message: MessageEvent<{ base: string; request: JobRequest }>) => {
+self.onmessage = async ({ data }: MessageEvent<{ base: string } & (
+  { request: JobRequest } | { packed: PackedMlirInput } | { warm: true }
+)>) => {
   try {
-    const { base, request } = message.data;
-    engine ??= openEngine(base);
-    const runtime = await engine;
+    const { base } = data;
+    engine ??= openPulseRuntime(base);
+    const { runtime, memory } = await engine;
+    if ("warm" in data) {
+      self.postMessage({ ok: true });
+      return;
+    }
+    if ("packed" in data) {
+      self.postMessage({ ok: true, mlir: buildPackedMlir(runtime, memory, data.packed) });
+      return;
+    }
+    const { request } = data;
     const batchSize = 8;
     if (request.points.length <= batchSize) {
       self.postMessage(await execute(runtime, request, base));
       return;
     }
     const results: NonNullable<JobResponse["results"]> = [];
+    const baseOffset = request.point_offset ?? 0;
+    const batchRequest: JobRequest = { ...request, points: [], point_offset: baseOffset };
     for (let start = 0; start < request.points.length; start += batchSize) {
       const points = request.points.slice(start, start + batchSize);
-      const part = await execute(runtime, { ...request, points, point_offset: (request.point_offset ?? 0) + start }, base);
+      batchRequest.points = points;
+      batchRequest.point_offset = baseOffset + start;
+      const part = await execute(runtime, batchRequest, base);
       if (!part.ok) { self.postMessage(part); return; }
       if (part.results?.length !== points.length) throw new Error("The Pulse runtime returned an incomplete sweep.");
-      results.push(...part.results);
+      for (let i = 0; i < part.results.length; i++) results.push(part.results[i]);
       self.postMessage({ progress: results.length });
     }
     self.postMessage({ ok: true, results });

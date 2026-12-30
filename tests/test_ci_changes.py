@@ -1060,15 +1060,26 @@ def test_the_python_sweep_under_the_sanitizers_is_advisory():
     """It cannot fail the run or the required job, says so in its name, and
     leaves pull requests alone."""
     jobs = _jobs("sanitizers.yml")
-    assert set(jobs) == {"changes", "sanitizers", "python-sweep"}
+    assert set(jobs) == {"changes", "sanitizers", "python-sweep-build", "python-sweep"}
     assert jobs["sanitizers"][0] == "changes"
-    needs, condition = jobs["python-sweep"]
+    needs, condition = jobs["python-sweep-build"]
     assert needs == "changes"
     assert "github.event_name != 'pull_request'" in condition
+    build = _job_text("sanitizers.yml", "python-sweep-build")
+    assert "    name: sanitizers (python sweep build, advisory)\n" in build
+    assert "\n    continue-on-error: true\n" in build
+    assert "steps.upload.outputs.artifact-id" in build
+
+    needs, condition = jobs["python-sweep"]
+    assert needs == "python-sweep-build"
+    assert "needs.python-sweep-build.outputs.artifact != ''" in condition
     sweep = _job_text("sanitizers.yml", "python-sweep")
-    assert "    name: sanitizers (python sweep, advisory)\n" in sweep
+    assert "    name: sanitizers (python sweep ${{ matrix.shard }}, advisory)\n" in sweep
     assert "\n    continue-on-error: true\n" in sweep
+    assert "shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]" in sweep
+    assert '--shard="$SHARD"' in sweep
     assert '-m "not gpu and not slow"' in sweep
+    assert 'PATH="$PWD/.venv/bin:$PWD/build/san/bin:$PATH"' in sweep
 
 
 def test_the_nightly_hash_seeds_are_drawn_each_run_logged_and_counted():

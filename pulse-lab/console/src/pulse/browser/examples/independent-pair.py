@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The two drive lines can run concurrently. Compare their overlapping
+# square and Gaussian envelopes.
+
 import cudaq_pulse as pulse
 
 

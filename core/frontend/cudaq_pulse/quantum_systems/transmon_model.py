@@ -153,6 +153,23 @@ class ChargeCoupledPair:
     g_c_hz: float
     level_count: int = 5
 
+    def __post_init__(self) -> None:
+        # |11> needs two levels per transmon; a level_count that is not an
+        # int, or is below 2, would otherwise fail later, deep in NumPy.
+        from .._errors import InvalidTypeError
+        from .._named_values import _integer
+
+        if not _integer(self.level_count):
+            raise InvalidTypeError(
+                "ChargeCoupledPair: level_count is the number of levels per transmon, an int, "
+                f"got {type(self.level_count).__name__} {self.level_count!r}"
+            )
+        if self.level_count < 2:
+            raise InvalidValueError(
+                "ChargeCoupledPair: level_count is the number of levels per transmon, "
+                f"at least 2 for |11>, got {self.level_count!r}"
+            )
+
     def hamiltonian(self, flux_a: float, flux_b: float) -> npt.NDArray[np.float64]:
         """The pair's Hamiltonian in Hz, in the product basis ``|i_a i_b>`` (row
         i_a * level_count + i_b): each transmon's levels above its ground state
@@ -258,6 +275,21 @@ def anchored_charge_coupling_hz(
 
     J_2 is nearly linear in g_c, so a few fixed-point steps converge to
     machine precision.
+
+    Example::
+
+        from cudaq_pulse.quantum_systems import Calibration
+        from cudaq_pulse.quantum_systems.transmon_model import anchored_charge_coupling_hz
+
+        cal = Calibration.load("transmon_surface17")
+        measured = cal.entry("coupling", "overrides", "X2-D4", "g_11_20")
+        g_c = anchored_charge_coupling_hz(
+            cal.circuit("D4"),
+            cal.circuit("X2"),
+            measured["value"],
+            measured["at_interaction_frequency_hz"],
+        )
+        print(f"{g_c / 1e6:.3f} MHz")
     """
     g_c = g_11_20_hz / math.sqrt(2.0)
     for _ in range(8):

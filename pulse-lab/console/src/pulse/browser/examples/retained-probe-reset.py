@@ -1,12 +1,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Each round acquires a window inside the probe and resets on a 1.
+# The zero unroll threshold keeps the loop in scheduled Pulse MLIR.
+
 import cudaq_pulse as pulse
 
 
 @pulse.kernel(schedule="asap", unroll_threshold=0)
 def repeated_probe_reset(
-    q: pulse.Qudit, amplitude: float = 0.125, reset_amplitude: float = 0.39269908169872414
+    q: pulse.Qudit,
+    amplitude: float = 0.125,
+    reset_amplitude: float = 0.39269908169872414,
 ):
     drive_line = get_drive_line(q)
     readout_line = get_readout_line(q)

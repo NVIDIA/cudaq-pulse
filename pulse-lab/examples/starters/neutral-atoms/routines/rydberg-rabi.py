@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# The sweep uses one site of the atom chain and varies both controls
+# on its 250 ns laser pulse.
+
 """Map optical Rabi excitation against laser amplitude and detuning."""
 
 import cudaq_pulse as pulse

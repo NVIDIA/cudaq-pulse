@@ -134,7 +134,7 @@
   position: relative;
   height: 2.5rem;
   margin: var(--pl-space-1) var(--pl-space-2) 0;
-  touch-action: none;
+  touch-action: pan-y;
   user-select: none;
 }
 .axis-ruler__track { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -163,6 +163,11 @@
 }
 .axis-ruler__handle:hover, .axis-ruler__handle.is-dragging { background: var(--pl-accent-soft); }
 .axis-ruler__handle[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.heatmap-touch-hint { display: none; }
+@media (pointer: coarse) {
+  .axis-ruler__handle::before { content: ""; position: absolute; inset: -0.75rem -0.65rem; }
+  .heatmap-touch-hint { display: block; }
+}
 .axis-ruler__scale {
   position: absolute;
   bottom: -0.25rem;

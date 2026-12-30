@@ -3,20 +3,499 @@ export interface GlossaryEntry {
   shortDefinition: string;
   deepDefinition: string;
   relatedConcepts: string[];
+  keywords?: string;
+  workflowTopics?: string[];
   labContext?: string;
   keyEquations?: string[];
   typicalValues?: string;
   commonPitfalls?: string;
+  academicResources?: Array<{ label: string; url: string }>;
   references?: Array<{ label: string; url?: string }>;
 }
 
+const academic = {
+  learningPaths: {
+    label: "CUDA-Q Academic learning paths",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html",
+  },
+  calibrationPath: {
+    label: "Calibration learning path",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-calibration",
+  },
+  calibrationGuide: {
+    label: "Calibration Resources Guide",
+    url: "https://github.com/NVIDIA/cuda-q-academic/blob/main/calibration/Calibration_Resources_Guide.ipynb",
+  },
+  amplitudeRabi: {
+    label: "Amplitude Rabi interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/rabi-oscillations.html",
+  },
+  qecPath: {
+    label: "QEC 101 learning path",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-qec",
+  },
+  qecIntroduction: {
+    label: "Introduction to quantum error correction notebook",
+    url: "https://github.com/NVIDIA/cuda-q-academic/blob/main/qec101/01_QEC_Intro.ipynb",
+  },
+  qaoaPath: {
+    label: "QAOA for Max-Cut learning path",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-qaoa",
+  },
+  qaoaMaxCut: {
+    label: "Max-Cut with QAOA notebook",
+    url: "https://github.com/NVIDIA/cuda-q-academic/blob/main/qaoa-for-max-cut/01_Max-Cut-with-QAOA.ipynb",
+  },
+  spectroscopy: {
+    label: "Resonator Spectroscopy interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/resonator-spectroscopy.html",
+  },
+  sampling: {
+    label: "Born’s Rule and Sampling interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/quick-start-to-quantum/interactive_widget/borns-rule-widget-sampling.html",
+  },
+  energyRelaxation: {
+    label: "T₁ (Energy Relaxation) interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/t1-energy-lifetime.html",
+  },
+  drag: {
+    label: "DRAG Pulse Calibration interactive",
+    url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/drag-pulse-calibration.html",
+  },
+};
+
 export const GLOSSARY: Record<string, GlossaryEntry> = {
+  pulse_lab_workspaces: {
+    term: "Pulse Lab workspaces",
+    shortDefinition: "A workspace keeps your source files, device configuration, calibration records and runs together.",
+    deepDefinition: "A **Simulated** workspace opens with a device model, example programs and an experiment you can run. Its results come from the selected simulation. Workspaces connected to the local service can also use an existing project and its configured hardware adapters.",
+    labContext:
+      "1. Choose a workspace by device family. A starter opens **Compiler** with an example experiment selected.\n2. Use **Open in Run** to review the experiment and execute it. Open **Device** to inspect its profile and physical qudits.\n3. Use **Switch workspace** in the header to change projects. Export a browser workspace to keep a copy of its files.",
+    workflowTopics: ["pulse_lab_workspace_backups", "pulse_lab_profiles", "pulse_lab_compile_source", "pulse_lab_run_setup",
+      "pulse_lab_academic"],
+    relatedConcepts: ["pulse_lab_device", "pulse_lab_compiler", "pulse_lab_run"],
+    academicResources: [academic.learningPaths],
+  },
+  pulse_lab_device: {
+    term: "Device profiles and topology",
+    shortDefinition: "The topology shows the physical qudits and couplings available to the selected experiment.",
+    deepDefinition: "The device profile supplies identifiers, supported channels and device-specific parameters to compilation and simulation. A qudit label such as **D1** identifies a carrier in the hardware model. A coupling connects carriers that can interact.",
+    labContext:
+      "1. Open **Device → Quantum** and check **Device profile**. Confirm the target belongs to the working experiment.\n2. In **Topology**, select a qudit or coupling to scope the view. Follow **Qubit calibrations** to inspect values for that selection.\n3. From a run, use **View recorded device** to see the profile captured when that run was submitted.",
+    workflowTopics: [
+      "pulse_lab_profiles", "pulse_lab_topology", "pulse_lab_control",
+      "pulse_lab_run_snapshot", "pulse_lab_simulation_scope",
+    ],
+    relatedConcepts: ["pulse_lab_workspaces", "pulse_lab_control", "pulse_lab_calibration", "transmon"],
+  },
+  pulse_lab_control: {
+    term: "Control composition and wiring",
+    shortDefinition: "A composition describes how controllers, signal paths and physical qudits are connected.",
+    deepDefinition: "A drive path carries the programmed signal to a qudit. A probe and return path bring readout back through the acquisition chain. A discriminator can send a classical result to a sequencer over a feedback path. Component references attach supporting parts such as oscillators to the instrument that uses them.",
+    labContext:
+      "1. Open **Device → Control System** and load the single-qudit feedback or shared readout example.\n2. Use **Control unit constructor** to choose a part. Add it, select its card and fill in the parameters shown for that part. Connect compatible ports by selecting them in order or by dragging between them.\n3. Review the signal paths, choose **Save composition**, and use **Attach to experiment** when available. Recompile to inspect how the scheduler used the attached composition.",
+    workflowTopics: [
+      "pulse_lab_add_control_unit", "pulse_lab_wire_ports", "pulse_lab_readout_feedback",
+      "pulse_lab_attach_composition", "pulse_lab_shared_outputs", "pulse_lab_diagnose_wiring",
+      "pulse_lab_hardware_adapter",
+    ],
+    relatedConcepts: ["pulse_lab_device", "pulse_lab_compiler", "pulse_lab_iq"],
+  },
+  pulse_lab_compiler: {
+    term: "Compiler source and artifacts",
+    shortDefinition: "Compiler Explorer pairs your source with the outputs produced for the selected experiment.",
+    deepDefinition: "The source defines the pulse operations. The experiment also supplies the target, parameter bindings and execution settings. Compiled Pulse MLIR records the lowered program, while the schedule shows when drives, delays and acquisitions are placed. The output depends on the selected experiment and sweep point.",
+    labContext:
+      "1. Open a starter source from **Files**, or create or import a source file. On a phone, use **Files**, **Source** and **Output** to switch panes.\n2. Check the experiment name under **Compiler Explorer**. Save your changes when prompted and select **Compile**. Available language and target options depend on the browser or local toolchain.\n3. Inspect the schedule, diagnostics and available MLIR artifacts. **Open in Run** takes the saved experiment to execution.",
+    workflowTopics: [
+      "pulse_lab_compile_source", "pulse_lab_python_capture", "pulse_lab_compiler_artifacts",
+      "pulse_lab_code_links", "pulse_lab_visual_graph", "pulse_lab_compile_diagnostics", "pulse_lab_rabi_lesson",
+    ],
+    relatedConcepts: ["pulse_lab_control", "pulse_lab_calibration", "pulse_lab_run"],
+  },
+  pulse_lab_calibration: {
+    term: "Calibration database and sweeps",
+    shortDefinition: "Calibration connects a measured parameter to the qudit or coupling where it applies.",
+    deepDefinition: "The database organizes device values by physical qudit, coupling or global scope. A calibration sweep varies one or more named inputs, records responses and can fit a model to estimate a parameter. A saved calibration revision records the result and can be reviewed before it is promoted.",
+    labContext:
+      "1. In **Calibration database**, check the selected calibration experiment and inspect the values for a qudit or coupling on its device graph.\n2. Use **Set up a calibration** to review the experiment, the selected qudit and the axis range. Run the sweep and select a point in **Calibration results**.\n3. Check the fit and its units before saving or promoting a revision. Use **Calibration history** to compare earlier runs.",
+    workflowTopics: [
+      "pulse_lab_calibration_entries", "pulse_lab_calibration_axes", "pulse_lab_calibration_revision",
+      "pulse_lab_rabi_experiment", "pulse_lab_heatmap_slices", "pulse_lab_fit_method",
+    ],
+    relatedConcepts: ["pulse_lab_device", "parameter_sweep", "rabi_oscillation", "pulse_lab_run"],
+    academicResources: [academic.calibrationPath],
+  },
+  pulse_lab_run: {
+    term: "Experiment runs and results",
+    shortDefinition: "A run records the executed experiment, parameters, backend and artifacts.",
+    deepDefinition: "The working experiment can change after a run. A recorded run keeps the configuration used for its submitted job. A sweep also records separate parameter bindings and results for each point.",
+    labContext:
+      "1. Check the experiment and backend in **Run experiment**. Choose **Run experiment** for the simulator or **Review hardware run** when a hardware target is configured.\n2. In **Results**, choose a run and check which sweep point is selected. The plot and recorded outputs follow that point. Availability depends on what the program acquires and what the backend records.\n3. **View recorded device** opens the run’s device snapshot. Use **Back to recorded run** to return to the same point.",
+    workflowTopics: ["pulse_lab_rabi_lesson", "pulse_lab_run_setup", "pulse_lab_run_points",
+      "pulse_lab_run_snapshot", "pulse_lab_recorded_outputs", "pulse_lab_iq"],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_calibration", "pulse_lab_academic_qec", "pulse_lab_academic_qaoa"],
+  },
+  pulse_lab_iq: {
+    term: "Recorded I/Q measurements",
+    keywords: "readout samples scatter plot",
+    shortDefinition: "Each plotted sample pairs the in-phase (I) and quadrature (Q) components of a recorded acquisition.",
+    deepDefinition: "Readout points often cluster by the state assigned by a discriminator. The spread and overlap of the clusters affect how reliably states can be distinguished. With several recorded acquisitions, each acquisition can have its own distribution.",
+    labContext:
+      "1. In **Run → Results**, select a point that recorded I/Q and choose the acquisition. The measurement panel counts recorded and skipped samples.\n2. Compare the location and spread of the plotted shot groups before choosing readout thresholds or calibration settings.\n3. Use **Open simulated I/Q recording** in the Transmons starter when you want an example to inspect before running a measurement.",
+    relatedConcepts: ["iq_plane", "dispersive_readout", "pulse_lab_run", "pulse_lab_control"],
+    academicResources: [academic.calibrationGuide],
+  },
+  pulse_lab_qec: {
+    term: "Detector and decoder checks",
+    shortDefinition: "A detector event marks a change in a stabilizer check between relevant measurement rounds.",
+    deepDefinition: "Decoder health depends on patterns of detector events, the configured detector model and the outcome of the decoded logical observable. A selected example can show how injected faults change readings. SDK-backed checks and recorded experiments provide separate evidence.",
+    labContext:
+      "1. Inspect the **Simulated detector examples** when the workspace provides them. Pick a check and use the round controls to compare its previous and current syndrome.\n2. Inject a fault and observe the affected detectors. Open **CUDA-Q QEC detector definitions** to inspect the modeled check supports.\n3. Compare those patterns with **Recorded detector changes** in runs that capture QEC readouts. Use the SDK check when a CUDA-Q QEC environment is configured.",
+    relatedConcepts: ["pulse_lab_device", "pulse_lab_run", "pulse_lab_iq", "pulse_lab_academic_qec"],
+  },
+  pulse_lab_academic: {
+    term: "CUDA-Q Academic learning paths",
+    keywords: "official documentation class curriculum tutorial",
+    shortDefinition: "Find exercises and notebooks for pulse calibration, circuit algorithms, and quantum error correction.",
+    deepDefinition: "Start with the Rabi exercise for a browser-based introduction to pulse calibration. CUDA-Q Academic also provides circuit notebooks and visualizations for algorithms and error correction.",
+    workflowTopics: ["pulse_lab_rabi_lesson", "pulse_lab_academic_qec", "pulse_lab_academic_qaoa"],
+    academicResources: [academic.learningPaths, academic.calibrationPath],
+    relatedConcepts: ["pulse_lab_workspaces", "pulse_lab_run"],
+  },
+  pulse_lab_academic_qec: {
+    term: "Quantum error correction (QEC) with CUDA-Q Academic",
+    keywords: "qec 101 decoder decoding syndrome stabilizer fault tolerance circuit tutorial",
+    shortDefinition: "Use QEC 101 for error correction circuits, stabilizers, and decoding.",
+    deepDefinition: "Pulse Lab focuses on physical pulse experiments. A QEC circuit encodes information, measures checks and uses a decoder to interpret those outcomes. Start with QEC 101 for circuit examples and the CUDA-Q QEC workflow. Recorded Pulse Lab readouts can inform the readout assumptions for those circuits.",
+    academicResources: [academic.qecPath, academic.qecIntroduction],
+    relatedConcepts: ["pulse_lab_qec", "pulse_lab_iq"],
+  },
+  pulse_lab_academic_qaoa: {
+    term: "QAOA and circuit algorithms with CUDA-Q Academic",
+    keywords: "qaoa max cut variational optimization circuit algorithm tutorial",
+    shortDefinition: "Follow the Max-Cut learning path to build and optimize a QAOA circuit.",
+    deepDefinition: "Start with the QAOA for Max-Cut lessons to build the circuit, choose a cost function and optimize the angles. Pulse Lab can help you inspect the physical pulses and device parameters that underlie circuit operations.",
+    academicResources: [academic.qaoaPath, academic.qaoaMaxCut],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_run"],
+  },
+  pulse_lab_workspace_backups: {
+    term: "Back up or share a workspace",
+    shortDefinition: "Save a browser workspace so another browser can open its project files.",
+    deepDefinition: "Browser workspaces are stored in the current browser. A workspace export can include source, configurations and recorded runs. A shared experiment is a smaller bundle for reproducing one setup.",
+    labContext: "Use the workspace export when moving an entire project. Use a share or export action for an individual experiment when the recipient only needs that configuration. In the local Lab, keep your source and configuration in your project folder.",
+    relatedConcepts: ["pulse_lab_workspaces", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_profiles: {
+    term: "Check the active device profile",
+    shortDefinition: "Find the model and physical qudits the current experiment is configured to use.",
+    deepDefinition: "The selected experiment determines its device profile. The profile carries qudit frequencies, physical indices and couplings. The experiment can address a subset of that device.",
+    labContext: "Open **Device → Quantum** and confirm the working experiment and its profile. In **Topology**, check the qudit labels against the program’s qudit bindings before comparing runs.",
+    workflowTopics: ["pulse_lab_simulation_scope"],
+    relatedConcepts: ["pulse_lab_device", "pulse_lab_topology", "pulse_lab_calibration_entries"],
+  },
+  pulse_lab_topology: {
+    term: "Inspect a qudit or coupling",
+    shortDefinition: "Use the topology graph to focus on one device element and find its calibration.",
+    deepDefinition: "The qudit labels identify physical sites. An edge identifies a coupling in the device profile. Selecting a graph element changes the inspection scope.",
+    labContext: "Select a qudit or coupling in **Topology**, then open **Qubit calibrations** for that selection. Check the calibration’s physical labels before applying the values to another experiment.",
+    relatedConcepts: ["pulse_lab_device", "pulse_lab_calibration_entries"],
+  },
+  pulse_lab_add_control_unit: {
+    term: "Add and configure a control unit",
+    shortDefinition: "Choose a component and set the constructor values appropriate for that unit.",
+    deepDefinition: "Each unit exposes parameters for its model. A clock sets a timing reference. A converter’s sample rate sets the interval between its samples. Units and supported ports are shown by the component editor.",
+    labContext: "In **Device → Control System**, open **Control unit constructor**, select a unit type and add it. Select the unit’s card and fill in the fields. Then connect the ports that the experiment will use.",
+    workflowTopics: ["pulse_lab_control_clock_grid"],
+    relatedConcepts: ["pulse_lab_control", "pulse_lab_wire_ports", "pulse_lab_attach_composition"],
+  },
+  pulse_lab_wire_ports: {
+    term: "Wire compatible ports",
+    shortDefinition: "Connect a unit’s output to an input that accepts that signal.",
+    deepDefinition: "Port direction and signal type determine the permitted connections. A drive path can pass through several units before it reaches its qudit. Readout adds a path from the device back to acquisition.",
+    labContext: "In **Signal wiring**, drag from one port to the other, or select the two ports in order. Follow the resulting connection end to end in the diagram or connection list before saving.",
+    workflowTopics: ["pulse_lab_wiring_compatibility", "pulse_lab_diagnose_wiring"],
+    relatedConcepts: ["pulse_lab_control", "pulse_lab_add_control_unit", "pulse_lab_readout_feedback"],
+  },
+  pulse_lab_readout_feedback: {
+    term: "Trace a readout and feedback path",
+    shortDefinition: "Follow the probe, acquisition, discrimination and response through the rack.",
+    deepDefinition: "The probe excites the readout path. The return signal goes to acquisition. A discriminator can convert the readout to a classical result that drives a sequencer decision.",
+    labContext: "Open a feedback wiring example in **Control System**. Follow the path from the probe source to the qudit, then the return to the digitizer and the feedback connection. Use **I/Q scatter** from a run that records samples to inspect the acquired signal.",
+    workflowTopics: ["pulse_lab_shared_outputs"],
+    relatedConcepts: ["pulse_lab_control", "pulse_lab_wire_ports", "pulse_lab_iq"],
+  },
+  pulse_lab_attach_composition: {
+    term: "Save and attach a control composition",
+    shortDefinition: "Apply a saved rack to an experiment that can be scheduled with its wiring.",
+    deepDefinition: "Saving writes the composition to the workspace. Attaching selects it for an experiment. A composition needs an experiment that still runs the scheduler to affect its generated schedule.",
+    labContext: "Review the units and connections, then choose **Save composition** and **Attach to experiment** when offered. Recompile in **Compiler** and compare the schedule or controller output. Older runs retain their recorded device configuration.",
+    workflowTopics: ["pulse_lab_diagnose_wiring", "pulse_lab_control_clock_grid"],
+    relatedConcepts: ["pulse_lab_control", "pulse_lab_compiler_artifacts", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_compile_source: {
+    term: "Compile a source or draft",
+    shortDefinition: "Select the authored program, then inspect its output without changing the working experiment.",
+    deepDefinition: "Compilation uses the source and selected parameters, target and toolchain. A draft can have its own compiled output. A run linked to a saved experiment uses the saved source.",
+    labContext: "Open an example or your program from **Files**. Check the device and point, then select **Compile**, or leave **Auto compile** on. Save your source when you want the working experiment to use that revision.",
+    workflowTopics: ["pulse_lab_workspace_files", "pulse_lab_experiment_recipe", "pulse_lab_waveform_controls"],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_python_capture", "pulse_lab_code_links"],
+  },
+  pulse_lab_python_capture: {
+    term: "Capture a Python pulse program",
+    shortDefinition: "Compile a Python example to inspect the pulse program recorded by its kernel.",
+    deepDefinition: "Capture records the supported pulse instructions produced by the Python kernel for the selected device and arguments. **Captured Pulse MLIR** shows that representation before scheduling. The compiler uses that capture to produce the scheduled program.",
+    labContext: "Open a Python example in **Compiler**, confirm the device in its Python settings, then compile. Compare **Captured Pulse MLIR** with **Scheduled MLIR**. Use **Open Python experiment** when you want to run the captured browser program.",
+    workflowTopics: ["pulse_lab_python_bindings", "pulse_lab_python_script"],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_compiler_artifacts", "pulse_lab_code_links"],
+  },
+  pulse_lab_compiler_artifacts: {
+    term: "Choose a compiler output",
+    shortDefinition: "Use the artifact that answers your question about lowering, timing or the controller.",
+    deepDefinition: "**Captured Pulse MLIR** shows the recorded Python kernel. **Scheduled MLIR** shows lowered operations with assigned timing. **Schedule trace** lists events in order, and **Controller JSON** contains the controller export when the toolchain produces one.",
+    labContext: "Use the selector in **Output** to switch views. Select an instruction in the timeline to inspect its scheduled row or trace event. Use **Save MLIR source** to work from a scheduled artifact in the editor.",
+    workflowTopics: ["pulse_lab_reuse_mlir", "pulse_lab_compile_diagnostics"],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_python_capture", "pulse_lab_code_links"],
+  },
+  pulse_lab_code_links: {
+    term: "Follow code links and source locations",
+    shortDefinition: "Find which source line produced an operation in the compiled output.",
+    deepDefinition: "Source locations connect mapped operations to their authored lines. A branch can link to a different line for each arm. A recorded compile can also link to the source revision it captured.",
+    labContext: "With **Code links** on, point to a mapped line in either pane or select an instruction in the timeline. Use **Source line** in Output to jump directly to the authored line. The output view hides location annotations for readability. **Copy** and **Save MLIR source** preserve the location data.",
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_compiler_artifacts", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_workspace_files: {
+    term: "Find or import source files",
+    shortDefinition: "Open an example, find a file by name, or bring in your own source.",
+    deepDefinition: "Files shows source programs and examples in the working workspace. Expand **Profiles, graphs and project files** to find device profiles and other inputs.",
+    labContext: "Open **Files** and enter an example title or a path in **Filter files**. To bring in a UTF-8 source file, drag it onto the Files pane and review the project-relative path before importing. **New file** starts a source in the workspace.",
+    relatedConcepts: ["pulse_lab_compile_source", "pulse_lab_workspace_backups", "pulse_lab_experiment_recipe"],
+  },
+  pulse_lab_experiment_recipe: {
+    term: "Set up an experiment from source",
+    shortDefinition: "Connect a routine to the device, arguments and backend it should use.",
+    deepDefinition: "A recipe selects the routine adapter and entry point, plus the device, backend and inputs. Multiple experiments can use the same source with different bindings or targets.",
+    labContext: "Select your source in **Files**, then choose **Set up run**. Confirm **Routine adapter** and **Entry point**, pick the supported system or profile, and review **Backend** and **Shots per point**. Open **Bindings, sweep axes, and adapter options** for additional inputs. Save the recipe, then compile a point before running it.",
+    relatedConcepts: ["pulse_lab_compile_source", "pulse_lab_profiles", "pulse_lab_run_setup"],
+  },
+  pulse_lab_python_bindings: {
+    term: "Set Python device and fixed values",
+    shortDefinition: "Choose a capture device and override named numeric arguments.",
+    deepDefinition: "**Python settings** applies to the browser capture of the open Python source. **Fixed values (JSON)** binds arguments by name. Arguments with defaults can use those defaults when a value is omitted.",
+    labContext: "Open **Python settings** from **Files**. Check the **Python device profile** against the qudits the kernel needs, then enter a JSON object such as `{\"amplitude\": 0.15}` using the kernel’s parameter names and finite numbers. Compile to record that configuration. **Open Python experiment** opens the result in Run.",
+    relatedConcepts: ["pulse_lab_python_capture", "pulse_lab_experiment_recipe", "pulse_lab_calibration_axes"],
+  },
+  pulse_lab_python_script: {
+    term: "Run the Python script in the browser",
+    shortDefinition: "Execute the editor draft and inspect printed output or any runs it creates.",
+    deepDefinition: "**Run Python script** executes the current Python draft in the browser worker. **Compile** captures the pulse kernel and produces compiler artifacts for the selected configuration.",
+    labContext: "Open a Python source and select **Run Python script**. In Output, read the printed results or traceback. If the script submitted a compilation or simulation, use **Inspect Python compile** or **Inspect Python simulation** to open its recorded result. Use **Cancel Python script** to stop an active script.",
+    relatedConcepts: ["pulse_lab_python_capture", "pulse_lab_python_bindings", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_waveform_controls: {
+    term: "Tune a waveform with Pulse controls",
+    shortDefinition: "Edit supported square or Gaussian waveform constants in a Pulse MLIR draft.",
+    deepDefinition: "**Pulse controls** edits the literal values in the open source. The waveform picker shows the waveform kind and corresponding source line. Values computed by the program may require editing the source directly.",
+    labContext: "For an eligible Pulse MLIR file, open **Pulse controls** in **Files**. Choose a waveform and adjust a supported duration, amplitude or shape value. Review the updated draft, recompile to compare timing, then save the source to keep the change.",
+    relatedConcepts: ["pulse_lab_compile_source", "pulse_lab_visual_graph", "pulse_lab_compiler_artifacts"],
+  },
+  pulse_lab_visual_graph: {
+    term: "Edit a pulse graph or its timeline",
+    shortDefinition: "Build the operation sequence, then adjust literal timing where the graph allows it.",
+    deepDefinition: "**Builder** defines the channel lanes and operation order. **Timeline** shows a timing view of the graph draft. A compiled schedule is a separate result with timings assigned by the compiler.",
+    labContext: "Open a pulse graph in **Files**. In **Builder**, select a block to inspect its operation and channel. In **Timeline**, choose a supported block and use the timing fields or drag handles. Save the graph to keep the draft, then compile and compare the result in **Output**.",
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_waveform_controls", "pulse_lab_compiler_artifacts"],
+  },
+  pulse_lab_compile_diagnostics: {
+    term: "Read compiler diagnostics",
+    shortDefinition: "Check which source, inputs and sweep point produced a diagnostic or earlier output.",
+    deepDefinition: "The compiler checks the selected source against its adapter, device and inputs. After changing a sweep point, the Output pane can show an earlier compiled point until the new point is compiled.",
+    labContext: "Read the compilation error or expand **Diagnostics** when offered. Check the active source, experiment, adapter and point. If the file is a draft, review its edits before compiling again. Compare the new output status and point with the inputs you intended to compile.",
+    relatedConcepts: ["pulse_lab_compile_source", "pulse_lab_experiment_recipe", "pulse_lab_code_links"],
+  },
+  pulse_lab_reuse_mlir: {
+    term: "Save and reuse scheduled MLIR",
+    shortDefinition: "Save a scheduled output as a source file for a concrete Pulse MLIR experiment.",
+    deepDefinition: "**Scheduled MLIR** contains timings and bindings for a compiled point. Saving it preserves the full artifact, including the source locations the viewer hides.",
+    labContext: "Select **Scheduled MLIR** in **Output**, verify the recorded point, then choose **Save MLIR source**. To run that source in its recorded form, set up a **Pulse MLIR** experiment with concrete input enabled and review the target and clock.",
+    relatedConcepts: ["pulse_lab_compiler_artifacts", "pulse_lab_experiment_recipe", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_calibration_entries: {
+    term: "Find a stored calibration",
+    shortDefinition: "Choose a source file and inspect the entries for a qudit or coupling.",
+    deepDefinition: "The calibration database can show published gate calibrations, MLIR called by the selected experiment and definitions that are available as templates. The source and file revision identify the configuration your view is reading.",
+    labContext: "In **Calibration database**, confirm **Calibration source**. Select a qudit on the graph or in the value chart. Choose a row under **Published gates** or **MLIR called by this experiment** to see its details.",
+    relatedConcepts: ["pulse_lab_calibration", "pulse_lab_topology", "pulse_lab_calibration_axes"],
+  },
+  pulse_lab_calibration_axes: {
+    term: "Set up a calibration sweep",
+    shortDefinition: "Vary a parameter over a range that can reveal the response you want to fit.",
+    deepDefinition: "An axis binds a named routine input to values. One axis gives a response curve. Two axes can expose a coupled response in a heatmap. Units and spacing determine which values are sampled.",
+    labContext: "In **Run calibration**, confirm the experiment and qudit. Check each axis name, units and range, then run. Select a point in **Calibration results** to inspect its binding and recorded response.",
+    workflowTopics: ["pulse_lab_sweep_spacing"],
+    relatedConcepts: ["pulse_lab_calibration", "pulse_lab_calibration_revision", "parameter_sweep"],
+  },
+  pulse_lab_calibration_revision: {
+    term: "Review a fit and promote a revision",
+    shortDefinition: "Inspect the measured response and fitted value before promoting a saved calibration.",
+    deepDefinition: "A calibration revision ties the estimated parameter to its source run, target, backend and units. The archived run lets you compare the estimate with the measured response.",
+    labContext: "Check the fitted value against the sampled range and inspect the fit before saving it. Under **Calibration revisions**, use **Source run** to review the evidence and **Promote calibration** when the proposed value is ready.",
+    relatedConcepts: ["pulse_lab_calibration", "pulse_lab_calibration_axes", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_run_setup: {
+    term: "Run the experiment from Compiler",
+    shortDefinition: "Check the working experiment and backend before submitting a run.",
+    deepDefinition: "Run uses the selected experiment, including its source revision, target, parameter bindings and shot settings. The browser runs supported simulations. A local workspace may also offer configured hardware.",
+    labContext: "Open the program in **Compiler**, save changes you want to execute, then open **Run**. Confirm the experiment and backend. Choose **Run experiment** or review the hardware job when that option is available.",
+    workflowTopics: ["pulse_lab_run_backend"],
+    relatedConcepts: ["pulse_lab_run", "pulse_lab_compile_source", "pulse_lab_run_points"],
+  },
+  pulse_lab_run_points: {
+    term: "Select a sweep point and read its plot",
+    shortDefinition: "Use the result plot to inspect the outputs for one parameter binding.",
+    deepDefinition: "Each sweep point has its own input values and recorded response. One-dimensional sweeps are plotted as curves and two-dimensional sweeps as heatmaps. Available metrics depend on the experiment and backend.",
+    labContext: "In **Results**, select a point on the curve or heatmap, or use **Recorded point** when available. Read the parameter values before comparing the selected metric or opening the point’s outputs.",
+    workflowTopics: ["pulse_lab_compare_sweeps"],
+    relatedConcepts: ["pulse_lab_run", "pulse_lab_recorded_outputs", "pulse_lab_calibration_axes"],
+  },
+  pulse_lab_run_snapshot: {
+    term: "Reopen the exact inputs to a run",
+    keywords: "recorded inputs captured source colleague result replay provenance",
+    shortDefinition: "Inspect recorded source and device settings for a historical result.",
+    deepDefinition: "Recorded inputs are a snapshot of the run’s configuration. This lets you check which source and device revisions were used after the working project has changed.",
+    labContext: "Select a **Recorded run**. Use **Open captured source** or **View recorded device** when available. Compare these snapshots with the working versions to account for changed settings.",
+    relatedConcepts: ["pulse_lab_run", "pulse_lab_profiles", "pulse_lab_code_links"],
+  },
+  pulse_lab_recorded_outputs: {
+    term: "Find readout, waveforms and other recorded outputs",
+    shortDefinition: "Open the view that corresponds to the data your experiment recorded.",
+    deepDefinition: "**Readout** shows acquired results. **I/Q scatter** plots recorded complex samples. **Density matrix** shows a simulator state when recorded. **Waveform envelopes** shows the signal exported for a controller.",
+    labContext: "Select a run and point under **Recorded outputs**, then choose a view from its navigation. If a view is unavailable, check the routine’s acquisition settings, export options and backend. Use **Downloads** for the files that were recorded.",
+    workflowTopics: ["pulse_lab_readout_counts", "pulse_lab_download_results"],
+    relatedConcepts: ["pulse_lab_run", "pulse_lab_run_points", "pulse_lab_iq"],
+  },
+  pulse_lab_simulation_scope: {
+    term: "Choose qudits for CPU simulation",
+    shortDefinition: "Keep the full device map visible while simulating the qudits involved in the experiment.",
+    deepDefinition: "A device profile lists physical qudits and couplings. The simulator evolves the physical IDs selected for the experiment using the chosen level count for each. A logical index, when listed, is a position in the profile’s layout. Use the **Qudit ID** column when a field asks for a physical ID.",
+    labContext: "1. In **Device → Quantum**, compare **Physical qudits** with **Simulated qudits** when both are shown. Confirm the drive or readout qudit in **Device topology**.\n2. In **CPU simulation scope**, when available, enter the physical ID and level count. Use **Include qudit** for other qudits whose dynamics the experiment needs.\n3. Choose **Save device setup**, then open **Run** and rerun the experiment. A local Rabi sweep can use one active qudit on a larger device model.",
+    commonPitfalls: "Include both qudits when measuring a coupling between them. Expanding the scope increases the joint state space. Keep the scope aligned with the interactions you intend to measure.",
+    relatedConcepts: ["pulse_lab_profiles", "pulse_lab_topology", "pulse_lab_run_setup"],
+  },
+  pulse_lab_wiring_compatibility: {
+    term: "Find a compatible signal port",
+    shortDefinition: "Use the highlighted ports to find which connections the current rack permits.",
+    deepDefinition: "An **Output** can send a signal to a qudit’s **Drive** or **Probe** port. The qudit’s **Return** goes to an **Input**. The input or a discriminator can send **Feedback out** to a sequencer or output. **Provides component** and **Uses component** assign a part such as a DAC to a compatible field on another unit.",
+    labContext: "1. In **Signal wiring**, select a port. Pick a highlighted destination or press **Escape** to cancel. On touch, tap the two ports.\n2. To assign a supporting part, choose **Show component references** and connect its reference ports. Look in **Parts** to confirm the corresponding field on the receiving unit.\n3. Select the new wire to inspect its route. **Signal paths as text** shows the endpoints and the ordered stages.",
+    commonPitfalls: "If no port is highlighted, check the signal type and whether the qudit’s line already has an endpoint. For a readout pair, check that its probe output and return input use the same sequencer.",
+    relatedConcepts: ["pulse_lab_wire_ports", "pulse_lab_diagnose_wiring", "pulse_lab_readout_feedback"],
+  },
+  pulse_lab_control_clock_grid: {
+    term: "Set clock rates and the sample grid",
+    shortDefinition: "Check the time step a converter can use and the rate at which its sequencer issues instructions.",
+    deepDefinition: "A **Reference** supplies the shared clock source. A **Sequencer** uses its own clock and issue cycles to define instruction timing. Each **DAC** has a sample rate and a sample grid that groups samples into scheduling steps. A 2 GS/s DAC with a grid of two samples has a 1 ns grid step.",
+    labContext: "1. Select the **Sequencer** and **DAC** in **Parts**. Enter the clock rate, sample rate and sample grid supported by the controller.\n2. Choose **Derive control system**. Compare **Reference clock**, **Sample rate / grid** and **Timing derivation** with the intended rack.\n3. Save and attach the composition. Compile the experiment and check the scheduled positions and durations of drives that use those converters.",
+    commonPitfalls: "Check each controller’s rate in a mixed-rate rack. An expanded sampled export requires a whole-number ratio of DAC rate to the selected controller’s clock.",
+    relatedConcepts: ["pulse_lab_add_control_unit", "pulse_lab_diagnose_wiring", "pulse_lab_attach_composition", "pulse_shaping"],
+  },
+  pulse_lab_shared_outputs: {
+    term: "Route several tones on one output",
+    shortDefinition: "See which qudits share an output and how many tones it can carry at once.",
+    deepDefinition: "Several qudit drives can use the same **Output** and its tone bank and waveform memory. Shared readout can use one output for the probes and one input for the returns. The **Tone count** sets the number of simultaneous tones and the memory has a separate sample capacity.",
+    labContext: "1. In **Device → Control System**, choose **Load shared readout example**. Follow the probe routes from the common output and return routes into the common input.\n2. Choose **Derive control system**. In **Shared readout outputs**, compare qudit IDs, simultaneous-tone capacity and each return delay. Open the output in **Parts** to check its tone bank and waveform memory.\n3. Attach the composition to a schedulable experiment and compile. Inspect overlapping drives or acquisitions in the schedule.",
+    commonPitfalls: "The number of qudits assigned to an output can exceed the number of tones available at one instant. If a compile reports a conflict, check frequency separation, concurrent tone count and waveform memory.",
+    relatedConcepts: ["pulse_lab_readout_feedback", "pulse_lab_compiler_artifacts", "pulse_lab_diagnose_wiring"],
+  },
+  pulse_lab_diagnose_wiring: {
+    term: "Diagnose an incomplete signal path",
+    shortDefinition: "Trace the path from each qudit to its controller before attaching the rack.",
+    deepDefinition: "The diagram lets you place parts and draw links while building a draft. Deriving the control system checks the assembled paths and calculates timing. Compilation checks how the selected experiment uses the resulting resources.",
+    labContext: "1. Open **Signal paths as text** and look for **Choose input**, **Choose output** or **Choose qudit**. Reconnect the missing endpoint in the diagram or in **Analog lines**.\n2. In **Parts**, check endpoint component fields, including their sequencers, converters and tone banks. For feedback, inspect **Feedback wires** and confirm that each measured delay refers to the intended wire or qudit.\n3. Choose **Derive control system** and use the diagnostic to identify the part or line to edit. When derivation succeeds, review **Timing derivation**, then save, attach and compile the experiment.",
+    relatedConcepts: ["pulse_lab_wiring_compatibility", "pulse_lab_control_clock_grid", "pulse_lab_shared_outputs", "pulse_lab_attach_composition"],
+  },
+  pulse_lab_hardware_adapter: {
+    term: "Connect an existing hardware adapter",
+    shortDefinition: "Register the command that hands a reviewed Pulse Lab run to your existing control integration.",
+    deepDefinition: "The local Lab passes an approved run request to the adapter and records its returned point results. The adapter owns instrument access, transport and cleanup. **Check adapter setup** checks the command and its workspace script when applicable. Verify instrument readiness with your site’s control integration.",
+    labContext: "1. In the local Lab’s **Device → Control System → Hardware adapters**, choose **Add adapter**. Enter the executable and one argument per field, or select a workspace Python script. Enter its allowed targets and run limits.\n2. Add any files the adapter reads. If it uses host environment variables, enter their names and set the values on the Lab host. Save the adapter and choose **Check adapter setup**.\n3. Choose **Use for this experiment** for an allowed target. Open execution review and inspect the target, point count, shot budget and adapter request preview before confirming the run.",
+    commonPitfalls: "For a new Python wrapper, use **Create Python adapter script** and wire its `acquire_point()` to your integration before attempting hardware execution.",
+    relatedConcepts: ["pulse_lab_control", "pulse_lab_run_setup", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_sweep_spacing: {
+    term: "Choose sweep spacing and fixed inputs",
+    shortDefinition: "Decide which inputs vary from point to point and which stay constant.",
+    deepDefinition: "A sweep axis varies one named routine input. Fixed parameters supply values that stay constant throughout the run. Each combination of axis values adds a point, so adding points on any axis increases the total work.",
+    labContext: "Use **Edit axes** in **Calibration setup** and match each axis name and unit to the routine. Select **Linear** for equal increments, **Logarithmic** for equal ratios between positive values, or **Explicit** for a JSON list such as `[0.05, 0.1, 0.2]`. Set values that should stay constant in **Compiler → Edit experiment → Fixed parameters**. Review **Total points** and save the recipe before running.",
+    relatedConcepts: ["pulse_lab_calibration_axes", "pulse_lab_heatmap_slices", "pulse_lab_fit_method"],
+  },
+  pulse_lab_heatmap_slices: {
+    term: "Read a heatmap slice",
+    shortDefinition: "Know which parameters the heatmap shows and which are held at selected values.",
+    deepDefinition: "The axes give the two plotted coordinates and the color represents the current metric. In a sweep with three or more axes, the **Fixed slice** selects one value for every axis that is off the plot.",
+    labContext: "Choose **Metric**, then set **X axis** and **Y axis** if the sweep has more than two parameters. Review the **Fixed slice** controls before comparing colors. Select a cell to check its parameters and recorded metrics. A cell with no metric value has no result to compare.",
+    relatedConcepts: ["pulse_lab_calibration_axes", "pulse_lab_run_points", "pulse_lab_compare_sweeps"],
+  },
+  pulse_lab_rabi_lesson: {
+    term: "Read a Rabi chevron in class",
+    keywords: "academic lesson classroom teaching first experiment rabi chevron exercise worksheet beginner",
+    shortDefinition: "In about 10 minutes, predict and measure how drive strength and frequency affect one simulated qubit.",
+    deepDefinition: "Before starting, open the **Transmons** starter in a browser and review the ground and excited states of a qubit. The exercise uses the starter simulator with its saved settings.\n\nYou’ll explain what amplitude and detuning change, compare two points in a sweep, and interpret their populations as probabilities.",
+    labContext: "1. In **Compiler**, select **Surface-17 Rabi chevron · D1** and choose **Open in Run**. Drive amplitude is the strength of the pulse. Detuning is the difference between the drive frequency and D1’s transition frequency. Zero detuning means the drive is on resonance.\n2. Compare amplitude **0.20** at **0 MHz** detuning with the same amplitude at **+20 MHz**. Predict which will excite D1 more. Choose **Run experiment** once, then select the two cells at amplitude **0.20** in **Results**. Record the detuning and population for each.\n3. With the starter settings, the simulated excited-state population is about **0.87** on resonance and **0.38** at +20 MHz. Compare with a cell at amplitude **0**. Follow the cells at zero detuning to see how the probability changes across the amplitude range.",
+    academicResources: [academic.amplitudeRabi, academic.calibrationPath, academic.calibrationGuide],
+    relatedConcepts: ["pulse_lab_rabi_experiment", "pulse_lab_heatmap_slices", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_rabi_experiment: {
+    term: "Run a Rabi experiment",
+    shortDefinition: "Sweep a qubit drive to find the pulse amplitude or duration that transfers population to the excited state.",
+    deepDefinition: "A resonant drive rotates the qubit state. Starting from the ground state, a π pulse gives half a rotation of the full Rabi cycle and ideally transfers all population to the excited state. For an amplitude Rabi experiment, keep the frequency and duration fixed while changing the drive amplitude.",
+    labContext: "In **Transmons**, open **Rabi sweep** from **Files → Examples**. Check the selected qudit and amplitude axis, then run the sweep and look for the first population maximum. In **Calibration Analysis**, use **Fit Rabi** with the amplitude axis when available. Inspect the fitted curve and the recorded points before using the estimate.",
+    academicResources: [academic.amplitudeRabi, academic.calibrationPath],
+    relatedConcepts: ["pulse_lab_rabi_lesson", "pulse_lab_fit_method", "rabi_oscillation", "pi_pulse"],
+  },
+  pulse_lab_fit_method: {
+    term: "Choose a peak or Rabi fit",
+    shortDefinition: "Use the recorded maximum or estimate a π amplitude from a drive sweep.",
+    deepDefinition: "**Find peak** returns the coordinate of the largest recorded metric in the active slice. **Fit Rabi** uses a drive amplitude axis and estimates the π amplitude from the oscillatory response.",
+    labContext: "In **Calibration Analysis**, confirm the metric, **Fit axis**, and **Fixed slice**. Run the method that matches your measurement. For a Rabi fit, compare the fitted curve with the observed points and check its RMSE before using **Propose calibration**. Use **Inspect recorded peak** to examine the closest recorded evidence.",
+    academicResources: [academic.amplitudeRabi],
+    relatedConcepts: ["pulse_lab_rabi_experiment", "pulse_lab_sweep_spacing", "pulse_lab_calibration_revision", "rabi_oscillation"],
+  },
+  pulse_lab_run_backend: {
+    term: "Choose and review an execution backend",
+    shortDefinition: "Check where a job will run and which target and shot settings it will use.",
+    deepDefinition: "The backend is saved with the experiment. The simulator uses the configured device model. A hardware backend requires an adapter configured in the local Lab.",
+    labContext: "Use **Open in Compiler** and set **Backend** in **Edit experiment**. Save the experiment, then check **Backend**, **Total points**, and **Shots per point** in Run. For hardware, open **Review hardware run** and check the target, total shots, and **Adapter request preview** where available before confirming.",
+    relatedConcepts: ["pulse_lab_run_setup", "pulse_lab_profiles", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_compare_sweeps: {
+    term: "Compare two recorded sweeps",
+    shortDefinition: "Subtract a reference run at matching sweep coordinates.",
+    deepDefinition: "The comparison pairs recorded points with the same sweep parameter names and values. Where both points have the selected numeric metric, Δ is the selected run’s value minus the reference run’s value.",
+    labContext: "Open **Results**, choose **Metric**, and pick a completed reference under **Compare run**. Check the matching point count and the fixed slice. If points are missing, compare the recorded parameter values and confirm both runs recorded the same metric.",
+    relatedConcepts: ["pulse_lab_run_points", "pulse_lab_heatmap_slices", "pulse_lab_run_snapshot"],
+  },
+  pulse_lab_readout_counts: {
+    term: "Read acquisition windows and shot counts",
+    shortDefinition: "Distinguish the timing, modeled outcomes, and retained measurement samples.",
+    deepDefinition: "**Acquisition windows** show scheduled timing. **Branch outcomes** can report probabilities. **Shot counts** group the retained shots by their ordered sequence of readout levels. The share is calculated from the retained samples.",
+    labContext: "Choose a run and point, then open **Readout**. Check the qudit and timing for the acquisition of interest. Use **Show shot counts** when the run retained shots, and **Download shot records** to inspect individual samples.",
+    relatedConcepts: ["pulse_lab_recorded_outputs", "pulse_lab_iq", "pulse_lab_download_results"],
+    academicResources: [academic.sampling],
+  },
+  pulse_lab_download_results: {
+    term: "Download point and run artifacts",
+    shortDefinition: "Take the recorded data at the right scope for offline inspection.",
+    deepDefinition: "A point artifact belongs to the selected sweep point. A download marked **whole run** belongs to the run itself. Several result views also have their own downloads, including I/Q samples and shot records.",
+    labContext: "Select **Recorded run** and the point you need. Open **Output downloads** and check the artifact scope. Use **Download browser experiment** or **Download browser point** when offered to transfer a replayable setup from the local Lab.",
+    relatedConcepts: ["pulse_lab_recorded_outputs", "pulse_lab_run_snapshot", "pulse_lab_readout_counts"],
+  },
   t1: {
     term: "T1",
     shortDefinition: "Energy relaxation time",
     deepDefinition:
       "T1 (energy relaxation time) measures how long a qubit maintains its excited state before decaying to ground state via spontaneous emission. It sets the fundamental timescale for quantum computation — all gate operations must complete within a fraction of T1. Typical values: 50–200 μs for transmons, 0.1–100 s for trapped ions.",
     relatedConcepts: ["t2", "decoherence", "fidelity"],
+    academicResources: [academic.energyRelaxation],
     labContext:
       `To measure $T_1$ in the lab, **prepare the qubit in the excited state $|1\\rangle$** using a calibrated $\\pi$-pulse, then introduce a variable wait time before readout. You will observe an exponential decay of the excited-state population.
 
@@ -124,6 +603,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition:
       "DRAG is a pulse-shaping technique that adds a derivative component to the quadrature (Q) channel to suppress leakage to the |2⟩ state during single-qubit gates. The DRAG parameter β controls the strength of the correction. Optimal β is found via calibration sweeps.",
     relatedConcepts: ["anharmonicity", "leakage", "pulse_shaping"],
+    academicResources: [academic.drag],
     labContext:
       `To implement DRAG in practice:
 
@@ -151,6 +631,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition:
       "In dispersive readout, a qubit is coupled to a resonator whose frequency shifts by ±χ depending on the qubit state. Probing the resonator at its bare frequency produces distinct I/Q signals for |0⟩ and |1⟩, enabling state discrimination without directly measuring the qubit.",
     relatedConcepts: ["iq_plane", "fidelity", "resonator"],
+    academicResources: [academic.spectroscopy, academic.calibrationGuide],
     labContext:
       `To configure dispersive readout:
 
@@ -577,7 +1058,8 @@ If you observe a distinct bump or kink in your RB decay curve, you are likely su
     shortDefinition: "Oscillation between |0⟩ and |1⟩ under resonant drive",
     deepDefinition:
       "Rabi oscillations are the periodic exchange of population between |0⟩ and |1⟩ as a function of drive amplitude or pulse duration at the qubit resonance frequency. The oscillation period yields the Rabi frequency Ω, from which the π-pulse amplitude and duration are extracted. Decay of the oscillation envelope reveals driven-decoherence rates.",
-    relatedConcepts: ["rabi_frequency", "pi_pulse", "pulse_shaping"],
+    relatedConcepts: ["pulse_lab_rabi_experiment", "rabi_frequency", "pi_pulse", "pulse_shaping"],
+    academicResources: [academic.amplitudeRabi],
     labContext:
       `To execute a rigorous Rabi calibration:
 
@@ -614,6 +1096,7 @@ If you observe a distinct bump or kink in your RB decay curve, you are likely su
     deepDefinition:
       "Ramsey fringes are oscillatory signals in a Ramsey experiment caused by a deliberate detuning between the drive and qubit frequencies. Fitting the fringe frequency gives the detuning, and the exponential decay envelope yields T2*. This is the standard method for fine-tuning qubit frequency calibration after initial spectroscopy.",
     relatedConcepts: ["ramsey", "t2", "qubit_frequency"],
+    academicResources: [academic.calibrationGuide],
     labContext:
       `To orchestrate a Ramsey frequency tune-up:
 

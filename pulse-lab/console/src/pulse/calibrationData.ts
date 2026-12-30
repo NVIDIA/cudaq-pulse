@@ -164,6 +164,7 @@ export interface QubitField {
 }
 
 const unitSuffixes: Array<[RegExp, string]> = [
+  [/_rad_per_ns$/, "rad/ns"],
   [/_ghz$/, "GHz"], [/_mhz$/, "MHz"], [/_hz$/, "Hz"], [/_ns$/, "ns"], [/_us$/, "µs"], [/_ms$/, "ms"], [/_rad$/, "rad"], [/_db$/, "dB"],
 ];
 const targetIndexFields = new Set(["layout", "carrier_ids", "clock_ratio"]);

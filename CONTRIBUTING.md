@@ -533,15 +533,14 @@ one parsed from text is lowered to qop and cudm; a pass, a parse and the
 verification of a loaded module fail with their errors; and a child interpreter imports the package,
 compiles, lowers and exits.
 
-The Python suite runs under address and undefined behavior in a job of its
-own, `sanitizers (python sweep, advisory)`, on a push to `main` and on a
-manual run of the workflow (`gh workflow run sanitizers.yml --ref <branch>`),
-not on a pull request. It and the thread build are informational until the
-MLIR toolchain is built with the sanitizers too: a failure there fails
-neither the workflow's run nor a required check. The sweep leaves out the
-tests marked `slow` and stops after 40 minutes, as a failure. A test of a
-raw time or memory limit skips itself under a sanitizer runtime, which
-multiplies both (`skip_raw_limit` and `under_sanitizers` in
+The Python sweep under address and undefined behavior shares one instrumented
+build across eight advisory shards on a push to `main` or a manual run
+(`gh workflow run sanitizers.yml --ref <branch>`). The sweep and the thread
+build are informational until the MLIR toolchain is built with the sanitizers
+too. Each shard uses `--shard` to select its share of the tests outside the
+`gpu` and `slow` markers, runs them with two workers and fails after 90
+minutes. A test of a raw time or memory limit skips itself under a sanitizer
+runtime, which multiplies both (`skip_raw_limit` and `under_sanitizers` in
 `tests/_tools.py`; the child limits of `tests/_child.py` and the timings of
 `tests/_work.py` call it); the unsanitized jobs check those limits. For the
 Python suite, preload the runtimes into the uninstrumented interpreter;
@@ -1293,7 +1292,10 @@ Release notes come from `CHANGELOG.md`, not from the commit history:
 pre-release uses the section of the release it precedes. The section is
 written once per release (step 1 above), not by each pull request; the top
 section, `## [X.Y.Z] - Unreleased`, is the only undated one, so everything in
-it reaches the release notes.
+it reaches the release notes. GitHub refuses a release body over 125,000
+characters: `wheels.yml` passes `--github`, which prints a longer section as
+the number of entries under each heading and a link to the section at the
+release's tag.
 
 Before anything is released, the `release-meta` job checks the tag with
 `tools/release-meta.py`: it must name a version `X.Y.Z`, `X.Y.Z.postN` or

@@ -861,7 +861,9 @@ def _delay_ns(given: Any, where: str) -> float:
     from ._units import as_nanoseconds
 
     ns = as_nanoseconds(given)
-    if isinstance(ns, bool) or not isinstance(ns, (int, float)) or not math.isfinite(ns):
+    if isinstance(ns, bool) or not isinstance(ns, (int, float)):
+        raise InvalidTypeError(f"{where} must be a number of ns or a time, got {given!r}")
+    if not math.isfinite(ns):
         raise InvalidValueError(f"{where} must be a number of ns or a time, got {given!r}")
     if ns < 0:
         raise InvalidValueError(

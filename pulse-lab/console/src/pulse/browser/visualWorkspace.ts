@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { PulseRpcError } from "../rpc";
+import { utf8ByteLength } from "../utf8";
 import { browserVisualOperations, browserVisualShapes, generateBrowserVisual } from "./visualMlir";
 import { migrateKinds } from "./visualVocabulary";
 
@@ -51,7 +52,7 @@ export function encodeGraph(program: unknown): { program: VisualProgram; text: s
   } catch {
     graphError("The visual program must contain finite JSON values.", "visual_shape");
   }
-  if (new TextEncoder().encode(text).byteLength > 1024 * 1024) {
+  if (utf8ByteLength(text) > 1024 * 1024) {
     graphError("The visual program exceeds the 1 MiB document limit.", "too_large");
   }
   return { program: migrated as VisualProgram, text };
@@ -83,7 +84,7 @@ export function matchingVisualLink(text: string, source: { path: string; revisio
     if (link?.version === 1 && link.source === source.path && link.source_revision === source.revision && link.language === "mlir" &&
         typeof link.path === "string" && link.path.endsWith(graphExtension) && typeof link.revision === "string" &&
         object(link.source_map)) {
-      return { ...link, program: parseGraph(JSON.stringify(link.program)) } as VisualLink;
+      return { ...link, program: encodeGraph(link.program).program } as VisualLink;
     }
   } catch { /* An invalid or obsolete map does not describe the saved source. */ }
 }

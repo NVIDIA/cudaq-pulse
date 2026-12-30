@@ -91,6 +91,7 @@
 
 /* ------------------------------------------------------------------ Per-qubit values */
 .qubit-chart {
+  --qubit-chart-target: max(24px, 1.75rem);
   display: grid;
   gap: var(--pl-space-2);
   padding: var(--pl-space-3);
@@ -100,7 +101,7 @@
 }
 .qubit-chart__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pl-space-2); }
 .qubit-chart__select {
-  min-height: 1.75rem;
+  min-height: var(--qubit-chart-target);
   max-width: 100%;
   padding: 0 var(--pl-space-2);
   border: 1px solid var(--pl-line);
@@ -115,14 +116,27 @@
   flex-direction: column;
   justify-content: space-between;
   height: 5.5rem;
+  margin-block-start: calc(var(--qubit-chart-target) / 2);
   color: var(--pl-fg-subtle);
   font-family: var(--pl-font-mono);
   font-size: 0.5625rem;
   text-align: right;
   white-space: nowrap;
 }
-.qubit-chart__plot { display: flex; flex: 1; gap: var(--pl-space-1); min-width: 0; overflow-x: auto; padding-top: 0.375rem; }
-.qubit-chart__column { display: grid; justify-items: center; gap: var(--pl-space-1); flex: 1 0 1.75rem; }
+.qubit-chart__plot {
+  display: flex;
+  flex: 1;
+  gap: var(--pl-space-1);
+  min-width: 0;
+  overflow-x: auto;
+  padding-block-start: calc(var(--qubit-chart-target) / 2);
+}
+.qubit-chart__column {
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--qubit-chart-target) / 2);
+  flex: 1 0 var(--qubit-chart-target);
+}
 .qubit-chart__lane {
   position: relative;
   width: 100%;
@@ -135,16 +149,32 @@
 .qubit-chart__dot {
   position: absolute;
   left: 50%;
+  width: var(--qubit-chart-target);
+  height: var(--qubit-chart-target);
+  translate: -50% 50%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pl-radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.qubit-chart__dot::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 0.75rem;
   height: 0.75rem;
-  margin: 0 0 -0.375rem -0.375rem;
-  padding: 0;
+  translate: -50% -50%;
   border: 2px solid var(--pl-sig-probe);
   border-radius: 50%;
   background: var(--pl-surface-1);
-  cursor: pointer;
+  pointer-events: none;
 }
-.qubit-chart__dot::before { content: ""; position: absolute; inset: -0.5rem; }
-.qubit-chart__dot:hover { background: var(--pl-sig-probe); }
-.qubit-chart__dot.is-active { border-color: var(--pl-accent); background: var(--pl-accent); box-shadow: 0 0 0 3px var(--pl-accent-soft); }
+.qubit-chart__dot:hover::before { background: var(--pl-sig-probe); }
+.qubit-chart__dot.is-active::before { border-color: var(--pl-accent); background: var(--pl-accent); box-shadow: 0 0 0 3px var(--pl-accent-soft); }
 .qubit-chart__label { color: var(--pl-fg-muted); font-family: var(--pl-font-mono); font-size: var(--pl-text-2xs); }
+
+@media (pointer: coarse) {
+  .qubit-chart { --qubit-chart-target: var(--pl-touch-target); }
+}

@@ -64,10 +64,11 @@ it("returns from a recorded device to its measurement point and the separate wor
   expect(await screen.findByText("Device source scripts/previous.py")).toBeInTheDocument();
   expect(screen.getByText(`Recorded device ${run.id}`)).toBeInTheDocument();
   expect(screen.getByText(previous.recipe.name)).toBeInTheDocument();
+  expect(screen.getByText(/Point 2/)).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "Experiment" })).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-  const back = screen.getByRole("link", { name: "Return to recorded run" });
+  const back = screen.getByRole("link", { name: "Back to recorded run" });
   expect(back).toHaveAttribute("href", `/run?${request}#measurements`);
   fireEvent.click(back);
   await waitFor(() => expect(screen.getByRole("link", { name: "Open in Compiler" })).toHaveAttribute("href",
@@ -106,7 +107,7 @@ it("offers the related schedulable Device recipe from a concrete browser starter
   expect(screen.getByText(concrete.recipe.name)).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "Experiment" })).not.toBeInTheDocument();
   const open = screen.getByRole("link", { name: "Open Rabi pulse · Pulse Builder" });
-  expect(open).toHaveAttribute("href", `/device?${new URLSearchParams({ recipe: companion.path })}#control-composition`);
+  expect(open).toHaveAttribute("href", `/device?${new URLSearchParams({ recipe: companion.path })}#control-actions`);
   fireEvent.click(open);
   expect(await screen.findByText("Device source routines/visual_rabi.pulse.json")).toBeInTheDocument();
   expect(screen.getByText(companion.recipe.name)).toBeInTheDocument();

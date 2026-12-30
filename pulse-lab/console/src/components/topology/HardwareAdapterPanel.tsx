@@ -3,6 +3,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import LearnButton from "../common/LearnButton";
 import Panel from "../common/Panel";
 import type { RecipeFile } from "../sweeps/sweepData";
 import { rpc } from "../../pulse/rpc";
@@ -172,7 +173,10 @@ export default function HardwareAdapterPanel({ workspace, experiment, onChanged,
   }
 
   return <Panel title="Hardware adapters" actions={
-    <button type="button" className={button} onClick={() => open()} disabled={busy || Boolean(draft)}><span aria-hidden="true">+ </span>Add adapter</button>
+    <div className="flex flex-wrap items-center gap-2">
+      <LearnButton topic="pulse_lab_hardware_adapter" compact />
+      <button type="button" className={button} onClick={() => open()} disabled={busy || Boolean(draft)}><span aria-hidden="true">+ </span>Add adapter</button>
+    </div>
   }>
     <div className="min-w-0 space-y-3">
       {!Object.keys(adapters).length && !draft && <p className={quiet}>Connect an existing control integration to run on lab hardware.</p>}

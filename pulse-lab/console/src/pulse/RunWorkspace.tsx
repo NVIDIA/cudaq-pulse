@@ -3,26 +3,36 @@
 
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import LearnButton from "../components/common/LearnButton";
 import RecordedController from "../components/controller/ControllerTab";
 import SweepsTab from "../components/sweeps/SweepsTab";
+import { useExperimentStore } from "../stores/experimentStore";
+import { starterExampleShare } from "./browser/portable";
 import type { ToolchainAccess } from "./ToolchainReadiness";
 import { rpc } from "./rpc";
 import { browserRuntime } from "./runtimeMode";
+import { transmonRabiChevronRecipe } from "./starterExampleTitles";
 import { StarterIqRecordingButton } from "./StarterIqRecording";
 
 const deviceLink = "inline-block rounded border border-[var(--border)] px-2 py-1 text-xs hover:border-[var(--accent)]";
 
-export default function RunWorkspace({ toolchain, recipeRevision, starter }: {
-  toolchain: ToolchainAccess; recipeRevision?: number; starter?: string;
+export default function RunWorkspace({ toolchain, recipeRevision, starter, workspaceId }: {
+  toolchain: ToolchainAccess; recipeRevision?: number; starter?: string; workspaceId?: string;
 }) {
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const [recordingError, setRecordingError] = useState("");
   const [showcaseError, setShowcaseError] = useState("");
+  const compilerRecipe = useExperimentStore(state => state.compilerExperiment?.path);
   const hasExample = browserRuntime && starter === "transmons";
   const openSample = hasExample && search.get("example") === "iq";
   const openShowcase = browserRuntime && Boolean(starter) && search.get("preview") === "starter" &&
     !search.has("recipe") && !search.has("run");
+  const share = search.get("share");
+  const starterLink = share === starterExampleShare;
+  const workingRecipe = search.get("recipe") ?? (search.has("run") ? undefined : compilerRecipe ?? transmonRabiChevronRecipe);
+  const showRabiGuide = hasExample && !openSample && !openShowcase &&
+    (starterLink || (!share && workingRecipe === transmonRabiChevronRecipe));
   useEffect(() => {
     if (!openSample) return;
     let active = true;
@@ -56,7 +66,17 @@ export default function RunWorkspace({ toolchain, recipeRevision, starter }: {
           <h1 className="pl-page-head__title">Run</h1>
           <p className="pl-page-head__lede">Run the experiment set up in Compiler and inspect its recorded outputs.</p>
         </div>
+        <LearnButton topic="pulse_lab_run" compact />
       </div>
+      {showRabiGuide && <section className="pl-card flex flex-wrap items-center gap-3 text-xs" aria-label="Guide to the Rabi sweep">
+        <div className="min-w-0 flex-1 basis-64 space-y-1">
+          <h2 className="font-semibold">First Rabi sweep</h2>
+          <p>Amplitude is how strongly the pulse drives D1. Detuning is how far the pulse frequency is from D1’s resonance.</p>
+          <p>Run once, then compare two heatmap cells at amplitude 0.20 and detunings of 0 and +20 MHz.
+            Population is the simulated probability of finding D1 in its first excited state.</p>
+        </div>
+        <LearnButton topic="pulse_lab_rabi_lesson" />
+      </section>}
       {openSample ? <section className="pl-card" aria-label="Simulated I/Q recording">
         <p role={recordingError ? "alert" : "status"}>{recordingError || "Opening simulated I/Q recording…"}</p>
         {recordingError && <Link className={deviceLink} to="/run">Back to Run</Link>}
@@ -80,7 +100,8 @@ export default function RunWorkspace({ toolchain, recipeRevision, starter }: {
         }
         const nearbyRuns = browserRuntime ? selection.runs.filter(item =>
           item.id === run?.id || (item.action === "run" && item.recipe_path === recipe?.path)) : selection.runs;
-        return <RecordedController {...selection} runs={nearbyRuns} plotPointPicker={Boolean(run?.action === "run" && run.recipe.axes.length)}
+        return <RecordedController {...selection} runs={nearbyRuns} workspaceId={workspaceId}
+          plotPointPicker={Boolean(run?.action === "run" && run.recipe.axes.length)}
           actions={
           <div className="flex flex-wrap gap-2">
             {device && <Link className={deviceLink} to={`/device?${device}`}>

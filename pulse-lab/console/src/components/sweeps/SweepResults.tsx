@@ -1,40 +1,29 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
+import { recordedMetricLabel } from "../../pulse/simulationModel";
+import LearnButton from "../common/LearnButton";
 import Panel from "../common/Panel";
 import RecordedMeasurements from "../controller/RecordedMeasurements";
 import Heatmap from "./Heatmap";
 import "./sweeps.css";
 import {
-  axisLabel, axisValues, buildHeatmap, displayPoint, formatValue, getMetrics, isRabiAmplitudeAxis, matchingPoints, metricValues, sweepAxes,
+  activeRun, axisLabel, axisValues, buildHeatmap, displayPoint, formatValue, getMetrics, isRabiAmplitudeAxis, matchingPoints, metricValues, sweepAxes,
   type Calibration, type Comparison, type Coordinates, type Fit, type SweepAxis, type SweepPoint, type SweepRun,
 } from "./sweepData";
 
+const LineResults = lazy(() => import("./SweepLineCharts").then(module => ({ default: module.LineResults })));
+const RabiFitChart = lazy(() => import("./SweepLineCharts").then(module => ({ default: module.RabiFitChart })));
+
 const input = "w-full min-w-0 max-w-full rounded border border-[var(--border)] bg-[var(--panel)] px-2 py-1";
 const filterField = "grid min-w-0 max-w-full gap-1 break-words";
-const chartTick = { fill: "var(--pl-fg-muted)", fontSize: "0.625rem" };
-const chartLabel = { fill: "var(--pl-fg-subtle)", fontSize: "0.625rem" };
-const sampleDot = { r: 2.5, fill: "var(--pl-sig-probe)", stroke: "var(--pl-sig-probe)", strokeWidth: 1 };
-const activeDot = { r: 4, fill: "var(--pl-sig-probe)", stroke: "var(--pl-surface-1)", strokeWidth: 1.5 };
-
-function chartTooltip(xName: string, series: Record<string, string>) {
-  return function ChartTooltip({ active, payload }: TooltipProps<number, string>) {
-    if (!active || !payload?.length) return null;
-    return <dl className="sweep-chart-tooltip">
-      <dt>{xName}</dt><dd>{formatValue(payload[0].payload?.x)}</dd>
-      {payload.map(item => <Fragment key={String(item.dataKey)}>
-        <dt>{series[String(item.dataKey)] ?? item.name}</dt><dd>{formatValue(item.value)}</dd>
-      </Fragment>)}
-    </dl>;
-  };
-}
 const button = "rounded border border-[var(--border)] px-2 py-1 hover:border-[var(--accent)] disabled:opacity-50";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+const noPoints: SweepPoint[] = [];
 
 interface ResultProps {
   run: SweepRun | null;
@@ -42,6 +31,7 @@ interface ResultProps {
   experimentMode: boolean;
   calibration?: boolean;
   initialPoint?: number;
+  defaultPoint?: number;
   onPointSelect?: (point: number | null) => void;
   onCalibrationChange?: () => void;
 }
@@ -92,7 +82,8 @@ function PointDetails({ run, point, calibration }: { run: SweepRun; point: Sweep
       className={button + " text-xs"}>{calibration ? "Inspect in Run" : "Inspect execution"}</Link>}>
       <div className="space-y-3 text-xs">
         <Parameters heading="Parameters" values={displayPoint(recorded)} />
-        <Parameters heading="Recorded metrics" values={recorded.metrics} />
+        <Parameters heading="Recorded metrics" values={Object.fromEntries(Object.entries(recorded.metrics)
+          .map(([name, value]) => [recordedMetricLabel(name, run.simulation_model), value]))} />
         {!calibration && hasReadout && <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">Readout and feedback</h3>
@@ -114,107 +105,6 @@ function PointDetails({ run, point, calibration }: { run: SweepRun; point: Sweep
         {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
       </div>
     </Panel>
-  );
-}
-
-function LineResults({ run, points, values, metric, selectedIndex, onSelect }: {
-  run: SweepRun;
-  points: SweepPoint[];
-  values: Map<number, number>;
-  metric: string;
-  selectedIndex: number | null;
-  onSelect: (index: number) => void;
-}) {
-  const [hoverTooltip, setHoverTooltip] = useState(false);
-  const axis = sweepAxes(run)[0];
-  if (!axis || !values.size) return null;
-  const samples = points.flatMap(point => {
-    const coordinate = displayPoint(point)[axis.name];
-    return coordinate === undefined ? [] : [{ index: point.index, coordinate, value: values.get(point.index) ?? null }];
-  });
-  const numeric = samples.every(sample => typeof sample.coordinate === "number");
-  if (numeric) samples.sort((left, right) => Number(left.coordinate) - Number(right.coordinate));
-  const plotted = samples.map(sample => ({
-    ...sample, x: typeof sample.coordinate === "number" ? sample.coordinate : String(sample.coordinate),
-  }));
-  const position = plotted.findIndex(sample => sample.index === selectedIndex);
-  const selected = plotted[position];
-  const previous = position === -1 ? plotted.length - 1 : position - 1;
-  const next = position + 1;
-
-  function select(position: number) {
-    setHoverTooltip(false);
-    const sample = plotted[position];
-    if (sample) onSelect(sample.index);
-  }
-
-  const xName = axisLabel(axis);
-  const renderDot = ({ cx, cy, payload }: { cx?: number; cy?: number; payload?: typeof plotted[number] }) => {
-    if (!payload || payload.value === null || typeof cx !== "number" || typeof cy !== "number") return <g key={payload?.index} />;
-    const { index } = payload;
-    const pressed = index === selectedIndex;
-    function choose() {
-      setHoverTooltip(false);
-      onSelect(index);
-    }
-    return <circle key={index} cx={cx} cy={cy} r={pressed ? 4.5 : 3}
-      className={`sweep-line-dot ${pressed ? "is-selected" : ""}`} aria-hidden="true"
-      onClick={event => { event.stopPropagation(); choose(); }} />;
-  };
-  return (
-    <div className="min-w-0">
-      <figure className="min-w-0" aria-label={metric + " line sweep"}>
-        <div className="h-60 min-w-0 cursor-crosshair rounded focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--pl-accent)]"
-          role="group" aria-label="Sweep plot" tabIndex={0}
-          aria-description="Left and right arrow keys step through sweep points. Home and End select the first and last point."
-          onPointerMove={event => { if (event.pointerType !== "touch") setHoverTooltip(true); }}
-          onPointerLeave={() => setHoverTooltip(false)}
-          onKeyDown={event => {
-            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            const destinations: Record<string, number> = { ArrowLeft: previous, ArrowRight: next, Home: 0, End: plotted.length - 1 };
-            const destination = destinations[event.key];
-            if (destination === undefined) return;
-            event.preventDefault();
-            select(destination);
-          }}>
-          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <LineChart data={plotted} margin={{ top: 12, left: 6, right: 16, bottom: 16 }} className="sweep-line-chart"
-              onClick={state => select(state.activeTooltipIndex ?? -1)}>
-              <CartesianGrid stroke="var(--pl-grid-line)" />
-              <XAxis dataKey="x" type={numeric ? "number" : "category"} domain={numeric ? ["dataMin", "dataMax"] : undefined}
-                tick={chartTick} stroke="var(--pl-line-strong)" minTickGap={12} tickFormatter={value => {
-                  const label = formatValue(value);
-                  return label.length > 14 ? label.slice(0, 13) + "…" : label;
-                }} label={{ value: xName, position: "insideBottom", offset: -10, ...chartLabel }} />
-              <YAxis width={68} tick={chartTick} stroke="var(--pl-line-strong)" tickFormatter={value => formatValue(value, 4)}
-                label={{ value: metric, angle: -90, position: "insideLeft", offset: 0, style: { textAnchor: "middle" }, ...chartLabel }} />
-              <Tooltip active={hoverTooltip ? undefined : false} cursor={hoverTooltip ? { stroke: "var(--pl-line-strong)" } : false}
-                content={chartTooltip(xName, { value: metric })} />
-              <Line type="linear" dataKey="value" stroke="var(--pl-accent)" strokeWidth={1.5} isAnimationActive={false}
-                dot={renderDot} activeDot={hoverTooltip ? { ...activeDot, pointerEvents: "none" } : false} />
-              {selected && <ReferenceLine x={selected.x} stroke="var(--pl-sig-probe)" strokeDasharray="3 3" />}
-              {selected && selected.value !== null && <ReferenceDot x={selected.x} y={selected.value} r={5}
-                fill="none" stroke="var(--pl-sig-probe)" strokeWidth={1} ifOverflow="visible" pointerEvents="none" />}
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </figure>
-      <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
-        <div role="status" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 break-words">
-          {selected ? <>
-            <span className="font-semibold">Point {selected.index + 1}</span>
-            <span className="min-w-0">{axisLabel(axis)} <span className="font-mono">{formatValue(selected.coordinate)}</span></span>
-            <span className="min-w-0">{metric} <span className="font-mono">{formatValue(selected.value)}</span></span>
-          </> : <span className="text-[var(--muted)]">Select a point on the plot.</span>}
-        </div>
-        <div role="group" aria-label="Sweep point navigation" className="flex gap-1">
-          <button type="button" className={button} aria-label="Previous sweep point" disabled={previous < 0}
-            onClick={() => select(previous)}>Previous</button>
-          <button type="button" className={button} aria-label="Next sweep point" disabled={next >= plotted.length}
-            onClick={() => select(next)}>Next</button>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -265,7 +155,7 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
   }
 
   return (
-    <Panel title="Calibration Analysis">
+    <Panel title="Calibration Analysis" actions={<LearnButton topic="pulse_lab_fit_method" compact />}>
       <div className="space-y-3 text-xs">
         <p className="break-words text-[var(--muted)]">{run.recipe.name} · Run {run.id.slice(0, 8)} · Metric {metric}</p>
         <p className="break-words text-[var(--muted)]">{scope.length
@@ -295,32 +185,13 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
               <p className="break-words font-mono">{fit.method === "rabi" ? "π amplitude" : "Peak coordinate"} {formatValue(fit.value)} {fit.unit}
                 {fit.rmse !== undefined && " · RMSE " + formatValue(fit.rmse)}</p>
               {run.results?.some(result => result.index === fit.point_index) && <Link className={button} to={{
-                pathname: "/run", search: new URLSearchParams({ run: run.id, point: String(fit.point_index) }).toString(), hash: "program",
+                pathname: "/run", search: new URLSearchParams({ run: run.id, point: String(fit.point_index) }).toString(), hash: "recorded-run",
               }}>Inspect recorded peak</Link>}
             </div>
             {fit.samples && (
-              <figure className="min-w-0 space-y-1">
-                <div className="h-56 min-w-0" aria-label="Rabi model and observed samples">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <LineChart data={fit.samples} margin={{ top: 14, left: 6, right: 12, bottom: 16 }}>
-                      <CartesianGrid stroke="var(--pl-grid-line)" />
-                      <XAxis type="number" dataKey="x" domain={["dataMin", "dataMax"]} tick={chartTick} stroke="var(--pl-line-strong)"
-                        minTickGap={12} tickFormatter={value => formatValue(value, 4)}
-                        label={{ value: fitAxisLabel, position: "insideBottom", offset: -10, ...chartLabel }} />
-                      <YAxis width={68} tick={chartTick} stroke="var(--pl-line-strong)" tickFormatter={value => formatValue(value, 4)}
-                        label={{ value: metric, angle: -90, position: "insideLeft", offset: 0, style: { textAnchor: "middle" }, ...chartLabel }} />
-                      <Tooltip content={chartTooltip(fitAxisLabel, { observed: "Observed " + metric, fitted: "Fitted model" })}
-                        cursor={{ stroke: "var(--pl-line-strong)" }} />
-                      <Line dataKey="fitted" name="Fitted model" stroke="var(--pl-accent)" strokeWidth={2} isAnimationActive={false} dot={false} />
-                      <Line dataKey="observed" name="Observed" stroke="none" isAnimationActive={false} dot={sampleDot} activeDot={activeDot} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-                <figcaption className="flex flex-wrap justify-center gap-3 text-[0.6875rem] text-[var(--muted)]">
-                  <span><span aria-hidden="true" style={{ color: "var(--pl-sig-probe)" }}>●</span> Observed {metric}</span>
-                  <span><span aria-hidden="true" style={{ color: "var(--pl-accent)" }}>━</span> Fitted model</span>
-                </figcaption>
-              </figure>
+              <Suspense fallback={<div className="h-56" role="status">Loading Rabi fit…</div>}>
+                <RabiFitChart samples={fit.samples} fitAxisLabel={fitAxisLabel} metric={metric} />
+              </Suspense>
             )}
             {typeof fit.value === "number" && (
               <div className="flex flex-wrap items-end gap-2">
@@ -353,14 +224,20 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
   );
 }
 
-function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, onPointSelect, onCalibrationChange }: ResultProps) {
-  const axes = sweepAxes(run);
-  const points = run?.results ?? [];
-  const metrics = getMetrics(points);
+function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, defaultPoint, onPointSelect, onCalibrationChange }: ResultProps) {
+  const axes = useMemo(() => sweepAxes(run), [run]);
+  const points = run?.results ?? noPoints;
+  const metrics = useMemo(() => getMetrics(points), [points]);
   const [chosenMetric, setMetric] = useState("");
-  const linked = points.find(point => point.index === initialPoint);
+  const linked = useMemo(() => points.find(point => point.index === initialPoint), [points, initialPoint]);
+  const defaultSlice = useMemo(() => {
+    if (defaultPoint === undefined) return undefined;
+    const point = points.find(item => item.index === defaultPoint);
+    return point ? displayPoint(point) : undefined;
+  }, [points, defaultPoint]);
   const [localIndex, setLocalIndex] = useState<number | null>(linked?.index ?? null);
-  const selectedIndex = onPointSelect ? linked?.index ?? null : localIndex;
+  const linkedReadout = Boolean(onPointSelect);
+  const selectedIndex = linkedReadout ? linked?.index ?? defaultPoint ?? null : localIndex;
   const setSelectedIndex = onPointSelect ?? setLocalIndex;
   const [slices, setSlices] = useState<Coordinates>(() => linked ? displayPoint(linked) : {});
   const [projection, setProjection] = useState<[string, string]>();
@@ -369,28 +246,40 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [compareError, setCompareError] = useState("");
   const metric = metrics.includes(chosenMetric) ? chosenMetric : metrics.includes("population") ? "population" : metrics[0] ?? "";
-  const candidates = runs.filter(other => other.id !== run?.id && other.action === "run" && other.status === "succeeded");
+  const candidates = useMemo(() => runs.filter(other => other.id !== run?.id && other.action === "run" && other.status === "succeeded"), [runs, run?.id]);
   const projectedX = axes.find(axis => axis.name === projection?.[0]);
   const projectedY = axes.find(axis => axis.name === projection?.[1]);
   const [baseX, baseY] = projectedX && projectedY ? [projectedX, projectedY] : axes;
   const [xAxis, yAxis] = transposed && baseY ? [baseY, baseX] : [baseX, baseY];
-  const plottedAxes = [xAxis, yAxis].filter((axis): axis is SweepAxis => Boolean(axis));
-  const fixedAxes = axes.filter(axis => axis !== xAxis && axis !== yAxis).map(axis => ({ axis, values: axisValues(axis, points) }))
-    .filter(({ values }) => values.length > 0);
-  const sliceValues = Object.fromEntries(fixedAxes.map(({ axis, values }) => {
-    const value = slices[axis.name];
+  const fixedAxes = useMemo(() => axes.filter(axis => axis !== xAxis && axis !== yAxis)
+    .map(axis => ({ axis, values: axisValues(axis, points) })).filter(({ values }) => values.length > 0),
+    [axes, points, xAxis, yAxis]);
+  const sliceValues = useMemo(() => Object.fromEntries(fixedAxes.map(({ axis, values }) => {
+    const value = slices[axis.name] ?? defaultSlice?.[axis.name];
     return [axis.name, value !== undefined && values.includes(value) ? value : values[0]];
-  }));
-  const sliceKey = JSON.stringify(sliceValues);
-  const visible = matchingPoints(run, sliceValues);
-  const selectedPoint = visible.find(point => point.index === selectedIndex) ?? (visible.length === 1 ? visible[0] : null);
-  const values = metricValues(visible, metric, comparison);
-  const heatmap = buildHeatmap(xAxis, yAxis, visible, values);
-  const metricLabel = comparison ? "Δ " + metric : metric;
-  const linkedReadout = Boolean(onPointSelect);
+  })), [fixedAxes, slices, defaultSlice]);
+  const sliceKey = useMemo(() => JSON.stringify(sliceValues), [sliceValues]);
+  const visible = useMemo(() => matchingPoints(run, sliceValues), [run, sliceValues]);
+  const selectedPoint = useMemo(() => visible.find(point => point.index === selectedIndex)
+    ?? (!linkedReadout && visible.length === 1 ? visible[0] : null), [visible, selectedIndex, linkedReadout]);
+  const values = useMemo(() => metricValues(visible, metric, comparison), [visible, metric, comparison]);
+  const heatmap = useMemo(() => buildHeatmap(xAxis, yAxis, visible, values), [xAxis, yAxis, visible, values]);
+  const observable = recordedMetricLabel(metric, run?.simulation_model);
+  const populationWarning = metric === "population" ? comparison?.population_warning : undefined;
+  const metricLabel = comparison && !populationWarning ? "Δ " + observable : observable;
   useEffect(() => {
-    if (linked && linkedReadout) setSlices(current => ({ ...current, ...displayPoint(linked) }));
-  }, [linked, linkedReadout]);
+    if (!linked || !linkedReadout || !fixedAxes.length) return;
+    const coordinates = displayPoint(linked);
+    setSlices(current => {
+      const changed = fixedAxes.flatMap(({ axis, values }) => {
+        const bound = current[axis.name];
+        const active = values.includes(bound) ? bound : values[0];
+        const next = coordinates[axis.name];
+        return values.includes(next) && next !== active ? [[axis.name, next] as const] : [];
+      });
+      return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;
+    });
+  }, [fixedAxes, linked, linkedReadout]);
 
   function project(horizontal: string, vertical: string) {
     if (selectedPoint) setSlices(current => ({ ...current, ...displayPoint(selectedPoint) }));
@@ -412,18 +301,29 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
     return () => { active = false; };
   }, [run?.id, run?.status, comparisonChoice]);
 
-  const pointChoices = visible.map(point => ({
-    index: point.index,
-    label: (point.index + 1) + " · " + plottedAxes.map(axis =>
-      `${axis.label || axis.name} ${formatValue(displayPoint(point)[axis.name])}`).join(" / "),
-  }));
+  const pointOptions = useMemo(() => {
+    const plottedAxes = [xAxis, yAxis].filter((axis): axis is SweepAxis => Boolean(axis));
+    return visible.map(point => {
+      const coordinates = displayPoint(point);
+      const label = plottedAxes.map(axis => `${axis.label || axis.name} ${formatValue(coordinates[axis.name])}`).join(" / ");
+      return <option key={point.index} value={point.index}>{point.index + 1} · {label}</option>;
+    });
+  }, [visible, xAxis, yAxis]);
   let result: ReactNode;
   if (!run || !points.length) {
-    result = <p className="text-xs text-[var(--muted)]">{run ? run.error || "Waiting for recorded results."
-      : calibration ? "Run a calibration to record results." : "Run the experiment to record data."}</p>;
+    let message = calibration ? "Run a calibration to record results." : "Run the experiment to record data.";
+    if (run?.error) message = run.error;
+    else if (activeRun(run)) message = "Waiting for recorded results.";
+    else if (run?.status === "succeeded" && run.action === "compile") message = "Compilation recorded a schedule. Run the experiment to collect data.";
+    else if (run) message = "This run recorded no results.";
+    result = <p className="text-xs text-[var(--muted)]">{message}</p>;
+  } else if (populationWarning) {
+    result = null;
   } else if (axes.length === 1) {
-    result = <LineResults run={run} points={visible} values={values} metric={metricLabel}
-      selectedIndex={selectedPoint?.index ?? null} onSelect={setSelectedIndex} />;
+    result = values.size > 0 ? <Suspense fallback={<div className="h-60" role="status">Loading sweep plot…</div>}>
+      <LineResults run={run} points={visible} values={values} metric={metricLabel}
+        selectedIndex={selectedPoint?.index ?? null} onSelect={setSelectedIndex} />
+    </Suspense> : null;
   } else if (axes.length && comparison) {
     result = <p className="text-xs text-[var(--muted)]">No matching values for this metric and slice.</p>;
   } else if (axes.length) {
@@ -444,14 +344,14 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
       <div className="flex flex-wrap items-end gap-2">
         {metrics.length > 0 && <label className={filterField}>Metric
           <select className={input} value={metric} onChange={event => setMetric(event.target.value)}>
-            {metrics.map(metric => <option key={metric}>{metric}</option>)}
+            {metrics.map(metric => <option key={metric} value={metric}>{recordedMetricLabel(metric, run?.simulation_model)}</option>)}
           </select>
         </label>}
-        {pointChoices.length > 1 && (
+        {pointOptions.length > 1 && (
           <label className={filterField}>Point
             <select className={input} value={selectedPoint?.index ?? ""} onChange={event => setSelectedIndex(event.target.value === "" ? null : Number(event.target.value))}>
               <option value="">Select a point</option>
-              {pointChoices.map(choice => <option key={choice.index} value={choice.index}>{choice.label}</option>)}
+              {pointOptions}
             </select>
           </label>
         )}
@@ -496,6 +396,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
       </div>
     )}
     {comparison && <p className="text-[var(--muted)]">{comparison.matched_points} matching points · selected run − comparison run</p>}
+    {populationWarning && <p className="text-xs text-[var(--muted)]" role="status">{populationWarning}</p>}
     {compareError && <p className="text-[var(--danger)]" role="alert">{compareError}</p>}
     </>
   );

@@ -10,6 +10,9 @@ const stored = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("./storage", () => ({
   BrowserStore: class {
     async get(key: string) { return stored.get(key); }
+    async keys(directory: string) {
+      return [...stored.keys()].filter(key => key.startsWith(directory)).map(key => key.slice(directory.length));
+    }
     async list() { return []; }
     async update(key: string, change: (value: unknown) => unknown) {
       const next = change(stored.get(key));

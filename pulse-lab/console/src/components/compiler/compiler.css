@@ -47,7 +47,11 @@
   }
 }
 
-.pulse-compiler-builder[hidden] {
+.pulse-compiler-builder[hidden],
+.pulse-compiler .compiler-files[hidden],
+.pulse-compiler-panes[hidden],
+.pulse-compiler-left[hidden],
+.pulse-compiler-output[hidden] {
   display: none;
 }
 
@@ -92,6 +96,208 @@
 
 .pulse-compiler.is-stacked .pulse-compiler-output {
   border-top: 1px solid var(--border);
+}
+
+.pulse-compiler.is-compact {
+  gap: 0.5rem;
+}
+
+.pulse-compiler.is-compact .compiler-run-link {
+  min-height: var(--pl-touch-target);
+}
+
+.compiler-mobile-nav {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.compiler-mobile-nav > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: var(--pl-touch-target);
+}
+
+.pulse-compiler.is-compact .pulse-compiler-panes {
+  min-height: 0;
+}
+
+.pulse-compiler.is-compact .pulse-compiler-builder {
+  height: clamp(23rem, 62svh, 36rem);
+}
+
+.pulse-compiler.is-compact :is(.pulse-compiler-source, .pulse-compiler-output) {
+  height: auto;
+}
+
+.pulse-compiler.is-compact .pulse-compiler-output {
+  border-top: 0;
+}
+
+.pulse-compiler.is-compact .compiler-files {
+  max-height: max(24rem, calc(100svh - 12rem));
+}
+
+.pulse-compiler.is-compact .compiler-open-file {
+  max-width: min(66vw, 24ch);
+}
+
+.pulse-compiler.is-compact .compiler-open-files button[aria-label^="Close "] {
+  min-width: var(--pl-touch-target);
+}
+
+.pulse-compiler.is-compact .compiler-source-toolbar {
+  padding-block: 0.125rem;
+}
+
+.pulse-compiler.is-compact :is(.compiler-source-toolbar, .compiler-output-actions, .compiler-output-status) button {
+  font-size: var(--pl-text-xs);
+}
+
+.pulse-compiler.is-compact input:not([type="checkbox"]):not([type="file"]),
+.pulse-compiler.is-compact select {
+  font-size: 16px;
+}
+
+.pulse-compiler.is-compact .compiler-editor-body {
+  flex: none;
+  height: clamp(18rem, 52svh, 38rem);
+}
+
+.pulse-compiler.is-compact #compiler-json {
+  flex: none;
+  height: clamp(24rem, 64svh, 42rem);
+}
+
+.pulse-compiler.is-compact .pulse-compiler-timeline {
+  flex: none;
+}
+
+.pulse-compiler.is-compact .pulse-compiler-timeline .pl-tl {
+  height: auto;
+  max-height: clamp(24rem, 64svh, 42rem);
+}
+
+.pulse-compiler.is-compact .compiler-output-format {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.compiler-code-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-block-size: max(24px, var(--pl-control-height));
+  white-space: nowrap;
+}
+.pulse-compiler.is-compact .compiler-code-links {
+  min-block-size: var(--pl-touch-target);
+}
+@media (pointer: coarse) {
+  .compiler-code-links { min-block-size: var(--pl-touch-target); }
+}
+.compiler-code-links[aria-pressed="true"] {
+  color: var(--pl-accent-fg);
+  border-color: var(--pl-accent-line);
+  background: var(--pl-accent-soft);
+}
+
+.pulse-compiler.is-compact :is(.compiler-output-status button, .compiler-output-actions :is(button, a), .compiler-filter-menu summary) {
+  min-height: var(--pl-touch-target);
+}
+
+.pulse-compiler.is-compact .compiler-output-actions a {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pulse-compiler.is-compact .compiler-output-status {
+  flex-basis: 100%;
+}
+
+.compiler-filter-menu {
+  position: relative;
+}
+
+.compiler-filter-menu summary {
+  display: list-item;
+  align-content: center;
+  padding: 0 0.6rem;
+  border: 1px solid var(--pl-line-input);
+  border-radius: var(--pl-radius-sm);
+  color: var(--pl-fg);
+  font-size: var(--pl-text-xs);
+  cursor: pointer;
+}
+
+.compiler-filter-menu .compiler-output-filters {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 10rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--pl-line-input);
+  border-radius: var(--pl-radius-sm);
+  background: var(--pl-surface-1);
+  box-shadow: var(--pl-shadow-2);
+}
+
+.compiler-filter-menu .compiler-output-filters label {
+  flex-basis: 100%;
+  min-height: var(--pl-touch-target);
+  font-size: var(--pl-text-xs);
+}
+
+.pl-gantt__picker {
+  padding: 0 0.75rem 0.5rem;
+}
+
+.pl-gantt__picker select {
+  width: 100%;
+  min-height: var(--pl-touch-target);
+  border: 1px solid var(--pl-line-input);
+  border-radius: var(--pl-radius-sm);
+}
+
+.pulse-compiler.is-compact .pl-tl__title {
+  flex-basis: 100%;
+}
+
+.pulse-compiler.is-compact .pl-tl__snap {
+  flex: 1;
+  min-width: 0;
+}
+
+.pulse-compiler.is-compact .pl-tl__snap select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.pulse-compiler.is-compact .pl-tl__lanes {
+  width: 5rem;
+}
+
+.pulse-compiler.is-compact .pl-tl__lane-label {
+  padding-inline: 0.35rem;
+}
+
+.pulse-compiler.is-compact .pl-tl__block:not(.is-selected) :is(.pl-tl__amp-handle, .pl-tl__resize) {
+  pointer-events: none;
+}
+
+.pulse-compiler.is-compact .pl-tl__block.is-selected .pl-tl__amp-handle::before {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+
+.pulse-compiler.is-compact .pl-tl__block.is-selected .pl-tl__resize {
+  width: 18px;
 }
 
 .pulse-source-mapped-line {

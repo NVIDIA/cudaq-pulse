@@ -5,40 +5,59 @@ import ThemeSwitcher from "./components/common/ThemeSwitcher";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import ErrorToast from "./components/common/ErrorToast";
 import LayoutFrame from "./components/common/LayoutFrame";
+import { scrollToSection } from "./components/common/SectionNav";
 import { restoreSweepDrafts } from "./components/sweeps/sweepDrafts";
 import ProjectEnvironment from "./pulse/ProjectEnvironment";
 import StarterIqRecording, { StarterIqRecordingProvider } from "./pulse/StarterIqRecording";
 import WorkspacePicker, { WorkspaceDialog } from "./pulse/WorkspacePicker";
-import { rpc, scopedUrl } from "./pulse/rpc";
+import { rpc, scopedUrl, workspaceId } from "./pulse/rpc";
 import { usePulseWorkspace, workspaceUrl } from "./pulse/Workspace";
 import { browserRuntime } from "./pulse/runtimeMode";
 import { starterExampleTitle } from "./pulse/starterExampleTitles";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useExperimentStore, type FontScale } from "./stores/experimentStore";
-import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS, resolveDeviceCategory,
+import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS,
   SECTION_NAV, workspaceRecipeSearch } from "./config/navigation";
 import CommandPalette, { ShortcutSheet, type PaletteItem } from "./design/CommandPalette";
 import Toaster from "./design/Toaster";
 import { Icon } from "./design/icons";
 import { history, useHistory } from "./design/history";
 import { useMotionPreference, type MotionPreference } from "./design/motion";
+import type { TourContext, TourExit } from "./design/WorkspaceTour";
 
 type SearchRecipe = { path: string; name: string; kind?: string; source?: string; target?: string };
 
-const RunWorkspace = lazy(() => import("./pulse/RunWorkspace"));
-const DeviceWorkspace = lazy(() => import("./pulse/DeviceWorkspace"));
-const CalibrationWorkspace = lazy(() => import("./pulse/CalibrationWorkspace"));
-const CompilerTab = lazy(() => import("./components/compiler/CompilerTab"));
+const viewLoaders = {
+  "/": () => import("./components/compiler/CompilerTab"),
+  "/run": () => import("./pulse/RunWorkspace"),
+  "/device": () => import("./pulse/DeviceWorkspace"),
+  "/calibration": () => import("./pulse/CalibrationWorkspace"),
+};
+const RunWorkspace = lazy(viewLoaders["/run"]);
+const DeviceWorkspace = lazy(viewLoaders["/device"]);
+const CalibrationWorkspace = lazy(viewLoaders["/calibration"]);
+const CompilerTab = lazy(viewLoaders["/"]);
 const PulseAssistant = lazy(() => import("./pulse/PulseAssistant"));
 const LearnPanel = lazy(() => import("./components/common/LearnPanel"));
 const BrowserArtifact = lazy(() => import("./pulse/browser/Artifact"));
 const BrowserShare = lazy(() => import("./pulse/browser/ShareExperiment"));
+const WorkspaceTour = lazy(() => import("./design/WorkspaceTour"));
+const tourPreference = "cudaq-pulse:workspace-tour:v1";
+function shouldInviteToTour() {
+  try { return !localStorage.getItem(tourPreference); }
+  catch { return true; }
+}
 const deviceAnchors = new Set(["#device", "#target", "#topology", "#resources", "#control-composition", "#adapters"]);
 const legacyRunAnchors = new Set(["#program", "#pulse-timeline", "#board", "#registers", "#instructions", "#schedule", "#readout"]);
 const THEMES = [
   { id: "nvidia", label: "Dark" }, { id: "nvidia-light", label: "Light" }, { id: "nvidia-retro", label: "Retro" },
 ] as const;
 const SIZES: Array<[FontScale, string]> = [[0.875, "Compact"], [1, "Standard"], [1.125, "Large"]];
+
+function preloadView(route: string) {
+  const load = viewLoaders[route as keyof typeof viewLoaders];
+  if (load) void load().catch(() => undefined);
+}
 
 function LegacyRoute({ to, anchor }: { to: string; anchor?: string }) {
   const { search, hash } = useLocation();
@@ -100,12 +119,41 @@ function isBackdropClick(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
+function focusTourRun() {
+  const content = document.getElementById("main-content");
+  if (!content) return;
+  const runAction = () => content.querySelector<HTMLButtonElement>('#run [data-command="run"]:enabled');
+  const initial = runAction();
+  if (initial) {
+    initial.focus();
+    return;
+  }
+  content.focus({ preventScroll: true });
+  if (document.activeElement !== content) return;
+  const observer = new MutationObserver(() => {
+    const action = runAction();
+    if (action) {
+      stop();
+      action.focus();
+    }
+  });
+  const timer = window.setTimeout(stop, 5000);
+  function stop() {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    content?.removeEventListener("blur", stop);
+  }
+  content.addEventListener("blur", stop, { once: true });
+  observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+}
+
 const AppShell = () => {
-  const { pathname, search, hash } = useLocation();
+  const location = useLocation();
+  const { pathname, search, hash } = location;
   const navigate = useNavigate();
   const compilerActive = pathname === "/";
   const [compilerOpened, setCompilerOpened] = useState(compilerActive);
-  const routeParams = new URLSearchParams(search);
+  const routeParams = useMemo(() => new URLSearchParams(search), [search]);
   const sharedLink = browserRuntime ? routeParams.get("share") ?? undefined : undefined;
   const { workspace, entries, loading, error, refresh } = usePulseWorkspace(sharedLink);
   const theme = useExperimentStore((state) => state.theme);
@@ -133,21 +181,69 @@ const AppShell = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteFiles, setPaletteFiles] = useState<string[]>([]);
   const [paletteLoading, setPaletteLoading] = useState(false);
-  const [learnTerms, setLearnTerms] = useState<Array<[string, string]>>([]);
+  const [paletteIncomplete, setPaletteIncomplete] = useState(false);
+  const [learnTerms, setLearnTerms] = useState<Array<{ topic: string; term: string; keywords?: string }>>([]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [tourInvitation, setTourInvitation] = useState(shouldInviteToTour);
+  const [tour, setTour] = useState<TourContext>();
   const [recipes, setRecipes] = useState<SearchRecipe[]>([]);
   const [motion, setMotion] = useMotionPreference();
   const undoState = useHistory();
-  const starter = entries.find(entry => entry.root === workspace?.root)?.starter;
+  const workspaceEntry = entries.find(entry => entry.root === workspace?.root);
+  const starter = workspaceEntry?.starter;
   const hasStarterIq = browserRuntime && starter === "transmons";
-  const proposalId = new URLSearchParams(search).get("proposal") ?? undefined;
+  const proposalId = routeParams.get("proposal") ?? undefined;
   const workspaceReady = Boolean(workspace);
   const connectionLabel = error ? "Workspace unavailable" : workspace ? (browserRuntime ? "Browser CPU" : "Connected") : loading ? "Connecting" : "No workspace open";
   const statusTone = error ? "danger" : workspace ? "success" : "warning";
   const currentRecipe = workspaceRecipe || workspace?.default_recipe || "";
 
+  const dismissTourInvitation = useCallback(() => {
+    setTourInvitation(false);
+    try { localStorage.setItem(tourPreference, "seen"); }
+    catch { /* Keep the preference for this page if browser storage is unavailable. */ }
+  }, []);
+
+  const startTour = useCallback((opener?: HTMLElement | null) => {
+    if (!workspaceReady) return;
+    dismissTourInvitation();
+    setSettingsOpen(false);
+    setCopilotOpen(false);
+    setPaletteOpen(false);
+    setLearnTopic(null);
+    setTour({ location, recipe: currentRecipe, compilerRecipe, scrollTop: window.scrollY,
+      opener: opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null) });
+  }, [compilerRecipe, currentRecipe, dismissTourInvitation, location, setCopilotOpen, setLearnTopic, workspaceReady]);
+
+  function finishTour(exit?: TourExit) {
+    if (!tour) return;
+    setTour(undefined);
+    if (exit?.kind === "run") {
+      requestAnimationFrame(focusTourRun);
+      return;
+    }
+    if (exit?.kind === "learn") {
+      requestAnimationFrame(() => {
+        const button = [...document.querySelectorAll<HTMLElement>("[data-learn-topic]")]
+          .find(node => node.dataset.learnTopic === exit.topic && node.getClientRects().length);
+        (button ?? settingsToggle.current)?.focus({ preventScroll: true });
+        setLearnTopic(exit.topic);
+      });
+      return;
+    }
+    navigate(tour.location, { replace: true, state: tour.location.state });
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: tour.scrollTop, behavior: "instant" });
+      const opener = tour.opener?.isConnected ? tour.opener : settingsToggle.current;
+      opener?.focus({ preventScroll: true });
+    });
+  }
+
   useKeyboardShortcuts();
   useEffect(restoreSweepDrafts, []);
+  useEffect(() => {
+    if (browserRuntime && workspaceId !== "") preloadView(pathname);
+  }, [pathname]);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--pulse-font-scale", String(fontScale));
   }, [fontScale]);
@@ -160,13 +256,6 @@ const AppShell = () => {
     setSettingsOpen(false);
     setCopilotOpen(true);
   }, [workspaceReady, proposalId, setCopilotOpen]);
-  useEffect(() => {
-    if (!workspaceReady) return;
-    let current = true;
-    rpc<SearchRecipe[]>("list_recipes").then(list => { if (current) setRecipes(list); }).catch(() => {});
-    return () => { current = false; };
-  }, [workspaceReady, recipeRevision, paletteOpen]);
-
   const closeAssistant = useCallback(() => {
     setCopilotOpen(false);
     if (proposalId) {
@@ -201,6 +290,7 @@ const AppShell = () => {
   useEffect(() => {
     function paletteShortcut(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+      if (event.target instanceof Element && event.target.closest('dialog:modal:not([aria-label="Command palette"])')) return;
       event.preventDefault();
       event.stopPropagation();
       setPaletteOpen(open => !open);
@@ -212,7 +302,8 @@ const AppShell = () => {
   useEffect(() => {
     function global(event: KeyboardEvent) {
       const mod = event.metaKey || event.ctrlKey;
-      if (event.defaultPrevented || isTextTarget(event.target)) return;
+      if (event.defaultPrevented || isTextTarget(event.target) ||
+          event.target instanceof Element && event.target.closest("dialog:modal")) return;
       if (mod && !event.altKey && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) history.redo();
@@ -234,43 +325,62 @@ const AppShell = () => {
     openSettings: (field = "") => openSettings(field),
   };
 
-  // Files and Learn topics are fetched when the palette opens, so neither the file list nor the glossary loads up front.
+  // Build the search index on demand and expose partial results as each source arrives.
   useEffect(() => {
     if (!paletteOpen) return;
     let current = true;
+    setPaletteLoading(true);
+    setPaletteIncomplete(false);
+    const load = [import("./config/educationGlossary").then(({ GLOSSARY }) => {
+      if (current) setLearnTerms(Object.entries(GLOSSARY).map(([topic, { term, keywords }]) => ({ topic, term, keywords })));
+    })];
     if (workspace) {
-      setPaletteLoading(true);
-      void rpc<Array<{ path: string }>>("list_files").then(files => {
-        if (current) setPaletteFiles(files.map(file => file.path).filter(path => !/\.(?:lab|pulsemap)\.json$/i.test(path)));
-      }, () => undefined).finally(() => { if (current) setPaletteLoading(false); });
-    } else setPaletteLoading(false);
-    void import("./config/educationGlossary")
-      .then(({ GLOSSARY }) => { if (current) setLearnTerms(Object.entries(GLOSSARY).map(([topic, entry]) => [topic, entry.term])); }, () => undefined);
+      load.push(
+        rpc<Array<{ path: string }>>("list_files", browserRuntime ? { paths_only: true } : undefined).then(files => {
+          if (current) setPaletteFiles(files.map(file => file.path).filter(path => !/\.(?:lab|pulsemap)\.json$/i.test(path)));
+        }),
+        rpc<SearchRecipe[]>("list_recipes").then(list => { if (current) setRecipes(list); }),
+      );
+    }
+    void Promise.allSettled(load).then(results => {
+      if (!current) return;
+      setPaletteLoading(false);
+      setPaletteIncomplete(results.some(result => result.status === "rejected"));
+    });
     return () => { current = false; };
-  }, [paletteOpen, workspace]);
+  }, [paletteOpen, workspace, recipeRevision]);
 
   const paletteItems = useMemo<PaletteItem[]>(() => {
+    if (!paletteOpen) return [];
     const items: PaletteItem[] = [];
     if (workspace) {
       NAV_TABS.forEach((tab, index) => items.push({
         id: `nav:${tab.to}`, group: "Go to", label: tab.label, hint: tab.hint, keywords: tab.keywords, icon: tab.icon, shortcut: [String(index + 1)],
-        run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe, compilerRecipe) }),
+        run: () => navigate({ pathname: tab.to, search: workspaceRecipeSearch(tab.to, workspaceRecipe, compilerRecipe, location) }),
       }));
+      items.push({ id: "guided-tour", group: "Help", label: "Start guided tour", icon: "chevronRight",
+        keywords: "onboarding getting started start here help first steps walkthrough", run: () => startTour() });
+      const recordedDevice = pathname === "/device" && Boolean(routeParams.get("run"));
       for (const category of DEVICE_CATEGORIES) items.push({
         id: `device:${category.id}`, group: "Sections", label: `Device › ${category.label}`,
         keywords: category.keywords, icon: category.icon,
         run: () => navigate({ pathname: "/device",
           search: deviceCategorySearch(pathname === "/device" ? search : workspaceRecipeSearch("/device", workspaceRecipe), category.id) }),
       });
-      for (const [route, sections] of Object.entries(SECTION_NAV)) {
+      for (const route of new Set([pathname, "/run", ...Object.keys(SECTION_NAV)])) {
         const tab = NAV_TABS.find(item => item.to === route);
-        for (const section of sections) {
+        for (const section of SECTION_NAV[route] ?? []) {
           if (browserRuntime && section.id === "adapters") continue;
+          if (recordedDevice && (section.id === "control-composition" || section.id === "adapters")) continue;
           items.push({
-            id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`, keywords: section.keywords, icon: tab?.icon,
-            run: () => navigate({ pathname: route,
-              search: pathname === route ? search : workspaceRecipeSearch(route, workspaceRecipe, compilerRecipe),
-              hash: section.id }),
+            id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`,
+            keywords: section.keywords, aliases: section.aliases, icon: tab?.icon,
+            run: () => {
+              if (pathname === route && hash === `#${section.id}` && scrollToSection(section.id, true)) return;
+              navigate({ pathname: route,
+                search: pathname === route ? search : workspaceRecipeSearch(route, workspaceRecipe, compilerRecipe, location),
+                hash: section.id });
+            },
           });
         }
       }
@@ -296,7 +406,7 @@ const AppShell = () => {
         const suffix = path.endsWith(".pulse.json") ? "Pulse graph" : path.match(/\.[^.]+$/)?.[0];
         items.push({
           id: `file:${path}`, group: example ? "Examples" : "Files", label: example ? `${example} · ${suffix}` : path.split("/").pop() ?? path,
-          hint: path, icon: "compiler",
+          hint: path, keywords: suffix === ".py" ? "python script" : undefined, icon: "compiler",
           run: () => navigate({ pathname: "/", search: new URLSearchParams({ source: path }).toString() }),
         });
       }
@@ -306,8 +416,10 @@ const AppShell = () => {
       keywords: [entry.id, entry.starter, "switch workspace"].filter(Boolean).join(" "), icon: "folder",
       run: () => window.location.assign(workspaceUrl(entry, workspace ? { pathname, search, hash } : undefined)),
     });
-    for (const [topic, term] of learnTerms) items.push({
-      id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant", run: () => setLearnTopic(topic),
+    for (const { topic, term, keywords } of learnTerms) items.push({
+      id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant",
+      keywords,
+      run: () => setLearnTopic(topic),
     });
     if (undoState.canUndo) items.push({ id: "undo", group: "Edit", label: `Undo ${undoState.undoLabel}`, icon: "undo", shortcut: ["⌘", "Z"], run: () => history.undo() });
     if (undoState.canRedo) items.push({ id: "redo", group: "Edit", label: `Redo ${undoState.redoLabel}`, icon: "redo", shortcut: ["⇧", "⌘", "Z"], run: () => history.redo() });
@@ -324,8 +436,8 @@ const AppShell = () => {
     items.push({ id: "settings", group: "Help", label: "Open settings", icon: "settings", run: () => openSettings() });
     items.push({ id: "shortcuts", group: "Help", label: "Keyboard shortcuts", icon: "keyboard", shortcut: ["?"], run: () => setShortcutsOpen(true) });
     return items;
-  }, [workspace, recipes, entries, pathname, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
-    paletteFiles, learnTerms, setLearnTopic, starter, compilerRecipe]);
+  }, [paletteOpen, workspace, recipes, entries, location, pathname, routeParams, search, hash, navigate, workspaceRecipe, currentRecipe, openAssistant, openSettings, openStarterIq, hasStarterIq, undoState, theme, setTheme, fontScale, setFontScale, motion, setMotion,
+    paletteFiles, learnTerms, setLearnTopic, starter, compilerRecipe, startTour]);
 
   const assistantControl = <button ref={assistantToggle} type="button" className="pl-topbar__button"
     aria-label="Assistant" aria-haspopup="dialog" aria-controls="pulse-assistant" aria-expanded={copilotOpen}
@@ -356,9 +468,9 @@ const AppShell = () => {
   );
 
   const brand = <div className="pl-brand">
-    <img src={import.meta.env.BASE_URL + (theme === "nvidia-retro" ? "nvidia-retro-logo.jpg" : "nvidia-modern-logo.jpg")} alt="" aria-hidden="true"
+    <img src={import.meta.env.BASE_URL + (theme === "nvidia-retro" ? "nvidia-retro-logo.jpg" : "nvidia-modern-logo.jpg")} alt="NVIDIA"
       className="pl-brand__logo" />
-    <h1 className="pl-brand__name"><span className="pl-brand__accent">Pulse</span> Lab</h1>
+    <span className="pl-brand__name"><span className="pl-brand__accent">Pulse</span> Lab</span>
   </div>;
 
   const settingsButton = <button ref={settingsToggle}
@@ -379,7 +491,10 @@ const AppShell = () => {
     <Icon name={theme === "nvidia" ? "sun" : "moon"} size={17} />
   </button>;
 
-  const searchButton = <button type="button" className="pl-search" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog"
+  const searchButton = <button type="button" className="pl-search" onClick={event => {
+    event.currentTarget.focus({ preventScroll: true });
+    setPaletteOpen(true);
+  }} aria-haspopup="dialog"
     aria-label="Search or run a command" aria-keyshortcuts="Meta+K Control+K">
     <Icon name="search" size={15} />
     <span className="pl-search__text">Search workspace</span>
@@ -389,18 +504,20 @@ const AppShell = () => {
   const topbar = <header className="pl-topbar">
     {brand}
     {workspace && <button type="button" aria-haspopup="dialog" onClick={() => setWorkspaceDialogOpen(true)} className="pl-context"
-      aria-label={`Switch workspace (current: ${workspace.name})`}>
+      aria-label={`Switch workspace (current: ${workspace.name})`}
+      aria-description={starter ? "Simulated workspace" : undefined}>
       <Icon name="folder" size={15} />
       <span className="pl-context__text"><span className="pl-context__name">{workspace.name}</span>
         {starter && <span className="pl-badge">Simulated</span>}</span>
       <Icon name="chevronDown" size={14} />
     </button>}
-    <div className="pl-topbar__spacer" />
-    {searchButton}
-    {browserRuntime && workspace && <Suspense><BrowserShare path={currentRecipe || undefined} /></Suspense>}
-    {workspace && assistantControl}
-    {themeToggle}
-    {settingsButton}
+    <div className="pl-topbar__actions">
+      {searchButton}
+      {browserRuntime && workspace && <Suspense><BrowserShare path={currentRecipe || undefined} /></Suspense>}
+      {workspace && assistantControl}
+      {themeToggle}
+      {settingsButton}
+    </div>
   </header>;
 
   const railUtilities = <>
@@ -424,6 +541,13 @@ const AppShell = () => {
         document.getElementById("main-content")?.focus();
       }}>Skip to main content</a>
       {workspace ? <LayoutFrame topbar={topbar} railUtilities={railUtilities} inspector={assistantPanel}>
+        {tourInvitation && compilerActive && <aside className="pl-tour-invitation" aria-label="Welcome to Pulse Lab">
+          <p>Your first experiment</p>
+          <button type="button" className="pl-button pl-button--primary" onClick={() => startTour(settingsToggle.current)}>Take the tour</button>
+          <button type="button" className="pl-icon-button" aria-label="Dismiss guided tour invitation" onClick={dismissTourInvitation}>
+            <Icon name="close" size={16} />
+          </button>
+        </aside>}
         {routeParams.has("share") && workspace.share_error && <p role="alert"
           className="mx-3 my-2 break-words rounded border border-[var(--border)] p-2 text-xs text-[var(--danger)]">
           Could not open the shared experiment. {workspace.share_error}
@@ -452,7 +576,8 @@ const AppShell = () => {
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
                 : legacyRunAnchors.has(hash)
                   ? <Navigate replace to={{ pathname, search, hash: hash === "#readout" ? "measurements" : "recorded-run" }} />
-                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision} starter={starter} />} />
+                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision}
+                    starter={starter} workspaceId={workspaceEntry?.id} />} />
               {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
               {/* Legacy redirects */}
               <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />
@@ -475,7 +600,7 @@ const AppShell = () => {
           <div className="pl-shell__head pl-hub__head">{topbar}</div>
           <main id="main-content" tabIndex={-1} className="pl-hub__main">
             <div className="pl-hub__intro">
-              <h2 className="pl-hub__title">Choose a workspace</h2>
+              <h1 className="pl-hub__title">Choose a workspace</h1>
               {loading ? <p role="status" className="text-sm text-[var(--muted)]">Connecting to Pulse Lab…</p> : (
                 <p className="pl-hub__lede">Start with a simulated QPU and a ready-to-run experiment, or open a project folder you already have.</p>
               )}
@@ -496,9 +621,11 @@ const AppShell = () => {
       )}
       <ErrorToast />
       <Toaster />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} loading={paletteLoading} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems}
+        loading={paletteLoading} incomplete={paletteIncomplete} />
       {hasStarterIq && starterIqOpen && <StarterIqRecording onClose={() => setStarterIqOpen(false)} />}
       <ShortcutSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {tour && <Suspense fallback={null}><WorkspaceTour context={tour} onFinish={finishTour} /></Suspense>}
 
       {/* Learn Panel Slide-over: its glossary and KaTeX chunks load on first use. */}
       {learnTopic && <Suspense fallback={null}>
@@ -537,6 +664,8 @@ const AppShell = () => {
           </section>
           <section className="pl-setting text-xs">
             <h2 className="pl-setting__title">Pulse Lab workspace</h2>
+            <p className="text-[var(--muted)]">Use a laptop or desktop for more room to edit code, wire controllers, and compare plots.</p>
+            {workspace && <button type="button" className="pl-button" onClick={() => startTour(settingsToggle.current)}>Start guided tour</button>}
             <p style={{ color: `var(--pl-${statusTone}-fg)` }}>{connectionLabel}</p>
             {workspace && <><strong className="text-sm">{workspace.name}</strong><p className="break-all font-mono text-[var(--muted)]">{workspace.root}</p></>}
             {error && <p role="alert" className="text-rose-400">{error}</p>}

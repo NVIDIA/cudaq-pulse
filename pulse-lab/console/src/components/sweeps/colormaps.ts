@@ -28,6 +28,12 @@ export const COLORMAP_NAMES = Object.keys(CONTROL_POINTS) as Colormap[];
 
 const LUT_SIZE = 256;
 const tables = new Map<Colormap, Uint8ClampedArray>();
+const rgba32Tables = new Map<Colormap, Uint32Array>();
+const isLittleEndian = (() => {
+  const buf = new ArrayBuffer(4);
+  new Uint32Array(buf)[0] = 0x01020304;
+  return new Uint8Array(buf)[0] === 0x04;
+})();
 
 function table(colormap: Colormap) {
   let lut = tables.get(colormap);
@@ -46,6 +52,23 @@ function table(colormap: Colormap) {
   return lut;
 }
 
+function rgba32Table(colormap: Colormap) {
+  let packed = rgba32Tables.get(colormap);
+  if (packed) return packed;
+  const lut = table(colormap);
+  packed = new Uint32Array(LUT_SIZE);
+  for (let entry = 0; entry < LUT_SIZE; entry++) {
+    const r = lut[entry * 3];
+    const g = lut[entry * 3 + 1];
+    const b = lut[entry * 3 + 2];
+    packed[entry] = isLittleEndian
+      ? (255 << 24) | (b << 16) | (g << 8) | r
+      : (r << 24) | (g << 16) | (b << 8) | 255;
+  }
+  rgba32Tables.set(colormap, packed);
+  return packed;
+}
+
 /** The full 256-entry lookup table for a colormap. */
 export function colormapEntries(colormap: Colormap): Rgb[] {
   const lut = table(colormap);
@@ -57,10 +80,24 @@ export function colorScale(colormap: Colormap, min: number, max: number) {
   const lut = table(colormap);
   const width = Math.max(Number.EPSILON, max - min);
   const magnitude = Math.max(Math.abs(min), Math.abs(max), Number.EPSILON);
+  const diverging = colormap === "Diverging";
   return (value: number): Rgb => {
-    const fraction = colormap === "Diverging" ? 0.5 + value / (2 * magnitude) : (value - min) / width;
+    const fraction = diverging ? 0.5 + value / (2 * magnitude) : (value - min) / width;
     const entry = Math.round(Math.min(1, Math.max(0, fraction)) * (LUT_SIZE - 1)) * 3;
     return [lut[entry], lut[entry + 1], lut[entry + 2]];
+  };
+}
+
+/** Maps data values in [min, max] directly to endian-native packed RGBA32 pixels for ImageData buffers. */
+export function colorScaleRgba32(colormap: Colormap, min: number, max: number) {
+  const packed = rgba32Table(colormap);
+  const width = Math.max(Number.EPSILON, max - min);
+  const magnitude = Math.max(Math.abs(min), Math.abs(max), Number.EPSILON);
+  const diverging = colormap === "Diverging";
+  return (value: number): number => {
+    const fraction = diverging ? 0.5 + value / (2 * magnitude) : (value - min) / width;
+    const clamped = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
+    return packed[(clamped * (LUT_SIZE - 1) + 0.5) | 0];
   };
 }
 

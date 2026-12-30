@@ -8,10 +8,8 @@
 # the runtime host test, whose runs evolve concurrently. All of
 # address+undefined blocks a merge; the thread row is informational.
 #
-# The Python suite but its slow tests runs under address+undefined in a job
-# of its own, python-sweep, on a push to main and a manual run, not on a
-# pull request. It is advisory: it runs the uninstrumented MLIR through the
-# extension, it is stopped after 40 minutes, and nothing waits for it.
+# The Python sweep under address+undefined shares one build across eight
+# advisory shards on pushes to main and manual runs.
 #
 # TODO: build the MLIR toolchain with ASan too, make the Python suite
 # blocking, and drop the options below that only make room for the
@@ -180,23 +178,17 @@ jobs:
   # slow: seconds in native code each, an hour for one here) and the tests
   # of raw time and memory limits, which skip themselves under a sanitizer
   # runtime (tests/_tools.py, skip_raw_limit) and stay with the unsanitized
-  # jobs. Advisory: no job waits for it, its name is not one to require, and
-  # a failure here does not fail the workflow's run. The suite is stopped
-  # after 40 minutes, as a failure, so it never runs into the job's limit.
-  #
-  # The interpreter is not instrumented, so the sanitizer runtimes are
-  # preloaded for the extension module; child interpreters and
-  # cudaq-pulse-opt inherit them, while the tests run other tools, such as
-  # pyright's node, without them (tool_env in tests/_tools.py). Output is
-  # captured at the Python level only, so a sanitizer or LLVM report that
-  # aborts the process reaches the log.
-  python-sweep:
-    name: sanitizers (python sweep, advisory)
+  # jobs. Build once and unpack at the same path on every test runner so
+  # the generated package paths and tool paths remain valid.
+  python-sweep-build:
+    name: sanitizers (python sweep build, advisory)
     if: ${{ needs.changes.outputs.python == 'true' && github.event_name != 'pull_request' }}
     needs: changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 45
     continue-on-error: true
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -228,18 +220,76 @@ jobs:
             "-DCUDAQ_PULSE_SANITIZERS=address;undefined" \
             -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
           uv run --no-sync cmake --build build/san
+      - name: Pack the sanitizer build
+        run: tar -cf "$RUNNER_TEMP/python-sanitizers.tar" --exclude='*.o' build/san
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-sanitizers
+          path: ${{ runner.temp }}/python-sanitizers.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  # The sanitizer runtimes are preloaded for the Python extension. Child
+  # interpreters and cudaq-pulse-opt inherit them. Other tools, such as
+  # Pyright's Node executable, run with tool_env (tests/_tools.py).
+  python-sweep:
+    name: sanitizers (python sweep ${{ matrix.shard }}, advisory)
+    needs: python-sweep-build
+    if: needs.python-sweep-build.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: steps.checkout.outcome != 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-sanitizers
+          path: ${{ runner.temp }}
+      - name: Unpack the sanitizer build
+        run: tar -xf "$RUNNER_TEMP/python-sanitizers.tar"
+      - name: Narrow mmap randomization
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
 
       - name: Python suite
         env:
           PYTEST_ADDOPTS: --durations=30
+          SHARD: ${{ matrix.shard }}
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
         run: |
-          status=0
-          LD_PRELOAD="$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)" \
-          PYTHONPATH=build/san/python \
-            timeout --signal=INT --kill-after=2m 40m \
-            .venv/bin/python -m pytest tests -q -m "not gpu and not slow" -p no:cacheprovider --capture=sys \
-            || status=$?
-          if [ "$status" = 124 ] || [ "$status" = 137 ]; then
-            echo "::error title=Python sweep::stopped after 40 minutes, before the suite ended"
-          fi
-          exit "$status"
+          # The longest validated shard took 71 minutes under instrumentation.
+          timeout --verbose --signal=INT --kill-after=2m 90m env \
+            PATH="$PWD/.venv/bin:$PWD/build/san/bin:$PATH" PYTHONPATH="$PWD/build/san/python" \
+            LD_PRELOAD="$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)" \
+            .venv/bin/python -m pytest tests -q -m "not gpu and not slow" \
+            --shard="$SHARD" -n 2 --dist worksteal -p no:cacheprovider --capture=sys \
+            --durations-log="$RUNNER_TEMP/python-sanitizer-durations.tsv"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-sanitizer-durations-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/python-sanitizer-durations.tsv
+          if-no-files-found: ignore
+          retention-days: 3

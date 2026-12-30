@@ -17,6 +17,10 @@ from pulselab.mcp import dispatch
 from pulselab.service import ApiError, Service
 from pulselab.workspace import WorkspaceError, content_revision
 
+ACQUIRE_POINT_PLACEHOLDER = """raise RuntimeError(
+        "Connect acquire_point() to your lab's Python integration first.",
+    )"""
+
 WORKER = """import json
 import os
 from pathlib import Path
@@ -139,9 +143,9 @@ class ReproduceRunTests(unittest.TestCase):
         self.assertEqual(unconfigured["status"], "failed")
         self.assertIn("Connect acquire_point()", unconfigured["error"])
 
+        self.assertIn(ACQUIRE_POINT_PLACEHOLDER, script["text"])
         configured = script["text"].replace(
-            "raise RuntimeError(\"Connect acquire_point() to your lab's "
-            'Python integration first.")',
+            ACQUIRE_POINT_PLACEHOLDER,
             'print("site progress", index)\n'
             '    return {"metrics": {"signal": point["amplitude"] + index}}',
         )
@@ -277,9 +281,9 @@ print(json.dumps({"version": 1, "ok": True, "results": [
     def test_generated_adapter_reports_completed_points_and_unwinds_on_cancel(self):
         profile = self.service.call("hardware_adapters")
         script = self.service.call("create_hardware_adapter_script", {"name": "fixture"})
+        self.assertIn(ACQUIRE_POINT_PLACEHOLDER, script["text"])
         configured = script["text"].replace(
-            "raise RuntimeError(\"Connect acquire_point() to your lab's "
-            'Python integration first.")',
+            ACQUIRE_POINT_PLACEHOLDER,
             """directory = Path(request["artifacts_dir"])
     if index == 1:
         try:

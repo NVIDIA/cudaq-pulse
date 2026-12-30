@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Panel from "../components/common/Panel";
 import MeasuredDriveFields from "../components/compiler/MeasuredDriveFields";
-import type { RecipeFile, RecipeSummary, SweepRun } from "../components/sweeps/sweepData";
+import { preferredSweepRecipe, requestedSweepRecipe, type RecipeFile, type RecipeSummary, type SweepRun } from "../components/sweeps/sweepData";
 import CarrierGraph from "../components/topology/CarrierGraph";
 import { parseVisualChannels, type HardwareId } from "../components/topology/workspaceHardware";
 import {
@@ -14,11 +14,13 @@ import {
 } from "./calibrationData";
 import QubitValueChart from "./calibration/QubitValueChart";
 import ShaBadge from "./calibration/ShaBadge";
+import { formatQuantity } from "./calibration/format";
 import { readExperimentFile, readExperimentVisual, type ExperimentFile } from "./experimentInputs";
 import { rpc } from "./rpc";
+import { browserRuntime } from "./runtimeMode";
 import type { Workspace } from "./Workspace";
 
-type FileRow = { path: string; size: number };
+type FileRow = { path: string };
 type Catalog = { root: string; recipes: RecipeSummary[]; files: FileRow[]; errors: string[] };
 type RecipeContext = { key: string; recipe?: RecipeFile; runId?: string; calls: DefinitionCall[]; drives?: number[]; error?: string };
 type Document = { key: string; file?: ExperimentFile; data?: CalibrationProfile; error?: string };
@@ -105,9 +107,9 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
   const library = catalog?.root === workspace.root ? catalog : undefined;
   const recipes = library?.recipes ?? [];
   const requestedRun = search.get("run");
-  const requestedRecipe = search.get("recipe");
+  const requestedRecipe = requestedSweepRecipe(search, workspace.default_calibration_recipe);
   const workingPath = requestedRecipe ?? (!requestedRun
-    ? recipes.find(row => row.path === workspace.default_recipe)?.path ?? recipes[0]?.path : undefined);
+    ? preferredSweepRecipe(recipes, workspace.default_recipe, workspace.default_calibration_recipe)?.path : undefined);
   const contextKey = JSON.stringify([workspace.root, workingPath, requestedRun]);
   const boundRecipe = context?.key === contextKey ? context : undefined;
   const recipe = boundRecipe?.recipe;
@@ -138,11 +140,15 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
 
   useEffect(() => {
     let current = true;
-    void Promise.allSettled([rpc<RecipeSummary[]>("list_recipes"), rpc<FileRow[]>("list_files")]).then(([recipes, files]) => {
+    void Promise.allSettled([
+      rpc<RecipeSummary[]>("list_recipes"),
+      rpc<FileRow[]>("list_files", browserRuntime ? { paths_only: true } : undefined),
+    ]).then(([recipes, files]) => {
       if (!current) return;
       const listed = files.status === "fulfilled" ? files.value : [];
       setCatalog({ root: workspace.root, recipes: recipes.status === "fulfilled" ? recipes.value : [],
-        files: listed.filter(file => /\.json$/i.test(file.path) && !/\.(lab|pulse)\.json$/i.test(file.path) && file.path !== "pulse-lab.json"),
+        files: listed.filter(file => /\.json$/i.test(file.path) && !/\.(lab|pulse|electronics)\.json$/i.test(file.path)
+          && file.path !== "pulse-lab.json"),
         errors: [recipes, files].flatMap(result => result.status === "rejected" ? [message(result.reason)] : []),
       });
     });
@@ -238,8 +244,9 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
   }, [profile, calls]);
   const graphCarriers = useMemo(() => {
     const byId = new Map(profile?.topology.carriers?.map(carrier => [carrier.id, carrier]));
-    return ids.map(id => byId.get(id) ?? { id });
+    return ids.map(id => byId.get(id) ?? { id, label: undefined });
   }, [ids, profile]);
+  const physicalLabels = useMemo(() => new Map(graphCarriers.map(carrier => [carrier.id, carrier.label])), [graphCarriers]);
   const graphCouplings = useMemo(() => {
     const inventory = new Set<HardwareId>(ids);
     return (profile?.topology.couplings ?? []).filter(coupling => coupling.carriers.every(id => inventory.has(id)));
@@ -254,6 +261,15 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
   const templates = (view?.templates ?? []).map(data => ({ id: data.id, label: data.name, context: "Unbound template", data }));
   const entries = [...definitions, ...gates, ...templates];
   const chosen = entries.find(item => item.id === entry) ?? definitions[0] ?? gates[0] ?? (selected === undefined ? templates[0] : undefined);
+  const physicalName = selected === undefined ? undefined : physicalLabels.get(selected);
+  const profileValues = !chosen && selected !== undefined && peer === undefined ? qubitFields.flatMap(field => {
+    const value = field.values.get(selected);
+    return value === undefined ? [] : [{ ...field, value }];
+  }) : [];
+  function namedCarrier(id: number) {
+    const name = physicalLabels.get(id);
+    return name && name !== carrierLabel(id) ? `${name} (${carrierLabel(id)})` : carrierLabel(id);
+  }
   const measureDrive = !runId && recipe && recipePath && selected !== undefined && peer === undefined && source === attached &&
     recipe.recipe.routine?.kind === "visual" && recipe.recipe.routine.options?.language === "mlir" &&
     boundRecipe?.drives?.includes(selected);
@@ -336,19 +352,28 @@ export default function CalibrationDatabase({ workspace, recipeRevision, onRecip
                 }} />
                 : <p className={quiet}>No physical qudits are declared in this source.</p>}
               {qubitFields.length > 0 && <QubitValueChart key={`values:${loaded.file.revision}`} fields={qubitFields} ids={ids}
-                selected={peer === undefined ? selected : undefined}
+                labels={physicalLabels} selected={peer === undefined ? selected : undefined}
                 onSelect={id => { setSelection([id]); setEntry(undefined); setCurveStatus(""); }} />}
             </div>
             <div className="min-w-0 space-y-3">
-              <p className="text-xs font-semibold" aria-live="polite">{peer !== undefined && selected !== undefined ? `Coupling ${carrierLabel(selected)}–${carrierLabel(peer)}`
-                : selected === undefined ? "All qudits" : `Qudit ${selected}`}</p>
+              <p className="text-xs font-semibold" aria-live="polite">{peer !== undefined && selected !== undefined ? `Coupling ${namedCarrier(selected)}–${namedCarrier(peer)}`
+                : selected === undefined ? "All qudits" : `${physicalName && physicalName !== carrierLabel(selected) ? `${physicalName} · ` : ""}Qudit ${selected}`}</p>
               {measureDrive && <MeasuredDriveFields key={`${recipePath}:${selected}`} physicalCarrier={selected}
                 value={recipe.recipe.routine.options?.area_drives} onChange={saveMeasuredDrive} />}
               {measureDrive && curveStatus && <p role="status" className={quiet}>{curveStatus}</p>}
               <EntryList label="Published gates" rows={gates} active={chosen?.id} select={setEntry} />
               <EntryList label="MLIR called by this experiment" rows={definitions} active={chosen?.id} select={setEntry} />
               {chosen && <Details key={`${loaded.file.revision}:${chosen.id}`} entry={chosen} />}
-              {!chosen && <p className={quiet}>{selected === undefined ? "No gate calibrations or MLIR definitions are stored in this file." : "No stored calibration or explicit definition call matches this selection."}</p>}
+              {profileValues.length > 0 && <div className="space-y-2">
+                <h3 className="text-xs font-semibold">Configured profile values</h3>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  {profileValues.map(({ field, label, unit, value }) => <div key={field} className="min-w-0">
+                    <dt className={`${quiet} break-words`}>{label}</dt>
+                    <dd className="break-words font-mono" title={`${value}${unit ? ` ${unit}` : ""}`}>{formatQuantity(value, unit)}</dd>
+                  </div>)}
+                </dl>
+              </div>}
+              {!chosen && <p className={quiet}>{selected === undefined ? "No gate calibrations or MLIR definitions are stored in this file." : "This selection has no stored gate calibration or called MLIR definition."}</p>}
               {templates.length > 0 && <details className="space-y-2 rounded border border-[var(--border)] p-2">
                 <summary className="cursor-pointer text-xs font-medium">Unbound definitions ({templates.length})</summary>
                 <EntryList label="MLIR templates" rows={templates} active={chosen?.id} select={setEntry} />

@@ -210,7 +210,7 @@
 
 /* ------------------------------------------------------------------ Wiring canvas */
 .control-wiring__frame {
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--pl-line);
   border-radius: var(--pl-radius-lg);
   background: var(--pl-surface-0);
@@ -231,6 +231,24 @@
   color: var(--pl-fg-muted);
   font-size: var(--pl-text-xs);
 }
+.control-wiring__canvas {
+  position: relative;
+  height: 320px;
+  overflow: clip;
+}
+.control-wiring__canvas .react-flow {
+  /* React Flow sets overflow inline. A clip keeps its viewport out of the page's scroll chain. */
+  overflow: clip !important;
+}
+@media (min-width: 640px) {
+  .control-wiring__canvas { height: 360px; }
+}
+@media (min-width: 1024px) {
+  .control-wiring__canvas { height: 400px; }
+}
+.control-wiring__canvas--compact { height: clamp(26rem, 63dvh, 33rem); }
+.control-wiring__canvas--scroll .react-flow__pane { touch-action: pan-y pinch-zoom; }
+.control-wiring__canvas--pan .react-flow__pane { touch-action: none; }
 
 .control-wiring__node {
   --card-signal: var(--pl-fg-subtle);
@@ -253,19 +271,28 @@
 .control-wiring__node--feedback { --card-signal: var(--pl-sig-feedback); }
 .control-wiring__node--carrier {
   --card-signal: var(--pl-sig-probe);
-  min-height: 100px;
+  --port-label-gutter: 21px;
+  min-height: 106px;
   padding-inline: 10px;
   background: var(--pl-surface-2);
   text-align: center;
 }
 
-.control-wiring__node.is-selected,
-.control-wiring .react-flow__node:focus-visible .control-wiring__node {
+.control-wiring__node.is-selected {
   border-color: var(--pl-accent-line);
   border-inline-start-color: var(--card-signal);
   box-shadow: 0 0 0 2px var(--pl-accent), 0 0 18px var(--pl-accent-soft), var(--pl-shadow-2);
 }
-.control-wiring .react-flow__node:focus-visible { outline: none; }
+.control-wiring__node-select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  text-align: inherit;
+  cursor: inherit;
+}
+.control-wiring__node-select:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
+.control-wiring__node-select > span { display: block; }
 
 .control-wiring__node.is-fresh { animation: control-wiring-pop var(--pl-dur-slow) var(--pl-ease-spring); }
 @keyframes control-wiring-pop {
@@ -283,6 +310,8 @@
   font-weight: var(--pl-weight-semibold);
   line-height: 1.5;
 }
+.control-wiring__canvas--compact .control-wiring__role { font-size: var(--pl-text-xs); }
+.control-wiring__canvas--compact .control-wiring__name { font-size: var(--pl-text-md); }
 .control-wiring__note,
 .control-wiring__port-label {
   color: var(--pl-fg-muted);
@@ -296,9 +325,15 @@
   margin-top: 4px;
 }
 .control-wiring__port-label { position: absolute; transform: translateY(-50%); pointer-events: none; }
-.control-wiring__port-label--drive { top: 49%; left: 10px; }
-.control-wiring__port-label--probe { top: 76%; left: 10px; }
-.control-wiring__port-label--return { top: 68%; right: 10px; }
+.control-wiring__port-label--drive { top: 51%; left: var(--port-label-gutter); }
+.control-wiring__port-label--probe { top: 86%; left: var(--port-label-gutter); }
+.control-wiring__port-label--return { top: 68%; right: var(--port-label-gutter); }
+.control-wiring__canvas:is(.control-wiring__canvas--pan, .control-wiring__canvas--scroll) .control-wiring__node--carrier {
+  --port-label-gutter: 27px;
+}
+.control-wiring__canvas:is(.control-wiring__canvas--pan, .control-wiring__canvas--scroll) .control-wiring__node-select {
+  min-height: 48px;
+}
 
 .control-wiring .react-flow__handle.control-wiring__port {
   width: 24px;
@@ -307,6 +342,9 @@
   background: transparent;
   touch-action: none;
 }
+.control-wiring .control-wiring__port.react-flow__handle-left { left: 0; transform: translate(-50%, -50%); }
+.control-wiring .control-wiring__port.react-flow__handle-right { right: 0; transform: translate(50%, -50%); }
+.control-wiring .control-wiring__port.react-flow__handle-bottom { bottom: 0; transform: translate(-50%, 50%); }
 .control-wiring .react-flow__handle.control-wiring__port::before {
   position: absolute;
   inset: 6px;
@@ -316,6 +354,13 @@
   box-shadow: 0 0 0 1px var(--port-color);
   content: "";
   pointer-events: none;
+}
+.control-wiring__canvas:is(.control-wiring__canvas--pan, .control-wiring__canvas--scroll) .react-flow__handle.control-wiring__port {
+  width: 36px;
+  height: 36px;
+}
+.control-wiring__canvas:is(.control-wiring__canvas--pan, .control-wiring__canvas--scroll) .react-flow__handle.control-wiring__port::before {
+  inset: 12px;
 }
 .control-wiring .react-flow__handle.control-wiring__port--reference::before {
   border-radius: 3px;
@@ -338,7 +383,6 @@
   stroke-width: 3.2;
   filter: drop-shadow(0 0 4px var(--pl-accent-line));
 }
-.control-wiring .react-flow__edge.selected .react-flow__edge-textbg { stroke: var(--pl-accent-line); }
 .control-wiring .react-flow__attribution { color: var(--pl-fg-subtle); background-color: var(--pl-surface-1); }
 
 .control-wiring__key { display: flex; align-items: center; gap: 6px; }

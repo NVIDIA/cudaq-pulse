@@ -128,6 +128,30 @@ def copy_npm_notices(console, destination):
     )
 
 
+def pack_starter_files(root):
+    families = ("transmons", "neutral-atoms", "cat-qubits")
+    files = {family: {} for family in families}
+    for source in sorted(root.rglob("*")):
+        if source.suffix not in (".json", ".mlir", ".py") or not source.is_file():
+            continue
+        relative = source.relative_to(root)
+        section = relative.parts[0]
+        if section in ("sdk-devices", "sdk-sources"):
+            family = relative.parts[1]
+        elif section in ("devices", "experiments", "routines", "python-examples"):
+            family = "transmons"
+        else:
+            family = section
+        if family in files:
+            files[family][relative.as_posix()] = source.read_bytes().decode("utf-8")
+    output = root / "packs"
+    output.mkdir()
+    for family, assets in files.items():
+        (output / (family + ".json")).write_text(
+            json.dumps(assets, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -261,13 +285,15 @@ def main():
                     "routines/rydberg-array-transport.pulse.json",
                 ):
                     shutil.copy2(native / relative, site / "starter" / starter / relative)
+        pack_starter_files(site / "starter")
         builder = site / "builder"
         builder.mkdir()
         for filename in BUILDER_FILES:
             shutil.copy2(APP / "web" / filename, builder / filename)
         catalog = runpy.run_path(str(APP / "pulselab" / "visual_catalog.py"))["catalog"]()
         (builder / "catalog.json").write_text(
-            json.dumps(catalog, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
         )
         metadata = {
             "format": "cudaq-pulse.lab.browser/1",

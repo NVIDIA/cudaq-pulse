@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Prepare the transmon, align its drive and readout lines, then measure.
+# Run shows the probabilities of the resulting 0 and 1 outcomes.
+
 import cudaq_pulse as pulse
 
 

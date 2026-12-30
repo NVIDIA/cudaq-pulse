@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import LearnButton from "../components/common/LearnButton";
 import type { RecipeFile } from "../components/sweeps/sweepData";
 import type { BrowserDeviceProfile } from "./browser/workspace";
 import { rpc } from "./rpc";
@@ -125,7 +126,10 @@ export default function BrowserDeviceSetup({ experiment, onSaved }: { experiment
       </div>
 
       <div className="min-w-0 space-y-2">
-        <h3 className="text-xs font-semibold">CPU simulation scope</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold">CPU simulation scope</h3>
+          <LearnButton topic="pulse_lab_simulation_scope" compact />
+        </div>
         <p className="text-xs text-[var(--muted)]">Select physical qudits and their level counts. Leave all drive scales blank to use the MLIR settings.</p>
         {modes.length === 0 && <p className="text-xs text-[var(--muted)]">Using the experiment’s current mode settings.</p>}
         {modes.map((row, index) => <div key={row.key} className="grid min-w-0 grid-cols-2 items-end gap-2 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
