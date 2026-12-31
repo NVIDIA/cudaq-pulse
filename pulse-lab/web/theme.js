@@ -18,11 +18,20 @@ export function readTheme() {
 
     // Migrate a workbench-only preference without persisting a system default.
     const legacy = localStorage.getItem(legacyKey);
-    if (legacy === "dark" || legacy === "light") {
-      const theme = legacy === "dark" ? "nvidia" : "nvidia-light";
-      saveTheme(theme);
-      return theme;
-    }
+    if (legacy === "dark" || legacy === "light") return saveWorkbenchTheme(legacy);
   } catch { /* Storage may be disabled. */ }
   return null;
+}
+
+export function saveWorkbenchTheme(appearance) {
+  const theme = appearance === "dark" ? "nvidia" : "nvidia-light";
+  saveTheme(theme);
+  return theme;
+}
+
+export function readWorkbenchTheme() {
+  const theme = readTheme();
+  // Retro uses the light palette here. Merely visiting /lab must not change it.
+  if (theme) return theme === "nvidia" ? "dark" : "light";
+  return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }

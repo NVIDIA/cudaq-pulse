@@ -7,6 +7,7 @@ import { waveformViewer } from "./waveforms.js";
 import { installSourceEditor } from "./editor.js";
 import { installCompilerOutput } from "./compiler-output.js";
 import { rpcBody, scopedUrl } from "./workspace-context.js";
+import { readWorkbenchTheme, saveWorkbenchTheme } from "./theme.js";
 
 const byId = id => document.getElementById(id);
 const find = selector => document.querySelector(selector);
@@ -1707,12 +1708,10 @@ function installAppearance() {
     renderResults();
     if (state.view === "controller") renderSchedule();
   }
-  let saved = null;
-  try { saved = localStorage.getItem("pulse-lab-theme"); } catch { /* Storage may be disabled. */ }
-  display(saved || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+  display(readWorkbenchTheme());
   byId("toggle-theme").addEventListener("click", () => {
     const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    try { localStorage.setItem("pulse-lab-theme", theme); } catch { /* Theme still applies. */ }
+    saveWorkbenchTheme(theme);
     display(theme);
   });
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, expect, it, vi } from "vitest";
+import { readWorkbenchTheme, saveWorkbenchTheme } from "../../../web/theme.js";
 
 async function openConsole() {
   vi.resetModules();
@@ -10,8 +11,33 @@ async function openConsole() {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.removeItem("nvqconsole.theme");
   localStorage.removeItem("pulse-lab-theme");
+});
+
+it.each([
+  ["dark", "nvidia"],
+  ["light", "nvidia-light"],
+] as const)("shares %s in both directions", async (appearance, expected) => {
+  saveWorkbenchTheme(appearance);
+  const store = await openConsole();
+  expect(store.getState().theme).toBe(expected);
+  store.getState().setTheme(appearance === "dark" ? "nvidia-light" : "nvidia");
+  expect(readWorkbenchTheme()).toBe(appearance === "dark" ? "light" : "dark");
+});
+
+it("displays Retro as light in the workbench without replacing it", async () => {
+  const store = await openConsole();
+  store.getState().setTheme("nvidia-retro");
+  expect(readWorkbenchTheme()).toBe("light");
+  expect((await openConsole()).getState().theme).toBe("nvidia-retro");
+});
+
+it("does not save the workbench's system fallback as an explicit choice", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  expect(readWorkbenchTheme()).toBe("light");
+  expect(localStorage.getItem("nvqconsole.theme")).toBeNull();
 });
 
 it.each([
