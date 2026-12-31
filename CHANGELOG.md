@@ -14,8 +14,6 @@ once per release, from the pull requests merged since the last one
 
 ### Added
 
-- **The GPU backend simulates a coupling that states its own operator**,
-  in a program without a coupling line (part of #1600).
 - **`doctor --system` accepts registered quantum system names.** Run
   `python -m cudaq_pulse.doctor --system transmon_lattice:4` to check a
   four-qudit lattice without writing a system file. The `--json` report
