@@ -135,6 +135,50 @@ INNER = """\
 
 PROGRAMS = {
     "inner_loop": INNER,
+    "measured_set_before_a_late_wait": """\
+    for _ in range(3):
+        if readout(r, square(24, 0.05)):
+            set_phase(t12, 0.7)
+        set_phase(t12, -0.2)
+        shift_frequency(t12, 1e5)
+        if readout(r, square(24, 0.05)):
+            wait(d, 12)
+""",
+    "phase_reset_after_an_inner_loop_in_an_arm": """\
+    for _ in range(3):
+        if readout(r, square(24, 0.05)):
+            for _ in range(2):
+                set_phase(d.tone, -0.2)
+        set_phase(d.tone, 0.7)
+        shift_frequency(d.tone, 1e5)
+""",
+    "phase_reset_after_retunes_passed_through_an_arm": """\
+    for _ in range(3):
+        for _ in range(2):
+            shift_frequency(d.tone, 1e5)
+        if readout(r, square(24, 0.05)):
+            set_phase(d.tone, 0.7)
+        for _ in range(2):
+            set_phase(d.tone, -0.2)
+            _read(r)
+""",
+    "retune_after_a_conditional_phase_and_wait": """\
+    for _ in range(3):
+        shift_phase(d.tone, 0.3)
+        if readout(r, square(24, 0.05)):
+            set_phase(d.tone, 0.7)
+            wait(d, 12)
+        shift_frequency(d.tone, 1e5)
+        set_phase(d.tone, -0.2)
+""",
+    "phase_shift_before_a_wait_on_a_faster_line": """\
+    for _ in range(3):
+        shift_frequency(d.tone, 1e5)
+        for _ in range(2):
+            _read(r)
+            shift_phase(d.tone, 0.3)
+            wait(d, 20)
+""",
     # Under asap the last conditional wait frees d at 68, then 156, while the
     # readouts keep the outer round going for 88 cycles (#1413).
     "retune_before_nested_conditional_wait": """\
