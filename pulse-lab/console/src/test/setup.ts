@@ -1,7 +1,14 @@
 import "@testing-library/jest-dom";
 
-// Node 25+ may expose an unusable localStorage in jsdom.
-if (typeof globalThis.localStorage?.getItem !== "function") {
+// Node 25+ defines its own localStorage global, which hides jsdom's. Restore
+// jsdom's so tests that spy on Storage.prototype see every write.
+const jsdomStorage = (globalThis as { jsdom?: { window: Window } }).jsdom?.window.localStorage;
+if (typeof globalThis.localStorage?.getItem !== "function" && jsdomStorage) {
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: jsdomStorage,
+  });
+} else if (typeof globalThis.localStorage?.getItem !== "function") {
   const items = new Map<string, string>();
   const storage: Storage = {
     get length() { return items.size; },
