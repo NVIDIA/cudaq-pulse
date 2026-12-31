@@ -15,7 +15,7 @@ import threading
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from .._errors import _hide
-from ._bytecode_normalize import FOR_ITER, LOAD_CONST, POP_TOP
+from ._bytecode_normalize import FOR_ITER, ITER_SLOTS, LOAD_CONST, POP_TOP
 from ._emitter import (
     _CHOICE_COMPARE,
     _CHOICE_OPS,
@@ -1166,12 +1166,12 @@ def rejoin_error(view: DecodedCode, branch: int) -> CompilationError:
         branch > 0
         and instrs[branch - 1][0] is FOR_ITER
         and target.__class__ is int
-        and target + 1 < len(instrs)
+        and (after := target + ITER_SLOTS) < len(instrs)
         and instrs[target][0] is POP_TOP
-        and instrs[target + 1][0] is LOAD_CONST
-        and instrs[target + 1][1].__class__ is bool
+        and instrs[after][0] is LOAD_CONST
+        and instrs[after][1].__class__ is bool
     ):
-        name, word = ("any", "or") if instrs[target + 1][1] else ("all", "and")
+        name, word = ("any", "or") if instrs[after][1] else ("all", "and")
         return CompilationError(
             f"{name}() of a generator of conditions known only when the program runs is "
             f"not traced; give it a list, {name}([...]), or combine them with `{word}`",
