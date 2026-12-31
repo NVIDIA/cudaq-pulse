@@ -31,6 +31,7 @@ interface SweepsTabProps {
 export interface ExperimentSelection {
   recipe: RecipeFile | null;
   run: SweepRun | null;
+  errorInControls: boolean;
   runs: SweepRun[];
   loading: boolean;
   selectRun: (id: string) => void;
@@ -157,6 +158,8 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
   const executionRun = mergedRun
     ? workingRuns.find(activeRun) ?? recordedWorkingRun ?? workingRuns.find(item => item.action === "run") ?? workingRuns[0] ?? null
     : run;
+  // The selected recording can belong to a different experiment than the Run controls.
+  const errorInControls = Boolean(experimentMode && run?.error && run.id === executionRun?.id);
   const runningId = activeRun(run) ? run?.id : undefined;
   const workingRunId = activeRun(executionRun) ? executionRun?.id : undefined;
   useEffect(() => {
@@ -385,10 +388,11 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
           </p>}
           {compilerBound && run?.action === "run" && run.recipe.axes.length > 0 &&
             <SweepResults key={run.id} run={run} runs={runs} experimentMode
+              errorHint={errorInControls ? "See the Run controls for details." : "See Recorded outputs for details."}
               initialPoint={run.id === chosenRun ? chosenPoint : undefined}
               defaultPoint={params.has("point") ? undefined : run.results?.[0]?.index}
               onPointSelect={selectResultPoint} />}
-          {renderInspection({ recipe: record, run, runs, loading: busy,
+          {renderInspection({ recipe: record, run, runs, errorInControls, loading: busy,
           selectRun: id => {
             const selected = runs.find(item => item.id === id);
             if (!selected) return;

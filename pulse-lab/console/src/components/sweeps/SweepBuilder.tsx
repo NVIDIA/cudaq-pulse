@@ -232,6 +232,12 @@ const SweepBuilder = ({
           Choose a saved routine for an isolated calibration. Open full experiment workflows in Compiler.
         </p>}
         {experimentPicker}
+        {executionOnly && run?.error && !localError && !error && (
+          <div role="alert" className="space-y-1 break-words text-[var(--pl-danger-fg)]">
+            <p className="font-semibold">{run.action === "compile" ? "Compilation failed" : "Run failed"}</p>
+            <p>{run.error}</p>
+          </div>
+        )}
         {readiness}
         {compileOnly && <p className="text-[var(--muted)]">{recipe.routine.kind === "visual"
           ? "This experiment is compile-only. Compile to inspect its schedule."
@@ -360,9 +366,6 @@ const SweepBuilder = ({
               </div>
               <progress aria-label={calibration ? "Calibration progress" : "Sweep progress"}
                 max={Math.max(1, run.point_count)} value={completed} className="block w-full" />
-              {executionOnly && run.error && !localError && !error && (
-                <p role="alert" className="break-words text-[var(--danger)]">{run.error}</p>
-              )}
               {executionOnly && resultSearch && (run.status === "succeeded" || completed > 0) && <Link className="inline-block text-[var(--accent)] hover:underline"
                 to={{ pathname: "/run", search: resultSearch.toString(), hash: "results" }}>
                 {run.action === "compile" ? "Inspect compile output" : "Inspect results"}

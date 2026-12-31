@@ -77,6 +77,7 @@ function pointLabel(point: RecordedPoint) {
 
 export interface RecordedSelection {
   run: RecordedRun | null;
+  errorInControls?: boolean;
   runs: RecordedRun[];
   loading: boolean;
   selectRun: (id: string) => void;
@@ -87,7 +88,7 @@ export interface RecordedSelection {
 }
 
 export default function RecordedController({
-  run, runs, loading, selectRun, refresh, plotPointPicker = false, workspaceId, actions,
+  run, runs, loading, selectRun, refresh, plotPointPicker = false, workspaceId, actions, errorInControls,
 }: RecordedSelection) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -148,7 +149,7 @@ export default function RecordedController({
   const language = routine?.kind === "visual" ? routine.options?.language : routine?.kind;
   const sdkSimulation = run?.execution?.mode === "simulator" && language === "python";
   const snapshotsLoading = loading || Boolean(pointKey && !pointState);
-  const statusError = pointState?.error ?? (run?.error === undefined ? undefined : message(run.error));
+  const statusError = pointState?.error ?? (errorInControls || run?.error === undefined ? undefined : message(run.error));
   const source = run && !run.source_inputs?.length ? sourceQuery(run, point) : undefined;
   const outputDownloads = names.filter(name => !inlineArtifacts.has(name) && isOutputDownload(name));
   const runDownloads = runOnly ? [] : getArtifacts(run?.artifacts).filter(name => !inlineArtifacts.has(name) && isOutputDownload(name));
