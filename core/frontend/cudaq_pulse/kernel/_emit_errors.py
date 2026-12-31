@@ -1010,7 +1010,17 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
         )
     found = pulse_value((index,))
     if found is None:
-        return None
+        # A dict finds a key by its value, which may be a float argument's.
+        keys = [*obj] if obj.__class__ is dict else []
+        names = tuple(dict.fromkeys(_held_parameters(None, [index, keys], None)))
+        if not names:
+            return None
+        return SymbolicValueError(
+            f"{error}; it needs the value of {', '.join(map(repr, names))}, which is only "
+            "known when the kernel runs",
+            names,
+            "a subscript",
+        )
     written = f"{type(obj).__name__}[{quoted(index)}]"
     if cause.__class__ is TypeError and obj.__class__ in (list, tuple, str):
         if measured(found):

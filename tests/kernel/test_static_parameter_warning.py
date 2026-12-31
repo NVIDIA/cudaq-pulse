@@ -257,6 +257,34 @@ def _parameter(w: warnings.WarningMessage) -> str:
     return str(w.message).split("float argument ", 1)[1].split(" ", 1)[0]
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "[0.1, 0.2][amp > 0.5]",
+        "(0.1, 0.2)[amp == 0.7]",
+        "np.array([0.1, 0.2])[int(2 * amp)]",
+        "{0.5: 0.1, 0.7: 0.2}[amp]",
+        "dict(zip([amp / 2, amp], [0.1, 0.2]))[0.7]",
+    ],
+)
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_subscript_reads_by_the_arguments_value(expression):
+    source = "def k(q{}):\n    d = get_drive_line(q)\n    drive(d, square(40, {}))\n"
+    computed = _exec_kernel(source.format(", amp: float", expression), np=np)
+    assert (
+        computed.lower(Q[0], 0.7).mlir() == _exec_kernel(source.format("", 0.2)).lower(Q[0]).mlir()
+    )
+
+
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_missing_key_is_named_by_the_arguments_value():
+    k = _exec_kernel(
+        "def k(q, amp: float):\n    drive(get_drive_line(q), square(40, {0.5: 0.1}[amp]))\n"
+    )
+    with pytest.raises(pulse.CompilationError, match=r"subscript failed: dict\[0\.7\]"):
+        k.lower(Q[0], 0.7)
+
+
 def test_compiles_tracing_at_once_warn_once():
     barrier = threading.Barrier(2, timeout=30)
 
