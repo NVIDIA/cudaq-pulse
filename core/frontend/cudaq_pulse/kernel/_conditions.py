@@ -954,7 +954,8 @@ def any_or_all(either: bool, items: Any, error: CompilationError, generated: boo
     program runs: for a list or tuple, an ``or`` (an ``and``) of the items'
     truth; *generated* items, a generator expression's, raise."""
     if items.__class__ is not list and items.__class__ is not tuple:
-        if not generated:
+        # A float argument's value is known once the kernel compiles for it.
+        if not generated or error.__class__ is SymbolicValueError:
             raise error
         name, word = ("any", "or") if either else ("all", "and")
         raise CompilationError(

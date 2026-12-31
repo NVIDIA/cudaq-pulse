@@ -205,6 +205,18 @@ def test_a_structural_use_names_the_line_and_suggests_int_or_a_fixed_value():
     assert issubclass(w.category, RuntimeWarning)
 
 
+@pytest.mark.parametrize("amps", [[0.1, 0.3], [0.1, 0.15]])
+@pytest.mark.parametrize("test", ["any(a > 0.2 for a in amps)", "all(a < 0.2 for a in amps)"])
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_any_and_all_take_a_generator_of_comparisons_of_arguments(test, amps):
+    source = (
+        "def k(q{}):\n    d = get_drive_line(q)\n    drive(d, square(40, 0.4 if {} else 0.5))\n"
+    )
+    computed = _exec_kernel(source.format(", amps: list[float]", test))
+    expected = _exec_kernel(source.format("", eval(test, {"amps": amps})))
+    assert computed.lower(Q[0], amps).mlir() == expected.lower(Q[0]).mlir()
+
+
 def test_the_warning_follows_filters_on_pulse_warnings_and_runtime_warnings():
     source = "def k(q, n: float):\n    d = get_drive_line(q)\n    drive(d, square(int(n), 0.1))\n"
     with warnings.catch_warnings():
