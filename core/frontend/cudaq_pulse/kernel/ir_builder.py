@@ -313,9 +313,13 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     # A pulse value is no number: Python then asks it, and the tracer reads
     # an operator on a waveform as its waveform function. A comparison says
-    # that its outcome is not known.
+    # that its outcome is not known, and an array computes item by item.
     def _binary(self, op: str, other: Any) -> ParameterExpression:
-        if other.__class__ is IRValue or other.__class__ is UndecidableComparison:
+        if (
+            other.__class__ is IRValue
+            or other.__class__ is UndecidableComparison
+            or getattr(other, "ndim", None)
+        ):
             return NotImplemented  # type: ignore[no-any-return]
         return ParameterExpression(op, self, other)
 

@@ -324,6 +324,36 @@ def test_a_numpy_call_takes_arguments_in_a_list_or_an_array_by_their_values(expr
     assert k.lower(Q[0], 0.3).mlir() == expected.lower(Q[0]).mlir()
 
 
+@pytest.mark.parametrize("expression", ["amp * {}", "{} * amp", "amp + {}", "amp - {}", "amp / {}"])
+def test_an_argument_computes_with_an_array_item_by_item(expression):
+    source = (
+        "def k(q, amp: float):\n"
+        "    d = get_drive_line(q)\n"
+        "    a = np.array([0.5, 0.8])\n"
+        "    for x in {}:\n"
+        "        drive(d, square(40, x))\n"
+    )
+    items = f"[{expression.format(0.5)}, {expression.format(0.8)}]"
+    computed = _exec_kernel(source.format(expression.format("a")), np=np)
+    expected = _exec_kernel(source.format(items), np=np)
+    assert computed.lower(Q[0], 0.1).mlir() == expected.lower(Q[0], 0.1).mlir()
+    assert computed.runtime_parameters == ("amp",)
+
+
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_an_array_changes_in_place_by_the_arguments_value():
+    source = (
+        "def k(q{}):\n"
+        "    a = np.array([0.1, 0.2])\n"
+        "    a += {}\n"
+        "    a[1:] *= {}\n"
+        "    drive(get_drive_line(q), square(40, a[1]))\n"
+    )
+    computed = _exec_kernel(source.format(", amp: float", "amp", "amp"), np=np)
+    expected = _exec_kernel(source.format("", 0.5, 0.5), np=np)
+    assert computed.lower(Q[0], 0.5).mlir() == expected.lower(Q[0]).mlir()
+
+
 @pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
 def test_a_numpy_call_that_refuses_the_values_says_so_with_them():
     source = (

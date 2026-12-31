@@ -800,14 +800,24 @@ def refused_operation(
     ValueError (a division by zero, a result no float holds); None for
     any other error, and for one cudaq-pulse raised itself. *operands*
     are those of a binary operator or a comparison; a unary operator's
-    is read from the call that raised."""
+    is read from the call that raised. An array of floats that NumPy could
+    not change in place by a float argument needs the argument's value."""
     from .._errors import PulseError
     from ._conditions import _SYMBOLS
 
-    if not isinstance(error, (ArithmeticError, ValueError)) or isinstance(error, PulseError):
-        return None
     name = getattr(fn, "__name__", "")
     symbol = _SYMBOLS.get(name) or _OPERATORS.get(name) or name or "an operator"
+    if isinstance(error, TypeError) and operands is not None:
+        names = tuple(dict.fromkeys(_held_parameters(None, [*operands], None)))
+        if names:
+            return SymbolicValueError(
+                f"failed to evaluate {_operand(operands[0])} {symbol} {_operand(operands[1])}: "
+                f"{error}",
+                names,
+                f"the operator {symbol}",
+            )
+    if not isinstance(error, (ArithmeticError, ValueError)) or isinstance(error, PulseError):
+        return None
     if operands is not None:
         written = f"{_operand(operands[0])} {symbol} {_operand(operands[1])}"
     else:
