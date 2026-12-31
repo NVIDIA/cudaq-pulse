@@ -411,7 +411,10 @@ lowering operator each, on their joint space in the order named. The
 statement takes no time: no pulse moves for it, and the value is taken at the
 latest of the times the qudit's lines have reached, so a pulse written after
 it on a line that is behind may play before that time. ``sync`` the lines
-first when one moment is meant. The kernel returns what the statement gives,
+first when one moment is meant. A coupling line is not one of the qudit's
+lines here: a pulse on it changes the qudit but does not move the statement,
+so ``sync`` the coupling line with the qudit's drive line before the statement,
+and again after it when pulses follow. The kernel returns what the statement gives,
 and ``result.returned`` holds its value: a float, or a complex number where
 the operator is not Hermitian at the simulated levels.
 
@@ -469,7 +472,10 @@ outside them, with every other qudit traced out.
 Hardware runs nothing for the statement: the exports and controllers take
 the program as if it were not there. In MLIR it is ``simulation.expectation``,
 in a dialect of its own that a program loads only when it holds one. A
-statement in a loop or in an arm of an ``if``, a kernel called with a schedule
+statement in a loop takes one value per round. A loop that holds a statement
+is written out, even with ``unroll_threshold=0``, so compile time grows with
+its rounds. A statement in an arm of an ``if`` or in a loop that is left when
+the program runs (``loop_exit="run_out"``), a kernel called with a schedule
 of its own, the GPU backend, ``branches="sampled"`` and classical calls are
 refused by name for now. Under a readout model a branch is a path of reported
 levels and true ones, and its values are those of its true state. Two square drives that the
@@ -855,10 +861,19 @@ Reading a sweep. ``pulse.simulate`` returns a ``SweepResult``, whose
   ``SimulationResult``, the one ``pulse.simulate`` gives for its values
   alone; a slice is a sweep of the members it takes, and iterating goes
   along the first axis.
-- Every other attribute or method of ``SimulationResult`` read on a sweep
-  gives the members' values over its shape: ``records`` with shots is an
-  array of the sweep's shape then each member's records. Each member draws
+- Every other reader of ``SimulationResult`` read on a sweep gives the
+  members' values over its shape: ``records`` with shots is an array of
+  the sweep's shape then each member's records, and ``postselect(keep)``
+  is the sweep of the members' post-selected results. Each member draws
   its shots from the ``seed`` as its simulation alone does.
+- Type checkers see these readers as arrays, and a misspelled one as an
+  error. A type does not say how many dimensions a sweep has, so
+  ``sweep[i]`` is typed as it reads a sweep of one dimension, a
+  ``SimulationResult`` (on a grid it is a row, a ``SweepResult``); a
+  slice, a list or an array is a ``SweepResult``, and a tuple
+  (``sweep[i, j]``) or a member of ``for member in sweep`` is either.
+  ``returned``, ``errors`` and ``counts`` follow the kernel's ``return``:
+  an array, or a dict of arrays for a kernel that returns a dict.
 
 What runs together. On the CPU backend the members' states are stacked and
 evolve as one: each step of the integrator acts on every member at once,

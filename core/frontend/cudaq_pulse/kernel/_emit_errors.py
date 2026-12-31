@@ -800,14 +800,24 @@ def refused_operation(
     ValueError (a division by zero, a result no float holds); None for
     any other error, and for one cudaq-pulse raised itself. *operands*
     are those of a binary operator or a comparison; a unary operator's
-    is read from the call that raised."""
+    is read from the call that raised. An array of floats that NumPy could
+    not change in place by a float argument needs the argument's value."""
     from .._errors import PulseError
     from ._conditions import _SYMBOLS
 
-    if not isinstance(error, (ArithmeticError, ValueError)) or isinstance(error, PulseError):
-        return None
     name = getattr(fn, "__name__", "")
     symbol = _SYMBOLS.get(name) or _OPERATORS.get(name) or name or "an operator"
+    if isinstance(error, TypeError) and operands is not None:
+        names = tuple(dict.fromkeys(_held_parameters(None, [*operands], None)))
+        if names:
+            return SymbolicValueError(
+                f"failed to evaluate {_operand(operands[0])} {symbol} {_operand(operands[1])}: "
+                f"{error}",
+                names,
+                f"the operator {symbol}",
+            )
+    if not isinstance(error, (ArithmeticError, ValueError)) or isinstance(error, PulseError):
+        return None
     if operands is not None:
         written = f"{_operand(operands[0])} {symbol} {_operand(operands[1])}"
     else:
@@ -1010,7 +1020,17 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
         )
     found = pulse_value((index,))
     if found is None:
-        return None
+        # A dict finds a key by its value, which may be a float argument's.
+        keys = [*obj] if obj.__class__ is dict else []
+        names = tuple(dict.fromkeys(_held_parameters(None, [index, keys], None)))
+        if not names:
+            return None
+        return SymbolicValueError(
+            f"{error}; it needs the value of {', '.join(map(repr, names))}, which is only "
+            "known when the kernel runs",
+            names,
+            "a subscript",
+        )
     written = f"{type(obj).__name__}[{quoted(index)}]"
     if cause.__class__ is TypeError and obj.__class__ in (list, tuple, str):
         if measured(found):

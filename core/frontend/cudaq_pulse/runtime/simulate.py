@@ -26,7 +26,7 @@ import operator
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, overload
@@ -215,7 +215,7 @@ class SimulationResult:
     #: ``records`` (which holds the reported ones); ``records`` itself
     #: where every level is reported as it is.
     true_records: npt.NDArray[np.int64] | None = None
-    _states: list[Any] = field(default_factory=list, repr=False)
+    _states: list[Any] = field(default_factory=list, repr=False, compare=False)
     #: What the process readers (gate_error, leakage, pauli_error) read: an
     #: ``_Origin`` that ``simulate`` sets, then the map they read from it;
     #: None for a result made otherwise.
@@ -225,6 +225,21 @@ class SimulationResult:
     # simulation with ``iq=True``, so a result without it holds nothing for
     # them and pickles, compares and converts (``dataclasses.asdict``) as
     # one without the points.
+
+    # The dataclass's own compares the fields as a tuple, and arrays there
+    # have no single truth.
+    def __eq__(self, other: object) -> bool:
+        if other.__class__ is not self.__class__:
+            return NotImplemented
+        for f in fields(self):
+            if f.compare:
+                a, b = getattr(self, f.name), getattr(other, f.name)
+                if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+                    if not np.array_equal(a, b):
+                        return False
+                elif a != b:
+                    return False
+        return True
 
     def __repr__(self) -> str:
         paths = len(self.branches)
@@ -2280,25 +2295,32 @@ def _simulate_lowered(
             ) from None
         from ._expectations import simulated
 
-        held: SimulationResult = simulated(
-            lowered,
-            target,
-            levels=levels,
-            initial_state=initial_state,
-            shots_count=shots_count,
-            seed=seed,
-            backend=backend,
-            t_start=t_start,
-            t_end=t_end,
-            dt_ns=step,
-            integrator=integrator,
-            clock_ghz=compiled_for.clock_ghz,
-            dephasing=dephasing,
-            handlers=handlers,
-            readout=readout,
-            branches=branches,
-            accuracy=accuracy,
-        )
+        held: SimulationResult
+        try:
+            held = simulated(
+                lowered,
+                target,
+                compiled_for if quantum_system is None else quantum_system,
+                levels=levels,
+                initial_state=initial_state,
+                shots_count=shots_count,
+                seed=seed,
+                backend=backend,
+                t_start=t_start,
+                t_end=t_end,
+                dt_ns=step,
+                integrator=integrator,
+                clock_ghz=compiled_for.clock_ghz,
+                dephasing=dephasing,
+                handlers=handlers,
+                readout=readout,
+                branches=branches,
+                accuracy=accuracy,
+            )
+        except _DivergedError as e:
+            raise _diverged_error(
+                lowered, target, levels, as_nanoseconds(dt_ns), e.step_ns
+            ) from None
         if getattr(simulates, "code_states", None) is not None:
             # A model whose qudits encode their qubit in states of its own
             # (CatModel) keeps itself on its results, for code_state.

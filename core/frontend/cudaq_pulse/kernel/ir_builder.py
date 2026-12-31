@@ -301,6 +301,7 @@ class UndecidableComparison(_UndecidableComparisons):
     __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _outcome
     __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = _outcome
     __mod__ = __rmod__ = __pow__ = __rpow__ = __neg__ = __pos__ = __abs__ = _outcome
+    __str__ = __format__ = _outcome
 
     def __repr__(self) -> str:
         return shared_text(self, _node_repr, _leaf_repr)
@@ -313,9 +314,13 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     # A pulse value is no number: Python then asks it, and the tracer reads
     # an operator on a waveform as its waveform function. A comparison says
-    # that its outcome is not known.
+    # that its outcome is not known, and an array computes item by item.
     def _binary(self, op: str, other: Any) -> ParameterExpression:
-        if other.__class__ is IRValue or other.__class__ is UndecidableComparison:
+        if (
+            other.__class__ is IRValue
+            or other.__class__ is UndecidableComparison
+            or getattr(other, "ndim", None)
+        ):
             return NotImplemented  # type: ignore[no-any-return]
         return ParameterExpression(op, self, other)
 
@@ -398,6 +403,13 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     def __bool__(self) -> bool:
         self._not_concrete("bool()")
+
+    # What an f-string writes; a message about the trace writes the repr.
+    def __format__(self, spec: str) -> str:
+        self._not_concrete("format()")
+
+    def __str__(self) -> str:
+        self._not_concrete("str()")
 
     def __float__(self) -> float:
         self._not_concrete("float()")

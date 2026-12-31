@@ -264,6 +264,88 @@ def test_a_missing_reader_names_the_sweep():
     assert sweep.returned.shape == (2, 10)
 
 
+def _stack(sweep, read):
+    """What *read* gives each member of *sweep*, stacked over its shape."""
+    values = [np.asarray(read(sweep[k])) for k in np.ndindex(sweep.shape)]
+    return np.stack(values).reshape((*sweep.shape, *values[0].shape))
+
+
+def _keeps_level_0(branch):
+    return branch.levels[0] == 0
+
+
+@pytest.mark.parametrize(
+    "amplitudes", [[0.05, 0.1, 0.16], [[0.05, 0.1], [0.16, 0.2]]], ids=["line", "grid"]
+)
+def test_each_reader_is_the_stack_of_its_members_readers(amplitudes):
+    sweep = pulse.simulate(rabi, _qubit(), np.array(amplitudes), shots_count=10, seed=11, iq=True)
+    shape = sweep.shape
+    numbers = {
+        "records": (sweep.records, lambda m: m.records, np.int64, (10, 1)),
+        "true_records": (sweep.true_records, lambda m: m.true_records, np.int64, (10, 1)),
+        "times_ns": (sweep.times_ns, lambda m: m.times_ns, np.float64, (2,)),
+        "acceptance": (sweep.acceptance, lambda m: m.acceptance, np.float64, ()),
+        "returned": (sweep.returned, lambda m: m.returned, np.int64, (10,)),
+        "iq": (sweep.iq, lambda m: m.iq, np.complex128, (10, 1)),
+        "iq_trace": (sweep.iq_trace(0), lambda m: m.iq_trace(0), np.complex64, None),
+    }
+    for name, (read, of_member, dtype, own) in numbers.items():
+        expected = _stack(sweep, of_member)
+        assert isinstance(read, np.ndarray) and read.dtype == dtype, name
+        assert read.shape == expected.shape and read.shape[: len(shape)] == shape, name
+        assert own is None or read.shape[len(shape) :] == own, name
+        assert np.array_equal(read, expected), name
+    # What does not stack as numbers is an array of each member's own value.
+    states = sweep.code_state()
+    for read in (sweep.measurements, sweep.branches, sweep.errors, sweep.counts, states):
+        assert isinstance(read, np.ndarray) and read.dtype == object and read.shape == shape
+    kept = sweep.postselect(_keeps_level_0)
+    assert isinstance(kept, pulse.SweepResult) and kept.shape == shape
+    for k in np.ndindex(shape):
+        member = sweep[k]
+        assert sweep.measurements[k] == member.measurements
+        assert sweep.branches[k] == member.branches
+        assert sweep.errors[k] is None and sweep.counts[k] is None
+        alone = member.code_state()
+        assert np.array_equal(states[k].density_matrix, alone.density_matrix)
+        assert states[k].leakage == alone.leakage
+        selected = member.postselect(_keeps_level_0)
+        assert kept[k].acceptance == selected.acceptance
+        assert np.array_equal(kept[k].density_matrix, selected.density_matrix)
+        assert np.array_equal(kept[k].records, selected.records)
+    assert np.array_equal(
+        kept.acceptance, _stack(sweep, lambda m: m.postselect(_keeps_level_0).acceptance)
+    )
+
+
+def test_a_sweep_holds_every_reader_of_a_member_itself():
+    from cudaq_pulse.runtime import _returned  # noqa: F401  (gives a result its late readers)
+
+    readers = {name for name in dir(pulse.SimulationResult) if not name.startswith("_")}
+    assert {"records", "returned", "counts", "postselect", "iq_trace"} <= readers
+    assert readers <= set(vars(pulse.SweepResult))
+    assert "__getattr__" not in vars(pulse.SweepResult)
+    sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.16])
+    assert readers <= set(dir(sweep))
+    # Without shots the members hold no records, and no IQ points.
+    for read in (sweep.records, sweep.true_records, sweep.returned):
+        assert read.dtype == object and read.shape == (2,) and read[0] is None
+    with pytest.raises(pulse.InvalidValueError, match="IQ points are drawn per shot"):
+        _ = sweep.iq
+
+
+def test_members_that_keep_different_shots_read_as_an_array_of_objects():
+    sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.1, 0.16], shots_count=10, seed=1, iq=True)
+    kept = sweep.postselect(_keeps_level_0)
+    shots = [len(member.records) for member in kept]
+    assert len(set(shots)) > 1
+    for read in (kept.records, kept.true_records, kept.returned, kept.iq, kept.iq_trace(0)):
+        assert read.dtype == object and read.shape == (3,)
+        assert [len(each) for each in read] == shots
+    assert np.array_equal(kept.records[0], kept[0].records)
+    assert kept.acceptance.dtype == np.float64 and (kept.acceptance < 1).all()
+
+
 def test_a_selection_of_no_members_reads_as_arrays_of_no_entries():
     sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.16], shots_count=10, seed=11)
     masked = sweep[sweep.level_population(1) > 1]
@@ -275,6 +357,11 @@ def test_a_selection_of_no_members_reads_as_arrays_of_no_entries():
         assert none.level_populations().shape == (0, 3)
         assert none.density_matrix.shape == (0, 3, 3)
         assert none.returned.shape == (0, 10)
+        assert none.records.shape == (0, 10, 1) and none.records.dtype == np.int64
+        assert none.times_ns.shape == (0, 2) and none.acceptance.shape == (0,)
+        assert none.branches.shape == (0,) and none.code_state().shape == (0,)
+        nothing = none.postselect(_keeps_level_0)
+        assert isinstance(nothing, pulse.SweepResult) and nothing.shape == (0,)
         with pytest.raises(pulse.InvalidValueError, match="got level 7"):
             none.level_population(7)
         with pytest.raises(AttributeError, match="SweepResult"):
@@ -842,6 +929,36 @@ def _assert_single_expectation_sweep(q, amplitudes):
     returned = sweep.returned
     assert returned.shape == (5,)
     assert returned == pytest.approx([r.returned for r in alone], abs=_ROUNDING)
+
+
+@pulse.kernel
+def drive_then_expect_both(qudit, amplitude: float):
+    drive(get_drive_line(qudit), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+    return {"number": expectation(qudit, _number), "again": expectation(qudit, _number)}
+
+
+def test_the_readers_of_expectations_are_shaped_as_the_kernel_returns():
+    q = _qubit()
+    amplitudes = np.linspace(0.04, 0.32, 3)
+    one = pulse.simulate(drive_then_expect, q, amplitudes)
+    for read, of_member in (
+        (one.returned, lambda m: m.returned),
+        (one.errors, lambda m: m.errors),
+        (one.counts, lambda m: m.counts),
+    ):
+        assert isinstance(read, np.ndarray) and read.dtype == np.float64 and read.shape == (3,)
+        assert np.array_equal(read, _stack(one, of_member))
+    both = pulse.simulate(drive_then_expect_both, q, amplitudes)
+    for read, of_member in (
+        (both.returned, lambda m: m.returned),
+        (both.errors, lambda m: m.errors),
+        (both.counts, lambda m: m.counts),
+    ):
+        assert isinstance(read, dict) and list(read) == ["number", "again"]
+        for key, values in read.items():
+            assert values.dtype == np.float64 and values.shape == (3,)
+            expected = [of_member(both[k])[key] for k in range(3)]
+            assert np.array_equal(values, expected)
 
 
 def _number_and_lowering(a, b):

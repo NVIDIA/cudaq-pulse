@@ -1344,6 +1344,10 @@ struct Cover {
   /// With `periods`, each op's period of its own, as in Extrapolation.
   std::shared_ptr<const llvm::DenseMap<mlir::Operation *, int64_t>> periods;
 
+  /// In the preliminary forward schedule only, a pair of rounds may
+  /// repeat without either one repeating alone.
+  int64_t stride = 1;
+
   int64_t periodOf(mlir::Operation *op) const {
     return periods ? periods->lookup(op) : period;
   }
@@ -2238,7 +2242,7 @@ struct NoOwnedCounts {};
 
 /// The most iterations after which a loop's iterations may repeat for the
 /// scheduler to run that many in each (see Scheduler::regroup).
-constexpr int64_t kMostRegrouped = 8;
+constexpr int64_t kMostRegrouped = 16;
 /// The fewest iterations a loop skips when its iterations move by whole
 /// steps of the grids its own ops start on but not of every grid, or its
 /// lanes on several controllers repeat only as times: skipping fewer takes
@@ -6402,12 +6406,19 @@ private:
         auto noted = [&](int64_t r) -> const llvm::SmallVector<int64_t> * {
           return r >= 1 && r <= kept ? &history->margins[kept - r] : nullptr;
         };
+        int64_t runReach = 0;
         if (lanesMovedApart(groups, shifts, after, noted, margins, n, copies,
-                            sign)) {
+                            sign, &runReach)) {
           apart->by = n;
           apart->from = *after(n);
           return true;
         }
+        // A whole number of runs may be safe up to a crossing or an
+        // incomplete run. Only do this at the outermost level: moving
+        // samples inside a parent round can change the starts that its
+        // next round uses as caps.
+        if (iteration.size() == 1)
+          notePartial(runReach, n, *after(n));
       }
     }
     auto shiftOf =
@@ -11251,12 +11262,13 @@ private:
         (driveLanes[t].size() + readoutLanes[t].size() + 1) * (count + 1);
     size_t tries = mostTries;
     // Under a jump's watch (jumpRounds), each pulse's margins from the lanes
-    // of its kind in the trial that holds, in the order the pulses take
+    // of its kind at the requested start, in the order the pulses take
     // lanes (noteLaneMargins).
     bool watched = !marginWatch.empty();
     llvm::SmallVector<int64_t, 16> margins;
     while (true) {
-      margins.clear();
+      if (start == asked)
+        margins.clear();
       trial[0].assign(driveLanes[t].begin(), driveLanes[t].end());
       trial[1].assign(readoutLanes[t].begin(), readoutLanes[t].end());
       own[0].assign(trial[0].size(), false);
@@ -11281,7 +11293,7 @@ private:
         int64_t held = heldUntil(readout, best, i);
         // Its margins by when it is ready, which picks the lane, and the
         // lane's from where the call starts on the grid, which it holds.
-        if (watched) [[unlikely]] {
+        if (watched && start == asked) [[unlikely]] {
           int64_t sign = backward ? -1 : 1;
           laneMargins(lanes.size(), best, readyAt, sign, heldOf,
                       [&](int64_t margin) { margins.push_back(margin); });
@@ -11326,11 +11338,12 @@ private:
         return refuse(pulses[3 * order.front()] != 0);
       start = onGrid(start + (backward ? -shift : shift));
     }
-    // A call the lanes moved stands where they hold it, and one whose
-    // pulses took lanes in the order of their starts may take them in
-    // another order in another round: no jump.
+    // One pulse picks the same lane on retry: ready and the incoming
+    // lanes have not changed. Keep its margins at the original grid
+    // start, including the conflict that moved it. Several pulses or a
+    // different order can change the trial itself: do not jump then.
     if (watched) [[unlikely]] {
-      if (start != asked || byStart)
+      if (byStart || (start != asked && count != 1))
         noteMargin(kNever);
       else
         for (int64_t margin : margins)
@@ -12361,6 +12374,82 @@ private:
     StatedRounds &operator*() const { return *operator->(); }
   };
 
+  /// An already sampled pair of rounds in the tentative, loose forward
+  /// pass. No regrouping of the stated loop or change to its period.
+  struct LoosePair {
+    int64_t at = -2;
+    llvm::SmallVector<int64_t> times;
+    LaneState lanes;
+  };
+
+  int64_t skipLoosePairs(mlir::scf::ForOp loop, int64_t k, int64_t left,
+                         const LoosePair &pair, llvm::ArrayRef<Carried> kinds,
+                         llvm::SmallVectorImpl<int64_t> &times,
+                         llvm::ArrayRef<int64_t> lower) {
+    if (pair.at != k - 1 || left < 4 || k < 3 ||
+        pair.lanes.driveOwners != driveOwners ||
+        pair.lanes.readoutUses != readoutUses || driveLanes.size() != 1 ||
+        pair.lanes.drives.size() != 1)
+      return 0;
+    auto args = loop.getRegionIterArgs();
+    auto yield = loop.getBody()->getTerminator();
+    int64_t shift = 0, high = 0;
+    for (size_t i = 0; i < times.size(); ++i) {
+      if (kinds[i] == Carried::Untimed)
+        continue;
+      int64_t old = pair.times[i];
+      if (old == times[i] && args[i].hasOneUse() &&
+          yield->getOperand(i) == args[i])
+        continue;
+      if (old < lower[i] || old < 0 || times[i] <= old)
+        return 0;
+      if (!shift)
+        shift = times[i] - old;
+      if (times[i] - old != shift)
+        return 0;
+      high = std::max(high, times[i]);
+    }
+    if (!shift || (Gridded && shift % grid.lcm() != 0))
+      return 0;
+    // Keep a full pair at the end so its op and tail ends are observed.
+    int64_t pairs = (left - 2) / 2;
+    int64_t distance;
+    if (__builtin_mul_overflow(shift, pairs, &distance) ||
+        distance >= kNever / 2 || high >= kNever / 2 - distance)
+      return 0;
+    auto &now = driveLanes.front();
+    auto &was = pair.lanes.drives.front();
+    bool moved = false;
+    for (size_t i = 0; i < now.size(); ++i) {
+      if (now[i] == was[i])
+        continue;
+      if (was[i] < 0 || now[i] - was[i] != shift ||
+          now[i] >= kNever / 2 - distance)
+        return 0;
+      moved = true;
+      high = std::max(high, now[i]);
+    }
+    if (!moved)
+      return 0;
+    // An unchanged lane has to remain unavailable even at the end.
+    for (size_t i = 0; i < now.size(); ++i)
+      if (now[i] == was[i] && now[i] <= high + distance + maxLaneGap(kAnyOwner))
+        return 0;
+    noteEveryLane();
+    notePicksSkipped();
+    for (size_t i = 0; i < now.size(); ++i)
+      if (now[i] != was[i])
+        now[i] += distance;
+    reorderLanes();
+    for (size_t i = 0; i < times.size(); ++i)
+      if (kinds[i] != Carried::Untimed && times[i] != pair.times[i])
+        times[i] += distance;
+    noteSkip();
+    endsSkipped = true;
+    covers.push_back({loop, {}, k, k, k + 2 * pairs + 1, shift, nullptr, 2});
+    return pairs * 2;
+  }
+
   template <bool Stated, bool InRound = Stated>
   [[gnu::always_inline]] inline mlir::LogicalResult
   forwardLoopOf(mlir::scf::ForOp loop) {
@@ -12455,6 +12544,20 @@ private:
     // The lanes before a round, and before its groups moved: made once,
     // and set again each round only under resources.
     LaneState lanesBefore, groupLanes;
+    std::optional<LoosePair> pair;
+    if constexpr (!Stated && !InRound)
+      if (!walkAll && looseStated && !mayRegroup && iteration.size() == 1 &&
+          resources.enabled && !classical && groupsApply() && !roundCaps &&
+          !isolated() && links.empty() && outcomes.empty() && count >= 8) {
+        bool drives = true;
+        loop->walk([&](mlir::Operation *op) {
+          if ((isTimedOp(op) && !mlir::isa<pulse::DriveOp>(op)) ||
+              mlir::isa<mlir::scf::IfOp, pulse::SyncOp, pulse::AcquireOp>(op))
+            drives = false;
+        });
+        if (drives)
+          pair.emplace();
+      }
     for (int64_t k = 0; k < count; ++k) {
       iteration.back() = k;
       if constexpr (Gridded)
@@ -12889,6 +12992,27 @@ private:
       }
       if (regroup)
         break;
+      if (pair && bounded && tryGroups && floorsBefore == floors &&
+          groupsApply()) {
+        int64_t jump = skipLoosePairs(loop, k, count - 1 - k, *pair, kinds,
+                                      carried, outsideOf);
+        if (jump) {
+          moveBodyTails(loop, std::nullopt);
+          k += jump;
+          pair.reset();
+          lastShift.reset();
+          lastGroups.reset();
+          cycle.reset();
+          cycleForGroups = false;
+          unshifted.reset();
+          groupHistory.resetIfKept();
+          lastGroupMargins.reset();
+          continue;
+        }
+        pair->at = k;
+        pair->times = previous;
+        pair->lanes = groupLanes;
+      }
       // Regrouping is for a loop that repeats only every few iterations:
       // one whose groups or lanes repeat every iteration is left to the
       // checks above.
@@ -13567,9 +13691,9 @@ private:
           at[level] >= cover.hi || at[level] == cover.anchor)
         continue;
       llvm::SmallVector<int64_t, 2> moved(at);
-      moved[level] = cover.anchor;
+      moved[level] = cover.anchor - (at[level] - cover.anchor) % cover.stride;
       return forwardStartAt(op, moved, loops) +
-             (at[level] - cover.anchor) * cover.periodOf(op);
+             (at[level] - moved[level]) / cover.stride * cover.periodOf(op);
     }
     // The latest iteration simulated before this one of the innermost loop
     // the forward pass extrapolated, in the same iteration of the loops

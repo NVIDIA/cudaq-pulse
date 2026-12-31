@@ -31,13 +31,16 @@ with each expectation its mean, ``errors`` and ``counts`` of the same shape,
 and each branch's ``values``, one per execution of a statement, ordered by
 the statement's number.
 
-Built so far: statements at the top level of the kernel, of one qudit or a
-tuple of qudits, on the CPU; measurements before and after them (density
-matrix). Everything else is refused by name.
+Built so far: statements at the top level of the kernel and in loops (each
+round's is a statement of its own), of one qudit or a tuple of qudits, on the
+CPU; measurements before and after them (density matrix); pulses on coupling
+lines, mapped with the quantum system as ``runtime._coupled`` maps them.
+Everything else is refused by name.
 """
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Mapping
 from typing import Any, NamedTuple
@@ -62,6 +65,7 @@ from .simulate import (
     _kernel_numbered,
     _thermal_state,
     _UnbatchedError,
+    _with_values,
 )
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -296,20 +300,27 @@ def member_results(
     return results
 
 
-def simulated(lowered: Any, target: Any, **options: Any) -> SimulationResult:
+def simulated(lowered: Any, target: Any, system: Any, **options: Any) -> SimulationResult:
     """``simulate()`` of *lowered*, a program that takes expectations, on
-    *target*, with the arguments ``_simulate_lowered`` gives its model. A
-    program that also holds a coupling line is refused by name."""
+    *target*, with the arguments ``_simulate_lowered`` gives its model. The
+    lowering refuses a program that also holds a coupling line: it is then
+    simulated with those pulses mapped by the quantum system *system* (its
+    description: *target*)."""
     try:
         return _simulated(lowered, target, **options)
     except UnsupportedError as refused:
         if not str(refused).startswith("this program holds a coupling line"):
             raise
+        from ._coupled import _checked
+
+        _checked(refused, lowered, target, options["backend"])
+    if getattr(target.model, "_buffer", None) == "eliminated":
         raise UnsupportedError(
             "a program that takes an expectation (expectation()) and holds a coupling "
-            "line is not simulated yet; simulate it without the statement, or take the "
-            "expectation in a program without the coupling line"
-        ) from None
+            'line is not simulated with CatModel(buffer="eliminated") yet; simulate it '
+            'with the buffer modeled (CatModel(..., buffer="modeled"))'
+        )
+    return _simulated(lowered, target, system=system, **options)
 
 
 def _simulated(
@@ -331,9 +342,12 @@ def _simulated(
     readout: Any,
     branches: Any,
     accuracy: float | None = None,
+    system: Any = None,
 ) -> SimulationResult:
     """``simulate()`` of *lowered*, a program that takes expectations, on
-    *target*, with the arguments ``_simulate_lowered`` gives its model."""
+    *target*, with the arguments ``_simulate_lowered`` gives its model.
+    *system*, given for a program that holds a coupling line, is the quantum
+    system that maps the pulses on its coupling lines."""
     compiled = lowered
     if backend != "cpu":
         raise _not_yet("on the GPU (backend='gpu')")
@@ -349,6 +363,11 @@ def _simulated(
     if threshold is not None and math.prod(dims) > threshold:
         from ._trajectories import simulate_trajectories
 
+        mapping: Any = None
+        if system is not None:
+            from ._coupled import _Mapping
+
+            mapping = functools.partial(_Mapping, target=system)
         taken: dict[str, Any] = {}
         result = simulate_trajectories(
             compiled,
@@ -367,6 +386,7 @@ def _simulated(
             handlers=handlers,
             readout=readout,
             taken=taken,
+            mapping=mapping,
         )
         return _with_trajectory_values(result, taken)
 
@@ -377,6 +397,10 @@ def _simulated(
             break
     if compiled.waits:
         module = compiled._concrete()
+    elif system is not None and arguments:
+        # A mapped pulse's samples are read from its waveform's values: the
+        # program with them put in, scheduled as it was compiled.
+        module, arguments = _with_values(compiled, arguments), []
     elif compiled.carriers:
         from .._programs import _placement
 
@@ -406,7 +430,15 @@ def _simulated(
     state = _initial_state(initial_state, dim)
     if initial_state is None:
         state = _thermal_state(target, qudits, dims, state)
-    engine = _CpuBackend(module, dims, dt_ns, base, compiled._lock, arguments)
+    engine: _CpuBackend
+    if system is None:
+        engine = _CpuBackend(module, dims, dt_ns, base, compiled._lock, arguments)
+    else:
+        from ._coupled import _MappingBackend
+
+        engine = _MappingBackend(
+            system, compiled, module, dims, dt_ns, base, compiled._lock, arguments
+        )
     # Only when simulate() was given an accuracy.
     if accuracy is not None:
         _arm_default_step(

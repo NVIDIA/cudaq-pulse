@@ -222,6 +222,14 @@ def _own(view: DecodedCode) -> DecodedCode:
 
 def _cannot_stay(prog: DecodedCode, branch: int, header: int) -> CompilationError:
     var = prog.instrs[header + 1][1]
+    body = prog.instrs[header : prog.instrs[header][1][0]]
+    if any(arg == "expectation" for _, arg in body):
+        # Such a loop holds a statement only written out, which it cannot be.
+        from ._expectation import _not_yet
+
+        return _not_yet(
+            f"in a loop that is left when the program runs (line {_line(prog, branch)})"
+        )
     return CompilationError(
         f"this loop is left when the program runs (line {_line(prog, branch)}), so it must stay "
         "one loop, and it cannot: it does not run over a range, its body reads the loop "
