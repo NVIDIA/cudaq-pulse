@@ -411,7 +411,10 @@ lowering operator each, on their joint space in the order named. The
 statement takes no time: no pulse moves for it, and the value is taken at the
 latest of the times the qudit's lines have reached, so a pulse written after
 it on a line that is behind may play before that time. ``sync`` the lines
-first when one moment is meant. The kernel returns what the statement gives,
+first when one moment is meant. A coupling line is not one of the qudit's
+lines here: a pulse on it changes the qudit but does not move the statement,
+so ``sync`` the coupling line with the qudit's drive line before the statement,
+and again after it when pulses follow. The kernel returns what the statement gives,
 and ``result.returned`` holds its value: a float, or a complex number where
 the operator is not Hermitian at the simulated levels.
 
@@ -858,10 +861,19 @@ Reading a sweep. ``pulse.simulate`` returns a ``SweepResult``, whose
   ``SimulationResult``, the one ``pulse.simulate`` gives for its values
   alone; a slice is a sweep of the members it takes, and iterating goes
   along the first axis.
-- Every other attribute or method of ``SimulationResult`` read on a sweep
-  gives the members' values over its shape: ``records`` with shots is an
-  array of the sweep's shape then each member's records. Each member draws
+- Every other reader of ``SimulationResult`` read on a sweep gives the
+  members' values over its shape: ``records`` with shots is an array of
+  the sweep's shape then each member's records, and ``postselect(keep)``
+  is the sweep of the members' post-selected results. Each member draws
   its shots from the ``seed`` as its simulation alone does.
+- Type checkers see these readers as arrays, and a misspelled one as an
+  error. A type does not say how many dimensions a sweep has, so
+  ``sweep[i]`` is typed as it reads a sweep of one dimension, a
+  ``SimulationResult`` (on a grid it is a row, a ``SweepResult``); a
+  slice, a list or an array is a ``SweepResult``, and a tuple
+  (``sweep[i, j]``) or a member of ``for member in sweep`` is either.
+  ``returned``, ``errors`` and ``counts`` follow the kernel's ``return``:
+  an array, or a dict of arrays for a kernel that returns a dict.
 
 What runs together. On the CPU backend the members' states are stacked and
 evolve as one: each step of the integrator acts on every member at once,
@@ -871,6 +883,14 @@ their work. The members go together up to the program's first measurement
 and then each goes on alone from its own state there, so it branches and
 draws its shots as its own simulation does. Each member's result is its
 simulation alone, to rounding.
+
+When the program takes expectations only at its end, the simulator can
+evaluate each operator on the stack of final states. The scheduled time
+matters. For example, a drive on a second qudit can outlast the drive on
+the first. An expectation on the first qudit can then come before the end
+even when it is the last statement in the kernel. The members run separately
+if any expectation comes early, if the program also measures or if the
+call specifies ``t_end``.
 
 A sweep of a wait (a T1, Ramsey or echo experiment) goes together as well,
 though each member's program then has a length of its own. Up to the first
@@ -897,7 +917,7 @@ The members are simulated one by one, with the same
 results, where a simulation already runs its own way: the GPU backend
 (cuDensityMat evolves a batch of states under one operator, and the members'
 coefficients differ), a program that calls classical functions, a readout
-model, a program that takes expectations or holds a coupling line, a model
+model, a program that holds a coupling line, a model
 simulated by trajectories, members whose programs hold different qudits,
 and a register of more than 4 levels simulated without ``dt_ns``, whose
 steps adapt to each member's own state (with ``dt_ns`` such members run

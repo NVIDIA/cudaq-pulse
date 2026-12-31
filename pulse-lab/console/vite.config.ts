@@ -1,8 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { serveBrowserStarters } from "./browserStarters.js";
 
 export default defineConfig({
   plugins: [react(), {
+    name: "browser-starters",
+    apply: "serve",
+    configureServer(server) {
+      if (server.config.env.VITE_PULSE_RUNTIME === "browser") serveBrowserStarters(server);
+    },
+  }, {
     name: "katex-woff2-only",
     enforce: "pre",
     transform(source, id) {

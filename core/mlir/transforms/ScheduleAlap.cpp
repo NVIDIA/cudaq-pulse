@@ -2238,7 +2238,7 @@ struct NoOwnedCounts {};
 
 /// The most iterations after which a loop's iterations may repeat for the
 /// scheduler to run that many in each (see Scheduler::regroup).
-constexpr int64_t kMostRegrouped = 8;
+constexpr int64_t kMostRegrouped = 16;
 /// The fewest iterations a loop skips when its iterations move by whole
 /// steps of the grids its own ops start on but not of every grid, or its
 /// lanes on several controllers repeat only as times: skipping fewer takes

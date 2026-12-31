@@ -28,12 +28,29 @@ export async function rpc<T>(method: string, params: Record<string, unknown> = {
     const { browserRpc } = await import("./browser/workspace");
     return await browserRpc(method, params) as T;
   }
-  const response = await fetch("/api", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(workspaceId === null ? { method, params } : { method, params, workspace: workspaceId }),
-  });
-  const payload = await response.json() as { result?: T; error?: { message?: string; code?: string } };
+  const hint = "Check that the service is running and that this page was opened from it.";
+  const body = JSON.stringify(workspaceId === null ? { method, params } : { method, params, workspace: workspaceId });
+  let response: Response;
+  try {
+    response = await fetch("/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  } catch {
+    throw new PulseRpcError(`Cannot reach the Pulse Lab service. ${hint}`);
+  }
+  let payload: { result?: T; error?: { message?: string; code?: string } };
+  try {
+    payload = await response.json();
+  } catch {
+    const contentType = response.headers.get("content-type")?.split(";")[0].trim();
+    const status = `HTTP ${response.status}${contentType ? ` (${contentType})` : ""}`;
+    throw new PulseRpcError(`Pulse Lab service returned ${status} instead of JSON. ${hint}`);
+  }
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new PulseRpcError(`Pulse Lab service returned an invalid RPC response (HTTP ${response.status}). ${hint}`);
+  }
   if (!response.ok || payload.error) {
     throw new PulseRpcError(payload.error?.message ?? `Pulse Lab returned HTTP ${response.status}.`, payload.error?.code);
   }

@@ -77,29 +77,56 @@ unresolved: its probability is added to every error the result states, for
 the same reason. Any other branch refuses the call
 by name, with the number of trajectories that resolves every branch.
 
-Measurements, classical calls, the readout model and the GPU backend are
-not taken yet: each is refused by name.
+At the end of a measurement each trajectory draws the measured qudit's level
+from its own state's populations and is projected onto it. The projected
+state keeps the squared norm it had: given that a trajectory has not jumped,
+its threshold is uniform below that norm, whatever level it drew, so the wait
+for its next jump goes on as if nothing had measured. The outcomes a
+trajectory drew choose the arms of the branches that read them, and
+trajectories on which the rest of the program is the same evolve together
+(``simulate._retired``). The outcomes are the result's records, one row per
+trajectory; its branches are the distinct rows, each with the fraction of
+the trajectories that drew it.
+
+The evolution without jumps that finds the rare branches goes through every
+outcome, each projection scaled by the root of its probability. Its states
+multiply with the measurements; one whose probability is below the negligible
+bound goes on with the chance (its probability over the bound) that keeps
+every mean, at the bound's weight, so there are never more than the
+bound's reciprocal of them. A rare outcome itself refuses nothing: it is no
+jump the program may miss but a value drawn, and the stated error of its
+mean holds for any distribution.
+
+Classical calls, the readout model, a program that both measures and takes
+expectations, and the GPU backend are not taken yet: each is refused by name.
 """
 
 from __future__ import annotations
 
+import copy
 import itertools
 import math
+import threading
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .._errors import InvalidValueError, UnsupportedError, _hide
+from .._errors import InvalidTypeError, InvalidValueError, UnsupportedError, _hide
 from .._native._cudaq_pulse_native import evaluate_callback
 from ..quantum_systems.models import OscillatorModel
 from . import _propagate
 from ._attributes import _level_attributes, _target_attributes
 from .simulate import (
     Branch,
+    Measurement,
     SimulationResult,
+    _columns,
     _DivergedError,
     _initial_state,
     _interval_attributes,
+    _kernel_numbered,
+    _retired,
     _simulate_compiled,
     _step_range,
     _step_times,
@@ -109,9 +136,11 @@ from .simulate import (
 __tracebackhide__ = _hide
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     import numpy.typing as npt
+
+    from .simulate import _PathKey
 
 # A group of trajectories holds at most this many amplitudes per array.
 _GROUP_AMPLITUDES = 1 << 22
@@ -216,14 +245,28 @@ class _TrajectoryResult(SimulationResult):
     _branches: list[float]
     # Per trajectory, its jumps in time order: (time in ns, jump operator).
     _jumps: list[list[tuple[float, int]]]
+    # Of a program that measures, the trajectories' final states (dim x
+    # trajectories), where one group held them all: what post-selection
+    # forms a density matrix from.
+    _finals: npt.NDArray[np.complex128] | None = None
 
     @property
     def density_matrix(self) -> npt.NDArray[np.complex128]:
         rho: npt.NDArray[np.complex128] | None = self.__dict__.get("_density")
         if rho is None:
             projectors = self._projectors
+            if projectors is None and self._finals is not None:
+                projectors = self._finals @ self._finals.conj().T
             if projectors is None:
                 dim = math.prod(self.dims)
+                if dim <= _DENSITY_UP_TO:
+                    raise UnsupportedError(
+                        f"this post-selection of a result of trajectories holds no density "
+                        f"matrix: the trajectories' states, on a register of {dim} levels, "
+                        "were more than a result keeps; read level_populations(), which the "
+                        f"trajectories give without it, or take at most "
+                        f"{_GROUP_AMPLITUDES // dim} shots"
+                    )
                 raise UnsupportedError(
                     f"this result of {self._trajectories} trajectories on a register of {dim} "
                     f"levels holds no density matrix ({dim}**2 numbers, above the "
@@ -241,10 +284,51 @@ class _TrajectoryResult(SimulationResult):
         return [float(p) for p in self._populations[self._mode(qudit)].mean(axis=0)]
 
     def postselect(self, keep: Any, /) -> SimulationResult:
-        raise UnsupportedError(
-            "this result of trajectories holds no branches to post-select yet (a program "
-            "simulated by trajectories takes no measurements yet)"
+        if not callable(keep):
+            raise InvalidTypeError(
+                "postselect() takes a function of a branch that returns True to keep it, "
+                f"got {type(keep).__name__}"
+            )
+        kept = [bool(keep(branch)) for branch in self.branches]
+        if all(kept):
+            return copy.copy(self)
+        if not any(kept):
+            raise InvalidValueError(
+                f"the test keeps none of the {len(kept)} branches; nothing is left to post-select"
+            )
+        # More than one branch: a program that measured, whose branches are
+        # the distinct rows of its records.
+        assert self.records is not None
+        levels = {b.levels for b, k in zip(self.branches, kept, strict=True) if k}
+        chosen = np.array([tuple(row) in levels for row in self.records.tolist()], dtype=bool)
+        count = int(chosen.sum())
+        accepted = count / self._trajectories
+        records = self.records[chosen]
+        out = _TrajectoryResult(
+            density_matrix=None,  # type: ignore[arg-type]
+            dims=self.dims,
+            qudits=self.qudits,
+            measurements=self.measurements,
+            branches=[
+                replace(b, probability=b.probability / accepted)
+                for b, k in zip(self.branches, kept, strict=True)
+                if k
+            ],
+            records=records,
+            times_ns=self.times_ns,
+            acceptance=self.acceptance * accepted,
+            true_records=records,
         )
+        out._trajectories = count
+        out._populations = [per[chosen] for per in self._populations]
+        # The unresolved branches may all lie among the kept ones.
+        out._unresolved = min(1.0, self._unresolved / accepted)
+        out._branches = self._branches
+        out._jumps = [taken for taken, k in zip(self._jumps, chosen, strict=True) if k]
+        out._finals = None if self._finals is None else self._finals[:, chosen]
+        if "_model" in vars(self):
+            vars(out)["_model"] = vars(self)["_model"]
+        return out
 
     def __repr__(self) -> str:
         return (
@@ -541,11 +625,18 @@ def simulate_trajectories(
         module = _placement(compiled) if compiled.arguments else compiled._concrete()
     else:
         module = compiled._module
+    lock = compiled._lock
     if mapping is not None:
         if arguments:
             # A pulse's samples are read from its waveform's values: the
             # program with its float arguments substituted.
             module, arguments = compiled._concrete(), []
+    if compiled.runtime_selects and taken is None:
+        # As the dense stepper does: on a copy, each op that reads a value
+        # measurements select runs in both arms of an if on them.
+        module = module.resolve_selects()
+        lock = threading.RLock()
+    if mapping is not None:
         module = mapping(module)
     qudits = compiled.qudits
     if not qudits:
@@ -581,11 +672,12 @@ def simulate_trajectories(
     if t_end < t_start:
         raise InvalidValueError(f"t_end ({t_end}) must not precede t_start ({t_start})")
     found = module.next_measurement([]) if taken is None else module.expectation_stops([])
-    if compiled.runtime_selects or (found is not None and found[4] <= t_end):
+    measures = found is not None and found[4] <= t_end
+    if taken is not None and (measures or compiled.runtime_selects):
         raise UnsupportedError(
             "this register is simulated by trajectories, which do not take measurements "
-            "inside the program yet; simulate a program without readouts, or a register "
-            "small enough for the density matrix"
+            "in a program that takes expectations yet; simulate a program without readouts "
+            "or without expectations, or a register small enough for the density matrix"
         )
 
     dim = math.prod(dims)
@@ -597,8 +689,27 @@ def simulate_trajectories(
         decomposed: list[tuple[npt.NDArray[np.float64], npt.NDArray[np.complex128]]] = []
         start = _Start.of(_initial_state(initial_state, dim, decomposed), *decomposed)
 
+    sequence = np.random.SeedSequence(seed)
+    if measures:
+        return _simulate_measuring(
+            _Paths(
+                module,
+                arguments,
+                "{" + base + "}",
+                lock,
+                dims,
+                qudits,
+                (t_start, t_end),
+                dt_ns,
+                None if mapping is None else 1.0 / clock_ghz,
+                sequence,
+            ),
+            start,
+            shots_count,
+            target,
+        )
     steps = max(1, math.ceil((t_end - t_start) / dt_ns - 1e-9))
-    with compiled._lock:
+    with lock:
         module.set_attributes("{" + base + "}", _interval_attributes([], t_start, t_end, steps))
         _, hamiltonian, collapse, *_ = module.operator_program(arguments)
         if mapping is not None:
@@ -614,7 +725,6 @@ def simulate_trajectories(
     operators = _Operators(dims, hamiltonian, collapse, t_start, t_end)
     names = [_jump_name(f, qudits, target) for _, _, _, _, f in collapse]
 
-    sequence = np.random.SeedSequence(seed)
     unravel = _Unravelling(operators, t_start, t_end, steps, sequence)
     totals = np.zeros(len(collapse))
     left_out = start.branch_starts(
@@ -653,6 +763,322 @@ def simulate_trajectories(
     result._branches = branches
     result._jumps = unravel.log
     return result
+
+
+class _Paths:
+    """A program that measures, over a window, as stretches between its
+    measurements: a path of outcomes (entries ``(readout, *iteration,
+    level)``, as the module reads them) says which arms its branches take and
+    so when it next measures and what it plays until then."""
+
+    def __init__(
+        self,
+        module: Any,
+        arguments: list[Any],
+        base: str,
+        lock: Any,
+        dims: tuple[int, ...],
+        qudits: tuple[int, ...],
+        window: tuple[float, float],
+        dt_ns: float,
+        cycle_ns: float | None,
+        sequence: np.random.SeedSequence,
+    ) -> None:
+        self.module = module
+        self.arguments = arguments
+        self.base = base
+        self.lock = lock
+        self.dims = dims
+        self.dim = math.prod(dims)
+        self.qudits = qudits
+        self.mode = {q: i for i, q in enumerate(qudits)}
+        self.window = window
+        self.dt_ns = dt_ns
+        # The program's cycle, given for a program whose pulses on coupling
+        # lines are mapped: a stretch may shorten the step for one.
+        self.cycle_ns = cycle_ns
+        self.sequence = sequence
+        self.joinable = not module.tones_on_branches()
+        with lock:
+            self.collapse = self._lower((), window[0], window[0], 1)[2]
+        self._next: dict[_PathKey, Any] = {}
+        # Stretches are kept for the next group of trajectories, as many as
+        # hold about a group's amplitudes in one diagonalization each.
+        self._stretches: dict[tuple[_PathKey, float, float], _Unravelling] = {}
+        self._most = max(1, _GROUP_AMPLITUDES // min(self.dim, _EXACT_RUNS_UP_TO) ** 2)
+
+    def _lower(self, path: _PathKey, t0: float, t1: float, steps: int) -> Any:
+        entries = [list(entry) for entry in path]
+        self.module.set_attributes(self.base, _interval_attributes(entries, t0, t1, steps))
+        return self.module.operator_program(self.arguments)
+
+    def next_measurement(self, path: _PathKey) -> Any:
+        """The next measurement of *path* that ends in the window, or None."""
+        if path not in self._next:
+            found = self.module.next_measurement([list(entry) for entry in path])
+            self._next[path] = None if found is None or found[4] > self.window[1] else found
+        return self._next[path]
+
+    def stretch(self, path: _PathKey, t0: float, t1: float) -> _Unravelling:
+        """The generator of *path* from *t0* to *t1*, and its steps."""
+        key = (path, t0, t1)
+        kept = self._stretches.get(key)
+        if kept is not None:
+            return kept
+        step = self.dt_ns
+        steps = max(1, math.ceil((t1 - t0) / step - 1e-9))
+        with self.lock:
+            _, hamiltonian, collapse, *_ = self._lower(path, t0, t1, steps)
+            if self.cycle_ns is not None:
+                from ._coupled import mapped_step
+
+                step = mapped_step(self.module.fastest, step, self.cycle_ns, t0, t1)
+                if step != self.dt_ns:
+                    steps = max(1, math.ceil((t1 - t0) / step - 1e-9))
+                    _, hamiltonian, collapse, *_ = self._lower(path, t0, t1, steps)
+        operators = _Operators(self.dims, hamiltonian, collapse, t0, t1)
+        if len(self._stretches) >= self._most:
+            del self._stretches[next(iter(self._stretches))]
+        made = self._stretches[key] = _Unravelling(operators, t0, t1, steps, self.sequence)
+        return made
+
+    def walk(
+        self,
+        psi: npt.NDArray[np.complex128],
+        which: npt.NDArray[np.int64],
+        cross: Callable[..., npt.NDArray[np.complex128]],
+        split: Callable[..., Iterator[tuple[int, Any, Any]]],
+    ) -> Iterator[tuple[npt.NDArray[np.int64], npt.NDArray[np.complex128]]]:
+        """The columns of *psi* (numbered *which*) from the window's start to
+        its end, in the parts that end together: *cross* takes a part
+        through a stretch, and *split* gives, at a measurement, the
+        projected columns of each outcome that go on."""
+        t_start, t_end = self.window
+        waiting: dict[tuple[_PathKey, float], list[tuple[Any, Any]]]
+        waiting = {((), t_start): [(which, psi)]}
+        del which, psi
+        while waiting:
+            # The earliest first: the columns that join a path are there
+            # when it goes on.
+            path, t = key = min(waiting, key=lambda k: k[1])
+            parts = waiting.pop(key)
+            if len(parts) == 1:
+                members, columns = parts[0]
+            else:
+                members = np.concatenate([m for m, _ in parts])
+                columns = np.concatenate([c for _, c in parts], axis=1)
+            del parts
+            found = self.next_measurement(path)
+            end = t_end if found is None else max(found[4], t)
+            if end > t:
+                columns = cross(self.stretch(path, t, end), columns, members)
+            if found is None:
+                yield members, columns
+                continue
+            index, iteration = found[0], tuple(found[1])
+            for level, m, c in split(found, columns, members):
+                taken = (*path, (index, *iteration, level))
+                joined = _retired(self.module, taken, end, self.joinable)
+                if joined != taken and self.next_measurement(joined) != self.next_measurement(
+                    taken
+                ):
+                    joined = taken
+                waiting.setdefault((joined, end), []).append((m, c))
+
+    def weights(
+        self, psi: npt.NDArray[np.complex128], qudit: int
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int64]]:
+        """The squared norm of each column of *psi* on each level of *qudit*
+        (levels x columns), and the level of each row of *psi*."""
+        mode = self.mode[qudit]
+        d, below = self.dims[mode], math.prod(self.dims[:mode])
+        squared = (psi.real**2 + psi.imag**2).reshape(-1, d, below, psi.shape[1])
+        return squared.sum(axis=(0, 2)), np.arange(self.dim) // below % d
+
+
+def _first_jumps_through(
+    paths: _Paths,
+    psi: npt.NDArray[np.complex128],
+    totals: npt.NDArray[np.float64],
+    bound: float,
+    rng: np.random.Generator,
+) -> None:
+    """``_Unravelling.first_jumps`` through the measurements of *paths*: the
+    columns follow every outcome, those of a squared norm below *bound* by a
+    draw of *rng* that keeps each mean (see the module's text)."""
+
+    def split(found: Any, columns: Any, members: Any) -> Iterator[tuple[int, Any, Any]]:
+        weights, level_of = paths.weights(columns, found[2])
+        for level, weight in enumerate(weights):
+            scale = np.where(weight >= bound, 1.0, 0.0)
+            small = np.flatnonzero((weight > 0.0) & (weight < bound))
+            drawn = small[rng.random(small.size) * bound < weight[small]]
+            scale[drawn] = np.sqrt(bound / weight[drawn])
+            on = np.flatnonzero(scale)
+            if on.size:
+                yield (
+                    level,
+                    members[on],
+                    np.where((level_of == level)[:, None], columns[:, on] * scale[on], 0.0),
+                )
+
+    def cross(stretch: _Unravelling, columns: Any, _: Any) -> Any:
+        return stretch.first_jumps(columns, totals)
+
+    for _ in paths.walk(psi, np.arange(psi.shape[1]), cross, split):
+        pass
+
+
+def _simulate_measuring(paths: _Paths, start: _Start, n: int, target: Any) -> _TrajectoryResult:
+    """``simulate_trajectories`` of a program that measures."""
+    dims, dim, qudits = paths.dims, paths.dim, paths.qudits
+    group = max(1, _GROUP_AMPLITUDES // dim)
+    names = [_jump_name(f, qudits, target) for _, _, _, _, f in paths.collapse]
+    totals = np.zeros(len(names))
+    bound = max(_negligible(n), 1.0 / group)
+    # A stream of its own, that no trajectory's (k,) is.
+    follows = np.random.Generator(
+        np.random.PCG64(np.random.SeedSequence(paths.sequence.entropy, spawn_key=(0, 0)))
+    )
+
+    def look(columns: npt.NDArray[np.complex128]) -> None:
+        if names:
+            _first_jumps_through(paths, columns, totals, bound, follows)
+
+    left_out = start.branch_starts(_negligible(n), group, look)
+    branches = [float(q) for q in totals]
+    unresolved = _unresolved(n, branches, names) + left_out
+
+    draws = _Draws(paths.sequence, start, n)
+    populations = [np.empty((n, d)) for d in dims]
+    keep = dim <= _DENSITY_UP_TO
+    projectors = np.zeros((dim, dim), dtype=np.complex128) if keep else None
+    finals = np.empty((dim, n), dtype=np.complex128) if keep and n <= group else None
+    seen: dict[tuple[int, tuple[int, ...]], Measurement] = {}
+    levels: dict[tuple[int, tuple[int, ...]], npt.NDArray[np.int64]] = {}
+
+    def cross(stretch: _Unravelling, columns: Any, members: Any) -> Any:
+        draws.give(stretch)
+        return stretch._group(columns, members)
+
+    def split(found: Any, columns: Any, members: Any) -> Iterator[tuple[int, Any, Any]]:
+        index, iteration, qudit, begins, ends = found
+        key = (index, tuple(iteration))
+        seen[key] = Measurement(index, tuple(iteration), qudit, begins, ends)
+        weights, level_of = paths.weights(columns, qudit)
+        u = np.array([draws.stream(k).random() for k in members.tolist()])
+        cumulative = np.cumsum(weights, axis=0)
+        norms = cumulative[-1]
+        # The first level past the draw has weight. A draw that rounds up to
+        # the whole norm takes the last level that has.
+        outcome = np.sum(cumulative <= u * norms, axis=0)
+        over = np.flatnonzero(outcome == len(weights))
+        outcome[over] = len(weights) - 1 - np.argmax(weights[::-1, over] > 0.0, axis=0)
+        levels.setdefault(key, np.full(n, -1, dtype=np.int64))[members] = outcome
+        for level in np.unique(outcome).tolist():
+            on = np.flatnonzero(outcome == level)
+            # Onto the level, at the squared norm the column had.
+            scale = np.sqrt(norms[on] / weights[level, on])
+            yield (
+                level,
+                members[on],
+                np.where((level_of == level)[:, None], columns[:, on] * scale, 0.0),
+            )
+
+    for lo in range(0, n, group):
+        hi = min(n, lo + group)
+        begun = start.columns(draws.picks[lo:hi], hi - lo)
+        for members, psi in paths.walk(begun, np.arange(lo, hi), cross, split):
+            out = _tallied(psi, members, dims, populations, projectors)
+            if finals is not None:
+                finals[:, members] = out
+        del begun
+
+    measurements, column = _columns(_kernel_numbered(paths.module, seen))
+    records = np.full((n, len(measurements)), -1, dtype=np.int64)
+    for key, drawn in levels.items():
+        took = drawn >= 0
+        records[took, column[key]] = drawn[took]
+    rows, counts = np.unique(records, axis=0, return_counts=True)
+    result = _TrajectoryResult(
+        density_matrix=None,  # type: ignore[arg-type]
+        dims=dims,
+        qudits=qudits,
+        measurements=measurements,
+        branches=[
+            Branch(tuple(row), count / n)
+            for row, count in zip(rows.tolist(), counts.tolist(), strict=True)
+        ],
+        records=records,
+        times_ns=paths.window,
+        true_records=records,
+    )
+    result._projectors = projectors
+    result._finals = finals
+    result._trajectories = n
+    result._populations = populations
+    result._unresolved = unresolved
+    result._branches = branches
+    result._jumps = draws.log
+    return result
+
+
+class _Draws:
+    """What *n* trajectories draw and log, shared by the windows they cross:
+    each one's threshold, start, stream and jumps."""
+
+    def __init__(self, sequence: np.random.SeedSequence, start: _Start, n: int) -> None:
+        self.sequence = sequence
+        root = np.random.Generator(np.random.PCG64(sequence))
+        # Row k is trajectory k's: its first threshold, then its start's draws.
+        draws = root.random((n, 1 + start.draws))
+        self.thresholds = np.ascontiguousarray(draws[:, 0])
+        self.picks = start.picks(draws[:, 1:])
+        self.streams: dict[int, np.random.Generator] = {}
+        self.log: list[list[tuple[float, int]]] = [[] for _ in range(n)]
+
+    def give(self, unit: _Unravelling) -> None:
+        """Have *unit* draw from these and log to them."""
+        unit.streams = self.streams
+        unit.thresholds = self.thresholds
+        unit.log = self.log
+
+    def stream(self, k: int) -> np.random.Generator:
+        """Trajectory *k*'s own stream."""
+        return _stream(self.streams, self.sequence, k)
+
+
+def _stream(
+    streams: dict[int, np.random.Generator], sequence: np.random.SeedSequence, k: int
+) -> np.random.Generator:
+    """Trajectory *k*'s own stream, kept in *streams* once made."""
+    stream = streams.get(k)
+    if stream is None:
+        child = np.random.SeedSequence(sequence.entropy, spawn_key=(k,))
+        stream = streams[k] = np.random.Generator(np.random.PCG64(child))
+    return stream
+
+
+def _tallied(
+    psi: npt.NDArray[np.complex128],
+    members: npt.NDArray[np.int64],
+    dims: tuple[int, ...],
+    populations: list[npt.NDArray[np.float64]],
+    projectors: npt.NDArray[np.complex128] | None,
+) -> npt.NDArray[np.complex128]:
+    """The final states *psi* of the trajectories *members*, normalized;
+    writes their level populations and adds their projectors."""
+    squared = psi.real**2 + psi.imag**2
+    norms = squared.sum(axis=0)
+    out: npt.NDArray[np.complex128] = psi / np.sqrt(norms)
+    squared = (squared / norms).reshape((*dims[::-1], len(members)))
+    for mode in range(len(dims)):
+        axis = len(dims) - 1 - mode
+        others = tuple(a for a in range(len(dims)) if a != axis)
+        populations[mode][members] = squared.sum(axis=others).T
+    if projectors is not None:
+        projectors += out @ out.conj().T
+    return out
 
 
 def _run_taking(
@@ -719,7 +1145,7 @@ def _run_taking(
         psi = start.columns(picks[lo:hi], hi - lo)
         take(-1, psi, lo, hi)
         for where, segment in enumerate(segments):
-            psi = segment._group(psi, lo)
+            psi = segment._group(psi, np.arange(lo, hi))
             take(where, psi, lo, hi)
         out = psi / np.sqrt(unravel._norms(psi))
         squared = (out.real**2 + out.imag**2).reshape((*dims[::-1], hi - lo))
@@ -1196,19 +1622,12 @@ class _Unravelling:
 
     # --- randomness -------------------------------------------------------
 
-    def _stream(self, k: int) -> np.random.Generator:
-        stream = self.streams.get(k)
-        if stream is None:
-            child = np.random.SeedSequence(self.sequence.entropy, spawn_key=(k,))
-            stream = self.streams[k] = np.random.Generator(np.random.PCG64(child))
-        return stream
-
     def _jump(
         self, psi: npt.NDArray[np.complex128], k: int, t: float
     ) -> npt.NDArray[np.complex128]:
         """Trajectory *k*'s state after a jump from *psi* at time *t*,
         normalized; draws its next threshold."""
-        stream = self._stream(k)
+        stream = _stream(self.streams, self.sequence, k)
         images = [image[:, 0] for image in self._images(psi[:, None])]
         weights = np.array([float(np.vdot(v, v).real) for v in images])
         total = weights.sum()
@@ -1225,19 +1644,23 @@ class _Unravelling:
 
     # --- the branches -----------------------------------------------------
 
-    def first_jumps(self, psi: npt.NDArray[np.complex128], totals: npt.NDArray[np.float64]) -> None:
+    def first_jumps(
+        self, psi: npt.NDArray[np.complex128], totals: npt.NDArray[np.float64]
+    ) -> npt.NDArray[np.complex128]:
         """Adds to *totals*, per jump operator ``c``, the integral over the
         window of ``sum |c psi|**2`` over the columns of *psi* evolved
         without jumps: for columns that are pure states scaled by the square
         roots of their probabilities, the probability that a trajectory's
-        first jump is by ``c``."""
+        first jump is by ``c``. Returns the columns at the window's end (as
+        they came, for a register without jumps)."""
         if not self.jumps:
-            return
+            return psi
         for lo, hi, constant in self.runs:
             if constant:
                 psi = self._constant_without_jumps(psi, hi - lo, self.values[:, lo, 0], totals)
             else:
                 psi = self._steps_without_jumps(psi, self.values[:, lo : lo + 1, :], totals)
+        return psi
 
     def _rates(self, psi: npt.NDArray[np.complex128]) -> npt.NDArray[np.float64]:
         return np.array([float(np.vdot(v, v).real) for v in self._images(psi)])
@@ -1315,7 +1738,7 @@ class _Unravelling:
         projectors = np.zeros((dim, dim), dtype=np.complex128) if keep else None
         for lo in range(0, n, group):
             hi = min(n, lo + group)
-            out = self._group(start.columns(picks[lo:hi], hi - lo), lo)
+            out = self._group(start.columns(picks[lo:hi], hi - lo), np.arange(lo, hi))
             out /= np.sqrt(self._norms(out))
             squared = (out.real**2 + out.imag**2).reshape((*dims[::-1], hi - lo))
             for mode in range(len(dims)):
@@ -1326,13 +1749,17 @@ class _Unravelling:
                 projectors += out @ out.conj().T
         return populations, projectors
 
-    def _group(self, psi: npt.NDArray[np.complex128], offset: int) -> npt.NDArray[np.complex128]:
+    def _group(
+        self, psi: npt.NDArray[np.complex128], members: npt.NDArray[np.int64]
+    ) -> npt.NDArray[np.complex128]:
+        """The columns of *psi*, those of the trajectories *members*, from
+        the window's start to its end."""
         for lo, hi, constant in self.runs:
             t = self.t0 + lo * self.h
             if constant:
-                psi = self._constant(psi, offset, hi - lo, self.values[:, lo, 0], t)
+                psi = self._constant(psi, members, hi - lo, self.values[:, lo, 0], t)
             else:
-                psi = self._rk4_step(psi, offset, self.values[:, lo, :], self.h, t)
+                psi = self._rk4_step(psi, members, self.values[:, lo, :], self.h, t)
         return psi
 
     def _norms(self, psi: npt.NDArray[np.complex128]) -> npt.NDArray[np.float64]:
@@ -1341,7 +1768,7 @@ class _Unravelling:
     def _constant(
         self,
         psi: npt.NDArray[np.complex128],
-        offset: int,
+        members: npt.NDArray[np.int64],
         n: int,
         coefficients: npt.NDArray[np.float64],
         t: float,
@@ -1354,7 +1781,7 @@ class _Unravelling:
             # a defective one: steps of RK4 under the constant H_eff.
             values = np.broadcast_to(coefficients[:, None], (len(coefficients), 3))
             for step in range(n):
-                psi = self._rk4_step(psi, offset, values, self.h, t + step * self.h)
+                psi = self._rk4_step(psi, members, values, self.h, t + step * self.h)
             return psi
         eigenvalues, vectors, inverse = exact
 
@@ -1369,9 +1796,9 @@ class _Unravelling:
         if not self.jumps:
             return out
         norms = self._norms(out)
-        thresholds = self.thresholds[offset : offset + psi.shape[1]]
+        thresholds = self.thresholds[members]
         for j in np.flatnonzero(norms < thresholds).tolist():
-            k = offset + j
+            k = int(members[j])
             column = coefficients_in[:, j : j + 1]
             left = 0.0
             while True:
@@ -1417,7 +1844,7 @@ class _Unravelling:
     def _rk4_step(
         self,
         psi: npt.NDArray[np.complex128],
-        offset: int,
+        members: npt.NDArray[np.int64],
         values: npt.NDArray[np.float64],
         h: float,
         t: float,
@@ -1427,9 +1854,10 @@ class _Unravelling:
         if not self.jumps:
             return out
         norms = self._norms(out)
-        thresholds = self.thresholds[offset : offset + psi.shape[1]]
+        thresholds = self.thresholds[members]
         for j in np.flatnonzero(norms < thresholds).tolist():
-            out[:, j] = self._within(psi[:, j], k1[:, j], out[:, j], values, h, offset + j, t)
+            k = int(members[j])
+            out[:, j] = self._within(psi[:, j], k1[:, j], out[:, j], values, h, k, t)
         return out
 
     def _within(
@@ -1462,7 +1890,7 @@ class _Unravelling:
         # The rest of the step, its coefficients interpolated through the
         # step's three samples (a quadratic in the step's fraction).
         rest = np.stack([_quadratic(values, x) for x in (s, 0.5 * (s + 1.0), 1.0)], axis=1)
-        out = self._rk4_step(psi[:, None], k, rest, (1.0 - s) * h, t + s * h)
+        out = self._rk4_step(psi[:, None], np.array([k]), rest, (1.0 - s) * h, t + s * h)
         return out[:, 0]
 
 

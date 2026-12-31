@@ -1809,3 +1809,57 @@ def test_a_value_first_made_in_a_branch_is_made_again_after_it():
     lowered = pulse.compile(_same_value_inside_and_after_a_branch).lower(q, 0.3)
     drives = [e for e in lowered.schedule if e.kind == "drive"]
     assert len(drives) == 2
+
+
+def test_qudit_in_float_parameter_and_non_handle_without_device():
+    qs = _device()
+    q = qs.qudits[0]
+
+    @pulse.kernel
+    def rabi_amp(qudit, amplitude: float):
+        drive(get_drive_line(qudit), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    for call in (
+        lambda: pulse.simulate(rabi_amp, 0.1, q),
+        lambda: rabi_amp.lower(0.1, q),
+        lambda: rabi_amp(0.1, q),
+    ):
+        with pytest.raises(pulse.InvalidTypeError, match=r"'amplitude'.*Qudit 0") as exc:
+            call()
+        assert "rabi_amp(qudit, amplitude)" in str(exc.value)
+
+    for call in (
+        lambda: pulse.simulate(rabi_amp, 0, 0.1),
+        lambda: rabi_amp.lower(0, 0.1),
+        lambda: rabi_amp(0, 0.1),
+    ):
+        with pytest.raises(pulse.NoQuantumSystemError, match="without qudit handles") as exc:
+            call()
+        msg = str(exc.value)
+        assert "argument 'qudit' got 0 (int)" in msg
+        assert "qs.qudits[0]" in msg
+
+    with pytest.raises(pulse.NoQuantumSystemError, match="argument 'qudit' got 'q0' \\(str\\)"):
+        rabi_amp.lower("q0", 0.1)
+
+    # Static (promoted) float parameter also reports a qudit passed in its slot.
+    @pulse.kernel
+    def rabi_dur(qudit, duration: float):
+        drive(get_drive_line(qudit), gaussian(duration * pulse.ns, 0.1, 8 * pulse.ns))
+
+    rabi_dur.lower(q, 32.0)  # promotes duration to static
+    with pytest.raises(pulse.InvalidTypeError, match=r"'duration'.*Qudit 0"):
+        rabi_dur.lower(32.0, q)
+    with pytest.raises(pulse.InvalidTypeError, match=r"'duration'.*Qudit 0"):
+        rabi_dur.lower(q, q)
+
+    # A kernel that reads its handles from a global still compiles when called with floats only.
+    global_q = q
+
+    @pulse.kernel
+    def rabi_global(amplitude: float):
+        drive(get_drive_line(global_q), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    lowered = rabi_global.lower(0.1)
+    assert len(lowered.schedule) == 1
+    assert rabi_global(0.1) is None

@@ -9,7 +9,8 @@ value, and as one call with the array of values, whose members run stacked
 on the CPU backend. Each is timed ``--repeats`` times, with the propagator
 cache cleared before each run, and the best time kept. The rows print both
 times and the loop's time over the sweep's, and check that the two give the
-same density matrices to the integrator's tolerance.
+same density matrices to the integrator's tolerance. For ``2q-expect`` the
+benchmark also checks the returned expectation values.
 
 ``--registers`` picks the registers, from qudits of ``transmon_surface17``
 driven together: ``1q`` (the Rabi kernel of the getting-started page, 3
@@ -18,7 +19,9 @@ dimension 4), ``2q`` (dimension 9), ``3q-2l`` (dimension 8) and ``3q``
 (3 qutrits, dimension 27) sweep an amplitude, and ``2q-wait`` (dimension 9)
 the wait of a Ramsey sequence, up to 1 us. The registers past dimension 4
 are simulated with ``dt_ns=0.05``: without it, their steps adapt to each
-member's state and the members run one by one.
+member's state and the members run one by one. Compare ``2q`` with
+``2q-expect`` to time the same drives with and without a final expectation
+of the first qudit's photon number.
 
 Only the ratio is meant to be read: no machine's timings are quoted, and
 nothing is gated. This measures, it does not fail a build (unless the two
@@ -26,7 +29,7 @@ disagree).
 
 Usage:
   python benchmarks/simulation/sweep_batching.py [--members 41 401] [--repeats 3]
-      [--registers 1q 2q-2l 2q 3q-2l 3q 2q-wait] [--json]
+      [--registers 1q 2q-2l 2q 2q-expect 3q-2l 3q 2q-wait] [--json]
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ import time
 
 import cudaq_pulse as pulse
 import numpy as np
+from cudaq_pulse.ops import expectation
 from cudaq_pulse.runtime import _propagate
 
 
@@ -54,6 +58,16 @@ def rabi(qudit, amplitude: float):
 def rabi_pair(first, second, amplitude: float):
     drive(get_drive_line(first), gaussian(24 * pulse.ns, amplitude, 6 * pulse.ns))
     drive(get_drive_line(second), gaussian(24 * pulse.ns, 0.5 * amplitude, 6 * pulse.ns))
+
+
+def _number(op):
+    return op.conj().T @ op
+
+
+@pulse.kernel
+def rabi_pair_expect(first, second, amplitude: float):
+    rabi_pair(first, second, amplitude)
+    return expectation(first, _number)
 
 
 @pulse.kernel
@@ -88,6 +102,7 @@ _REGISTERS = {
     "1q": (rabi, 1, {}, _amplitudes),
     "2q-2l": (rabi_pair, 2, {"levels": 2}, _amplitudes),
     "2q": (rabi_pair, 2, {"dt_ns": 0.05}, _amplitudes),
+    "2q-expect": (rabi_pair_expect, 2, {"dt_ns": 0.05}, _amplitudes),
     "3q-2l": (rabi_three, 3, {"levels": 2, "dt_ns": 0.05}, _amplitudes),
     "3q": (rabi_three, 3, {"dt_ns": 0.05}, _amplitudes),
     "2q-wait": (ramsey_pair, 2, {"dt_ns": 0.05}, _waits),
@@ -113,6 +128,15 @@ def _row(kernel, held: tuple, options: dict, values: np.ndarray, repeats: int) -
     each = np.array([r.density_matrix for r in looped])
     difference = float(np.abs(swept.density_matrix - each).max())
     assert difference < 1e-9, f"the sweep differs from the loop by {difference:.1e}"
+    if kernel is rabi_pair_expect:
+        np.testing.assert_allclose(
+            swept.returned,
+            [r.returned for r in looped],
+            atol=1e-12,
+            rtol=0,
+            equal_nan=False,
+            strict=True,
+        )
     return {
         "dimension": int(np.prod(swept.dims)),
         "members": len(values),
@@ -174,12 +198,12 @@ def main() -> None:
         print(json.dumps(rows, indent=2))
         return
     print(
-        f"{'register':>8} {'dim':>4} {'members':>8} {'loop (s)':>10} {'sweep (s)':>10}"
+        f"{'register':>9} {'dim':>4} {'members':>8} {'loop (s)':>10} {'sweep (s)':>10}"
         f" {'loop / sweep':>13} {'max |diff|':>11}"
     )
     for row in rows:
         print(
-            f"{row['register']:>8} {row['dimension']:4d} {row['members']:8d}"
+            f"{row['register']:>9} {row['dimension']:4d} {row['members']:8d}"
             f" {row['loop_s']:10.3f} {row['sweep_s']:10.3f}"
             f" {row['loop_over_sweep']:12.2f}x {row['max_difference']:11.1e}"
         )

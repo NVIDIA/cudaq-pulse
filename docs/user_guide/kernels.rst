@@ -333,6 +333,12 @@ the most rounds the loop runs.
            drive(d, flip)
            sync(d, r)
 
+Two measurement results already stored in local variables can control
+one exit. For example, ``if m0 and m1: break`` stops on the first round
+where both results are set. You can also use ``or``, negate either result
+with ``not``, or nest the second test directly inside the first. Take both
+readouts before the tests so neither depends on the other.
+
 The ``break`` may be anywhere directly in the round. The loop stays one
 loop, at any budget: a compilation with ``loop_exit=`` keeps every loop of
 the kernel one loop, as ``unroll_threshold=0`` does (any other
@@ -423,8 +429,8 @@ say which.
 
 Not supported, each with an error that names it: an arm that does more than
 ``break``; a ``return`` that skips code after the loop (one that nothing
-follows is the same as ``break``); ``for ... else``; a condition of several
-values (``and``, ``or``, an ``if`` inside an ``if``); a second ``break``; a
+follows is the same as ``break``); ``for ... else``; a second readout taken
+only inside the first test; a second ``break``; a
 loop that reads its variable or changes a Python value from round to round;
 reading the loop variable after the loop (how many rounds ran is known only
 when the program runs), or a name first assigned after the ``break``.
