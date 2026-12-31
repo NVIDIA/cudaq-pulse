@@ -25,13 +25,16 @@ export default function QubitValueChart({ fields, ids, labels, selected, onSelec
   useEffect(() => {
     const plot = plotRef.current;
     if (!plot) return;
-    const measure = () => setHasOverflow(plot.scrollWidth > plot.clientWidth);
+    // Only columns past the right edge need the fade and hint.
+    const measure = () => setHasOverflow(plot.scrollLeft + plot.clientWidth < plot.scrollWidth - 1);
     measure();
     window.addEventListener("resize", measure);
+    plot.addEventListener("scroll", measure, { passive: true });
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     observer?.observe(plot);
     return () => {
       window.removeEventListener("resize", measure);
+      plot.removeEventListener("scroll", measure);
       observer?.disconnect();
     };
   }, [shown.length]);

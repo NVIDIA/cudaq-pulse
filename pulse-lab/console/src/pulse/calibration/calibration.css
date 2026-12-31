@@ -132,7 +132,6 @@
   gap: var(--pl-space-1);
   min-width: 0;
   overflow-x: auto;
-  scroll-behavior: smooth;
   scroll-snap-type: x mandatory;
   padding-block-start: calc(var(--qubit-chart-target) / 2);
   scrollbar-width: thin;
@@ -187,6 +186,10 @@
 
 @media (pointer: coarse) {
   .qubit-chart { --qubit-chart-target: var(--pl-touch-target); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qubit-chart__plot { scroll-behavior: smooth; }
 }
 
 @media (max-width: 600px) {

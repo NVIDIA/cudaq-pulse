@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import QubitValueChart from "../../pulse/calibration/QubitValueChart";
 
@@ -25,5 +25,25 @@ describe("QubitValueChart", () => {
 
     expect(container.querySelector(".qubit-chart__plot")?.scrollLeft).toBe(82);
     expect(bounds).toHaveBeenCalled();
+  });
+
+  it("shows the scroll hint only while columns remain past the right edge", () => {
+    const width = (name: "scrollWidth" | "clientWidth", value: number) =>
+      vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("qubit-chart__plot") ? value : 0;
+      });
+    width("scrollWidth", 473);
+    width("clientWidth", 266);
+    const { container } = render(<QubitValueChart
+      fields={[{ field: "frequency", label: "Frequency", unit: "Hz", values: new Map([[0, 5], [1, 6]]) }]}
+      ids={[0, 1]}
+      labels={new Map([[0, "D1"], [1, "D2"]])}
+      onSelect={vi.fn()}
+    />);
+    expect(screen.getByText("Scroll to see more qudits")).toBeInTheDocument();
+    const plot = container.querySelector(".qubit-chart__plot")!;
+    plot.scrollLeft = 207;
+    fireEvent.scroll(plot);
+    expect(screen.queryByText("Scroll to see more qudits")).not.toBeInTheDocument();
   });
 });
