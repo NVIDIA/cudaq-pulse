@@ -79,7 +79,6 @@ export const useExperiment = () => {
     setExperiments,
     setConnectionStatus,
     setSendControl,
-    addError,
     applyWSMessage,
     setCudaqResult,
     setCudaqAvailable,
@@ -91,7 +90,6 @@ export const useExperiment = () => {
       setExperiments: s.setExperiments,
       setConnectionStatus: s.setConnectionStatus,
       setSendControl: s.setSendControl,
-      addError: s.addError,
       applyWSMessage: s.applyWSMessage,
       setCudaqResult: s.setCudaqResult,
       setCudaqAvailable: s.setCudaqAvailable,
@@ -100,7 +98,6 @@ export const useExperiment = () => {
 
   const [inDemoMode, setInDemoMode] = useState(initialDemoMode);
   const demoModeRef = useRef(initialDemoMode);
-  const demoNoticeRef = useRef(false);
 
   // Only create WebSocket if not in demo mode
   const { status, connect, disconnect, sendJson } = useWebSocket({
