@@ -233,6 +233,24 @@ def test_a_use_in_a_helper_names_the_kernel_line_and_the_helper_line():
     assert " at line 5 (in pulse_of(), line 2)," in str(w.message)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "float(f'{amp}')",
+        "float(f'{amp:.2f}')",
+        "float('%s' % amp)",
+        "{'0.123 V': 0.3}[f'{amp} V']",
+        "len(f'{amp > 0.1}') / 10",
+    ],
+)
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_string_holds_the_arguments_value(expression):
+    source = "def k(q{}):\n    d = get_drive_line(q)\n    drive(d, square(40, {}))\n"
+    computed = _exec_kernel(source.format(", amp: float", expression))
+    expected = _exec_kernel(source.format("", eval(expression, {"amp": 0.123})))
+    assert computed.lower(Q[0], 0.123).mlir() == expected.lower(Q[0]).mlir()
+
+
 def test_the_warning_is_once_per_kernel_and_parameter_not_per_call():
     k = _exec_kernel(
         "def k(q, width: float, amp: float):\n"

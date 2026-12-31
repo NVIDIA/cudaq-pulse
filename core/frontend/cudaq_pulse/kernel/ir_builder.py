@@ -301,6 +301,7 @@ class UndecidableComparison(_UndecidableComparisons):
     __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _outcome
     __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = _outcome
     __mod__ = __rmod__ = __pow__ = __rpow__ = __neg__ = __pos__ = __abs__ = _outcome
+    __str__ = __format__ = _outcome
 
     def __repr__(self) -> str:
         return shared_text(self, _node_repr, _leaf_repr)
@@ -398,6 +399,13 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     def __bool__(self) -> bool:
         self._not_concrete("bool()")
+
+    # What an f-string writes; a message about the trace writes the repr.
+    def __format__(self, spec: str) -> str:
+        self._not_concrete("format()")
+
+    def __str__(self) -> str:
+        self._not_concrete("str()")
 
     def __float__(self) -> float:
         self._not_concrete("float()")
