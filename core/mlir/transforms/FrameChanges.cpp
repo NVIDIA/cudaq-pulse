@@ -381,6 +381,9 @@ public:
   /// the program runs (with `chosen` only).
   bool anyChosen = false;
 
+  /// Loops whose round includes a branch, including in an inner loop.
+  llvm::SmallPtrSet<mlir::Operation *, 4> branching;
+
   /// The op that opens the segment `change` is in, or null in the first.
   mlir::Operation *opener(mlir::Operation *change) const {
     return openers.lookup(change);
@@ -494,8 +497,14 @@ private:
         } else if (!opened.empty() && mlir::isa<mlir::scf::IfOp>(op))
           listed[&op] = opened;
       }
-      if (chosen && !anyChosen && mlir::isa<mlir::scf::IfOp>(op))
-        anyChosen = true;
+      if (mlir::isa<mlir::scf::IfOp>(op)) {
+        if (chosen)
+          anyChosen = true;
+        for (mlir::Operation *loop = op.getParentOfType<mlir::scf::ForOp>();
+             loop; loop = loop->getParentOfType<mlir::scf::ForOp>())
+          if (!branching.insert(loop).second)
+            break;
+      }
       for (mlir::Region &region : op.getRegions())
         for (mlir::Block &inner : region) {
           size_t mark = replaced.size();
@@ -882,10 +891,12 @@ public:
           source = last;
       time->periods.resize(depth, 0);
       std::optional<Time> reached = line ? freeAt(line) : std::nullopt;
-      // A phase shift placed at a slower line's round start can hold
-      // back the next retune. Use the carried line when all rounds agree.
-      if (!reached && line && depth && mlir::isa<pulse::ShiftPhaseOp>(change) &&
-          detunesIn(change) && !chosenHere(change))
+      // An inner phase shift placed at a slower line's round start can
+      // hold back the next outer retune. Use the carried line when all
+      // rounds agree.
+      if (!reached && line && depth > 1 &&
+          mlir::isa<pulse::ShiftPhaseOp>(change) && detunesIn(change) &&
+          !chosenHere(change))
         if (auto carried = carriedAlike(line, depth);
             carried && notBefore(*carried, *time))
           reached = std::move(carried);
@@ -3484,17 +3495,26 @@ private:
         carriedFree(beforeChanges(change->getOperand(0)), depth, peeled);
     if (at && line) {
       std::optional<Time> reached = carriedFree(line, depth, peeled);
+      // An arm in the loop can give the tone a different period from
+      // the line's. Compare those times over the rounds that run.
+      auto *source = sourceOf(change->getOperand(0));
+      bool fromArm = mlir::isa_and_nonnull<mlir::scf::IfOp>(source);
+      auto laterInLoop = [&](const Time &a, const Time &b) {
+        return fromArm ? notBeforeIn(a, b, trips) : notBefore(a, b);
+      };
       if (!reached)
         at.reset();
-      else if (notBeforeIn(*reached, *at, trips))
+      else if (laterInLoop(*reached, *at))
         at = std::move(reached);
-      else if (!notBeforeIn(*at, *reached, trips)) {
-        // The previous round's end extrapolated to round zero can be
-        // earlier than the tone is free there, yet later in every other
-        // round. Keep the request to separate that first round even when
-        // neither time places the change over the whole loop.
-        if (!pulse::kCoupled)
-          askFirstRounds(change, peeled);
+      else if (!laterInLoop(*at, *reached)) {
+        // A line carried through an inner loop or branch can finish
+        // before the outer round ends. Separate its entry from the
+        // following rounds without changing a tone whose incoming
+        // reach depends on an arm before the loop.
+        if (!pulse::kCoupled && !fromArm && linesAt)
+          for (auto loop : peeled)
+            if (linesAt->branching.contains(loop))
+              askFirstRounds(change, loop);
         at.reset();
       }
     }
