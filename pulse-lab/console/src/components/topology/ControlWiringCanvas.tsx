@@ -74,8 +74,7 @@ function WiringNode({ id, data, selected, isConnectable }: NodeProps<NodeData>) 
   useEffect(() => { updateNodeInternals(id); }, [id, portIds, updateNodeInternals]);
   return <div className={`control-wiring__node control-wiring__node--${data.tone}${selected ? " is-selected" : ""}${data.fresh ? " is-fresh" : ""}${data.unreachable ? " is-unreachable" : ""}`}
     style={data.accent ? { "--card-signal": data.accent } as CSSProperties : undefined}>
-    <button type="button" className="control-wiring__node-select" disabled={!isConnectable}
-      aria-label={carrier ? data.note ? `${data.title}, qudit ${data.carrier}` : data.title : `${data.role} ${data.title}`}>
+    <button type="button" className="control-wiring__node-select" disabled={!isConnectable}>
       <span className="control-wiring__role">{data.role}{carrier && data.note ? ` · ${data.note}` : ""}</span>
       <span className="control-wiring__name" title={data.title}>{data.title}</span>
       {!carrier && data.note && <span className="control-wiring__note" title={data.note}>{data.note}</span>}

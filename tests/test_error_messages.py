@@ -444,6 +444,13 @@ def test_a_qudit_index_past_a_register_says_how_many_qudits_it_has():
     [
         ([1], "a Register holds Qudit handles; item 0 is int"),
         ([Q[0], "q1"], "a Register holds Qudit handles; item 1 is str"),
+        (
+            Q[0],
+            "a Register takes a sequence of Qudit handles, not one Qudit; "
+            "pass [q] or take a slice like qs.qudits[i:j]",
+        ),
+        (5, "a Register takes a sequence of Qudit handles, got int"),
+        (None, "a Register takes a sequence of Qudit handles, got NoneType"),
     ],
 )
 def test_a_register_of_what_is_not_a_qudit_handle_is_refused(items, message):

@@ -48,6 +48,7 @@ from ._bytecode_normalize import (
     JUMP_IF_NONE,
     JUMP_IF_NOT_NONE,
     JUMP_IF_TRUE,
+    LOAD_FAST,
     POP_TOP,
     RETURN,
     DecodedCode,
@@ -250,6 +251,8 @@ def left_or_refused(tracer: Any, view: DecodedCode, branch: int, start: int) -> 
     if loop is None or target.__class__ is not int:
         return error
     header, exit_index = loop
+    if _pair(instrs, branch, exit_index) is not None:
+        return _kept_or_refused(tracer, prog, branch, header, exit_index, paired=True)
     # Either arm may be the one that leaves: the one whose trace stopped
     # (it left the round), or the other (this one went back to the header).
     other = branch + 1 if start == target else target
@@ -535,6 +538,82 @@ def _leaving_ifs(instrs: Any, for_idx: int, exit_idx: int) -> tuple[int, ...]:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class _Pair:
+    """Two measurement tests that share a loop exit.
+
+    ``second`` indexes the second jump and ``name`` is the local it tests.
+    ``negate_first`` and ``negate_second`` select which bits to invert before
+    combining them with ``op``. ``resume`` is the instruction index to continue
+    at when the loop does not break.
+    """
+
+    second: int
+    name: str
+    op: str
+    negate_first: bool
+    negate_second: bool
+    resume: int
+
+
+def _pair(instrs: Any, first: int, end: int) -> _Pair | None:
+    """Two tests with a shared break or a shared continuation.
+
+    Only look through a local load. Executing a call (in particular another
+    readout) on the short-circuited path would change the program.
+    """
+    op, target = instrs[first]
+    if op not in (JUMP_IF_TRUE, JUMP_IF_FALSE):
+        return None
+    for load, other in ((first + 1, target), (target, first + 1)):
+        if not first < load < end - 1 or instrs[load][0] is not LOAD_FAST:
+            continue
+        second = load + 1
+        jump, dest = instrs[second]
+        if jump not in (JUMP_IF_TRUE, JUMP_IF_FALSE):
+            continue
+        on_jump = _arm(instrs, dest, end) == "leaves"
+        leave, resume = (dest, second + 1) if on_jump else (second + 1, dest)
+        if not on_jump and _arm(instrs, leave, end) != "leaves":
+            continue
+        shared = _lands(instrs, other)
+        either = shared == _lands(instrs, leave)
+        if not either and shared != _lands(instrs, resume):
+            continue
+        # For 'or' the first true result leaves; for 'and' it tests the second.
+        first_true = (op is JUMP_IF_TRUE) == (target == other)
+        return _Pair(
+            second,
+            instrs[load][1],
+            "or" if either else "and",
+            first_true != either,
+            (jump is JUMP_IF_TRUE) != on_jump,
+            resume,
+        )
+    return None
+
+
+def _combined(builder: Any, pair: _Pair, first: IRValue, second: IRValue) -> IRValue:
+    """Build the single i1 consumed by the leave point in either trace."""
+
+    def bit(value: IRValue, invert: bool) -> IRValue:
+        if isinstance(builder, PythonIRBuilder):
+            result = builder.emit("pulse.is_set", (value,), ("i1",))[0]
+            if invert:
+                one = builder.emit("arith.constant", (), ("i1",), {"value": True})[0]
+                result = builder.emit("arith.xori", (result, one), ("i1",))[0]
+            return result
+        vid = builder.is_set(value.vid)
+        if invert:
+            vid = builder.compare_bits("==", vid, builder.bit_constant(False))
+        return IRValue(vid, "i1")
+
+    a, b = bit(first, pair.negate_first), bit(second, pair.negate_second)
+    if isinstance(builder, PythonIRBuilder):
+        return builder.emit(f"arith.{pair.op}i", (a, b), ("i1",))[0]
+    return IRValue(builder.compare_bits(pair.op, a.vid, b.vid), "i1")
+
+
 def _several(prog: DecodedCode, index: int, header: int, exit_index: int) -> CompilationError:
     """The refusal of an if that leaves the loop inside an arm of another
     if of the round, or after one that left: a second place where the loop
@@ -556,12 +635,11 @@ def _several(prog: DecodedCode, index: int, header: int, exit_index: int) -> Com
                     "condition after it",
                 )
     return CompilationError(
-        f"the loop is left (line {line}) on a condition of several values (`and`, "
-        "`or`, or an if inside an if on another value known only when the program "
-        "runs), which is not supported yet: a loop is left on one measurement "
-        "result or one boolean answer, with or without `not`",
+        f"the loop is left (line {line}) on a condition of several values that cannot be "
+        "combined into one exit",
         code="runtime_value",
-        fix="test one value in the if that holds the break",
+        fix="store both measurement results before the test and use `if a and b: break` "
+        "or `if a or b: break`",
     )
 
 
@@ -627,7 +705,13 @@ def _in_an_arm(instrs: Any, branch: int, header: int) -> bool:
 
 
 def _kept_or_refused(
-    tracer: Any, prog: DecodedCode, branch: int, header: int, exit_index: int
+    tracer: Any,
+    prog: DecodedCode,
+    branch: int,
+    header: int,
+    exit_index: int,
+    *,
+    paired: bool = False,
 ) -> BaseException:
     """For the if at *branch*, one arm of which only leaves the loop at
     *header*: what stops the tracer's attempt at the loop as one loop, with
@@ -640,7 +724,13 @@ def _kept_or_refused(
     # The if itself is open; another open one holds it in an arm.
     ifs_open = _open_ifs(builder)
     if loop is not None and loop.rolled is None:
-        if ifs_open > 1:
+        if ifs_open > 1 and not paired:
+            # A short-circuit test can have both arms open when the inner
+            # test reaches the loop header. Let the outer test inspect it.
+            for outer in range(header + 1, branch):
+                pair = _pair(prog.instrs, outer, exit_index)
+                if pair is not None and pair.second == branch:
+                    return _NotRollableError()
             return _several(prog, branch, header, exit_index)
         if loop.it.__class__ is _Kept:
             return _cannot_stay(prog, branch, header)
@@ -959,12 +1049,14 @@ class _Left:
     def _runtime_branch(self: Any, prog: Any, index: int, cond: Any, jump_if_true: bool) -> int:
         rounds = vars(self.b).get("left_rounds")
         frame = rounds[-1] if rounds else None
-        if (
-            frame is None
-            or frame.code is not prog.code
-            or index not in frame.ifs
-            or frame.loop is not _innermost(self.stack)
-        ):
+        if frame is None or frame.code is not prog.code or frame.loop is not _innermost(self.stack):
+            return super()._runtime_branch(prog, index, cond, jump_if_true)  # type: ignore[misc, no-any-return]
+        own = _own(prog)
+        instrs = own.instrs
+        header = frame.header
+        exit_index = instrs[header][1][0]
+        pair = _pair(instrs, index, exit_index)
+        if pair is None and index not in frame.ifs:
             return super()._runtime_branch(prog, index, cond, jump_if_true)  # type: ignore[misc, no-any-return]
         negated = isinstance(cond, _NotMeasurement)
         value = cond.value if negated else cond
@@ -972,10 +1064,6 @@ class _Left:
             raise CompilationError(_BRANCH_TYPE_MESSAGE.format(value.vtype), code="runtime_value")
         if not self._can_roll:
             raise CompilationError(_PACKED_BRANCH_MESSAGE)
-        own = _own(prog)
-        instrs = own.instrs
-        header = frame.header
-        exit_index = instrs[header][1][0]
         builder = self.b
         target = instrs[index][1]
         leaves_on_jump = _arm(instrs, target, exit_index) == "leaves"
@@ -992,6 +1080,18 @@ class _Left:
         go_on = index + 1 if leaves_on_jump else target
         # The loop is left when the condition holds, or when it does not.
         when_true = (leaves_on_jump == jump_if_true) != negated
+        if pair is not None:
+            second = self.locals.get(pair.name)
+            if (
+                negated
+                or value.vtype != "measurement"
+                or not isinstance(second, IRValue)
+                or second.vtype != "measurement"
+            ):
+                raise _several(own, index, header, exit_index)
+            value = _combined(builder, pair, value, second)
+            go_on = pair.resume
+            when_true = True
         mark = builder.mark()
         if isinstance(builder, PythonIRBuilder):
             attrs = {"negated": not when_true}

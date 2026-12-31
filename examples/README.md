@@ -36,7 +36,7 @@ comes before the six use cases and is not one of them.
 | [`07_multi_qubit_sync.py`](07_multi_qubit_sync.py) | `sync` barriers and registers of qudit handles | CPU |
 | [`16_visualization.py`](16_visualization.py) | Schedule timelines; plots with the `[viz]` extra | CPU |
 | [`02_two_qubit_cross_resonance.py`](02_two_qubit_cross_resonance.py) | CNOT by echoed cross-resonance | CPU |
-| [`17_ghz_state_prep.py`](17_ghz_state_prep.py) | GHZ state preparation with cross-resonance CNOTs | CPU |
+| [`17_ghz_state_prep.py`](17_ghz_state_prep.py) | Three-qubit GHZ preparation with calibrated cross-resonance CNOTs | CPU, simulates |
 
 ## Bring up control electronics
 
@@ -111,7 +111,7 @@ say "simulates".
 
 | Example | What it shows | Runs on |
 | --- | --- | --- |
-| [`transmon/transmon_surface17_rabi.py`](transmon/transmon_surface17_rabi.py) | Rabi drive on the 17-qubit transmon quantum system | CPU |
+| [`transmon/transmon_surface17_rabi.py`](transmon/transmon_surface17_rabi.py) | Rabi drive on the 17-qubit transmon quantum system | CPU, simulates |
 | [`transmon/transmon_surface17_evolve_gpu.py`](transmon/transmon_surface17_evolve_gpu.py) | `pulse.simulate(..., backend="gpu")` | GPU: Linux, an NVIDIA GPU and the `[cu12]` or `[cu13]` extra |
 | [`transmon/transmon_surface17_full_pipeline.py`](transmon/transmon_surface17_full_pipeline.py) | Each stage of the lowering: Pulse, QOp and LLVM IR | CPU |
 | [`34_driven_oscillator_with_loss.py`](34_driven_oscillator_with_loss.py) | A driven linear mode that loses photons, its photon number against the closed form, and how many levels it needs | CPU, simulates |

@@ -251,9 +251,10 @@ class SimulationResult:
         ``latency_branching``), a shot's levels do not say which it took,
         and ``records`` is ``None``.
 
-        A test that keeps no branch raises ``InvalidValueError``. A result
-        that holds no state per branch, such as one simulated by
-        trajectories, raises ``UnsupportedError``.
+        A test that keeps no branch raises ``InvalidValueError``, and a
+        result that holds no state per branch ``UnsupportedError``. A result
+        simulated by trajectories keeps the trajectories of the kept
+        branches: its values are their means, with the errors so many state.
 
         Example::
 
@@ -278,8 +279,8 @@ class SimulationResult:
         states = self._states
         if len(states) != len(branches):
             raise UnsupportedError(
-                "this result holds no state per branch to post-select (a simulation by "
-                "trajectories keeps none); post-select its records instead"
+                "this result holds no state per branch to post-select; post-select its "
+                "records instead"
             )
         kept = [bool(keep(branch)) for branch in branches]
         accepted = sum(b.probability for b, k in zip(branches, kept, strict=True) if k)
@@ -3705,6 +3706,29 @@ _Entry = tuple[int, ...]
 _PathKey = tuple[_Entry, ...]
 
 
+def _retired(module: Any, path: _PathKey, t: float, joinable: bool) -> _PathKey:
+    """*path*, with outcome 0 put for each measurement that nothing reads
+    from *t* on, which every path of the other outcomes of it shares.
+    *joinable*: no branch of the program changes a tone, so the arms of a
+    branch that have ended leave nothing behind."""
+    if not any(entry[-1] != 0 for entry in path):
+        return path
+    ended, unrun, unnamed = module.outcome_reads([list(entry) for entry in path])
+    if unnamed:
+        return path
+    ends = {(index, tuple(iteration)): ns for index, iteration, ns in ended}
+    held = {(index, tuple(iteration)) for index, iteration in unrun}
+    kept: list[_Entry] = []
+    for entry in path:
+        key = (entry[0], entry[1:-1])
+        if entry[-1] != 0 and key not in held:
+            end = ends.get(key)
+            if end is None or (joinable and end <= t + _JOIN_TOLERANCE_NS):
+                entry = (*entry[:-1], 0)
+        kept.append(entry)
+    return tuple(kept)
+
+
 def _through_measurements(
     module: Any,
     engine: _Backend,
@@ -3749,31 +3773,11 @@ def _through_measurements(
     def listed(path: _PathKey) -> list[list[int]]:
         return [list(entry) for entry in path]
 
-    def retire(path: _PathKey, t: float) -> _PathKey:
-        """*path*, with outcome 0 put for each measurement that nothing reads
-        from *t* on, which every path of the other outcomes of it shares."""
-        if not any(entry[-1] != 0 for entry in path):
-            return path
-        ended, unrun, unnamed = module.outcome_reads(listed(path))
-        if unnamed:
-            return path
-        ends = {(index, tuple(iteration)): ns for index, iteration, ns in ended}
-        held = {(index, tuple(iteration)) for index, iteration in unrun}
-        kept: list[_Entry] = []
-        for entry in path:
-            key = (entry[0], entry[1:-1])
-            if entry[-1] != 0 and key not in held:
-                end = ends.get(key)
-                if end is None or (joinable and end <= t + _JOIN_TOLERANCE_NS):
-                    entry = (*entry[:-1], 0)
-            kept.append(entry)
-        return tuple(kept)
-
     def put(table: dict[Any, Any], key: Any, stack: Any) -> None:
         table[key] = table[key] + stack if key in table else stack
 
     def stage(path: _PathKey, t: float, stack: Any) -> None:
-        put(ready, (retire(path, t), t), stack)
+        put(ready, (_retired(module, path, t, joinable), t), stack)
 
     def advance(path: _PathKey, t: float, stack: Any) -> None:
         entries = listed(path)
@@ -3787,7 +3791,7 @@ def _through_measurements(
         if end > t:
             stack = engine.evolve(stack, entries, t, end)
         t = max(end, t)
-        joined = retire(path, t)
+        joined = _retired(module, path, t, joinable)
         if joined != path and module.next_measurement(listed(joined)) != found:
             joined = path
         measurement = (found[0], tuple(found[1]), found[2], found[3], found[4])
@@ -3853,9 +3857,10 @@ def _simulate_members(
     share a module (calls of one compiled program with their own values) or
     each has its own (values that set lengths). Each member then goes on
     alone from its own state there, as ``simulate`` of it alone does: it
-    measures, branches and draws its shots from its own seed. The GPU
-    backend, a program that calls functions, takes expectations or reads
-    run-time values, a readout model, a backend of its own (a coupled
+    measures, branches and draws its shots from its own seed. A program
+    without measurements can take expectations on the stack at its end.
+    The GPU backend, a program that calls functions, takes expectations at
+    earlier times or reads run-time values, a readout model, a backend of its own (a coupled
     program's), programs on different qudits and a register whose steps
     adapt to its state refuse the members with ``_UnbatchedError``: each is
     then simulated alone by ``simulate``."""
@@ -3907,6 +3912,7 @@ def _simulate_members(
 
     # The members by the module each is simulated with.
     programs: dict[int, _Program] = {}
+    final: dict[int, tuple[int, ...]] | None = None
     for k, member in enumerate(lowered):
         arguments = list(member.arguments)
         for v in arguments:
@@ -3923,11 +3929,21 @@ def _simulate_members(
                 levels=level_fields,
                 module=module,
             )
+            layout = None
             try:
                 found = module.next_measurement([])
             except _ExpectationsHeldError:
-                raise _UnbatchedError from None
-            end = _program_end(module, clock_ghz) if t_end is None else t_end
+                from . import _expectations
+
+                if iq or sampled or values_put_in or t_end is not None:
+                    raise _UnbatchedError from None
+                end, layout = _expectations.final_stops(module, target, member.qudits, clock_ghz)
+                found = None
+            else:
+                end = _program_end(module, clock_ghz) if t_end is None else t_end
+            if programs and layout != final:
+                raise _UnbatchedError
+            final = layout
             if end < t_start:
                 raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
             # To the first measurement, or to the end.
@@ -3942,7 +3958,20 @@ def _simulate_members(
     if members.states is None:
         state = _thermal_state(target, qudits, dims, state)
     states = np.broadcast_to(_Backend.density(state), (len(lowered), dim, dim))
+    if final is not None:
+        from . import _expectations
+
+        matrices = _expectations.member_matrices(lowered, dims, final)
     states = _evolve_members(list(programs.values()), states, t_start)
+    if final is not None:
+        ends = [0.0] * len(lowered)
+        for program in programs.values():
+            for k in program.members:
+                ends[k] = program.end
+        members.results = _expectations.member_results(
+            lowered, states, dims, final, matrices, t_start, ends, shots_count, seed
+        )
+        return members.results[0]
     results: list[Any] = [None] * len(lowered)
     for program in programs.values():
         for k in program.members:
@@ -5550,13 +5579,6 @@ class _GpuBackend(_Backend):
         lock: Any,
         integrator: str,
     ) -> None:
-        if "pulse.operator_terms = array<f64:" in base:
-            raise UnsupportedError(
-                "this system has a coupling that states its own operator (Coupling(..., "
-                "operator=...)), whose terms the GPU path has not been run with yet: it needs a "
-                "run of those products of two matrix leaves on a GPU against the CPU path; "
-                "simulate with backend='cpu'"
-            )
         super().__init__(module, dims, dt_ns, base, lock)
         from ._jit import JITCompiler
 

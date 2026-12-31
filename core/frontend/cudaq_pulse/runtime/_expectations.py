@@ -61,6 +61,7 @@ from .simulate import (
     _initial_state,
     _kernel_numbered,
     _thermal_state,
+    _UnbatchedError,
 )
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -140,9 +141,10 @@ def matrix(operator: Any, levels: tuple[int, ...], number: int) -> Any:
 def _reduced(rho: Any, dims: tuple[int, ...], modes: tuple[int, ...]) -> Any:
     """The density matrix of *modes* (in that order, the first the most
     significant digit) of *rho* on the register of *dims* (mode 0 the least
-    significant digit)."""
+    significant digit). For a stack of states, keep the leading member axis."""
     n = len(dims)
-    tensor = rho.reshape(dims[::-1] * 2)
+    batch = rho.shape[:-2]
+    tensor = rho.reshape(batch + dims[::-1] * 2)
     letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
     rows = list(letters[:n])
     cols = list(letters[n : 2 * n])
@@ -151,8 +153,18 @@ def _reduced(rho: Any, dims: tuple[int, ...], modes: tuple[int, ...]) -> Any:
             cols[n - 1 - m] = rows[n - 1 - m]
     out = "".join(rows[n - 1 - m] for m in modes) + "".join(cols[n - 1 - m] for m in modes)
     size = math.prod(dims[m] for m in modes)
-    reduced = np.einsum("".join(rows) + "".join(cols) + "->" + out, tensor)
-    return reduced.reshape(size, size)
+    reduced = np.einsum("..." + "".join(rows + cols) + "->..." + out, tensor)
+    return reduced.reshape((*batch, size, size))
+
+
+def _member_values(
+    states: Any, dims: tuple[int, ...], modes: tuple[int, ...], matrices: Any
+) -> Any:
+    """Take tr(O rho) / tr(rho) for each member of a sweep. The operator
+    on *modes* can be shared or given separately for each member."""
+    reduced = _reduced(states, dims, modes)
+    traces = np.trace(states, axis1=1, axis2=2)
+    return np.einsum("...ij,...ji->...", matrices, reduced) / traces
 
 
 def _applied(op: Any, psi: Any, dims: tuple[int, ...], modes: tuple[int, ...]) -> Any:
@@ -174,6 +186,9 @@ def _applied(op: Any, psi: Any, dims: tuple[int, ...], modes: tuple[int, ...]) -
     for i, a in enumerate(rest):
         order[a] = k + i
     return np.transpose(out, order).reshape(psi.shape)
+
+
+_Leaf = tuple[Any, list[Any], dict[int, complex], dict[Any, int]]
 
 
 class _Stop(NamedTuple):
@@ -205,6 +220,80 @@ def _stops(module: Any, operators: dict[int, Any], qudits: tuple[int, ...]) -> l
     # In time; at one time, in program order.
     stops.sort(key=lambda s: (s.start, s.before, s.number))
     return stops
+
+
+def _end(events: list[Any], clock_ghz: float) -> float:
+    ends = [
+        start + length
+        for _, _, _, start, length in events
+        if start is not None and length is not None
+    ]
+    return max(ends, default=0) / clock_ghz
+
+
+def final_stops(
+    module: Any, target: Any, qudits: tuple[int, ...], clock_ghz: float
+) -> tuple[float, dict[int, tuple[int, ...]]]:
+    """When this member ends and the modes of each expectation there.
+    A return statement can precede the end of a drive on another qudit."""
+    # Keep the same attributes and event limit as a simulation on its own.
+    if module.moves or module.coupling_lines():
+        raise _UnbatchedError
+    if type(target)._simulation_attributes is not _target_attributes:
+        raise _UnbatchedError
+    events = module.event_tree(_LISTED_EVENTS)
+    if events.__class__ is not list or module.expectation_stops([]) is not None:
+        raise _UnbatchedError
+    end = _end(events, clock_ghz)
+    spec = getattr(qudits, "returns", None)
+    stops = _stops(module, operators_of(spec, {}), qudits)
+    if any(s.start / clock_ghz != end for s in stops):
+        raise _UnbatchedError
+    return end, {s.number: tuple(qudits.index(q) for q in s.qudits) for s in stops}
+
+
+def member_matrices(
+    lowered: list[Any], dims: tuple[int, ...], final: dict[int, tuple[int, ...]]
+) -> dict[int, Any]:
+    """Check the operators before evolution, in the order of the calls."""
+    levels = {n: tuple(dims[m] for m in modes) for n, modes in final.items()}
+    matrices = {}
+    for n, ds in levels.items():
+        size = math.prod(ds)
+        matrices[n] = np.empty((len(lowered), size, size), dtype=np.complex128)
+    for k, member in enumerate(lowered):
+        operators = operators_of(getattr(member.qudits, "returns", None), {})
+        for n, ds in levels.items():
+            # An operator may reuse the same array on its next call.
+            matrices[n][k] = matrix(operators[n], ds, n)
+    return matrices
+
+
+def member_results(
+    lowered: list[Any],
+    states: Any,
+    dims: tuple[int, ...],
+    final: dict[int, tuple[int, ...]],
+    matrices: dict[int, Any],
+    t_start: float,
+    ends: list[float],
+    shots_count: int | None,
+    seed: int | None,
+) -> list[SimulationResult]:
+    """Take each expectation across the final states, then give each
+    member its one branch with the values of its own statements."""
+    columns = {n: _member_values(states, dims, modes, matrices[n]) for n, modes in final.items()}
+    results = []
+    for k, member in enumerate(lowered):
+        values = {n: complex(column[k]) for n, column in columns.items()}
+        hermitian = {n: bool(np.allclose(m[k], m[k].conj().T)) for n, m in matrices.items()}
+        leaves: list[_Leaf] = [(states[k], [], values, {})]
+        results.append(
+            _result(
+                member.qudits, dims, (t_start, ends[k]), shots_count, seed, hermitian, leaves, {}
+            )
+        )
+    return results
 
 
 def simulated(lowered: Any, target: Any, **options: Any) -> SimulationResult:
@@ -310,12 +399,7 @@ def _simulated(
         module=module,
     )
     if t_end is None:
-        ends = [
-            start + length
-            for _, _, _, start, length in events
-            if start is not None and length is not None
-        ]
-        t_end = max(ends, default=0) / clock_ghz
+        t_end = _end(events, clock_ghz)
     if t_end < t_start:
         raise InvalidValueError(f"t_end ({t_end}) must not precede t_start ({t_start})")
     dim = math.prod(dims)
@@ -331,10 +415,12 @@ def _simulated(
     state = engine.prepare(state)
 
     operators = operators_of(spec, {})
-    matrices = {
-        s.number: matrix(operators[s.number], tuple(dims[mode[q]] for q in s.qudits), s.number)
-        for s in stops
-    }
+    matrices = {}
+    for stop in stops:
+        ds = tuple(dims[mode[q]] for q in stop.qudits)
+        op = matrix(operators[stop.number], ds, stop.number)
+        # A later operator can write into the same array.
+        matrices[stop.number] = op.copy() if len(stops) > 1 else op
     hermitian = {n: bool(np.allclose(m, m.conj().T)) for n, m in matrices.items()}
     taken_stops = [s for s in stops if s.start / clock_ghz <= t_end]
     model = None
@@ -358,7 +444,7 @@ def _simulated(
     # per measurement, the next stop's index, values by statement number,
     # the true level by key).
     seen: dict[tuple[int, tuple[int, ...]], Measurement] = {}
-    leaves: list[tuple[Any, list[Any], dict[int, complex], dict[Any, int]]] = []
+    leaves: list[_Leaf] = []
     norm = engine.weight(state)
     stack: list[
         tuple[Any, float, list[list[int]], list[Any], int, dict[int, complex], dict[Any, int]]
@@ -414,13 +500,32 @@ def _simulated(
         # Depth first, outcomes in increasing order.
         stack.extend(reversed(children))
 
-    measurements, column = _columns(_kernel_numbered(module, seen)) if seen else ([], {})
+    numbered = _kernel_numbered(module, seen) if seen else {}
+    return _result(
+        qudits, dims, (t_start, t_end), shots_count, seed, hermitian, leaves, numbered, model
+    )
+
+
+def _result(
+    qudits: tuple[int, ...],
+    dims: tuple[int, ...],
+    times: tuple[float, float],
+    shots_count: int | None,
+    seed: int | None,
+    hermitian: dict[int, bool],
+    leaves: list[_Leaf],
+    numbered: dict[tuple[int, tuple[int, ...]], Measurement],
+    model: Any = None,
+) -> SimulationResult:
+    """Assemble a result from its paths, including a sweep member's only path."""
+    measurements, column = _columns(numbered)
+    dim = math.prod(dims)
     rho = np.zeros((dim, dim), dtype=np.complex128)
     out_branches = []
     weights = []
     true_rows: list[list[int]] | None = None if model is None else []
     for leaf, path, _, truth in leaves:
-        density = engine.density(leaf)
+        density = _CpuBackend.density(leaf)
         rho += density
         outcomes = [-1] * len(measurements)
         for key, k in path:
@@ -461,11 +566,11 @@ def _simulated(
         measurements=measurements,
         branches=out_branches,
         records=records,
-        times_ns=(t_start, t_end),
+        times_ns=times,
         true_records=true_records,
         _states=[leaf for leaf, _, _, _ in leaves],
     )
-    numbers = sorted({s.number for s in stops})
+    numbers = sorted(hermitian)
     table = np.full((len(leaves), len(numbers)), np.nan, dtype=np.complex128)
     for b, (_, _, values, _) in enumerate(leaves):
         for j, number in enumerate(numbers):
@@ -554,7 +659,8 @@ def _with_trajectory_values(result: SimulationResult, taken: dict[str, Any]) -> 
     """*result*, of trajectories, given the values *taken* of its
     expectations: its one branch's values are their means."""
     numbers, stated = taken["numbers"], taken["stated"]
-    # One branch (trajectories take no measurements yet): its values are the means.
+    # One branch, whose values are the means: trajectories do not yet take
+    # measurements in a program that takes expectations.
     table = np.array(
         [[complex(stated[n][0]) if n in stated else complex(math.nan) for n in numbers]],
         dtype=np.complex128,

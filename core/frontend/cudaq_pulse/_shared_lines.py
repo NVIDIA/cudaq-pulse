@@ -256,9 +256,15 @@ def undelayed(controllers: Sequence[Controller]) -> list[Controller]:
     import dataclasses
 
     def plain(lines: Sequence[Any]) -> list[Any]:
-        # A line with a name keeps it (_named_lines).
+        # Only plain unnamed dedicated lines can be reduced to their bare qudit index;
+        # subclasses carry transition/calibration/limit/move/program attributes.
+        from ._system import DriveLine, ReadoutLine
+
         return [
-            each[0] if len(each) == 2 and each.name is None else each._undelayed() for each in lines
+            each[0]
+            if len(each) == 2 and each.name is None and type(each) in (DriveLine, ReadoutLine)
+            else each._undelayed()
+            for each in lines
         ]
 
     return [

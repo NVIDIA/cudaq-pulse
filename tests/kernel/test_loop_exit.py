@@ -248,33 +248,6 @@ if again:
         "value after the loop when the loop is left in its first round",
         "unassigned_name",
     ),
-    "a condition of two values": (
-        """\
-for _ in range(tries):
-    a = readout(r, square(64, 0.05))
-    b = readout(r, square(64, 0.05))
-    if a and not b:
-        break
-    drive(d, square(16, 0.1))
-    sync(d, r)""",
-        r"the loop is left \(line 7\) on a condition of several values \(`and`, `or`, or an if "
-        r"inside an if .*\), which is not supported yet: a loop is left on one measurement "
-        "result or one boolean answer, with or without `not`",
-        "runtime_value",
-    ),
-    "an if inside an if": (
-        """\
-for _ in range(tries):
-    a = readout(r, square(64, 0.05))
-    b = readout(r, square(64, 0.05))
-    if a:
-        if b:
-            break
-    drive(d, square(16, 0.1))
-    sync(d, r)""",
-        r"the loop is left \(line 8\) on a condition of several values",
-        "runtime_value",
-    ),
     "two breaks": (
         """\
 for _ in range(tries):
@@ -375,7 +348,7 @@ def test_compiling_is_refused_unless_the_compilation_says_what_to_do():
         pulse.compile(reset_until_zero, control_system=CS).lower(Q0, 16)
     assert refused.value.code == "control_system"
     # What the trace refuses is refused as it is.
-    body, message, _ = REFUSED["a condition of two values"]
+    body, message, _ = REFUSED["the arm that leaves does more"]
     with pytest.raises(CompilationError, match=message):
         pulse.compile(_kernel(body)).lower(Q0, 12)
 
@@ -469,10 +442,32 @@ def test_unit_warnings_before_the_loop_are_issued_once():
     ]
 
 
-def test_a_run_time_if_around_a_python_if_that_holds_the_break_is_several_values():
-    body, message, _ = REFUSED["a condition of two values"]
-    with pytest.raises(CompilationError, match=message):
-        python_ir(_kernel(body), Q0, 12)
+@pytest.mark.parametrize(
+    "condition, op, negated",
+    [
+        ("if a and b:", "andi", ()),
+        ("if a or b:", "ori", ()),
+        ("if a and not b:", "andi", (1,)),
+        ("if not a or not b:", "ori", (0, 1)),
+        ("if a:\n        if b:", "andi", ()),
+    ],
+)
+def test_two_measurements_leave_at_one_point(condition, op, negated):
+    kernel = _kernel(f"""\
+for _ in range(tries):
+    a = readout(r, square(64, 0.05))
+    b = readout(r, square(64, 0.05))
+    {condition} break
+    drive(d, square(16, 0.1))
+    sync(d, r)""")
+    body, _ = the_loop(python_ir(kernel, Q0, 12))
+    (leave,) = [item for item in body if item.kind == "pulse.leave_if"]
+    (combine,) = [item for item in body if item.kind == f"arith.{op}"]
+    inverted = [item.results[0] for item in body if item.kind == "arith.xori"]
+    assert inverted == [combine.operands[i] for i in negated]
+    assert leave.operands[0] is combine.results[0]
+    module_text(kernel, Q0, 12)
+    pulse.compile(kernel, loop_exit="run_out").lower(Q0, 12)
 
 
 # ── A break is what it does, whatever jump the interpreter wrote ──────
@@ -515,9 +510,9 @@ REFUSED_SHAPES = {
         "    sync(d, r)\n    m = readout(r, ro)\n    sync(d, r)\n    c = not m",
         r"binds again a name that holds a condition on results as the loop begins \(`c = not m`\)",
     ),
-    "in the first arm of another if on a result": (
-        "for _ in range(tries):\n    m = readout(r, ro)\n    sync(d, r)\n    a = readout(r, ro)\n"
-        "    sync(d, r)\n    if a:\n        if not m:\n            break\n    sync(d, r)",
+    "a second readout guarded by the first": (
+        "for _ in range(tries):\n    m = readout(r, ro)\n    sync(d, r)\n    if m:\n"
+        "        a = readout(r, ro)\n        if not a:\n            break\n    sync(d, r)",
         "on a condition of several values",
     ),
 }

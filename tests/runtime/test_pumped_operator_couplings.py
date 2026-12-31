@@ -447,3 +447,22 @@ def test_trajectories_of_a_pump_on_a_lossy_buffer_agree_with_the_density_matrix(
         for p, m, e in zip(dense.level_populations(q), means, errors, strict=True):
             # A level no trajectory reaches holds rounding alone.
             assert abs(m - p) <= e + 1e-12, (q, p, m, e)
+
+
+@pytest.mark.gpu
+def test_a_stated_coupling_operator_on_the_gpu_matches_the_cpu():
+    from cudaq_pulse.ops import drive, get_drive_line, square, sync
+
+    system = pulse.quantum_system("cat_chain:2")
+
+    @pulse.kernel
+    def buffer_driven(s, b):
+        d = get_drive_line(b)
+        sync(get_drive_line(s), d)
+        drive(d, square(200, 0.5))
+
+    qudits = system.qudit("C0"), system.qudit("B0")
+    cpu = pulse.simulate(buffer_driven, *qudits)
+    gpu = pulse.simulate(buffer_driven, *qudits, backend="gpu")
+    assert gpu.dims == cpu.dims
+    np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-6)

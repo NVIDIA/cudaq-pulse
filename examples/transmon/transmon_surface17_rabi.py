@@ -7,6 +7,7 @@ Demonstrates:
   - Loading the pre-defined transmon quantum system
   - Using the quantum system's X calibration, the published single-qubit pulse
     (40 ns DRAG, sigma = 10 ns), from get_calibration
+  - Sweeping the pulse amplitude scale across 21 points with pulse.simulate
   - Compiling (default passes, ALAP schedule) a single-qubit
     pulse program
   - Lowering it to the operator (QOp) dialect the simulator consumes
@@ -16,9 +17,7 @@ import shutil
 import subprocess
 
 import cudaq_pulse as pulse
-from cudaq_pulse.systems import transmon_surface17
 
-qs = transmon_surface17()
 qs = pulse.quantum_system("transmon_surface17")
 qudit_idx = 4  # D5 -- central data qubit
 
@@ -34,26 +33,33 @@ print(f"  T1 = {qudit_d5.t1_us:.1f} us, T2* = {qudit_d5.t2_star_us:.1f} us")
 # The quantum system's X calibration: the published pulse shape, and (with no
 # published amplitude, so amplitudes are rates in rad/ns) the amplitude that
 # makes it a pi rotation.
-x = qs.qudits[qudit_idx].get_calibration(pulse.gates.X)
+d5 = qs.qudits[qudit_idx]
+x = d5.get_calibration(pulse.gates.X)
 print(
     f"  DRAG pi pulse: {x.duration_ns:.0f} ns, sigma = {x.sigma_ns:.0f} ns, amp = {x.amplitude:.4f}"
 )
 
-gap = 50 * pulse.ns
 rabi_point_count = 21
+scales = [2 * i / (rabi_point_count - 1) for i in range(rabi_point_count)]
 
 
 @pulse.kernel
-def rabi_d5(qudit):
+def rabi_d5(qudit, scale: float):
     drive_line = get_drive_line(qudit)
     pi_pulse = drive_line.get_calibration(pulse.gates.X)
-    for i in range(rabi_point_count):
-        scale = 2 * i / (rabi_point_count - 1)
-        drive(drive_line, pi_pulse.replace(amplitude=pi_pulse.amplitude * scale))
-        wait(drive_line, gap)
+    drive(drive_line, pi_pulse.replace(amplitude=pi_pulse.amplitude * scale))
 
 
-scheduled = pulse.compile(rabi_d5, quantum_system=qs).lower(qs.qudits[qudit_idx])
+results = pulse.simulate(rabi_d5, d5, scales, levels=3)
+p1 = [res.level_population(1, d5) for res in results]
+for scale, pop in zip(scales, p1, strict=True):
+    print(f"  scale = {scale:.2f}: P(1) = {pop:.3f}")
+
+assert p1[0] < 0.1, f"expected P(1) near 0 at scale 0, got {p1[0]:.3f}"
+assert p1[10] > 0.9, f"expected P(1) near 1 at scale 1, got {p1[10]:.3f}"
+assert p1[20] < 0.1, f"expected P(1) near 0 at scale 2, got {p1[20]:.3f}"
+
+scheduled = pulse.compile(rabi_d5, quantum_system=qs).lower(d5, 1.0)
 print(f"\nCompiled {scheduled.metrics.op_count} ops, total length = {scheduled.duration:.1f} ns")
 
 # cudaq-pulse-opt, installed with the package, runs any pass on MLIR text.

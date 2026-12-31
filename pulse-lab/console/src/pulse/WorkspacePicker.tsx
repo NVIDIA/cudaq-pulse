@@ -22,6 +22,7 @@ const simulatedBadge = "pl-badge";
 interface WorkspacePickerProps {
   entries: WorkspaceEntry[];
   currentRoot?: string;
+  launcherError?: string;
   onChanged?: () => void;
 }
 
@@ -34,7 +35,7 @@ interface Starter {
   opened: boolean;
 }
 
-export default function WorkspacePicker({ entries, currentRoot, onChanged }: WorkspacePickerProps) {
+export default function WorkspacePicker({ entries, currentRoot, launcherError, onChanged }: WorkspacePickerProps) {
   const location = useLocation();
   const currentPage = currentRoot ? location : undefined;
   const starterHeading = useId();
@@ -102,8 +103,12 @@ export default function WorkspacePicker({ entries, currentRoot, onChanged }: Wor
         </div>
         {loadError ? (
           <div className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--panel)] p-4">
-            <p className="break-words text-xs text-rose-400" role="alert">{loadError}</p>
-            <button type="button" className={action} onClick={() => { setLoadError(""); setRetry(value => value + 1); }}>Retry starter catalog</button>
+            {loadError !== launcherError && <p className="break-words text-xs text-rose-400" role="alert">{loadError}</p>}
+            <button type="button" className={action} onClick={() => {
+              if (loadError === launcherError) onChanged?.();
+              setLoadError("");
+              setRetry(value => value + 1);
+            }}>Retry starter catalog</button>
           </div>
         ) : !starters ? (
           <p className="text-sm text-[var(--muted)]" role="status">Loading starter workspaces…</p>

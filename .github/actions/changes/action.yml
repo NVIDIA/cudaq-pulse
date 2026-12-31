@@ -6,7 +6,9 @@ description: >-
   Say which jobs a change needs, from the paths it touches
   (tools/ci-changes.py). A pull request is compared with its base. Anything
   else (a push, a manual run) and a comparison that cannot be made ask for
-  every job: a run on main also stands for the runs it cancelled.
+  every job: a run on main also stands for the runs it cancelled. The one
+  exception is the console job, which a push runs only when it changes the
+  console or that job's workflow.
 outputs:
   native:
     description: "true when the change can reach the compiler, the runtime, the build or the workflows"
@@ -17,6 +19,9 @@ outputs:
   docs:
     description: "true when it can reach the built pages or the tests that read them"
     value: ${{ steps.kind.outputs.docs }}
+  console:
+    description: "true when it can reach Pulse Lab's browser console (pulse-lab/console)"
+    value: ${{ steps.kind.outputs.console }}
 runs:
   using: composite
   steps:
@@ -25,12 +30,21 @@ runs:
       env:
         EVENT: ${{ github.event_name }}
         BASE: ${{ github.event.pull_request.base.sha }}
+        BEFORE: ${{ github.event.before }}
       run: |
         # The checkout must hold the history (fetch-depth: 0). A rename is
         # listed under both names: the tree it left lost a file.
         if [[ "$EVENT" != pull_request ]] ||
           ! files=$(git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" --); then
-          python3 tools/ci-changes.py --all | tee -a "$GITHUB_OUTPUT"
+          # A push is compared with the tip it replaced, for the console
+          # answer alone (ci-changes.py --push).
+          if [[ "$EVENT" == push && -n "$BEFORE" ]] &&
+            files=$(git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA" --); then
+            printf '%s\n' "$files"
+            python3 tools/ci-changes.py --push <<<"$files" | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 tools/ci-changes.py --all | tee -a "$GITHUB_OUTPUT"
+          fi
         else
           printf '%s\n' "$files"
           python3 tools/ci-changes.py <<<"$files" | tee -a "$GITHUB_OUTPUT"

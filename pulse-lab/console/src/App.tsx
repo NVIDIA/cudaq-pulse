@@ -460,8 +460,10 @@ const AppShell = () => {
           <h3 id="pulse-assistant-construction" className="text-sm font-semibold">Under construction</h3>
           <p className="text-xs text-[var(--muted)]">The experiment assistant is available in the local Pulse Lab.</p>
         </section> : <Suspense fallback={<p role="status" className="text-xs text-[var(--muted)]">Loading experiment assistant…</p>}>
-          <PulseAssistant defaultRecipe={currentRecipe || undefined} requestedProposal={proposalId}
-            onApplied={() => setRecipeRevision(revision => revision + 1)} onNavigate={() => setCopilotOpen(false)} />
+          <ErrorBoundary view="Experiment assistant" resetKey={pathname}>
+            <PulseAssistant defaultRecipe={currentRecipe || undefined} requestedProposal={proposalId}
+              onApplied={() => setRecipeRevision(revision => revision + 1)} onNavigate={() => setCopilotOpen(false)} />
+          </ErrorBoundary>
         </Suspense>}
       </div>
     </dialog>
@@ -564,21 +566,31 @@ const AppShell = () => {
           }
         >
           {(compilerOpened || compilerActive) && <div hidden={!compilerActive}>
-            <CompilerTab active={compilerActive} toolchain={toolchain} savedRevision={recipeRevision} starter={starter} />
+            <ErrorBoundary view="Compiler" resetKey={pathname}>
+              <CompilerTab active={compilerActive} toolchain={toolchain} savedRevision={recipeRevision} starter={starter} />
+            </ErrorBoundary>
           </div>}
           <ControlDraftProvider key={workspace.root}>
             <Routes>
               <Route path="/" element={null} />
-              <Route path="/device" element={<DeviceWorkspace workspace={workspace} starter={starter}
-                recipeRevision={recipeRevision} refreshWorkspace={refresh} />} />
-              <Route path="/calibration" element={<CalibrationWorkspace workspace={workspace} toolchain={toolchain}
-                recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />} />
+              <Route path="/device" element={<ErrorBoundary view="Device" resetKey={pathname}>
+                <DeviceWorkspace workspace={workspace} starter={starter}
+                  recipeRevision={recipeRevision} refreshWorkspace={refresh} />
+              </ErrorBoundary>} />
+              <Route path="/calibration" element={<ErrorBoundary view="Calibration" resetKey={pathname}>
+                <CalibrationWorkspace workspace={workspace} toolchain={toolchain}
+                  recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />
+              </ErrorBoundary>} />
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
                 : legacyRunAnchors.has(hash)
                   ? <Navigate replace to={{ pathname, search, hash: hash === "#readout" ? "measurements" : "recorded-run" }} />
-                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision}
-                    starter={starter} workspaceId={workspaceEntry?.id} />} />
-              {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
+                  : <ErrorBoundary key={sharedLink} view="Run" resetKey={pathname}>
+                    <RunWorkspace toolchain={toolchain} recipeRevision={recipeRevision}
+                      starter={starter} workspaceId={workspaceEntry?.id} />
+                  </ErrorBoundary>} />
+              {browserRuntime && <Route path="/artifact" element={<ErrorBoundary view="Artifact" resetKey={pathname}>
+                <BrowserArtifact />
+              </ErrorBoundary>} />}
               {/* Legacy redirects */}
               <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />
               <Route path="/compiler" element={<LegacyRoute to="/" />} />
@@ -610,7 +622,7 @@ const AppShell = () => {
             </div> : (
               <>
                 {error && <p className="mb-4 break-words text-sm text-rose-400" role="alert">{error}</p>}
-                <WorkspacePicker entries={entries} onChanged={refresh} />
+                <WorkspacePicker entries={entries} launcherError={error} onChanged={refresh} />
               </>
             )}
           </main>
@@ -629,7 +641,9 @@ const AppShell = () => {
 
       {/* Learn Panel Slide-over: its glossary and KaTeX chunks load on first use. */}
       {learnTopic && <Suspense fallback={null}>
-        <LearnPanel />
+        <ErrorBoundary view="Learn" resetKey={pathname} onDismiss={() => setLearnTopic(null)}>
+          <LearnPanel />
+        </ErrorBoundary>
       </Suspense>}
 
       {/* Settings Slide-over */}
