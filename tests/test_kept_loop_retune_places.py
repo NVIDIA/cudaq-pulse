@@ -135,6 +135,16 @@ INNER = """\
 
 PROGRAMS = {
     "inner_loop": INNER,
+    # Under asap the last conditional wait frees d at 68, then 156, while the
+    # readouts keep the outer round going for 88 cycles (#1413).
+    "retune_before_nested_conditional_wait": """\
+    for _ in range(3):
+        shift_frequency(t12, 1e5)
+        for _ in range(2):
+            if readout(r, square(24, 0.05)):
+                wait(d, 20)
+        _read(r)
+""",
     # Under alap the first round's drive starts later than the tone came in.
     "before_drive": """\
     for _ in range(3):
@@ -557,6 +567,16 @@ DELAYED = pulse.quantum_system(
 # gate, or with their change values passed as kernel arguments, each is
 # compared with the inline, literal program written out.
 GIVEN = {
+    "set_phase_before_nested_conditional_wait": """\
+    shift_frequency(d.tone, DF)
+    for _ in range(3):
+        set_phase(d.tone, 0.7)
+        for _ in range(2):
+            if readout(r, square(24, 0.05)):
+                wait(d, 20)
+        _read(r)
+    TWO
+""",
     "retune_before_a_readout": """\
     for _ in range(3):
         shift_frequency(d.tone, DF)
@@ -619,12 +639,12 @@ def test_kept_loop_retunes_as_written_out_with_a_gate_call_or_an_argument(
 def test_a_kept_loop_calling_a_gate_on_a_late_line_plays_as_the_gate_inline(
     name: str, policy: str
 ) -> None:
-    # On lines with delays a kept loop's tone changes keep the places they
-    # had before issue #1319 (the place the rounds written out give them is
-    # not looked for there), so the call is compared with the same kept loop
-    # inline: each of the gate's pulses is late once, by the line's delay.
+    # Each pulse is late once, by the line's delay. The retune must also
+    # land where the rounds written out put it, with or without a call.
+    written = _given(GIVEN[name], WRITTEN_OUT, policy, "late")
     inline = _given(GIVEN[name], KEPT, policy, "late")
     called = _given(GIVEN[name], KEPT, policy, "call on a late line")
+    assert written_out_differs(written, inline) == []
     assert written_out_differs(inline, called) == []
 
 

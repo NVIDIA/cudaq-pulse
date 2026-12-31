@@ -850,7 +850,7 @@ public:
     // loop's first round taken off where that one makes it elsewhere. At
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
-    if (depth && !opensRounds && retimes(change) && !outcomes.delayed() &&
+    if (depth && !opensRounds && retimes(change) &&
         (!chosenHere(change) || inArmOnly(change))) {
       // Right after a change placed so, with the same line, and the changes
       // between made with it: made with it too, as carriedPlace would find.
@@ -3474,8 +3474,15 @@ private:
         at.reset();
       else if (notBefore(*reached, *at))
         at = std::move(reached);
-      else if (!notBefore(*at, *reached))
+      else if (!notBefore(*at, *reached)) {
+        // The previous round's end extrapolated to round zero can be
+        // earlier than the tone is free there, yet later in every other
+        // round. Keep the request to separate that first round even when
+        // neither time places the change over the whole loop.
+        if (!pulse::kCoupled)
+          askFirstRounds(change, peeled);
         at.reset();
+      }
     }
     fresh = nullptr;
     placing = nullptr;
@@ -3521,6 +3528,12 @@ private:
           return std::nullopt;
       }
     }
+    askFirstRounds(change, peeled);
+    return at;
+  }
+
+  void askFirstRounds(mlir::Operation *change,
+                      llvm::ArrayRef<mlir::scf::ForOp> peeled) {
     for (mlir::scf::ForOp loop : peeled) {
       crossed(change, loop, /*front=*/1);
       // Placed here, after the schedule passes, with the loop's first round
@@ -3531,7 +3544,6 @@ private:
           !loop->hasAttr("pulse.period_cycles"))
         firstRoundsWanted = true;
     }
-    return at;
   }
 
   /// Whether `change` is chosen only by the arm it is in: its value known
