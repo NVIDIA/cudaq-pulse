@@ -13,6 +13,7 @@ chooses the stepper by the register's size.
 
 import math
 import tracemalloc
+from typing import Any
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -1213,3 +1214,54 @@ def test_a_cat_with_its_buffer_reads_the_buffer_as_the_dense_stepper_does():
     assert type(traced) is _TrajectoryResult and type(dense) is not _TrajectoryResult
     assert _records_agree(dense, traced) >= 2
     _agree(dense, traced)
+
+
+def test_trajectory_paths_are_plain_tuples_retired_on_the_explicit_route(monkeypatch):
+    """Trajectory simulations keep plain tuple paths, which
+    ``simulate._retired`` retires entry by entry, as it does without the
+    dense encoding, and never as dense paths."""
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    retired = _trajectories._retired
+    seen: list[tuple[Any, Any]] = []
+
+    def spy(module, path, t, joinable):
+        joined = retired(module, path, t, joinable)
+        seen.append((path, joined))
+        return joined
+
+    monkeypatch.setattr(_trajectories, "_retired", spy)
+    qs = _pair(8, 0.8, 0.8)
+    traced = _run(qs, read_in_rounds, shots_count=2000, seed=3)
+    assert type(traced) is _TrajectoryResult
+    assert seen, "the trajectory walk did not retire any path"
+    for path, joined in seen:
+        assert type(path) is tuple and type(joined) is tuple
+        assert simulate_module._dense_of(path) is None
+        assert simulate_module._dense_of(joined) is None
+    assert any(joined != path for path, joined in seen), "no outcome was retired"
+
+    # The same plain tuple paths, retired directly: the explicit result,
+    # entry by entry, and the dense route of the same entries agrees.
+    captured = []
+    original = simulate_module._retired
+
+    def grab(module_, path, t, joinable):
+        captured.append(module_)
+        return original(module_, path, t, joinable)
+
+    monkeypatch.setattr(_trajectories, "_retired", grab)
+    _run(qs, read_in_rounds, shots_count=2000, seed=3)
+    module = captured[0]
+    rounds = 6
+    plain = tuple((0, i, 1 if i == rounds - 1 else 0) for i in range(rounds))
+    dense = simulate_module._DensePath(plain, (rounds, rounds - 1, 1))
+    for t in (0.0, 1e9):
+        for joinable in (True, False):
+            explicit = simulate_module._retired(module, plain, t, joinable)
+            compact = simulate_module._retired(module, dense, t, joinable)
+            assert type(explicit) is tuple
+            assert tuple(explicit) == tuple(compact)
+    # The dense path is retired in constant space and stays dense.
+    compact = simulate_module._retired(module, dense, 1e9, True)
+    assert isinstance(compact, simulate_module._DensePath)

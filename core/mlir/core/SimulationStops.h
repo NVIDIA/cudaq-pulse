@@ -20,7 +20,8 @@
 
 namespace pulse {
 struct MeasurementKey;
-}
+struct Path;
+} // namespace pulse
 
 namespace cudaq_pulse {
 
@@ -40,9 +41,8 @@ using SimulationExpectationStop =
 llvm::SmallVector<mlir::Operation *>
 simulationReadoutOps(mlir::ModuleOp module);
 
-std::map<pulse::MeasurementKey, int64_t>
-simulationPath(const SimulationPathEntries &entries,
-               llvm::ArrayRef<mlir::Operation *> readouts);
+pulse::Path simulationPath(const SimulationPathEntries &entries,
+                           llvm::ArrayRef<mlir::Operation *> readouts);
 
 double simulationClockGHz(mlir::ModuleOp module);
 
@@ -67,6 +67,11 @@ bool simulationTonesOnBranches(mlir::ModuleOp module);
 std::optional<SimulationMeasurement>
 readMeasurementStop(mlir::ModuleOp module, const SimulationPathEntries &path,
                     SimulationReadoutKey *kernelKey = nullptr);
+
+std::optional<SimulationMeasurement>
+readMeasurementStopPath(mlir::ModuleOp module, const pulse::Path &chosen,
+                        llvm::ArrayRef<mlir::Operation *> readouts,
+                        SimulationReadoutKey *kernelKey = nullptr);
 
 struct SimulationReadoutSignal {
   int64_t readout;

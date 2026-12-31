@@ -3706,18 +3706,94 @@ _Entry = tuple[int, ...]
 _PathKey = tuple[_Entry, ...]
 
 
+class _DensePath(tuple[_Entry, ...]):
+    """A path of outcomes that remembers, while it stays a dense path of one
+    readout's loop rounds (entries [0, i, outcome] for i in order, at most one
+    outcome not 0), the triple (length, index, outcome) that describes it in
+    constant space. `dense` is None once it is not."""
+
+    dense: tuple[int, int, int] | None
+
+    def __new__(
+        cls, entries: tuple[_Entry, ...], dense: tuple[int, int, int] | tuple[()] | None = ()
+    ) -> _DensePath:
+        self = super().__new__(cls, entries)
+        if dense is not None and len(dense) == 0:
+            self.dense = (0, -1, 0) if len(entries) == 0 else None
+        else:
+            self.dense = dense
+        return self
+
+
+def _extend_path(path: _PathKey, entry: _Entry) -> _PathKey:
+    dense = getattr(path, "dense", None)
+    entries = (*path, entry)
+    if dense is None:
+        return entries
+    length, index, outcome = dense
+    if len(entry) != 3 or entry[0] != 0 or entry[1] != length:
+        return _DensePath(entries, None)
+    if entry[2] != 0:
+        if index >= 0:
+            return _DensePath(entries, None)
+        return _DensePath(entries, (length + 1, length, entry[2]))
+    return _DensePath(entries, (length + 1, index, outcome))
+
+
+def _dense_of(path: _PathKey) -> tuple[int, int, int] | None:
+    """(length, index, outcome) of *path* if it is a dense path of one
+    readout's loop rounds: entries [0, i, outcome] for i = 0..length-1,
+    all outcome 0 except at most one. A plain tuple path, as the trajectory
+    simulations keep, is never dense and takes the explicit route."""
+    return getattr(path, "dense", None)
+
+
+# The all-zero dense path of each length, reused so that the paths retired to
+# it are one key. Only the current round's sibling outcomes reuse it.
+_retired_dense_paths: dict[int, _DensePath] = {}
+
+
 def _retired(module: Any, path: _PathKey, t: float, joinable: bool) -> _PathKey:
     """*path*, with outcome 0 put for each measurement that nothing reads
     from *t* on, which every path of the other outcomes of it shares.
     *joinable*: no branch of the program changes a tone, so the arms of a
-    branch that have ended leave nothing behind."""
-    if not any(entry[-1] != 0 for entry in path):
+    branch that have ended leave nothing behind. A dense path (see
+    ``_DensePath``) is retired in constant space; any other path, a plain
+    tuple included, is retired entry by entry."""
+    dense = _dense_of(path)
+    if dense is not None:
+        if dense[1] < 0:
+            return path
+    elif not any(entry[-1] != 0 for entry in path):
         return path
-    ended, unrun, unnamed = module.outcome_reads([list(entry) for entry in path])
+    if dense is not None and hasattr(module, "outcome_reads_dense"):
+        ended, unrun, unnamed = module.outcome_reads_dense(*dense)
+    else:
+        ended, unrun, unnamed = module.outcome_reads([list(entry) for entry in path])
     if unnamed:
         return path
     ends = {(index, tuple(iteration)): ns for index, iteration, ns in ended}
     held = {(index, tuple(iteration)) for index, iteration in unrun}
+    if dense is not None:
+        length, index, _ = dense
+        if index < 0:
+            return path
+        key = (path[index][0], path[index][1:-1])
+        if key not in held:
+            end = ends.get(key)
+            if end is None or (joinable and end <= t + _JOIN_TOLERANCE_NS):
+                # The tuple is also the key that joins equivalent paths.
+                # Reuse the canonical all-zero path when possible.
+                retired = _retired_dense_paths.get(length)
+                if retired is None:
+                    retired = _DensePath(
+                        tuple((*e[:-1], 0) if i == index else e for i, e in enumerate(path)),
+                        (length, -1, 0),
+                    )
+                    _retired_dense_paths.clear()
+                    _retired_dense_paths[length] = retired
+                return retired
+        return path
     kept: list[_Entry] = []
     for entry in path:
         key = (entry[0], entry[1:-1])
@@ -3771,6 +3847,8 @@ def _through_measurements(
     done: list[Any] = []
 
     def listed(path: _PathKey) -> list[list[int]]:
+        if getattr(path, "dense", None) is not None:
+            return path  # type: ignore[return-value]
         return [list(entry) for entry in path]
 
     def put(table: dict[Any, Any], key: Any, stack: Any) -> None:
@@ -3781,7 +3859,11 @@ def _through_measurements(
 
     def advance(path: _PathKey, t: float, stack: Any) -> None:
         entries = listed(path)
-        found = module.next_measurement(entries)
+        dense = _dense_of(path)
+        if dense is not None and hasattr(module, "next_measurement_dense"):
+            found = module.next_measurement_dense(*dense)
+        else:
+            found = module.next_measurement(entries)
         if found is None or found[4] > t_end:
             if t_end > t:
                 stack = engine.evolve(stack, entries, t, t_end)
@@ -3792,7 +3874,12 @@ def _through_measurements(
             stack = engine.evolve(stack, entries, t, end)
         t = max(end, t)
         joined = _retired(module, path, t, joinable)
-        if joined != path and module.next_measurement(listed(joined)) != found:
+        dense_joined = _dense_of(joined)
+        if dense_joined is not None and hasattr(module, "next_measurement_dense"):
+            again = module.next_measurement_dense(*dense_joined)
+        else:
+            again = module.next_measurement(listed(joined))
+        if joined != path and again != found:
             joined = path
         measurement = (found[0], tuple(found[1]), found[2], found[3], found[4])
         put(arrived, (joined, t, measurement), stack)
@@ -3803,9 +3890,10 @@ def _through_measurements(
             raise _UnbatchedError
         slot = mode[qudit]
         for k in range(dims[slot]):
-            stage((*path, (index, *iteration, k)), t, engine.project(stack, dims, slot, k))
+            extended = _extend_path(path, (index, *iteration, k))
+            stage(extended, t, engine.project(stack, dims, slot, k))
 
-    stage((), t_start, states)
+    stage(_DensePath(()), t_start, states)
     while ready or arrived:
         next_ready = min((key[1] for key in ready), default=math.inf)
         next_arrival = min((key[1] for key in arrived), default=math.inf)
@@ -4836,9 +4924,17 @@ def _level_mask(dims: tuple[int, ...], qudit: int, level: int) -> npt.NDArray[np
 
 
 def _interval_attributes(entries: list[list[int]], t0: float, t1: float, steps: int) -> str:
+    dense = getattr(entries, "dense", None)
+    if dense is not None:
+        return (
+            f"{{pulse.path_dense = array<i64: {dense[0]}, {dense[1]}, {dense[2]}>, "
+            f"qop.t_start = {_f64(t0)}, qop.t_end = {_f64(t1)}, "
+            f"qop.step_count = {steps} : i64}}"
+        )
     path = ", ".join(f"array<i64: {', '.join(map(str, e))}>" for e in entries)
     return (
-        f"{{pulse.path = [{path}], qop.t_start = {_f64(t0)}, qop.t_end = {_f64(t1)}, "
+        f"{{pulse.path = [{path}], pulse.path_dense = array<i64: -1>, "
+        f"qop.t_start = {_f64(t0)}, qop.t_end = {_f64(t1)}, "
         f"qop.step_count = {steps} : i64}}"
     )
 
