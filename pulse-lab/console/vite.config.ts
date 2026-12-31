@@ -2,6 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { serveBrowserStarters } from "./browserStarters.js";
 
+const serviceUrl = process.env.PULSE_LAB_URL ?? "http://127.0.0.1:8765";
+const LOOPBACK_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/;
+
 export default defineConfig({
   plugins: [react(), {
     name: "browser-starters",
@@ -100,10 +103,21 @@ export default defineConfig({
     // In dev, forward service paths to the local Pulse Lab service so
     // `npm run dev` hot-reloads against it. Set PULSE_LAB_URL when the
     // service runs on another port. The browser edition never calls these.
+    // The service only accepts its own loopback origin, so requests from this
+    // dev server's loopback page are forwarded with the service's origin.
     proxy: Object.fromEntries(
-      ["/api", "/artifact", "/lab", "/pulse-builder.html", "/health"].map(
-        (path) => [path, process.env.PULSE_LAB_URL ?? "http://127.0.0.1:8765"],
-      ),
+      ["/api", "/artifact", "/lab", "/pulse-builder.html", "/health"].map((path) => [path, {
+        target: serviceUrl,
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on("proxyReq", (request, incoming) => {
+            const origin = incoming.headers.origin;
+            if (origin && origin === `http://${incoming.headers.host}` && LOOPBACK_ORIGIN.test(origin)) {
+              request.setHeader("Origin", new URL(serviceUrl).origin);
+            }
+          });
+        },
+      }]),
     ),
   },
   build: {
