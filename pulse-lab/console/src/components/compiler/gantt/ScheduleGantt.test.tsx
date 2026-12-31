@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { layoutSchedule, hitInstruction } from "./scheduleLayout";
 import ScheduleGantt from "./ScheduleGantt";
 import { eventSource, linkLines } from "./scheduleLinks";
 
@@ -103,5 +105,94 @@ describe("schedule ↔ output linking", () => {
       const bar = screen.getByRole("button", { name: new RegExp(`Instruction ${index} drive`) });
       expect(bar.style.getPropertyValue("--gantt-row")).toBe(row);
     }
+  });
+});
+
+describe("schedule keyboard and overview", () => {
+  it("uses one bar tab stop and navigates by time and channel", async () => {
+    const user = userEvent.setup();
+    const onLink = vi.fn();
+    const onPick = vi.fn();
+    render(<ScheduleGantt events={events} linked={null} onLink={onLink} onPick={onPick} />);
+    const bars = screen.getAllByRole("button", { name: /^instruction /i });
+    expect(bars.map(bar => bar.tabIndex)).toEqual([0, -1, -1]);
+    await act(async () => { await user.tab(); }); // Schedule collapse button
+    await act(async () => { await user.tab(); });
+    expect(bars[0]).toHaveFocus();
+    await act(async () => { await user.keyboard("{ArrowRight}"); });
+    expect(bars[1]).toHaveFocus();
+    expect(onLink).toHaveBeenLastCalledWith(1);
+    fireEvent.keyDown(bars[1], { key: "ArrowDown" });
+    expect(bars[2]).toHaveFocus();
+    expect(onLink).toHaveBeenLastCalledWith(2);
+    await act(async () => { await user.keyboard("{Enter}"); });
+    expect(onPick).toHaveBeenLastCalledWith(2);
+    fireEvent.keyDown(bars[2], { key: "Home" });
+    expect(bars[0]).toHaveFocus();
+    fireEvent.keyDown(bars[0], { key: "End" });
+    expect(bars[2]).toHaveFocus();
+    await act(async () => { await user.tab(); });
+    expect(document.body).toHaveFocus();
+  });
+
+  it("bounds per-instruction DOM work for 50,000 events and keeps keyboard picking", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 50_000 }, (_, index) => ({ operation: "drive", channel: `line.${index % 4}`, start_ns: index * 2, duration_ns: 1 }));
+    const onLink = vi.fn(), onPick = vi.fn();
+    const { container } = render(<ScheduleGantt events={many} linked={null} onLink={onLink} onPick={onPick} />);
+    expect(screen.getAllByRole("button", { name: /^instruction /i })).toHaveLength(1);
+    const paths = [...container.querySelectorAll(".pl-gantt__overview path")];
+    expect(paths).toHaveLength(4);
+    expect(paths.every(path => path.getAttribute("d")!.split("M").length === 2)).toBe(true);
+    await act(async () => { await user.tab(); });
+    await act(async () => { await user.tab(); });
+    await act(async () => { await user.keyboard("{ArrowRight}"); });
+    expect(screen.getByRole("button", { name: /instruction 4 drive/i })).toHaveFocus();
+    expect(onLink).toHaveBeenLastCalledWith(4);
+    await act(async () => { await user.keyboard("{End}"); });
+    await act(async () => { await user.keyboard("{Enter}"); });
+    expect(screen.getByRole("button", { name: /instruction 49999 drive/i })).toHaveFocus();
+    expect(onPick).toHaveBeenLastCalledWith(49999);
+  });
+
+  it("keeps the subpixel pointer hit when browser click coordinates are rounded", () => {
+    const many = Array.from({ length: 2001 }, (_, index) => ({ start_ns: index * 2, duration_ns: 1 }));
+    const onPick = vi.fn(), onLink = vi.fn();
+    const { container } = render(<ScheduleGantt events={many} linked={null} onLink={onLink} onPick={onPick} />);
+    const track = container.querySelector(".pl-gantt__track")!;
+    vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 28));
+    fireEvent(track, new MouseEvent("pointermove", { bubbles: true, clientX: 100.75, clientY: 14 }));
+    expect(onLink).toHaveBeenLastCalledWith(201);
+    fireEvent(track, new MouseEvent("pointerdown", { bubbles: true, clientX: 100.75, clientY: 14 }));
+    fireEvent.click(track, { clientX: 100, clientY: 14 });
+    expect(onPick).toHaveBeenLastCalledWith(201);
+  });
+
+  it("preserves first-fit row placement for equal starts, instant events, and overlaps", () => {
+    let random = 12345;
+    const next = (n: number) => {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      return random % n;
+    };
+    for (let trial = 0; trial < 300; trial++) {
+      const input = Array.from({ length: 80 }, () => ({ start_ns: next(50), duration_ns: next(15) }));
+      const rows: Array<{ start: number; end: number }> = [];
+      const expected = input.map((event, index) => ({ ...event, index })).sort((a, b) => a.start_ns - b.start_ns).map(event => {
+        const available = rows.findIndex(row => row.end <= event.start_ns && row.start !== event.start_ns);
+        const row = available === -1 ? rows.length : available;
+        rows[row] = { start: event.start_ns, end: event.start_ns + event.duration_ns };
+        return row;
+      });
+      expect(layoutSchedule(input).lanes[0].chronological.map(item => item.row)).toEqual(expected);
+    }
+  });
+
+  it("hit tests a sorted overview row without visiting every instruction", () => {
+    const { lanes } = layoutSchedule([{ start_ns: 1, duration_ns: 2 }, { start_ns: 9, duration_ns: 0 }, { start_ns: 12, duration_ns: 3 }]);
+    const row = lanes[0].rows[0];
+    expect(hitInstruction(row, 2, 0.25)?.index).toBe(0);
+    expect(hitInstruction(row, 6, 0.25)).toBeUndefined();
+    expect(hitInstruction(row, 8.9, 0.25)?.index).toBe(1);
+    expect(hitInstruction(row, 14, 0.25)?.index).toBe(2);
   });
 });
