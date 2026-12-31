@@ -355,6 +355,29 @@ def test_a_loop_whose_rounds_are_an_argument_takes_one_each_round():
     assert result.returned == pytest.approx(branch.values[-1])
 
 
+@pytest.mark.parametrize("before_the_exit", [True, False])
+def test_a_loop_left_on_a_measurement_refuses_an_expectation(before_the_exit):
+    q = QUBIT.qudits[0]
+
+    @pulse.kernel(loop_exit="run_out")
+    def until_zero(q, tries: int):
+        d, r = get_drive_line(q), get_readout_line(q)
+        for _ in range(tries):
+            drive(d, square(16, 0.1))
+            sync(d, r)
+            if before_the_exit:
+                expectation(q, z)
+            m = readout(r, square(32, 0.05))
+            sync(d, r)
+            if not m:
+                break
+            if not before_the_exit:
+                expectation(q, z)
+
+    with pytest.raises(pulse.CompilationError, match="expectation in .*not built yet"):
+        pulse.simulate(until_zero, q, 3, levels=2)
+
+
 # ── Refused by name, until built ─────────────────────────────────────
 
 

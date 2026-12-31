@@ -469,7 +469,10 @@ outside them, with every other qudit traced out.
 Hardware runs nothing for the statement: the exports and controllers take
 the program as if it were not there. In MLIR it is ``simulation.expectation``,
 in a dialect of its own that a program loads only when it holds one. A
-statement in a loop or in an arm of an ``if``, a kernel called with a schedule
+statement in a loop takes one value per round. A loop that holds a statement
+is written out, even with ``unroll_threshold=0``, so compile time grows with
+its rounds. A statement in an arm of an ``if`` or in a loop that is left when
+the program runs (``loop_exit="run_out"``), a kernel called with a schedule
 of its own, the GPU backend, ``branches="sampled"`` and classical calls are
 refused by name for now. Under a readout model a branch is a path of reported
 levels and true ones, and its values are those of its true state. Two square drives that the
