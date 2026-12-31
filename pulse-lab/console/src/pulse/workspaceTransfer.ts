@@ -3,6 +3,7 @@
 
 export const workspaceFormat = "cudaq-pulse.lab.workspace/1";
 export const nativeWorkspaceTransferLimit = 4 * 1024 * 1024;
+export const recordedRunTransferLimit = 32 * 1024 * 1024;
 
 export interface WorkspaceRecord {
   key: string;
@@ -15,6 +16,7 @@ export interface WorkspaceBundle {
   default_recipe?: string;
   files: Array<{ path: string; text: string; revision: string }>;
   history?: WorkspaceRecord[];
+  opening_run?: { id: string; point?: number };
 }
 
 export interface WorkspaceExport {
@@ -57,6 +59,13 @@ export function readWorkspaceBundle(value: unknown): WorkspaceBundle {
       (typeof bundle.default_recipe !== "string" || !bundle.default_recipe.endsWith(".lab.json") ||
         !bundle.files.some(input => input.path === bundle.default_recipe))) {
     throw new Error("The default experiment is missing from the workspace bundle.");
+  }
+  const opening = bundle.opening_run;
+  if (opening !== undefined && (!opening || typeof opening.id !== "string" ||
+      !/^[a-f0-9-]{36}$/.test(opening.id) ||
+      opening.point !== undefined && (!Number.isSafeInteger(opening.point) || opening.point < 0) ||
+      !bundle.history?.some(record => record.key === `job/${opening.id}`))) {
+    throw new Error("The workspace bundle is missing its opening recording.");
   }
   return bundle as WorkspaceBundle;
 }

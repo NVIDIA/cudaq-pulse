@@ -6,6 +6,7 @@ import type { RecordedSourceInput } from "../../components/controller/recordedTy
 import { PulseRpcError, workspaceId } from "../rpc";
 import { utf8ByteLength } from "../utf8";
 import { notifyRunSettled } from "../runUpdates";
+import { capturedSimulationModel, hasComparablePopulation } from "../simulationModel";
 import { runEngine, type EnginePoint, type EngineRequest } from "./engine";
 import { BrowserStore } from "./storage";
 import { analyzePoints, requireRabiAmplitudeAxis } from "./analysis";
@@ -16,11 +17,12 @@ import { browserPythonExampleAssets } from "./pythonExamples";
 import { annotateCapturedPythonMlir } from "./pythonMlirLocations";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
-import { decodeShare, portableExperiment, validPythonCapture, type PythonCaptureProvenance } from "./portable";
+import { decodeShare, portableExperiment, starterExampleShare, validPythonCapture,
+  type PortableExperiment, type PythonCaptureProvenance } from "./portable";
 import { compositionExtension, starterCompositionFile, starterCompositionPath } from "../../components/topology/controlComposition";
 import { parseTargetProfile, parseVisualChannels } from "../../components/topology/workspaceHardware";
 import type { WorkspaceEntry } from "../Workspace";
-import { isWorkspacePath, readWorkspaceBundle, workspaceFormat, type WorkspaceRecord } from "../workspaceTransfer";
+import { isWorkspacePath, readWorkspaceBundle, recordedRunTransferLimit, workspaceFormat, type WorkspaceRecord } from "../workspaceTransfer";
 import { decodeIqSamples, validateIqRecording, type IqRecording } from "../recordedIq";
 import {
   browserVisualCatalog, emitGraph, encodeGraph, graphExtension, matchingVisualLink, parseGraph, sourceLinkPath,
@@ -246,12 +248,17 @@ function starterAssetUrl(asset: string) {
   return new URL("starter/" + asset, new URL(import.meta.env.BASE_URL, location.href));
 }
 
+function isStarterResponse(response: Response) {
+  // A development server or static host may serve its app shell with status 200.
+  return response.ok && !/^text\/html\b/i.test(response.headers?.get("content-type") ?? "");
+}
+
 function starterPack(project: typeof catalog[number]) {
   const family = project.starter;
   let pack = starterPacks.get(family);
   if (!pack) {
     pack = fetch(starterAssetUrl(`packs/${family}.json`))
-      .then(response => response.ok ? response.json() as Promise<Record<string, string>> : undefined)
+      .then(response => isStarterResponse(response) ? response.json() as Promise<Record<string, string>> : undefined)
       .catch(() => undefined)
       .then(loaded => {
         if (!loaded) starterPacks.delete(family);
@@ -263,11 +270,15 @@ function starterPack(project: typeof catalog[number]) {
 }
 
 async function readStarterAsset({ path, asset }: { path: string; asset: string }, pack?: Record<string, string>) {
-  const text = pack?.[asset];
-  if (typeof text === "string") return file(path, text);
-  const response = await fetch(starterAssetUrl(asset));
-  if (!response.ok) fail(`The public lab is missing ${path}.`, "starter_unavailable");
-  return file(path, await response.text());
+  let text = pack?.[asset];
+  if (typeof text !== "string") {
+    const response = await fetch(starterAssetUrl(asset));
+    if (isStarterResponse(response)) text = await response.text();
+  }
+  if (typeof text !== "string" || /^\s*<(?:!doctype|html)\b/i.test(text)) {
+    fail(`The public lab is missing ${path}.`, "starter_unavailable");
+  }
+  return file(path, text);
 }
 
 function seed() {
@@ -299,13 +310,57 @@ function sharedExperimentLink() {
 }
 
 async function openSharedExperiment(link: string | null) {
-  if (!link) return {};
+  if (!link) {
+    sharedOpening = undefined;
+    return {};
+  }
   if (sharedOpening?.link !== link) {
-    const result = Promise.resolve().then(async () => ({ shared: await importBundle(decodeShare(link)) }))
+    const opened = link === starterExampleShare ? openBundledStarter() : Promise.resolve().then(() => importBundle(decodeShare(link)));
+    const result = opened.then(shared => ({ shared }))
       .catch(error => ({ share_error: error instanceof Error ? error.message : "Unable to open the shared experiment." }));
     sharedOpening = { link, result };
   }
   return sharedOpening.result;
+}
+
+async function bundledStarterInputs(project: typeof catalog[number]) {
+  const files = new Map(starterFiles(project).map(asset => [asset.path, asset]));
+  const pack = await starterPack(project);
+  const asset = (path: unknown) => {
+    const entry = typeof path === "string" ? files.get(path) : undefined;
+    if (!entry) fail("A bundled starter input is unavailable.", "starter_unavailable");
+    return readStarterAsset(entry, pack);
+  };
+  const saved = await asset(project.default_recipe);
+  const recipe = recipeFrom(saved);
+  const { backend, routine } = recipe;
+  const options = routine?.options;
+  if (backend !== "simulator" || routine?.kind !== "mlir" || !routine.source.endsWith(".mlir") ||
+      "dependencies" in routine || options?.compile_only || options?.control_composition !== undefined) {
+    fail("The published starter needs a self-contained simulation recipe.", "starter_unavailable");
+  }
+  const [source, target, inventory] = await Promise.all([
+    asset(routine.source), asset(options?.target_profile), asset(options?.device_profile),
+  ]);
+  const inputs = [saved, source, target, inventory];
+  const portable: PortableExperiment = {
+    format: "cudaq-pulse.lab.experiment/1", recipe, source: source.text, target: target.text, inventory: inventory.text,
+  };
+  return { inputs, portable };
+}
+
+function matchesStarterInputs(expected: SourceFile[], actual: Array<SourceFile | undefined>) {
+  return expected.every(({ path, revision, text }, index) => {
+    const input = actual[index];
+    return input !== undefined && input.path === path && input.revision === revision && input.text === text;
+  });
+}
+
+async function openBundledStarter() {
+  if (!starter) fail("Choose the starter workspace from the published experiment link.", "starter_unavailable");
+  const bundled = await bundledStarterInputs(starter);
+  const current = await Promise.all(bundled.inputs.map(input => store.get<SourceFile>("file/" + input.path)));
+  return matchesStarterInputs(bundled.inputs, current) ? starter.default_recipe : importBundle(JSON.stringify(bundled.portable));
 }
 
 async function read(path: unknown): Promise<SourceFile> {
@@ -785,6 +840,14 @@ async function createWorkspace(params: Record<string, unknown>) {
   const workspace: UserWorkspace = { id, name, root: `browser/projects/${id}`, default_recipe: prepared.recipePath,
     preferred_recipe: prepared.preferredRecipe };
   const records = transfer?.history ? await restoredHistory(transfer.history) : [];
+  const opening = transfer?.opening_run;
+  if (opening) {
+    const run = records.find(record => record.key === `job/${opening.id}`)?.value as BrowserRun | undefined;
+    if (!run || run.status.action !== "run" || run.status.status !== "succeeded" ||
+        opening.point !== undefined && !run.results.some(point => point.index === opening.point)) {
+      fail("The workspace bundle is missing the selected recorded result.");
+    }
+  }
   await registry.createWorkspace(workspace, prepared.files, records);
   return workspace;
 }
@@ -813,6 +876,34 @@ async function exportWorkspace(id: unknown) {
   const bundle = readWorkspaceBundle({ format: workspaceFormat, name: project.name, files, ...(records.length && { history: records }),
     default_recipe: files.some(input => input.path === defaultRecipe) ? defaultRecipe : undefined });
   return { bundle, omitted };
+}
+
+async function exportRecordedRun(id: unknown, index: unknown) {
+  const run = await getRun(id);
+  if (run.status.action !== "run" || run.status.status !== "succeeded") fail("Choose a completed simulation run.");
+  const point = index ?? run.results[0]?.index;
+  if (point !== undefined && !run.results.some(result => result.index === point)) fail("Choose a recorded result point.");
+  const files = [run.recipe, run.graph, run.source, run.profile, run.inventory, run.composition, run.sourceLink, run.pythonScript]
+    .filter((input): input is SourceFile => input !== undefined);
+  const history: WorkspaceRecord[] = [{ key: `job/${run.status.id}`, value: run }];
+  if (run.capture) {
+    const sources = await store.get<SourceFile[]>(run.capture.key);
+    if (!sources) fail("The captured source inputs for this recording are unavailable.");
+    history.push({ key: run.capture.key, value: sources });
+  }
+  const bundle = readWorkspaceBundle({
+    format: workspaceFormat,
+    name: `${run.status.recipe.name} · Recorded run`,
+    files: [...new Map(files.map(input => [input.path, input])).values()],
+    default_recipe: run.recipe.path,
+    history,
+    opening_run: { id: run.status.id, point },
+  });
+  const text = JSON.stringify(bundle);
+  if (utf8ByteLength(text) > recordedRunTransferLimit) {
+    fail("This recording exceeds the 32 MiB bundle limit. Use the individual output downloads for this run.", "too_large");
+  }
+  return text;
 }
 
 function recipeFrom(saved: SourceFile): BrowserRecipe {
@@ -1002,11 +1093,84 @@ async function plan(
   };
 }
 
+function explicitSimulationScope(options: Record<string, unknown>) {
+  if (options.compile_only === true || options.modes === undefined) return;
+  const modes = options.modes;
+  if (!Array.isArray(modes) || modes.some(id => !Number.isSafeInteger(id) || id < 0) ||
+      new Set(modes).size !== modes.length) {
+    fail("Choose distinct physical qudit IDs in Device → Quantum → CPU simulation scope.", "simulation_scope");
+  }
+  if (modes.length) return new Set<number>(modes);
+}
+
+function scheduleScopeMismatch(schedule: EnginePoint["schedule"], modes: Set<number>) {
+  const missing = new Set<number>();
+  if (!Array.isArray(schedule?.events)) return missing;
+  const events = schedule.events;
+  const rootEnd = schedule.layout === "calls" && typeof schedule.root_end === "number"
+    ? Math.min(events.length, schedule.root_end) : events.length;
+  for (let index = 0; index < rootEnd; index++) {
+    const event = events[index];
+    if (event.node === "loop" && event.trips === 0 && event.subtree_end > index) {
+      index = event.subtree_end - 1;
+      continue;
+    }
+    // An idle wait or raw acquisition can live on another physical line.
+    // Drives and projective readouts act on the simulator's register.
+    if (event.operation !== "drive" && event.operation !== "readout") continue;
+    const ids = Array.isArray(event.qudits) ? event.qudits : [event.qudit];
+    for (const id of ids) {
+      if (typeof id === "number" && Number.isSafeInteger(id) && id >= 0 && !modes.has(id)) missing.add(id);
+    }
+  }
+  return missing;
+}
+
+type BrowserPlan = Awaited<ReturnType<typeof plan>>;
+
+async function checkSimulationScope(recipe: Recipe, validated: BrowserPlan, modes: Set<number>) {
+  // Use the normal placement and scheduling pipeline. In particular, a
+  // logical qudit argument and its physical ID can differ after placement.
+  const [compiled] = await runEngine({
+    action: "compile", target: recipe.target, points: validated.points.slice(0, 1),
+    source: validated.emitted?.text ?? validated.source.text,
+    entry: validated.emitted?.entry ?? recipe.routine.entry,
+    options: { ...validated.options, controller_export: false },
+  }, new AbortController().signal);
+  const missing = scheduleScopeMismatch(compiled?.schedule, modes);
+  if (!missing.size) return;
+
+  const labels = new Map<number, string>();
+  for (const profile of [validated.profile, validated.inventory]) {
+    if (!profile) continue;
+    for (const { id, label } of parseTargetProfile(JSON.parse(profile.text))?.carriers ?? []) {
+      if (typeof id === "number" && label) labels.set(id, label);
+    }
+  }
+  const format = (ids: Set<number>) => [...ids].map(id =>
+    labels.has(id) ? `${labels.get(id)} (physical ID ${id})` : `qudit ${id}`,
+  ).join(", ");
+  fail(`This pulse program uses ${format(missing)}. The active CPU scope contains ${format(modes)}. Include the required qudits in Device → Quantum → CPU simulation scope, or retarget the program.`,
+    "simulation_scope");
+}
+
 const artifactIndex = (point?: BrowserPoint) => Object.fromEntries(Object.entries(point?.artifacts ?? {}).map(([name, text]) =>
   [name, { path: name, size: utf8ByteLength(text) }]));
 
 function publicPoint(point: BrowserPoint) {
   return { ...point, metrics: point.metrics ?? {}, artifacts: artifactIndex(point) };
+}
+
+function runSimulationModel(run: BrowserRun) {
+  const labels = new Map<number, string>();
+  for (const input of [run.profile, run.inventory]) {
+    if (!input) continue;
+    try {
+      const carriers = parseTargetProfile(JSON.parse(input.text))?.carriers ?? [];
+      for (const item of carriers) if (typeof item.id === "number" && item.label) labels.set(item.id, item.label);
+    } catch { /* Fall back to the physical IDs in the captured options. */ }
+  }
+  return capturedSimulationModel(run.engine.options ?? {}, labels);
 }
 
 function publicRun(run: BrowserRun, summary = false) {
@@ -1021,6 +1185,7 @@ function publicRun(run: BrowserRun, summary = false) {
     ...(run.python_capture && { python_capture: run.python_capture }),
     ...(!summary && inputs.length > 0 && { source_inputs: inputs }),
     ...(run.visual && { visual_source: run.visual }),
+    ...(!summary && run.status.action === "run" && { simulation_model: runSimulationModel(run) }),
     ...(!summary && { schedule: first?.schedule, artifacts: artifactIndex(first),
       results: run.results.map(({ index, display_point, point, metrics }) => ({ index, display_point, point, metrics })) }) };
 }
@@ -1314,6 +1479,16 @@ async function submit(params: Record<string, unknown>, draft = false, reviewed?:
     pythonScript = await file(path, snapshot.text);
   }
   const validated = preview?.prepared.validated ?? await plan(recipe, input);
+  if (action === "run") {
+    const modes = explicitSimulationScope(validated.options);
+    const { carriers, place_qudits, concrete } = validated.options;
+    // Standard placement into a scope containing all assigned carriers needs
+    // no second compile. Run still checks every point in the simulator.
+    if (modes && !(place_qudits !== false && concrete !== true && Array.isArray(carriers) &&
+        carriers.length > 0 && carriers.every(id => modes.has(id)))) {
+      await checkSimulationScope(recipe, validated, modes);
+    }
+  }
   const index = action === "compile" ? Number(params.point_index ?? 0) : undefined;
   if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= validated.points.length)) fail("Choose a valid experiment point.");
   const points = index === undefined ? validated.points : [validated.points[index]];
@@ -1374,35 +1549,16 @@ type StarterShowcaseResult =
 async function runStarterShowcase(project: typeof catalog[number]): Promise<StarterShowcaseResult> {
   if (!navigator.locks) return { skipped: "unavailable" };
   return navigator.locks.request(runLock("showcase:" + project.id), async () => {
-    const files = new Map(starterFiles(project).map(asset => [asset.path, asset]));
-    const pack = await starterPack(project);
-    const asset = (path: unknown) => {
-      const entry = typeof path === "string" ? files.get(path) : undefined;
-      if (!entry) fail("The showcase depends on an unavailable bundled file.", "starter_unavailable");
-      return readStarterAsset(entry, pack);
-    };
-
     let bundled: SourceFile[];
     try {
-      const saved = await asset(project.default_recipe);
-      const { backend, routine } = recipeFrom(saved);
-      const options = routine?.options;
-      if (backend !== "simulator" || routine?.kind !== "mlir" || !routine.source.endsWith(".mlir") ||
-          "dependencies" in routine || options?.compile_only || options?.control_composition !== undefined) {
-        return { skipped: "unavailable" };
-      }
-      bundled = [saved, ...await Promise.all([
-        asset(routine.source), asset(options?.target_profile), asset(options?.device_profile),
-      ])];
+      bundled = (await bundledStarterInputs(project)).inputs;
     } catch {
       return { skipped: "unavailable" };
     }
 
     const current = await Promise.all(bundled.map(input => store.get<SourceFile>("file/" + input.path)));
     if (current.some(input => !input)) return { skipped: "unavailable" };
-    if (bundled.some(({ text, revision }, index) => current[index]?.text !== text || current[index]?.revision !== revision)) {
-      return { skipped: "modified" };
-    }
+    if (!matchesStarterInputs(bundled, current)) return { skipped: "modified" };
     const runs = await store.list<BrowserRun>("job/");
     const latest = runs.filter(run => {
       const inputs = [run.recipe, run.source, run.profile, run.inventory];
@@ -1517,10 +1673,21 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       const { python_capture: recorded, ...recipe } = recipeFrom(saved);
       const validated = await plan(recipe);
       const python_capture = pythonRevision(recorded, validated.source);
+      let starter_workspace: string | undefined;
+      if (params.include_starter && starter?.default_recipe === saved.path && !recorded) {
+        try {
+          const { inputs } = await bundledStarterInputs(starter);
+          if (matchesStarterInputs(inputs, [saved, validated.source, validated.profile, validated.inventory])) {
+            starter_workspace = starter.id;
+          }
+        } catch { /* The complete experiment bundle remains available. */ }
+      }
       return { format: "cudaq-pulse.lab.experiment/1", recipe,
         source: validated.source.text, target: validated.profile?.text, inventory: validated.inventory?.text,
-        electronics: validated.composition?.text, ...(python_capture && { python_capture }) };
+        electronics: validated.composition?.text, ...(python_capture && { python_capture }),
+        ...(starter_workspace && { starter_workspace }) };
     }
+    case "export_browser_recording": return exportRecordedRun(params.id, params.index);
     case "import_browser_experiment": {
       const payload = checkedBundle(params.payload);
       const document = JSON.parse(payload);
@@ -1571,7 +1738,10 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "validate": {
       const recipe = params.recipe as Recipe ?? recipeFrom(await read(params.path));
       const validated = await plan(recipe);
-      return { recipe, execution: validated.execution, point_count: validated.points.length };
+      const modes = explicitSimulationScope(validated.options);
+      if (modes) await checkSimulationScope(recipe, validated, modes);
+      return { recipe, execution: validated.execution, point_count: validated.points.length,
+        ...(modes && { scope_check: "first_point" }) };
     }
     case "toolchain_readiness": return { adapter: "mlir", status: "ready", checks: [] };
     case "run_starter_showcase": return starter && !shared && !share_error
@@ -1682,17 +1852,22 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "compare_runs": {
       const [first, second] = await Promise.all([getRun(params.first), getRun(params.second)]);
       if (first.status.status !== "succeeded" || second.status.status !== "succeeded") fail("Choose two completed runs to compare.");
+      const comparePopulation = first.status.recipe.target === second.status.recipe.target &&
+        hasComparablePopulation(runSimulationModel(first), runSimulationModel(second));
       const paired = new Map(second.results.map(point => [coordinate(point), point]));
       const points = first.results.flatMap(point => {
         const other = paired.get(coordinate(point));
         if (!other) return [];
         const delta = Object.fromEntries(Object.entries(point.metrics ?? {}).flatMap(([name, value]) => {
+          if (name === "population" && !comparePopulation) return [];
           const rhs = other.metrics?.[name];
           return typeof value === "number" && typeof rhs === "number" ? [[name, value - rhs]] : [];
         }));
         return [{ index: point.index, point: point.point, delta }];
       });
-      return { matched_points: points.length, points };
+      return { matched_points: points.length, points, ...(!comparePopulation && {
+        population_warning: "Choose runs on the same target with the same recorded qudit level or basis state to compare population.",
+      }) };
     }
     case "list_calibrations": return await store.get<BrowserCalibration[]>("calibrations") ?? [];
     case "agent_tools": return { protocol: "Browser", capabilities: ["agent_propose", "agent_list", "agent_status", "agent_apply", "agent_simulate"] };

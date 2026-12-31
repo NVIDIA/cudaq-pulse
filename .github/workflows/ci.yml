@@ -36,8 +36,10 @@ jobs:
   # Which jobs the change needs, from the paths it touches
   # (tools/ci-changes.py): "native" runs every job, "python" every job but
   # old-compilers, "docs" only test-docs beside lint, and a change of none of
-  # them lint alone. A path the tool does not name is native. Only a pull
-  # request is classed: a push and a manual run are native. The ci-ok job
+  # them lint alone. A path the tool does not name is native. "console"
+  # stands apart and runs the console job alone beside lint. Only a pull
+  # request is classed: a push and a manual run are native, and a push is
+  # console when it changes the console or its workflow. The ci-ok job
   # holds the run to these answers (tools/ci-ok.py): a job's condition here
   # and its line in that tool's plan say the same.
   changes:
@@ -49,6 +51,7 @@ jobs:
       native: ${{ steps.kind.outputs.native }}
       python: ${{ steps.kind.outputs.python }}
       docs: ${{ steps.kind.outputs.docs }}
+      console: ${{ steps.kind.outputs.console }}
     steps:
       # actions/checkout sometimes takes 7 to 9 minutes for what is
       # otherwise 1 to 20 seconds. The first attempt stops after 3 minutes
@@ -101,6 +104,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
+
+  # Pulse Lab's browser console (pulse-lab/console): its type check, its
+  # Vitest suite and its production build, in one small job
+  # (pulse-lab-console.yml). It runs for a change of the console or of that
+  # workflow, never otherwise; a change of the console alone runs it and
+  # lint, and none of the native jobs.
+  console:
+    name: pulse-lab console
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.console == 'true' }}
+    needs: changes
+    uses: ./.github/workflows/pulse-lab-console.yml
 
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
@@ -1137,7 +1151,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
+    needs: [changes, lint, console, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

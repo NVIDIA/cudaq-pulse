@@ -1,122 +1,108 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""GHZ state preparation at the pulse level.
+"""Prepare and check a three-qubit GHZ state with echoed cross-resonance pulses.
 
-Creates the N-qubit GHZ state |000...0> + |111...1> using:
-  1. A pi/2 pulse on qubit 0
-  2. A chain of echoed cross-resonance CNOT gates: (0,1), (1,2), ..., (N-2,N-1)
-
-Demonstrates multi-qubit pulse programming with qudit handles, sync
-barriers, and the cross-resonance gate primitive.
-
-Why cross-resonance on ``transmon_surface17``: that quantum system's own
-two-qubit gate is a flux-pulsed CZ, whose calibration sends no pulse yet (its
-``FluxCZ`` calibrations do not play). Cross-resonance needs only drive lines,
-so it shows a CNOT chain as pulses on the shipped quantum system. The
-amplitudes and durations here are illustrative, not calibrated for it.
+On transmon_surface17 the data qubits 0, 1 and 2 are not coupled to each
+other. Use the connected path 0 -> 10 -> 1. Its native entangler is a flux
+CZ; the cross-resonance pulses below are calibrated in the two-level CPU
+simulation, not on hardware. This model includes thermal preparation and
+decoherence but does not measure leakage into higher transmon levels.
 """
+
+import math
 
 import cudaq_pulse as pulse
 
 
 @pulse.kernel
-def ghz_3(qudit_0, qudit_1, qudit_2, x_duration, x_sigma, drag_beta, cr_duration, cr_width):
-    """3-qubit GHZ state: H(qudit_0) - CNOT(0,1) - CNOT(1,2).
-
-    Each CNOT is an echoed cross-resonance gate:
-      SX(target) - CR(ctrl->tgt) - X(ctrl) - CR_neg(ctrl->tgt) - SX(target)
-    """
-
-    drive_line_0 = get_drive_line(qudit_0)
-    drive_line_1 = get_drive_line(qudit_1)
-    drive_line_2 = get_drive_line(qudit_2)
-
-    sx_pulse = drag(x_duration, 0.25, x_sigma, drag_beta)
-    x_pi = drag(x_duration, 0.50, x_sigma, drag_beta)
-    cr_pos = gaussian_square(cr_duration, 0.05, x_sigma, cr_width)
-    cr_neg = gaussian_square(cr_duration, -0.05, x_sigma, cr_width)
-
-    # H(qudit_0) = Rz(pi) SX Rz(pi/2)
-    shift_phase(drive_line_0.tone, 3.14159)
-    drive(drive_line_0, sx_pulse)
-    shift_phase(drive_line_0.tone, 1.5708)
-
-    sync(drive_line_0, drive_line_1)
-
-    # CNOT(0, 1): echoed CR
-    drive(drive_line_1, sx_pulse)  # SX on target
-    drive(drive_line_0, cr_pos, tone=drive_line_1.tone)  # CR on ctrl at target freq
-    drive(drive_line_0, x_pi)  # X on ctrl
-    drive(drive_line_0, cr_neg, tone=drive_line_1.tone)  # CR_neg on ctrl at target freq
-    drive(drive_line_1, sx_pulse)  # SX on target
-
-    sync(drive_line_0, drive_line_1, drive_line_2)
-
-    # CNOT(1, 2): echoed CR
-    drive(drive_line_2, sx_pulse)
-    drive(drive_line_1, cr_pos, tone=drive_line_2.tone)
-    drive(drive_line_1, x_pi)
-    drive(drive_line_1, cr_neg, tone=drive_line_2.tone)
-    drive(drive_line_2, sx_pulse)
+def superpose(qudit):
+    line = get_drive_line(qudit)
+    drive(line, line.get_calibration(pulse.gates.Y90))
 
 
 @pulse.kernel
-def ghz_n(qudit_0, qudit_1, qudit_count, x_duration, x_sigma, drag_beta, cr_duration, cr_width):
-    """N-qubit GHZ state using a loop of CNOT gates.
+def echoed_turn(control, target, length, amplitude: float):
+    c = get_drive_line(control)
+    t = get_drive_line(target)
+    flip = c.get_calibration(pulse.gates.X)
+    # Drive the control at the target frequency. The echo reverses both the
+    # drive sign and the control, retaining their conditional action.
+    sync(c, t)
+    drive(c, gaussian_square(length, amplitude, 10 * pulse.ns, length - 40 * pulse.ns), tone=t.tone)
+    drive(c, flip)
+    drive(
+        c, gaussian_square(length, -amplitude, 10 * pulse.ns, length - 40 * pulse.ns), tone=t.tone
+    )
+    drive(c, flip)
+    sync(c, t)
 
-    The outer structure: H on qudit_0, then CNOT chain.
-    The for-loop demonstrates loop capture for repeated gate patterns.
-    """
 
-    drive_line_0 = get_drive_line(qudit_0)
-    drive_line_1 = get_drive_line(qudit_1)
+@pulse.kernel
+def cnot(control, target, length, amplitude: float, axis: float):
+    echoed_turn(control, target, length, amplitude)
+    # Add a target quarter turn: cancel the turn for control 0, double it for 1.
+    t = get_drive_line(target)
+    shift_phase(t.tone, -axis)
+    drive(t, t.get_calibration(pulse.gates.X90))
+    shift_phase(t.tone, axis)
 
-    sx_pulse = drag(x_duration, 0.25, x_sigma, drag_beta)
-    x_pi = drag(x_duration, 0.50, x_sigma, drag_beta)
-    cr_pos = gaussian_square(cr_duration, 0.05, x_sigma, cr_width)
-    cr_neg = gaussian_square(cr_duration, -0.05, x_sigma, cr_width)
 
-    # H(qudit_0)
-    shift_phase(drive_line_0.tone, 3.14159)
-    drive(drive_line_0, sx_pulse)
-    shift_phase(drive_line_0.tone, 1.5708)
+@pulse.kernel
+def excited_control(control, target, length, amplitude: float, axis: float):
+    c = get_drive_line(control)
+    drive(c, c.get_calibration(pulse.gates.X))
+    cnot(control, target, length, amplitude, axis)
 
-    # CNOT chain: for a 2-qubit kernel we do one CNOT(0,1)
-    # In a real N-qubit system, this loop would iterate over qubit pairs
-    for _i in range(qudit_count - 1):
-        sync(drive_line_0, drive_line_1)
-        drive(drive_line_1, sx_pulse)
-        drive(drive_line_0, cr_pos, tone=drive_line_1.tone)
-        drive(drive_line_0, x_pi)
-        drive(drive_line_0, cr_neg, tone=drive_line_1.tone)
-        drive(drive_line_1, sx_pulse)
+
+def calibrate(control, target):
+    # At fixed amplitude choose the CR length closest to a quarter turn,
+    # then correct the drive area using P(1) = sin²(angle / 2).
+    amplitude = 0.9
+    probes = []
+    for ns in (300, 340):
+        length = ns * pulse.ns
+        turn = pulse.simulate(echoed_turn, control, target, length, amplitude, levels=2)
+        population = turn.level_population(1, target)
+        probes.append((abs(population - 0.5), ns, population))
+    _, ns, population = min(probes)
+    length = ns * pulse.ns
+    # Round past simulation noise so format /2 golden exports stay identical across platforms.
+    amplitude = round(amplitude * (math.pi / 2) / (2 * math.asin(math.sqrt(population))), 6)
+
+    # For these real CR envelopes, try the two signs of the target X90. The
+    # right sign undoes the turn on |00>; check that it also flips |10>.
+    for axis in (0.0, math.pi):
+        args = length, amplitude, axis
+        ground = pulse.simulate(cnot, control, target, *args, levels=2).density_matrix
+        if ground[0, 0].real > 0.9:
+            break
+    else:
+        raise AssertionError("Neither sign of X90 preserves |00>")
+    excited = pulse.simulate(excited_control, control, target, *args, levels=2).density_matrix
+    assert excited[-1, -1].real > 0.9  # joint probability of |11>
+    return args
+
+
+@pulse.kernel
+def ghz_3(q0, q1, q2, length01, amp01: float, axis01: float, length12, amp12: float, axis12: float):
+    superpose(q0)
+    cnot(q0, q1, length01, amp01, axis01)
+    cnot(q1, q2, length12, amp12, axis12)
 
 
 if __name__ == "__main__":
     qs = pulse.quantum_system("transmon_surface17")
-    x_duration = 20 * pulse.ns
-    x_sigma = 5 * pulse.ns
-    drag_beta = 0.25 * pulse.ns
-    cr_duration = 100 * pulse.ns
-    cr_width = 80 * pulse.ns  # the flat top of the cross-resonance pulse
+    a, b, c = (qs.qudits[i] for i in (0, 10, 1))
+    plus = pulse.simulate(superpose, a, levels=2)
+    assert abs(plus.level_population(1, a) - 0.5) < 0.02
 
-    print("=== 3-qubit GHZ (explicit) ===")
-    scheduled = pulse.compile(ghz_3, quantum_system=qs).lower(
-        qs.qudits[0],
-        qs.qudits[1],
-        qs.qudits[2],
-        x_duration,
-        x_sigma,
-        drag_beta,
-        cr_duration,
-        cr_width,
-    )
-    print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
-
-    print("\n=== N-qubit GHZ (loop-based, N=5) ===")
-    scheduled = pulse.compile(ghz_n, quantum_system=qs).lower(
-        qs.qudits[0], qs.qudits[1], 5, x_duration, x_sigma, drag_beta, cr_duration, cr_width
-    )
-    print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    first, second = calibrate(a, b), calibrate(b, c)
+    rho = pulse.simulate(ghz_3, a, b, c, *first, *second, levels=2).density_matrix
+    p000, p111, coherence = rho[0, 0].real, rho[-1, -1].real, rho[0, -1]
+    fidelity = (p000 + p111) / 2 + coherence.real
+    print(f"P(000) = {p000:.3f}, P(111) = {p111:.3f}; sum = {p000 + p111:.3f}")
+    print(f"|rho[000,111]| = {abs(coherence):.3f}; GHZ+ fidelity = {fidelity:.3f}")
+    # The ideal populations and coherence are each 1/2, the population sum 1.
+    assert abs(p000 - 0.5) < 0.1 and abs(p111 - 0.5) < 0.1
+    assert abs(coherence - 0.5) < 0.12  # complex value: a GHZ- state must fail too
+    assert fidelity > 0.85

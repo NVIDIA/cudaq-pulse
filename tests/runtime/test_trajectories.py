@@ -17,6 +17,7 @@ import tracemalloc
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
+from cudaq_pulse.ops import expectation
 from cudaq_pulse.quantum_systems import Coupling, MicrowaveDrive, PhysicalQudit, ResidualZZ
 from cudaq_pulse.runtime import _trajectories
 from cudaq_pulse.runtime._trajectories import _TrajectoryOscillatorModel, _TrajectoryResult
@@ -255,17 +256,24 @@ def test_a_mixed_initial_state_is_drawn_per_trajectory():
 
 
 @pulse.kernel
-def measured(q):
+def measured_after_an_expectation(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
     drive(d, square(cycles(20), 0.01))
+    sync(d, r)
+    n = expectation(q, _number)
     readout(r, square(cycles(40), 0.1))
+    return n
+
+
+def _number(a):
+    return a.conj().T @ a
 
 
 def test_what_trajectories_do_not_take_yet_is_refused_by_name():
     qs = _oscillator(0)
-    with pytest.raises(pulse.UnsupportedError, match="do not take measurements"):
-        _run(qs, measured, initial_state=_fock(0), shots_count=4)
+    with pytest.raises(pulse.UnsupportedError, match="do not take measurements in a program that"):
+        _run(qs, measured_after_an_expectation, initial_state=_fock(0), shots_count=4)
     with pytest.raises(pulse.InvalidValueError, match="one per shot; pass shots_count"):
         _run(qs, displace_and_wait, initial_state=_fock(0))
     with pytest.raises(pulse.UnsupportedError, match="backend='cpu'"):
@@ -746,7 +754,7 @@ def _driven_decay(steps, window=12.0):
     totals = np.zeros(1)
     unravel.first_jumps(start, totals)
     unravel.streams, unravel.log, unravel.thresholds = {}, [[]], np.array([0.7])
-    final = unravel._group(start, 0)[:, 0]
+    final = unravel._group(start, np.array([0]))[:, 0]
     return unravel.log[0], final / np.linalg.norm(final), totals[0]
 
 
@@ -977,3 +985,231 @@ def test_a_register_of_360_levels_equals_the_dense_stepper(monkeypatch):
     assert _agree(_Recorded(), traced)[1] >= 15
     # Mode by mode: its products take fewer multiplications than a dense one.
     assert held and all(static is None for static in held)
+
+
+@pulse.kernel
+def excite_then_read(q0, q1):
+    """One drive, a readout inside the program, and one of each qudit at
+    its end."""
+    d0, d1 = get_drive_line(q0), get_drive_line(q1)
+    r0, r1 = get_readout_line(q0), get_readout_line(q1)
+    drive(d0, square(cycles(40), 0.04))
+    drive(d1, square(cycles(40), 0.02))
+    sync(d0, d1, r0, r1)
+    first = readout(r0, square(cycles(100), 0.1))
+    sync(d0, d1, r0, r1)
+    drive(d0, square(cycles(40), 0.03))
+    sync(d0, d1, r0, r1)
+    second = readout(r0, square(cycles(100), 0.1))
+    other = readout(r1, square(cycles(100), 0.1))
+    return first, second, other
+
+
+@pulse.kernel
+def read_then_choose(q0, q1):
+    """The arm a readout of one qudit chooses drives the other."""
+    d0, d1 = get_drive_line(q0), get_drive_line(q1)
+    r0, r1 = get_readout_line(q0), get_readout_line(q1)
+    drive(d0, square(cycles(40), 0.04))
+    sync(d0, d1, r0, r1)
+    m = readout(r0, square(cycles(100), 0.1))
+    sync(d0, d1, r0, r1)
+    if m:
+        drive(d1, square(cycles(40), 0.078))
+    else:
+        wait(d1, cycles(40))
+    sync(d0, d1, r0, r1)
+    return m, readout(r1, square(cycles(100), 0.1))
+
+
+@pulse.kernel
+def read_in_rounds(q0, q1):
+    """Six rounds of a drive and a readout, each round's outcome choosing
+    the next drive."""
+    d0, d1 = get_drive_line(q0), get_drive_line(q1)
+    r0, r1 = get_readout_line(q0), get_readout_line(q1)
+    for _ in range(6):
+        drive(d0, square(cycles(40), 0.02))
+        sync(d0, d1, r0, r1)
+        m = readout(r0, square(cycles(60), 0.1))
+        sync(d0, d1, r0, r1)
+        if m:
+            drive(d0, square(cycles(40), 0.078))
+            drive(d1, square(cycles(40), 0.04))
+        sync(d0, d1, r0, r1)
+
+
+def _records_agree(dense, traced):
+    """The share of the trajectories that drew each branch, inside the
+    betting interval of the probability the dense stepper gives it."""
+    assert [m.readout for m in traced.measurements] == [m.readout for m in dense.measurements]
+    assert [m.end_ns for m in traced.measurements] == [m.end_ns for m in dense.measurements]
+    expected = {b.levels: b.probability for b in dense.branches}
+    drawn = {b.levels: b.probability for b in traced.branches}
+    assert set(drawn) <= set(expected)
+    assert sum(drawn.values()) == pytest.approx(1.0)
+    rows = [tuple(row) for row in traced.records.tolist()]
+    checked = 0
+    for levels, p in expected.items():
+        per = np.array([[float(row == levels)] for row in rows])
+        assert drawn.get(levels, 0.0) == pytest.approx(per.mean())
+        (mean,), (error,), (count,) = traced._values(per)
+        assert abs(mean - p) <= error, (levels, p, mean, error)
+        checked += count >= _trajectories._EFFECTIVE
+    return checked
+
+
+@pytest.mark.parametrize(
+    ("kernel", "hot"),
+    [(excite_then_read, 0.0), (excite_then_read, 0.2), (read_then_choose, 0.0)],
+)
+def test_measured_outcomes_equal_the_dense_stepper(kernel, hot):
+    # Decay within the program: about a third of the trajectories jump.
+    dense = _run(_pair(DENSE, 0.8, 0.8, (hot, 0.0)), kernel)
+    traced = _run(_pair(8, 0.8, 0.8, (hot, 0.0)), kernel, shots_count=6000, seed=5)
+    assert type(traced) is _TrajectoryResult
+    assert any(traced._jumps)
+    assert _records_agree(dense, traced) >= 3
+    _agree(dense, traced)
+    assert np.array_equal(traced.true_records, traced.records)
+    returned = traced.returned
+    assert all(np.array_equal(r, traced.records[:, i]) for i, r in enumerate(returned))
+    # A program that ends with a readout leaves each trajectory on the level it drew.
+    last = traced.records[:, -1]
+    assert np.allclose(traced._populations[1][np.arange(6000), last], 1.0)
+
+
+def test_a_measured_if_takes_its_arm_per_shot():
+    # Without decay a trajectory's second outcome tells which arm it took.
+    traced = _run(_pair(8, 0.0, 0.0), read_then_choose, shots_count=2000, seed=1)
+    first, second = traced.returned
+    assert 200 < np.count_nonzero(first == 1) < 1800
+    assert not second[first == 0].any()
+    assert second[first == 1].mean() > 0.9
+
+
+def test_a_seed_gives_the_same_records_however_trajectories_are_grouped(monkeypatch):
+    options = {"shots_count": 2000, "seed": 7}
+    qs = _pair(8, 0.8, 0.8)
+    whole = _run(qs, excite_then_read, **options)
+    monkeypatch.setattr(_trajectories, "_GROUP_AMPLITUDES", 9 * 100)
+    monkeypatch.setattr(_trajectories, "_unresolved", lambda n, q, names: 0.0)
+    apart = _run(qs, excite_then_read, **options)
+    assert np.array_equal(whole.records, apart.records)
+    assert np.allclose(whole.density_matrix, apart.density_matrix, atol=1e-10)
+    fewer = _run(qs, excite_then_read, shots_count=300, seed=7)
+    assert np.array_equal(whole.records[:300], fewer.records)
+
+
+def test_rounds_of_readouts_that_choose_the_next_drive_equal_the_dense_stepper():
+    dense = _run(_pair(DENSE, 0.8, 0.8), read_in_rounds)
+    traced = _run(_pair(8, 0.8, 0.8), read_in_rounds, shots_count=4000, seed=3)
+    assert traced.records.shape == (4000, 6)
+    _agree(dense, traced)
+    # Per round, the share that read level 1.
+    for i in range(6):
+        p = sum(b.probability for b in dense.branches if b.levels[i] == 1)
+        (mean,), (error,), _ = traced._values((traced.records[:, i : i + 1] == 1).astype(float))
+        assert abs(mean - p) <= error, (i, p, mean, error)
+
+
+def test_the_first_jumps_through_measurements_equal_the_share_that_takes_them():
+    traced = _run(_pair(8, 0.8, 0.8), read_in_rounds, shots_count=4000, seed=3)
+    firsts = [taken[0][1] for taken in traced._jumps if taken]
+    assert sum(q * 4000 >= 100 for q in traced._branches) >= 2
+    for c, q in enumerate(traced._branches):
+        spread = math.sqrt(q * (1.0 - q) / 4000)
+        assert abs(firsts.count(c) / 4000 - q) <= 5.0 * spread + 1e-3, (c, q)
+
+
+def test_outcomes_too_rare_to_follow_go_on_by_draw_and_keep_the_probabilities(monkeypatch):
+    # The states that look for rare branches multiply with the outcomes; most
+    # of these six rounds' are below a bound of 0.02.
+    monkeypatch.setattr(_trajectories, "_unresolved", lambda n, q, names: 0.0)
+    qs = _pair(8, 0.8, 0.8)
+    exact = _run(qs, read_in_rounds, shots_count=4000, seed=3)._branches
+    monkeypatch.setattr(_trajectories, "_negligible", lambda n: 0.02)
+    drawn = [_run(qs, read_in_rounds, shots_count=1, seed=k)._branches for k in range(40)]
+    spread = np.std(drawn, axis=0, ddof=1) / math.sqrt(40)
+    assert np.any(spread > 0.0)
+    assert np.all(np.abs(np.mean(drawn, axis=0) - exact) <= 5.0 * spread + 1e-6)
+
+
+def test_a_count_too_small_for_a_jump_after_a_measurement_is_refused():
+    with pytest.raises(pulse.InvalidValueError, match="30 trajectories cannot resolve a branch"):
+        _run(_pair(8, 0.8, 0.8), read_then_choose, shots_count=30, seed=1)
+
+
+def test_post_selected_trajectories_equal_the_dense_post_selection(monkeypatch):
+    def excited(branch):
+        return branch.levels[0] == 1
+
+    dense = _run(_pair(DENSE, 0.8, 0.8), excite_then_read).postselect(excited)
+    traced = _run(_pair(8, 0.8, 0.8), excite_then_read, shots_count=6000, seed=5)
+    kept = traced.postselect(excited)
+    assert type(kept) is _TrajectoryResult
+    assert kept.acceptance == pytest.approx(np.mean(traced.records[:, 0] == 1))
+    assert kept.acceptance == pytest.approx(dense.acceptance, abs=0.04)
+    assert np.array_equal(kept.records, traced.records[traced.records[:, 0] == 1])
+    assert sum(b.probability for b in kept.branches) == pytest.approx(1.0)
+    _agree(dense, kept)
+    assert np.allclose(
+        np.diagonal(kept.density_matrix).real.reshape(3, 3).sum(axis=0), kept.level_populations(0)
+    )
+    again = kept.postselect(lambda b: b.levels[1] == 1)
+    assert again.acceptance == pytest.approx(
+        np.mean((traced.records[:, 0] == 1) & (traced.records[:, 1] == 1))
+    )
+    everything = traced.postselect(lambda b: True)
+    assert everything.acceptance == 1.0
+    assert np.array_equal(everything.records, traced.records)
+    with pytest.raises(pulse.InvalidValueError, match="keeps none of the"):
+        traced.postselect(lambda b: False)
+    with pytest.raises(pulse.InvalidTypeError, match="takes a function of a branch"):
+        traced.postselect(1)
+    # Trajectories in more than one group: their states are not kept.
+    monkeypatch.setattr(_trajectories, "_GROUP_AMPLITUDES", 9 * 1000)
+    kept = _run(_pair(8, 0.8, 0.8), excite_then_read, shots_count=6000, seed=5).postselect(excited)
+    _agree(dense, kept)
+    with pytest.raises(pulse.UnsupportedError, match="take at most 1000 shots"):
+        _ = kept.density_matrix
+
+
+@pulse.kernel
+def read_after_the_window(q0, q1):
+    d0, r0 = get_drive_line(q0), get_readout_line(q0)
+    drive(d0, square(cycles(40), 0.04))
+    sync(d0, r0)
+    readout(r0, square(cycles(100), 0.1))
+
+
+def test_a_measurement_after_the_window_takes_nothing():
+    qs = _pair(8, 0.0, 0.0)
+    traced = _run(qs, read_after_the_window, shots_count=50, seed=1, t_end=20.0)
+    assert traced.measurements == [] and traced.records.shape == (50, 0)
+
+
+def test_a_cat_with_its_buffer_reads_the_buffer_as_the_dense_stepper_does():
+    """Two photons of a storage, pumped into its buffer, which is read at the
+    end: the counts of a register above ``dense_up_to`` and of the same one
+    below it."""
+    from cudaq_pulse.quantum_systems.cat import CatModel
+
+    @pulse.kernel
+    def held_then_read(s, b):
+        p = get_coupling_line(s, b)
+        sync(get_drive_line(s), get_drive_line(b), p)
+        drive(p, square(cycles(200), 1.0), tone=p.tone)
+        return readout(get_readout_line(b), square(cycles(200), 0.1))
+
+    counts = {0: 10, 1: 4, 2: 10, 3: 4, 4: 2}
+    found = []
+    for dense_up_to in (512, 39):
+        model = CatModel(cats={0: 1, 2: 3}, photons=4.0, levels=counts, dense_up_to=dense_up_to)
+        qs = pulse.quantum_system("cat_chain:2").replace(model=model)
+        options = {"initial_state": _fock(2, 40), "shots_count": 23000, "seed": 2}
+        found.append(pulse.simulate(held_then_read, qs.qudit("C0"), qs.qudit("B0"), **options))
+    dense, traced = found
+    assert type(traced) is _TrajectoryResult and type(dense) is not _TrajectoryResult
+    assert _records_agree(dense, traced) >= 2
+    _agree(dense, traced)

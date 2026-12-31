@@ -3,6 +3,7 @@ export interface GlossaryEntry {
   shortDefinition: string;
   deepDefinition: string;
   relatedConcepts: string[];
+  keywords?: string;
   workflowTopics?: string[];
   labContext?: string;
   keyEquations?: string[];
@@ -29,6 +30,22 @@ const academic = {
     label: "Amplitude Rabi interactive",
     url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/rabi-oscillations.html",
   },
+  qecPath: {
+    label: "QEC 101 learning path",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-qec",
+  },
+  qecIntroduction: {
+    label: "Introduction to quantum error correction notebook",
+    url: "https://github.com/NVIDIA/cuda-q-academic/blob/main/qec101/01_QEC_Intro.ipynb",
+  },
+  qaoaPath: {
+    label: "QAOA for Max-Cut learning path",
+    url: "https://nvidia.github.io/cuda-q-academic/learningpath.html?track=track-qaoa",
+  },
+  qaoaMaxCut: {
+    label: "Max-Cut with QAOA notebook",
+    url: "https://github.com/NVIDIA/cuda-q-academic/blob/main/qaoa-for-max-cut/01_Max-Cut-with-QAOA.ipynb",
+  },
   spectroscopy: {
     label: "Resonator Spectroscopy interactive",
     url: "https://nvidia.github.io/cuda-q-academic/interactive_widgets/resonator-spectroscopy.html",
@@ -54,7 +71,8 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition: "A **Simulated** workspace opens with a device model, example programs and an experiment you can run. Its results come from the selected simulation. Workspaces connected to the local service can also use an existing project and its configured hardware adapters.",
     labContext:
       "1. Choose a workspace by device family. A starter opens **Compiler** with an example experiment selected.\n2. Use **Open in Run** to review the experiment and execute it. Open **Device** to inspect its profile and physical qudits.\n3. Use **Switch workspace** in the header to change projects. Export a browser workspace to keep a copy of its files.",
-    workflowTopics: ["pulse_lab_workspace_backups", "pulse_lab_profiles", "pulse_lab_compile_source", "pulse_lab_run_setup"],
+    workflowTopics: ["pulse_lab_workspace_backups", "pulse_lab_profiles", "pulse_lab_compile_source", "pulse_lab_run_setup",
+      "pulse_lab_academic"],
     relatedConcepts: ["pulse_lab_device", "pulse_lab_compiler", "pulse_lab_run"],
     academicResources: [academic.learningPaths],
   },
@@ -91,7 +109,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
       "1. Open a starter source from **Files**, or create or import a source file. On a phone, use **Files**, **Source** and **Output** to switch panes.\n2. Check the experiment name under **Compiler Explorer**. Save your changes when prompted and select **Compile**. Available language and target options depend on the browser or local toolchain.\n3. Inspect the schedule, diagnostics and available MLIR artifacts. **Open in Run** takes the saved experiment to execution.",
     workflowTopics: [
       "pulse_lab_compile_source", "pulse_lab_python_capture", "pulse_lab_compiler_artifacts",
-      "pulse_lab_code_links", "pulse_lab_visual_graph", "pulse_lab_compile_diagnostics",
+      "pulse_lab_code_links", "pulse_lab_visual_graph", "pulse_lab_compile_diagnostics", "pulse_lab_rabi_lesson",
     ],
     relatedConcepts: ["pulse_lab_control", "pulse_lab_calibration", "pulse_lab_run"],
   },
@@ -114,11 +132,13 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition: "The working experiment can change after a run. A recorded run keeps the configuration used for its submitted job. A sweep also records separate parameter bindings and results for each point.",
     labContext:
       "1. Check the experiment and backend in **Run experiment**. Choose **Run experiment** for the simulator or **Review hardware run** when a hardware target is configured.\n2. In **Results**, choose a run and check which sweep point is selected. The plot and recorded outputs follow that point. Availability depends on what the program acquires and what the backend records.\n3. **View recorded device** opens the run’s device snapshot. Use **Back to recorded run** to return to the same point.",
-    workflowTopics: ["pulse_lab_run_setup", "pulse_lab_run_points", "pulse_lab_run_snapshot", "pulse_lab_recorded_outputs", "pulse_lab_iq"],
-    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_calibration", "pulse_lab_iq", "pulse_lab_qec"],
+    workflowTopics: ["pulse_lab_rabi_lesson", "pulse_lab_run_setup", "pulse_lab_run_points",
+      "pulse_lab_run_snapshot", "pulse_lab_recorded_outputs", "pulse_lab_iq"],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_calibration", "pulse_lab_academic_qec", "pulse_lab_academic_qaoa"],
   },
   pulse_lab_iq: {
     term: "Recorded I/Q measurements",
+    keywords: "readout samples scatter plot",
     shortDefinition: "Each plotted sample pairs the in-phase (I) and quadrature (Q) components of a recorded acquisition.",
     deepDefinition: "Readout points often cluster by the state assigned by a discriminator. The spread and overlap of the clusters affect how reliably states can be distinguished. With several recorded acquisitions, each acquisition can have its own distribution.",
     labContext:
@@ -132,7 +152,32 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     deepDefinition: "Decoder health depends on patterns of detector events, the configured detector model and the outcome of the decoded logical observable. A selected example can show how injected faults change readings. SDK-backed checks and recorded experiments provide separate evidence.",
     labContext:
       "1. Inspect the **Simulated detector examples** when the workspace provides them. Pick a check and use the round controls to compare its previous and current syndrome.\n2. Inject a fault and observe the affected detectors. Open **CUDA-Q QEC detector definitions** to inspect the modeled check supports.\n3. Compare those patterns with **Recorded detector changes** in runs that capture QEC readouts. Use the SDK check when a CUDA-Q QEC environment is configured.",
-    relatedConcepts: ["pulse_lab_device", "pulse_lab_run", "pulse_lab_iq"],
+    relatedConcepts: ["pulse_lab_device", "pulse_lab_run", "pulse_lab_iq", "pulse_lab_academic_qec"],
+  },
+  pulse_lab_academic: {
+    term: "CUDA-Q Academic learning paths",
+    keywords: "official documentation class curriculum tutorial",
+    shortDefinition: "Find exercises and notebooks for pulse calibration, circuit algorithms, and quantum error correction.",
+    deepDefinition: "Start with the Rabi exercise for a browser-based introduction to pulse calibration. CUDA-Q Academic also provides circuit notebooks and visualizations for algorithms and error correction.",
+    workflowTopics: ["pulse_lab_rabi_lesson", "pulse_lab_academic_qec", "pulse_lab_academic_qaoa"],
+    academicResources: [academic.learningPaths, academic.calibrationPath],
+    relatedConcepts: ["pulse_lab_workspaces", "pulse_lab_run"],
+  },
+  pulse_lab_academic_qec: {
+    term: "Quantum error correction (QEC) with CUDA-Q Academic",
+    keywords: "qec 101 decoder decoding syndrome stabilizer fault tolerance circuit tutorial",
+    shortDefinition: "Use QEC 101 for error correction circuits, stabilizers, and decoding.",
+    deepDefinition: "Pulse Lab focuses on physical pulse experiments. A QEC circuit encodes information, measures checks and uses a decoder to interpret those outcomes. Start with QEC 101 for circuit examples and the CUDA-Q QEC workflow. Recorded Pulse Lab readouts can inform the readout assumptions for those circuits.",
+    academicResources: [academic.qecPath, academic.qecIntroduction],
+    relatedConcepts: ["pulse_lab_qec", "pulse_lab_iq"],
+  },
+  pulse_lab_academic_qaoa: {
+    term: "QAOA and circuit algorithms with CUDA-Q Academic",
+    keywords: "qaoa max cut variational optimization circuit algorithm tutorial",
+    shortDefinition: "Follow the Max-Cut learning path to build and optimize a QAOA circuit.",
+    deepDefinition: "Start with the QAOA for Max-Cut lessons to build the circuit, choose a cost function and optimize the angles. Pulse Lab can help you inspect the physical pulses and device parameters that underlie circuit operations.",
+    academicResources: [academic.qaoaPath, academic.qaoaMaxCut],
+    relatedConcepts: ["pulse_lab_compiler", "pulse_lab_run"],
   },
   pulse_lab_workspace_backups: {
     term: "Back up or share a workspace",
@@ -315,6 +360,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   pulse_lab_run_snapshot: {
     term: "Reopen the exact inputs to a run",
+    keywords: "recorded inputs captured source colleague result replay provenance",
     shortDefinition: "Inspect recorded source and device settings for a historical result.",
     deepDefinition: "Recorded inputs are a snapshot of the run’s configuration. This lets you check which source and device revisions were used after the working project has changed.",
     labContext: "Select a **Recorded run**. Use **Open captured source** or **View recorded device** when available. Compare these snapshots with the working versions to account for changed settings.",
@@ -389,13 +435,22 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     labContext: "Choose **Metric**, then set **X axis** and **Y axis** if the sweep has more than two parameters. Review the **Fixed slice** controls before comparing colors. Select a cell to check its parameters and recorded metrics. A cell with no metric value has no result to compare.",
     relatedConcepts: ["pulse_lab_calibration_axes", "pulse_lab_run_points", "pulse_lab_compare_sweeps"],
   },
+  pulse_lab_rabi_lesson: {
+    term: "Read a Rabi chevron in class",
+    keywords: "academic lesson classroom teaching first experiment rabi chevron exercise worksheet beginner",
+    shortDefinition: "In about 10 minutes, predict and measure how drive strength and frequency affect one simulated qubit.",
+    deepDefinition: "Before starting, open the **Transmons** starter in a browser and review the ground and excited states of a qubit. The exercise uses the starter simulator with its saved settings.\n\nYou’ll explain what amplitude and detuning change, compare two points in a sweep, and interpret their populations as probabilities.",
+    labContext: "1. In **Compiler**, select **Surface-17 Rabi chevron · D1** and choose **Open in Run**. Drive amplitude is the strength of the pulse. Detuning is the difference between the drive frequency and D1’s transition frequency. Zero detuning means the drive is on resonance.\n2. Compare amplitude **0.20** at **0 MHz** detuning with the same amplitude at **+20 MHz**. Predict which will excite D1 more. Choose **Run experiment** once, then select the two cells at amplitude **0.20** in **Results**. Record the detuning and population for each.\n3. With the starter settings, the simulated excited-state population is about **0.87** on resonance and **0.38** at +20 MHz. Compare with a cell at amplitude **0**. Follow the cells at zero detuning to see how the probability changes across the amplitude range.",
+    academicResources: [academic.amplitudeRabi, academic.calibrationPath, academic.calibrationGuide],
+    relatedConcepts: ["pulse_lab_rabi_experiment", "pulse_lab_heatmap_slices", "pulse_lab_run_snapshot"],
+  },
   pulse_lab_rabi_experiment: {
     term: "Run a Rabi experiment",
     shortDefinition: "Sweep a qubit drive to find the pulse amplitude or duration that transfers population to the excited state.",
     deepDefinition: "A resonant drive rotates the qubit state. Starting from the ground state, a π pulse gives half a rotation of the full Rabi cycle and ideally transfers all population to the excited state. For an amplitude Rabi experiment, keep the frequency and duration fixed while changing the drive amplitude.",
     labContext: "In **Transmons**, open **Rabi sweep** from **Files → Examples**. Check the selected qudit and amplitude axis, then run the sweep and look for the first population maximum. In **Calibration Analysis**, use **Fit Rabi** with the amplitude axis when available. Inspect the fitted curve and the recorded points before using the estimate.",
     academicResources: [academic.amplitudeRabi, academic.calibrationPath],
-    relatedConcepts: ["pulse_lab_fit_method", "rabi_oscillation", "pi_pulse"],
+    relatedConcepts: ["pulse_lab_rabi_lesson", "pulse_lab_fit_method", "rabi_oscillation", "pi_pulse"],
   },
   pulse_lab_fit_method: {
     term: "Choose a peak or Rabi fit",

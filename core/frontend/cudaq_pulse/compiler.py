@@ -977,11 +977,12 @@ _VALUES_TYPES: set[type] = {list, tuple}
 def _values_type(module: ScheduledKernel, values: Any) -> None:
     if isinstance(values, (Mapping, str, bytes)):
         # A call has no parameters left: the module it was made from names them.
-        # rebind() does not take a program with list or qudit parameters yet,
-        # so only a module without them is pointed to it.
+        # rebind() does not take a program with qudit parameters yet, so only
+        # a module without them is pointed to it.
         while module._generic is not None:
             module = module._generic
-        raise _not_values_error(module.parameters if module._role is None else (), values)
+        rebinds = module._role is None or not module._role.slots
+        raise _not_values_error(module.parameters if rebinds else (), values)
     _VALUES_TYPES.add(values.__class__)
 
 
@@ -1858,7 +1859,21 @@ class ScheduledKernel:
         rolled.
         *sample_rate_ghz* is a positive, finite number of GHz:
         a value of another type, or a bool, raises ``InvalidTypeError``,
-        and any other number ``InvalidValueError``."""
+        and any other number ``InvalidValueError``.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            @pulse.kernel
+            def one_drive(qudit):
+                drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+            qs = pulse.quantum_system("transmon_surface17")
+            program = one_drive.lower(qs.qudits[0]).export_to_controller()
+            program["format"]  # 'cudaq-pulse.controller/1'
+            next(e["start_cycles"] for e in program["events"] if e["kind"] == "drive")
+        """
         from .controller import export
 
         # On one line, the try adds no instruction to an export that raises
@@ -1947,7 +1962,8 @@ class ScheduledKernel:
 
         A program from ``load`` names the values its function takes
         (``pulse.param_names``); a compiled kernel names its float
-        parameters. A module without values (``generic``) takes all of them.
+        parameters, and each item of a ``list[float]`` parameter by its
+        index (``"amps[0]"``). A module without values (``generic``) takes all of them.
         A name the program does not have is an ``InvalidValueError``.
 
         A new number for a value that sets a length (a wait's, a waveform's,
@@ -1961,7 +1977,7 @@ class ScheduledKernel:
         placed (no ``schedule=``) keeps its lengths: a new number for one is
         an ``InvalidValueError``. A number that is not real is an
         ``InvalidTypeError``, and a NaN or an infinity an
-        ``InvalidValueError``. A program with list or qudit parameters is an
+        ``InvalidValueError``. A program with qudit parameters is an
         ``UnsupportedError``."""
         from ._named_values import rebind
 

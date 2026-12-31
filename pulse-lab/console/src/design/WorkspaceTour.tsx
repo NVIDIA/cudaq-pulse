@@ -4,6 +4,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, type Location } from "react-router-dom";
 import { workspaceRecipeSearch, type DeviceCategory } from "../config/navigation";
+import { transmonRabiChevronRecipe } from "../pulse/starterExampleTitles";
 import { Icon } from "./icons";
 import "./workspace-tour.css";
 
@@ -62,6 +63,8 @@ export default function WorkspaceTour({ context, onFinish }: {
   const descriptionId = useId();
   const navigate = useNavigate();
   const step = steps[index];
+  const firstRabi = step.route === "/run" && (context.compilerRecipe ?? context.recipe) === transmonRabiChevronRecipe;
+  const topic = firstRabi ? "pulse_lab_rabi_lesson" : step.topic;
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -146,11 +149,12 @@ export default function WorkspaceTour({ context, onFinish }: {
         </button>
       </header>
       <h2 id={titleId} ref={heading} tabIndex={-1}>{step.title}</h2>
-      <p id={descriptionId}>{step.text}</p>
+      <p id={descriptionId}>{firstRabi
+        ? "Run the preset Rabi sweep once. Its heatmap shows how drive strength and frequency change the chance of exciting D1. Predict whether a cell at zero detuning will show more excitation than a cell at the same amplitude away from resonance."
+        : step.text}</p>
       <div className="pl-tour__actions">
-        {step.topic && <button type="button" className="pl-button" onClick={() => {
-          if (step.topic) onFinish({ kind: "learn", topic: step.topic });
-        }}>Learn more</button>}
+        {topic && <button type="button" className="pl-button"
+          onClick={() => onFinish({ kind: "learn", topic })}>Learn more</button>}
         {step.route === "/run" && <button type="button" className="pl-button"
           onClick={() => onFinish({ kind: "run" })}>Go to Run</button>}
         <button type="button" className="pl-button" disabled={index === 0} onClick={() => show(index - 1)}>Back</button>

@@ -1049,14 +1049,23 @@ that classes the change by the paths it touches (`tools/ci-changes.py`):
 | anything else in `core/frontend`, `tests/`, `examples/`, `challenges/`, `benchmarks/`, `tools/`; `pyrightconfig.json`, `.pre-commit-config.yaml` | python | every job but `old-compilers` |
 | `docs/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint and `test-docs`, one job with the tests that read these files |
 | only files no test reads (`CITATION.cff`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, issue templates) | none | lint |
+| `pulse-lab/console/` (Pulse Lab's browser console, its lockfile and its configuration) | console | lint and `console`, one job that runs `npm ci`, `tsc`, the Vitest suite and the production build on Node 24 |
 
-A change takes the widest class of its paths. A path the tool does not name
+A change takes the widest class of its paths. The console class stands
+apart from the others: a change of the console alone runs lint and the
+`console` job and none of the native jobs, and a change that also touches
+another class runs that class's jobs as well. The `console` job also runs
+for a change of its own workflow, `pulse-lab-console.yml`, which stays
+native, and for no other path: a change elsewhere in `pulse-lab/`, even of
+a file the console imports, does not run it. It does not run ESLint,
+as `npm run lint` does not pass yet. A path the tool does not name
 runs every job, so a new directory is tested in full until it is placed in
 the tool. `pyproject.toml` holds the build's configuration and `uv.lock` the
 versions of CMake, Ninja, lit and nanobind that the build jobs install, so
 a change of either, a dependency update included, also builds with the old
 compilers. Only a pull request is classed: a push to `main`, a manual run
-and a run whose base cannot be compared run every job. The perf gate runs
+and a run whose base cannot be compared run every job, except that a push
+runs the `console` job only when it changes the console or that workflow. The perf gate runs
 for the native and python classes, which is every change that can move it.
 `tests/test_ci_changes.py` holds the classes, the condition on each job, the
 tests that `test-docs` runs and the summary.
@@ -1292,7 +1301,10 @@ Release notes come from `CHANGELOG.md`, not from the commit history:
 pre-release uses the section of the release it precedes. The section is
 written once per release (step 1 above), not by each pull request; the top
 section, `## [X.Y.Z] - Unreleased`, is the only undated one, so everything in
-it reaches the release notes.
+it reaches the release notes. GitHub refuses a release body over 125,000
+characters: `wheels.yml` passes `--github`, which prints a longer section as
+the number of entries under each heading and a link to the section at the
+release's tag.
 
 Before anything is released, the `release-meta` job checks the tag with
 `tools/release-meta.py`: it must name a version `X.Y.Z`, `X.Y.Z.postN` or

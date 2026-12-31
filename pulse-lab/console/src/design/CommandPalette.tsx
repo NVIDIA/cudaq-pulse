@@ -12,6 +12,7 @@ export interface PaletteItem {
   label: string;
   hint?: string;
   keywords?: string;
+  aliases?: readonly string[];
   shortcut?: string[];
   icon?: IconName;
   run: () => void;

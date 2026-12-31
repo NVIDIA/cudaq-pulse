@@ -160,6 +160,14 @@ kbd, .pl-kbd {
 :focus-visible { outline: none; box-shadow: var(--pl-focus); border-radius: var(--pl-radius-xs); }
 :focus:not(:focus-visible) { outline: none; }
 
+@media (forced-colors: active) {
+  /* Shadows disappear in forced colors. Override component outline resets. */
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+}
+
 /* ------------------------------------------------------------------ Scrollbars */
 * { scrollbar-width: thin; scrollbar-color: var(--pl-line-strong) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }

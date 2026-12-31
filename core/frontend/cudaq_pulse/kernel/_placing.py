@@ -23,11 +23,13 @@ from ._kernel import (
     _FLOAT,
     _QUDIT,
     _VECTOR,
+    _check_float_qudits,
     _Dispatcher,
     _Entry,
     _execute,
     _passed_twice,
     _pin_mismatch,
+    _qudit_for_float,
     _QuditTwiceError,
     _static_key,
     _systems,
@@ -98,6 +100,7 @@ class _Placing(_Dispatcher):
                     )
                 found = _systems(value, found, kernel, seen)
         except _QuditTwiceError as twice:
+            _check_float_qudits(kernel, values)
             names = kernel._names
             met = [*kernel._split[0], *kernel._slotted]
             raise _passed_twice(
@@ -110,7 +113,7 @@ class _Placing(_Dispatcher):
             return pin
         if found is not None:
             return found
-        return self._captured(kernel)
+        return self._captured(kernel, values)
 
     def _key(self, target: QuantumSystem, values: tuple[Any, ...]) -> Any:
         kernel = self.kernel
@@ -255,6 +258,8 @@ def _vector_values(kernel: Kernel[Any], value: Any, i: int) -> list[float]:
         return [x if type(x) is float else _real(x) for x in value]
     except TypeError:
         pass
+    if isinstance(value, (Qudit, Register)):
+        raise _qudit_for_float(kernel, i, value)
     name = kernel._names[i]
     for k, x in enumerate(value if isinstance(value, (list, tuple)) else ()):
         if x.__class__ is Time:
@@ -300,6 +305,8 @@ def _build_placed(
             from ._durations import Cycles
 
             trace_args[i] = Cycles(value)
+        elif isinstance(value, (Qudit, Register)):
+            raise _qudit_for_float(kernel, i, value)
         elif kinds.get(i) == _VECTOR:
             from ._durations import Cycles
 

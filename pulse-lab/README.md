@@ -48,7 +48,21 @@ python3 -m pulselab visual-emit /path/to/project/visuals/rabi-chevron.pulse.json
 
 The Pulse Lab browser interface uses the original NVQConsole React app at `df1f8be` in `console/`. Open workspaces have primary navigation and a contextual row of section links. On narrow screens, open **Sections** to jump within a view. Choose Compact, Standard, or Large from **Settings → Text size**. The NVIDIA Dark, Light, and Retro themes are available. Compiler Explorer loads offline Monaco when you open the tab. Drag the handles or focus one and use the arrow keys to resize workspace files, the editor, and the output. The file tree remembers its width. The panes stack in narrow windows, where **View output** jumps to the compiler result.
 
-Start the project-neutral workspace hub.
+For the quickest way to work on the UI with hot reload, run the browser edition
+from `pulse-lab/console/` with Node.js 22 or 24. No Python or C++ setup is needed.
+
+```sh
+npm ci
+VITE_PULSE_RUNTIME=browser npm run dev
+```
+
+Open <http://localhost:5173/console/> to start in **Compiler** with the Transmons
+sample. Vite serves the sample files from the source tree. The browser keeps its
+own copies, so use a fresh browser profile to pick up changed samples or replace
+copies that contain HTML from an earlier dev session. **Compile** and **Run**
+need the WebAssembly engine, which this dev server does not provide.
+
+To work with local projects, start the project-neutral workspace hub.
 
 ```sh
 python3 -m pulselab serve --state /path/to/pulse-lab-hub --open

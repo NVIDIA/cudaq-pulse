@@ -429,17 +429,8 @@ _STILL_WALKED = {
 }
 
 
-# group_shifts_change_within_a_run is still walked at 10**9 rounds: its
-# loop's group shifts change within the runs the skips compare, so each
-# comparison is refused and the walk passes 600 MB within seconds.
 _LANE_CASES = [
-    pytest.param(
-        name,
-        policy,
-        marks=[pytest.mark.xfail(reason="walked at 10**9 rounds", strict=True)]
-        if name == "group_shifts_change_within_a_run"
-        else [],
-    )
+    (name, policy)
     for name in (
         "lane_order_in_a_round",
         "margin_crosses_zero",

@@ -42,7 +42,7 @@ const partIds = () => within(screen.getByRole("list", { name: "Parts" })).queryA
   .map(item => item.querySelector(".font-mono")?.textContent);
 
 function dirtyDraft() {
-  fireEvent.click(screen.getByRole("button", { name: "Add Cable part" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cable, add part" }));
   expect(partIds()).toEqual(["cable"]);
 }
 
@@ -78,7 +78,7 @@ it("skips the prompt for a clean draft and guards opening and importing over a d
   fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(partIds()).toContain("sequencer");
-  fireEvent.click(screen.getByRole("button", { name: "Add Cable part" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cable, add part" }));
 
   const file = screen.getByLabelText("Saved composition");
   await within(file).findByRole("option", { name: saved });
@@ -91,7 +91,7 @@ it("skips the prompt for a clean draft and guards opening and importing over a d
   await screen.findByText(`Opened ${saved}.`);
   expect(rpc).toHaveBeenCalledWith("read_file", { path: saved });
 
-  fireEvent.click(screen.getByRole("button", { name: "Add Cable part" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cable, add part" }));
   const upload = new File([JSON.stringify(exampleComposition())], "rig.electronics.json", { type: "application/json" });
   fireEvent.change(screen.getByLabelText("Import electronics file"), { target: { files: [upload] } });
   expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription("Import rig.electronics.json? Unsaved changes to this draft will be lost.");
@@ -124,7 +124,7 @@ it("guards edits to a preset's wiring and path before switching, even when a wir
   render(<ControlComposer workspace={workspace} experiment={null} />);
   await screen.findByRole("option", { name: saved });
   fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add Cable part" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cable, add part" }));
   const shared = screen.getByRole("button", { name: "Load shared readout example" });
   fireEvent.click(shared);
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
@@ -278,7 +278,7 @@ it("badges DAC settings, part delays, and measured delays", () => {
 it("reorders analog stages by keyboard buttons and drag, recording undoable steps", async () => {
   render(<ControlComposer workspace={workspace} experiment={null} />);
   fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add Attenuator part" }));
+  fireEvent.click(screen.getByRole("button", { name: "Attenuator, add part" }));
   fireEvent.click(screen.getByRole("button", { name: "Analog lines (3)" }));
   const line = () => screen.getByRole("group", { name: "Line drive" });
   const stages = () => within(line()).getAllByRole("listitem").map(item => item.querySelector(".font-mono")?.textContent);

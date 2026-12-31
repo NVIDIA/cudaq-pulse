@@ -401,6 +401,20 @@ def shape_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
     exactly one, parameters that are not a mapping), raises
     ``InvalidValueError`` for a missing field and ``InvalidTypeError`` for
     one of the wrong type, naming the node.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = one_drive.lower(qs.qudits[0]).export_to_controller()
+        node = next(e["waveform"] for e in program["events"] if e["kind"] == "drive")
+        controller.shape_key(node)[0]  # 'gaussian'
     """
     if node is None:
         return None
@@ -467,6 +481,20 @@ def shape_known(node: Mapping[str, Any] | None) -> bool:
     The answer, and the error for a waveform that is not well formed, are
     those of ``shape_key``; a list of samples that are all floats is not
     read one by one.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = one_drive.lower(qs.qudits[0]).export_to_controller()
+        node = next(e["waveform"] for e in program["events"] if e["kind"] == "drive")
+        controller.shape_known(node)  # True
     """
     if node is None:
         return False
@@ -1574,6 +1602,19 @@ def export(
     its own tone (``_native_frequencies``). A program that measures with
     ``pulse.probe`` and ``pulse.acquire`` is an ``UnsupportedError``: a
     backend reads it through the walk.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lower = one_drive.lower(qs.qudits[0])
+        controller.export(lower)["format"]
     """
     if lowered.__class__ not in _SCHEDULED:
         _check_scheduled(lowered)
@@ -1657,10 +1698,17 @@ def _export(
     system = machine._system
     role = lowered._role
     # An int needs no call; a bool or another type is refused.
-    if version.__class__ is not int and (isinstance(version, bool) or not isinstance(version, int)):
+    if isinstance(version, bool):
         raise InvalidTypeError(
             f"version= is 1 or 2 (an int), got {type(version).__name__} {version!r}"
         )
+    if version.__class__ is not int:
+        try:
+            version = operator.index(version)
+        except TypeError:
+            raise InvalidTypeError(
+                f"version= is 1 or 2 (an int), got {type(version).__name__} {version!r}"
+            ) from None
     if version != 1:
         if version != 2:
             raise InvalidValueError(f"version must be 1 or 2, got {version!r}")
@@ -2644,16 +2692,22 @@ def _add_samples(
 
 def _controller_index(controller: Any, count: int) -> int:
     """*controller*, checked as the index of one of *count* controllers."""
-    if isinstance(controller, bool) or not isinstance(controller, int):
+    if isinstance(controller, bool):
         raise InvalidTypeError(
             f"controller= is the index of a controller of the control system, got {controller!r}"
         )
-    if not 0 <= controller < count:
+    try:
+        index = operator.index(controller)
+    except TypeError:
+        raise InvalidTypeError(
+            f"controller= is the index of a controller of the control system, got {controller!r}"
+        ) from None
+    if not 0 <= index < count:
         raise InvalidValueError(
-            f"controller={controller}, and the program's control system has "
+            f"controller={index}, and the program's control system has "
             + ("one controller (0)" if count == 1 else f"{count} controllers (0 to {count - 1})")
         )
-    return controller
+    return index
 
 
 def _part(

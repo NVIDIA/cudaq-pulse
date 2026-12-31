@@ -386,6 +386,10 @@ public:
     return openers.lookup(change);
   }
 
+  /// Whether the walk met an op that opens a segment: the function's timing
+  /// can move while it runs.
+  bool opensSegments() const { return openedAny; }
+
   /// Whether a loop around `change` opens a segment: its rounds past the
   /// first make the change in another segment than the first.
   bool inOpeningLoop(mlir::Operation *change) const {
@@ -423,6 +427,8 @@ private:
   llvm::DenseMap<mlir::Operation *, mlir::Operation *> openers;
   /// The loops that hold an op that opens a segment.
   llvm::SmallPtrSet<mlir::Operation *, 4> opening;
+  /// Whether any op opens a segment (opensSegments).
+  bool openedAny = false;
   /// What `opened` held where a branch starts, once a segment was opened.
   llvm::DenseMap<mlir::Operation *,
                  llvm::SmallDenseMap<int64_t, mlir::Operation *, 2>>
@@ -480,6 +486,7 @@ private:
       // before a branch could be in another segment than a change.
       if (segments) {
         if (opens(&op)) {
+          openedAny = true;
           opened[timelineOf(&op)] = &op;
           for (mlir::Operation *loop = op.getParentOfType<mlir::scf::ForOp>();
                loop; loop = loop->getParentOfType<mlir::scf::ForOp>())
@@ -1022,6 +1029,18 @@ public:
             }
           }
         }
+      } else if (mlir::isa<pulse::ShiftPhaseOp>(change) && !retunesIn(change) &&
+                 !(linesAt && linesAt->opensSegments()) &&
+                 (time = nextPulse(change->getResult(0), depth))) {
+        // A phase shift in a function that changes no frequency does the
+        // same whenever it is made, so with no value to wait for it is made
+        // at the next drive or readout in a loop inside, in its first round,
+        // as where that round is peeled off. The start of a round can be
+        // another line's (a line of the loop that keeps its own period). A
+        // change that retimes stays where its tone and line are free, and
+        // where the timing can move while the program runs, the pulse may be
+        // in a later segment than the change.
+        source = change;
       } else if (std::optional<Time> reached = lineLater(change, line, depth)) {
         // One that retimes, whose line a loop carries and is free later
         // than its round starts: made there, as the rounds written out

@@ -180,6 +180,10 @@
 "tests/test_transmon_model.py::test_flux_for_f01_refuses_non_positive_or_non_finite_tol" = "an error of one option"
 "tests/test_transmon_model.py::test_flux_for_f12_refuses_zero_tol" = "an error of one option"
 "tests/test_transmon_model.py::test_flux_for_f01_returns_when_tol_is_below_float_spacing" = "one option"
+"tests/test_transmon_model.py::test_a_pair_refuses_a_level_count_that_is_not_an_int" = "what an error names"
+"tests/test_transmon_model.py::test_a_pair_refuses_a_level_count_below_2" = "what an error names"
+"tests/test_transmon_model.py::test_the_calibration_pair_refuses_a_bad_level_count_when_it_is_made" = "an error of one option"
+"tests/test_transmon_model.py::test_a_pair_keeps_working_for_an_int_level_count" = "one option"
 "tests/kernel/test_frontend_regressions.py::test_dead_structure_recovery_code_is_gone" = "an internal of the frontend"
 "tests/kernel/test_frontend_regressions.py::test_unknown_opcode_raises_when_executed" = "an internal of the frontend"
 "tests/kernel/test_frontend_regressions.py::test_stack_copies_are_executed" = "an internal of the frontend"
@@ -232,6 +236,7 @@
 "tests/test_controller_detector_paths.py::test_generated_programs_are_checked_alike_by_every_form_of_the_check" = "generated programs: the three forms of the detector check against a search of every pair"
 "tests/test_controller_detector_paths.py::test_generated_loops_in_step_are_checked_alike_by_every_form_of_the_check" = "generated loops beside each other: the three forms of the detector check against a search of every pair"
 "tests/test_transmon_model.py::test_golden" = "the sweep over all golden vectors of the transmon model"
+"tests/test_examples.py::test_example_runs[17_ghz_state_prep.py]" = "calibrate two cross-resonance gates and simulate the three-qubit GHZ state"
 "tests/test_examples.py::test_example_runs[24_pipelined_calibration.py]" = "a slow example"
 "tests/test_examples.py::test_example_runs[25_precompiled_branches.py]" = "a slow example"
 "tests/test_examples.py::test_example_runs[26_drift_following.py]" = "a slow example"
@@ -274,6 +279,7 @@
 "tests/runtime/test_trajectories.py::test_the_stated_error_holds_at_its_confidence_for_skewed_values" = "20,000 means of 2,000 values"
 "tests/runtime/test_trajectories.py::test_registers_of_100_and_150_levels_equal_the_dense_stepper" = "the dense stepper on 100 and 150 levels"
 "tests/runtime/test_trajectories.py::test_a_register_of_360_levels_equals_the_dense_stepper" = "thousands of trajectories of 360 levels"
+"tests/runtime/test_trajectories.py::test_a_cat_with_its_buffer_reads_the_buffer_as_the_dense_stepper_does" = "23,000 trajectories against the dense stepper"
 
 # Level 3, fine detail and long cases: exact message
 # and repr text, internal tables and pins, docs consistency and built-site

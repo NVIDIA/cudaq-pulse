@@ -295,6 +295,9 @@ def _expectation(qudit: Any, operator: Callable[..., Any]) -> float:
     and the value is taken at the latest of the times the qudit's lines have
     reached, so a pulse written after it on a line that is behind may play
     before that time (``sync`` the lines first when one moment is meant).
+    The qudit's lines are its drive and readout lines: a pulse on a coupling
+    line changes the qudit but does not move the statement, so ``sync`` the
+    coupling line with them before it, and after it when pulses follow.
     Return what it gives from the kernel; ``pulse.simulate(...).returned``
     holds its value, a float (a complex number where the operator is not
     Hermitian at the simulated levels), ``.errors`` its stated error and

@@ -1626,11 +1626,13 @@ def _coupled_system():
     )
 
 
-_REFUSED_BY_NAME = "holds a coupling line is not simulated yet"
-
-
-def test_a_program_with_a_coupling_line_compiles_and_its_simulation_is_refused_by_name():
+def test_a_program_with_a_coupling_line_simulates_with_its_expectation():
     from cudaq_pulse.ops import get_coupling_line
+
+    @pulse.kernel
+    def plain(q):
+        drive(get_coupling_line(q), square(_cycles(20.0), 0.01))
+        drive(get_drive_line(q), square(_cycles(20.0), 0.05))
 
     @pulse.kernel
     def coupled(q):
@@ -1642,8 +1644,11 @@ def test_a_program_with_a_coupling_line_compiles_and_its_simulation_is_refused_b
     q = system.qudits[0]
     # It compiles without a control system, statement and coupling line both.
     pulse.compile(coupled, quantum_system=system).lower(q)
-    with pytest.raises(pulse.UnsupportedError, match=_REFUSED_BY_NAME):
-        pulse.simulate(coupled, q, levels=2)
+    ground, excited = pulse.simulate(plain, q, levels=2).level_populations(q)
+    assert excited > 1e-3
+    result = pulse.simulate(coupled, q, levels=2)
+    assert result.returned == pytest.approx(ground - excited, abs=1e-9)
+    assert result.errors == 0.0
 
 
 def test_a_qudit_driven_only_on_its_coupling_line_is_one_the_program_uses():
@@ -1657,8 +1662,19 @@ def test_a_qudit_driven_only_on_its_coupling_line_is_one_the_program_uses():
     system = _coupled_system()
     q = system.qudits[0]
     pulse.compile(flux_only, quantum_system=system).lower(q)
-    with pytest.raises(pulse.UnsupportedError, match=_REFUSED_BY_NAME):
-        pulse.simulate(flux_only, q, levels=2)
+    assert pulse.simulate(flux_only, q, levels=2).returned == pytest.approx(1.0, abs=1e-9)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_a_step_too_long_says_that_the_integrator_diverged():
+    @pulse.kernel
+    def long(q):
+        drive(get_drive_line(q), square(400, 0.9))
+        return expectation(q, z)
+
+    q = pulse.quantum_system("transmon_surface17").qudits[0]
+    with pytest.raises(pulse.ExecutionError, match="the integrator diverged"):
+        pulse.simulate(long, q, dt_ns=20.0)
 
 
 def test_a_refusal_in_a_program_with_a_coupling_line_is_a_compilation_error():

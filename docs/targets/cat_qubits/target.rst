@@ -690,8 +690,13 @@ ancillas is out of reach for a density matrix. So ``CatModel`` chooses,
 per register, between the dense density matrix that the transmon target
 uses, where it fits (``dense_up_to``), and *trajectories* beyond: each shot
 is one stochastic state vector, and every value a simulation returns is a
-mean over shots with its statistical error. A transmon program keeps the
-density matrix. ``CatModel(..., buffer="eliminated")`` leaves each buffer
+mean over shots with its statistical error. A readout draws each shot's
+level from that shot's own state, and a measured ``if`` takes the arm its
+shot drew; ``records``, ``returned`` and ``postselect`` read as they do on a
+density matrix's result, whose ``branches`` here are those the shots took.
+A readout model (``readout="model"``), a classical call and a program that
+both reads out and takes an ``expectation`` are refused by name. A transmon
+program keeps the density matrix. ``CatModel(..., buffer="eliminated")`` leaves each buffer
 out and gives its storage the two-photon loss the buffer makes, which
 takes the buffer's factor of |c-buffer-levels| out of every register; it
 simulates the rest as a density matrix only, up to ``dense_up_to``

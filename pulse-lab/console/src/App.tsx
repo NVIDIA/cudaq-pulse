@@ -182,7 +182,7 @@ const AppShell = () => {
   const [paletteFiles, setPaletteFiles] = useState<string[]>([]);
   const [paletteLoading, setPaletteLoading] = useState(false);
   const [paletteIncomplete, setPaletteIncomplete] = useState(false);
-  const [learnTerms, setLearnTerms] = useState<Array<[string, string]>>([]);
+  const [learnTerms, setLearnTerms] = useState<Array<{ topic: string; term: string; keywords?: string }>>([]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tourInvitation, setTourInvitation] = useState(shouldInviteToTour);
   const [tour, setTour] = useState<TourContext>();
@@ -332,7 +332,7 @@ const AppShell = () => {
     setPaletteLoading(true);
     setPaletteIncomplete(false);
     const load = [import("./config/educationGlossary").then(({ GLOSSARY }) => {
-      if (current) setLearnTerms(Object.entries(GLOSSARY).map(([topic, entry]) => [topic, entry.term]));
+      if (current) setLearnTerms(Object.entries(GLOSSARY).map(([topic, { term, keywords }]) => ({ topic, term, keywords })));
     })];
     if (workspace) {
       load.push(
@@ -373,7 +373,8 @@ const AppShell = () => {
           if (browserRuntime && section.id === "adapters") continue;
           if (recordedDevice && (section.id === "control-composition" || section.id === "adapters")) continue;
           items.push({
-            id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`, keywords: section.keywords, icon: tab?.icon,
+            id: `section:${route}#${section.id}`, group: "Sections", label: `${tab?.label} › ${section.label}`,
+            keywords: section.keywords, aliases: section.aliases, icon: tab?.icon,
             run: () => {
               if (pathname === route && hash === `#${section.id}` && scrollToSection(section.id, true)) return;
               navigate({ pathname: route,
@@ -405,7 +406,7 @@ const AppShell = () => {
         const suffix = path.endsWith(".pulse.json") ? "Pulse graph" : path.match(/\.[^.]+$/)?.[0];
         items.push({
           id: `file:${path}`, group: example ? "Examples" : "Files", label: example ? `${example} · ${suffix}` : path.split("/").pop() ?? path,
-          hint: path, icon: "compiler",
+          hint: path, keywords: suffix === ".py" ? "python script" : undefined, icon: "compiler",
           run: () => navigate({ pathname: "/", search: new URLSearchParams({ source: path }).toString() }),
         });
       }
@@ -415,9 +416,9 @@ const AppShell = () => {
       keywords: [entry.id, entry.starter, "switch workspace"].filter(Boolean).join(" "), icon: "folder",
       run: () => window.location.assign(workspaceUrl(entry, workspace ? { pathname, search, hash } : undefined)),
     });
-    for (const [topic, term] of learnTerms) items.push({
+    for (const { topic, term, keywords } of learnTerms) items.push({
       id: `learn:${topic}`, group: "Learn", label: `Learn: ${term}`, icon: "assistant",
-      keywords: topic === "pulse_lab_iq" ? "readout samples scatter plot" : undefined,
+      keywords,
       run: () => setLearnTopic(topic),
     });
     if (undoState.canUndo) items.push({ id: "undo", group: "Edit", label: `Undo ${undoState.undoLabel}`, icon: "undo", shortcut: ["⌘", "Z"], run: () => history.undo() });
@@ -459,8 +460,10 @@ const AppShell = () => {
           <h3 id="pulse-assistant-construction" className="text-sm font-semibold">Under construction</h3>
           <p className="text-xs text-[var(--muted)]">The experiment assistant is available in the local Pulse Lab.</p>
         </section> : <Suspense fallback={<p role="status" className="text-xs text-[var(--muted)]">Loading experiment assistant…</p>}>
-          <PulseAssistant defaultRecipe={currentRecipe || undefined} requestedProposal={proposalId}
-            onApplied={() => setRecipeRevision(revision => revision + 1)} onNavigate={() => setCopilotOpen(false)} />
+          <ErrorBoundary view="Experiment assistant" resetKey={pathname}>
+            <PulseAssistant defaultRecipe={currentRecipe || undefined} requestedProposal={proposalId}
+              onApplied={() => setRecipeRevision(revision => revision + 1)} onNavigate={() => setCopilotOpen(false)} />
+          </ErrorBoundary>
         </Suspense>}
       </div>
     </dialog>
@@ -563,21 +566,31 @@ const AppShell = () => {
           }
         >
           {(compilerOpened || compilerActive) && <div hidden={!compilerActive}>
-            <CompilerTab active={compilerActive} toolchain={toolchain} savedRevision={recipeRevision} starter={starter} />
+            <ErrorBoundary view="Compiler" resetKey={pathname}>
+              <CompilerTab active={compilerActive} toolchain={toolchain} savedRevision={recipeRevision} starter={starter} />
+            </ErrorBoundary>
           </div>}
           <ControlDraftProvider key={workspace.root}>
             <Routes>
               <Route path="/" element={null} />
-              <Route path="/device" element={<DeviceWorkspace workspace={workspace} starter={starter}
-                recipeRevision={recipeRevision} refreshWorkspace={refresh} />} />
-              <Route path="/calibration" element={<CalibrationWorkspace workspace={workspace} toolchain={toolchain}
-                recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />} />
+              <Route path="/device" element={<ErrorBoundary view="Device" resetKey={pathname}>
+                <DeviceWorkspace workspace={workspace} starter={starter}
+                  recipeRevision={recipeRevision} refreshWorkspace={refresh} />
+              </ErrorBoundary>} />
+              <Route path="/calibration" element={<ErrorBoundary view="Calibration" resetKey={pathname}>
+                <CalibrationWorkspace workspace={workspace} toolchain={toolchain}
+                  recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />
+              </ErrorBoundary>} />
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
                 : legacyRunAnchors.has(hash)
                   ? <Navigate replace to={{ pathname, search, hash: hash === "#readout" ? "measurements" : "recorded-run" }} />
-                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision}
-                    starter={starter} workspaceId={workspaceEntry?.id} />} />
-              {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
+                  : <ErrorBoundary key={sharedLink} view="Run" resetKey={pathname}>
+                    <RunWorkspace toolchain={toolchain} recipeRevision={recipeRevision}
+                      starter={starter} workspaceId={workspaceEntry?.id} />
+                  </ErrorBoundary>} />
+              {browserRuntime && <Route path="/artifact" element={<ErrorBoundary view="Artifact" resetKey={pathname}>
+                <BrowserArtifact />
+              </ErrorBoundary>} />}
               {/* Legacy redirects */}
               <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />
               <Route path="/compiler" element={<LegacyRoute to="/" />} />
@@ -609,7 +622,7 @@ const AppShell = () => {
             </div> : (
               <>
                 {error && <p className="mb-4 break-words text-sm text-rose-400" role="alert">{error}</p>}
-                <WorkspacePicker entries={entries} onChanged={refresh} />
+                <WorkspacePicker entries={entries} launcherError={error} onChanged={refresh} />
               </>
             )}
           </main>
@@ -628,7 +641,9 @@ const AppShell = () => {
 
       {/* Learn Panel Slide-over: its glossary and KaTeX chunks load on first use. */}
       {learnTopic && <Suspense fallback={null}>
-        <LearnPanel />
+        <ErrorBoundary view="Learn" resetKey={pathname} onDismiss={() => setLearnTopic(null)}>
+          <LearnPanel />
+        </ErrorBoundary>
       </Suspense>}
 
       {/* Settings Slide-over */}
