@@ -413,17 +413,8 @@ def test_each_shape_schedules_10_9_rounds_in_bounded_time_and_memory():
     assert all(line.endswith(": accepted") for line in found), found
 
 
-# Nests of tests/test_skip_walk_agree still walked at 10**9 rounds under
-# the rcp policies, left out below: lanes on two controllers that repeat
-# every two rounds backward (330), loops whose lines move by periods of their
-# own while their lanes do not (347), loops whose groups of lines drift
-# through each other on shared lanes, so that the lanes the groups take keep
-# crossing as the rounds go (328, 356), and 357.
+# Keep the existing seed 357 exclusions from this test.
 _STILL_WALKED = {
-    (328, "alap_rcp"),
-    (330, "alap_rcp"),
-    (347, "alap_rcp"),
-    (356, "alap_rcp"),
     (357, "rcp"),
     (357, "alap_rcp"),
 }
@@ -631,3 +622,38 @@ def test_a_loop_of_decoder_calls_lowers_to_the_same_program_at_10_9_rounds(polic
     sizes = f"decoder_program(n, {policy!r}, {decided!r}).count('start_cycles')"
     code += f"print(len({{{sizes} for n in (250, 1000, 10**9)}}))\n"
     assert _run(code, timeout=240) == "1"
+
+
+def test_resource_nests_with_even_and_odd_rounds_agree_with_walking():
+    # Use the same generator settings as the billion-round test. Compare
+    # the events, including the tail after the last complete run of lanes.
+    from tests.test_skip_walk_agree import outcome, program
+
+    cases = [(seed, n) for seed in (347, 330, 328, 356) for n in (37, 38)]
+    normal = []
+    for seed, n in cases:
+        text, policies = program(seed, n, at_scale=True)
+        normal.append(outcome(text, "alap_rcp", dict(policies)["alap_rcp"]))
+    code = """
+import json, os
+from cudaq_pulse._native import _cudaq_pulse_native
+del os.environ['CUDAQ_PULSE_TEST_WALK_LOOPS']
+from tests.test_skip_walk_agree import outcome, program
+found = []
+for seed, n in CASES:
+    text, policies = program(seed, n, at_scale=True)
+    found.append(outcome(text, 'alap_rcp', dict(policies)['alap_rcp']))
+print(json.dumps(found))
+"""
+    walked = json.loads(
+        _run(code.replace("CASES", repr(cases)), {"CUDAQ_PULSE_TEST_WALK_LOOPS": "1"})
+    )
+    assert not [case for case, a, b in zip(cases, normal, walked, strict=True) if a != b]
+
+
+def test_partial_lane_runs_preserve_the_enclosing_round():
+    # Two rounds 120000 cycles apart. A partial run inside their 40-round
+    # inner loop used to put a second-round drive in the first round.
+    from tests.test_skip_walk_agree import compare
+
+    compare([["seed", 284]])
