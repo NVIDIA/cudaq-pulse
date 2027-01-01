@@ -25,6 +25,7 @@ from ._parts import (
     Stage,
     Tones,
     Wire,
+    _holds_parts,
     short,
     walk,
 )
@@ -188,9 +189,15 @@ class System:
     ) -> None:
         if not isinstance(parts, Mapping):
             raise InvalidTypeError(f"System.parts maps names to parts, got {parts!r}")
-        for name in parts:
-            if not isinstance(name, str) or not name:
+        for name, part in parts.items():
+            if not isinstance(name, str):
                 raise InvalidTypeError(f"System.parts is keyed by name, got {name!r}")
+            if not name:
+                raise InvalidValueError("System.parts name must not be empty")
+            if not _holds_parts(part):
+                raise InvalidTypeError(
+                    f"System.parts[{name!r}] is a part or a list of parts, got {part!r}"
+                )
         self._parts = MappingProxyType(
             {name: tuple(p) if isinstance(p, list) else p for name, p in parts.items()}
         )

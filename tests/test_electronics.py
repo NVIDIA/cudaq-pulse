@@ -368,6 +368,25 @@ def test_the_lines_of_one_sequencer_sample_at_one_rate():
 # ---- what a system checks ------------------------------------------------------
 
 
+def test_system_parts_validation():
+    out = Output(Sequencer(1.0), DAC(2.0), Tones(2), Memory(1024))
+    lines = [Line(out, QuantumElement(0).drive)]
+
+    assert System(parts={"out": out}, lines=lines).lines == tuple(lines)
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.parts\['spare'\].*got 3"):
+        System(parts={"out": out, "spare": 3}, lines=lines)
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.parts\['notes'\].*rack 2"):
+        System(parts={"out": out, "notes": "rack 2"}, lines=lines)
+
+    with pytest.raises(pulse.InvalidValueError, match="name must not be empty"):
+        System(parts={"out": out, "": Tones(2)}, lines=lines)
+
+    with pytest.raises(pulse.InvalidTypeError, match="keyed by name"):
+        System(parts={"out": out, 1: Tones(2)}, lines=lines)
+
+
 def test_a_line_from_hardware_outside_the_parts_is_refused():
     core = AWGCore()
     with pytest.raises(
