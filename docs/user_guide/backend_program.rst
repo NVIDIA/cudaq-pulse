@@ -538,8 +538,10 @@ length; for one on its own clock, or with line delays, export
     state in ``tones``. A backend refuses a kind it does not know.
 
     A tree. A loop whose iterations repeat (each event moves by one period,
-    and every tone keeps its frequency) is one ``loop`` event: ``trips``
-    iterations from ``first_iteration`` (omitted when 0), one
+    and every tone keeps its frequency, or, where no event of the loop
+    plays it, moves it on by the same shift every iteration) is one
+    ``loop`` event: ``trips`` iterations from ``first_iteration``
+    (omitted when 0), one
     ``period_cycles`` apart, its ``start_cycles`` and ``duration_cycles``
     spanning them, and its ``body``, the events of its first iteration. An
     event in the body of loops starts ``start_cycles`` plus, for each loop

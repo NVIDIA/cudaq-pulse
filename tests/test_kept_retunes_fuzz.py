@@ -390,19 +390,43 @@ def _without_shifts(program: dict) -> dict:
     return {**program, "body": body, "outer": []}
 
 
-def _v2_events(program: dict, rounds: int, policy: str) -> int:
-    return _events(_lowered(program, rounds, policy).export_to_controller(version=2)["events"])
+# More records than a first rolled walk of a loop that does not grow with
+# the rounds holds, and fewer than the rounds compared.
+_FEW_RECORDS = 5000
+
+
+def _walk_holds_few(lowered) -> bool:
+    """Whether the first rolled walk of *lowered* (the one format /2 and
+    the check of a controller without run-time tones make) holds no more
+    than _FEW_RECORDS records."""
+    module = lowered._concrete()
+    kept = module.rolled_first_limit()
+    module.rolled_first_limit(_FEW_RECORDS)
+    try:
+        module.unknown_tone(lowered.classical != ())
+    except OverflowError:
+        return False
+    finally:
+        module.rolled_first_limit(kept)
+    return True
+
+
+def _grows(program: dict, policy: str) -> bool:
+    """Whether the walk behind *program*'s format /2 grows with the rounds:
+    at 2e4 rounds it holds more than _FEW_RECORDS records (a loop written
+    out round by round). No export is made, so none is kept as a fixture."""
+    return not _walk_holds_few(_lowered(program, 20_000, policy))
 
 
 @pytest.mark.parametrize("policy", POLICIES)
 def test_held_back_shifts_export_as_many_events_at_1e7_rounds(policy):
     # Every program, its shifts scaled into the band: format /2 exports as
     # many events at 1e7 and 1e8 + 1 rounds as at 1e4, the tones moved on
-    # in closed form. Only two kinds grow with the rounds, and are compared
-    # at 1e4 and 2e4 rounds alone: a loop that drives a tone it shifts (a
+    # in closed form. Only two kinds grow with the rounds, and are only
+    # walked at 2e4 rounds: a loop that drives a tone it shifts (a
     # drive in a loop has one frequency), and one whose lines move at
-    # periods of their own (a loop has one period), which grows without its
-    # shifts too. Nothing else grows (MemoryError under a cap).
+    # periods of their own (the walk writes its groups out), which grows
+    # without its shifts too. Nothing else grows (MemoryError under a cap).
     bounded, grows, failures = 0, 0, []
     for name, program in _programs(SEEDS // 2):
         program = _scaled(program)
@@ -410,11 +434,11 @@ def test_held_back_shifts_export_as_many_events_at_1e7_rounds(policy):
         counts, finals = {}, {}
         try:
             with _memory_capped(4):
-                if _v2_events(program, 10_000, policy) != _v2_events(program, 20_000, policy):
-                    if not _drives_a_shifted_tone(program):
-                        free = _without_shifts(program)
-                        if _v2_events(free, 10_000, policy) == _v2_events(free, 20_000, policy):
-                            failures.append(f"{name} [{_forms(program)}]: grows with the rounds")
+                if _grows(program, policy):
+                    if not _drives_a_shifted_tone(program) and not _grows(
+                        _without_shifts(program), policy
+                    ):
+                        failures.append(f"{name} [{_forms(program)}]: grows with the rounds")
                     grows += 1
                     continue
                 for rounds in (10_000, 10_000_000, 100_000_001):

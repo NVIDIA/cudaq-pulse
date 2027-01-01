@@ -383,23 +383,50 @@ def test_1e8_rounds_of_a_change_of_a_tone_not_played_export_the_phase_written_ou
     assert abs(math.remainder(phase - expected, 2 * math.pi)) < 1e-6
 
 
-def _retuned(q0, q1):
-    d0, r0 = get_drive_line(q0), get_readout_line(q0)
-    for _ in range(10**8):
-        shift_frequency(d0.tone, -2e6)
-        readout(r0, square(24, 0.05))
-    drive(d0, square(16, 0.2))
+def _retuned(rounds: int):
+    """`rounds` rounds that each wait on qudit 0's drive line, shift its
+    tone by -2 Hz and read qudit 0 out, then a drive at that tone."""
+    source = "\n".join(
+        [
+            "def k(q0, q1):",
+            "    d0, r0 = get_drive_line(q0), get_readout_line(q0)",
+            f"    for _ in range({rounds}):",
+            "        wait(d0, 24)",
+            "        shift_frequency(d0.tone, -2.0)",
+            "        readout(r0, square(24, 0.05))",
+            "    drive(d0, square(16, 0.2))",
+        ]
+    )
+    scope = dict(_SCOPE)
+    exec(compile(source + "\n", f"<retuned {rounds}>", "exec"), scope)  # noqa: S102
+    return scope["k"]
+
+
+def _drive_after(exported: dict) -> dict:
+    (event,) = [e for e in exported["events"] if e["kind"] in ("drive", "play")]
+    return event
 
 
 @pytest.mark.parametrize("policy", ["asap", "alap"])
-def test_1e8_rounds_that_retune_a_tone_not_played_are_refused_before_they_are_written_out(
-    policy,
-):
-    # Each round retunes the tone the readouts do not play: the rounds do
-    # not repeat, and the export refuses to write out 1e8 of them before it
-    # walks them.
-    with pytest.raises(ValueError, match="format /2 writes out a loop"):
-        _lowered(_retuned, policy).export_to_controller(version=2)
+def test_1e8_rounds_that_retune_a_tone_not_played_export_it_moved_on_in_closed_form(policy):
+    # Each round shifts the tone the readouts do not play by as much: the
+    # export moves the tone on in closed form, with as many events at 1e8
+    # rounds as at 1000, its frequency shifted 1e8 times; at 1000 rounds the
+    # drive after the loop has the frequency and phase of version=1, which
+    # walks every round.
+    few, many = (_lowered(_retuned(rounds), policy) for rounds in (1000, 10**8))
+    exported = few.export_to_controller(version=2)
+    walked = _drive_after(few.export_to_controller())
+    tone = _drive_after(exported)["tones"][0]
+    assert tone["frequency_hz"] == pytest.approx(walked.get("frequency_hz"), rel=1e-12)
+    assert abs(math.remainder(tone["phase_rad"] - walked["phase_rad"], 2 * math.pi)) < 1e-6
+    exported_many = many.export_to_controller(version=2)
+    assert len(exported_many["events"]) == len(exported["events"])
+    moved = _drive_after(exported_many)["tones"][0]
+    assert moved["frequency_hz"] == pytest.approx(
+        tone["frequency_hz"] - 2.0 * (10**8 - 1000), rel=1e-12
+    )
+    assert moved["phase_rad"] is not None
 
 
 def _export_growth(name: str, rounds: int) -> int:
