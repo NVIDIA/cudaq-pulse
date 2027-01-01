@@ -3144,7 +3144,7 @@ def _runs_as_reported(final: list[Any], runs: dict[int, int], loops: set[int], n
         tile = -1 - item.site
         if item.kind in _PLAYS:
             played.add(tile)
-        where = (after, *(entry for entry in item.path if entry[0] in loops))
+        where: tuple[Any, ...] = (after, *(entry for entry in item.path if entry[0] in loops))
         if tile not in runs or where in seen.setdefault(tile, set()):
             continue
         seen[tile].add(where)

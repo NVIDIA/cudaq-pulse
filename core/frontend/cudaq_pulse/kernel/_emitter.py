@@ -1392,6 +1392,7 @@ class _Tones(Mapping[tuple[int, int], IRValue]):
     then is."""
 
     __slots__ = ("_emitter", "_held", "_default", "_frequencies", "_slot")
+    _frequencies: Mapping[tuple[int, int], float]
 
     def __init__(self, emitter: PulseIREmitter, held: _Held) -> None:
         builder = emitter.b
@@ -1425,16 +1426,15 @@ class _Tones(Mapping[tuple[int, int], IRValue]):
             from ._arm_lines import first_take
 
             first_take(self._emitter, held.key, key, "line.tones")
-        value: IRValue
         # A qudit with a carrier per transition (quantum_systems._carriers.
         # Carriers): the tone says which it is of.
         levels = transition if getattr(self._frequencies, "per_transition", False) else ()
-        (value,) = self._emitter.b.emit(
+        value: IRValue = self._emitter.b.emit(
             "pulse.tone",
             (),
             ("tone",),
             {"frequency_hz": frequency, "phase_rad": 0.0, "transition": levels},
-        )
+        )[0]
         # Made once for the whole program, like a line: a rolled loop body
         # that makes one is unrolled.
         self._emitter._acquired[0] += 1

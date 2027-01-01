@@ -4740,7 +4740,7 @@ def _measurement_tree(
             pending.extend(child for _, child in reversed(children))
 
     norm = engine.weight(state)
-    root = [[], state, t_start, shots]
+    root: list[Any] = [[], state, t_start, shots]
     if sampled:
         follow([root])
     else:

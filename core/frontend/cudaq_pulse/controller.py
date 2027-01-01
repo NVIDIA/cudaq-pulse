@@ -3395,14 +3395,13 @@ def _native_check(
     only some values exceed is appended to *unresolved*."""
     num, den = _samples_per_own_cycle(limits, lowered.quantum_system.clock_ghz)
     module = lowered._concrete()
-    found: list[str]
     late: dict[int, int] = {}
     if limits.detectors and _returns_on(limits):
         from ._acquire_offsets import lease_cycles
 
         late = lease_cycles(limits, None, lowered.quantum_system.clock_ghz, lowered) or {}
     with lowered._lock:
-        found, maybe = module.controller_check(
+        violations, maybe = module.controller_check(
             limits.instruction_cycles,
             limits.instruction_cycles + limits.min_idle_cycles,
             num,
@@ -3418,6 +3417,7 @@ def _native_check(
             unresolved is not None,
             **({"detector_late": late} if late else {}),
         )
+    found: list[str] = violations
     if maybe and unresolved is not None:
         # Each under its own label: "tone frequencies or waveform memory",
         # "acquisition windows".

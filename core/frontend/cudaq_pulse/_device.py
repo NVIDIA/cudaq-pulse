@@ -400,11 +400,9 @@ class Register(Sequence[Qudit]):
     def __getitem__(self, index: slice | Sequence[int]) -> Register: ...
 
     def __getitem__(self, index: Any) -> Qudit | Register:
-        qudit: Qudit
         try:
             if index.__class__ is int:
-                qudit = self._qudits[index]
-                return qudit
+                return self._qudits[index]
             if isinstance(index, bool):
                 raise _not_an_index(index)
             if isinstance(index, slice):
@@ -413,7 +411,7 @@ class Register(Sequence[Qudit]):
                 if any(isinstance(i, bool) for i in index):
                     raise _not_an_index(index)
                 return _register([self._qudits[i] for i in index])
-            qudit = self._qudits[index]
+            qudit: Qudit = self._qudits[index]
         except IndexError:
             raise _out_of_range(index, len(self._qudits), self._owner()) from None
         except TypeError:
