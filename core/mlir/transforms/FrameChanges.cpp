@@ -4946,6 +4946,15 @@ private:
     } else if (mlir::isa<simulation::ExpectationOp>(def)) {
       // A statement gives each line back as it came in.
       reads.push_back(def->getOperand(index));
+    } else if (pulse::isLeaveIf(def)) [[unlikely]] {
+      // A leave point hands on a tone as it came in, and its lines where
+      // they meet, as at a sync (findFree).
+      if (isLine(tone))
+        for (mlir::Value line : def->getOperands().drop_front())
+          if (isLine(line))
+            reads.push_back(line);
+      if (!isLine(tone))
+        reads.push_back(def->getOperand(index + 1));
     }
   }
 
@@ -5425,6 +5434,25 @@ private:
     // A statement gives each line back free where it came in.
     if (mlir::isa<simulation::ExpectationOp>(def))
       return freeAt(def->getOperand(index));
+    // The round that goes on past a leave point: the lines the loop holds
+    // meet there, as at a sync, and a tone is handed on as it came in.
+    if (pulse::isLeaveIf(def)) [[unlikely]] {
+      if (!isLine(tone))
+        return freeAt(def->getOperand(index + 1));
+      std::optional<Time> latest;
+      for (mlir::Value line : def->getOperands().drop_front()) {
+        if (!isLine(line))
+          continue;
+        std::optional<Time> time = freeAt(line);
+        if (!time)
+          return std::nullopt;
+        if (!latest || time->base > latest->base)
+          latest = std::move(time);
+      }
+      if (latest)
+        latest->base += outcomes.delayOf(tone);
+      return latest;
+    }
     return std::nullopt;
   }
 
