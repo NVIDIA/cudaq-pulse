@@ -10,7 +10,7 @@
 // callbacks' value and the scaling factor for its own index. It holds the
 // runtime to the library's documented workspace contract: a prepared
 // workspace has no memory until some is attached, and an action without it
-// fails.
+// fails. A state's batch size is at least one, also for a single state.
 
 #include <cudensitymat.h>
 
@@ -126,7 +126,7 @@ void fakeCudaFailHostToDeviceCopy(int64_t after) {
 
 const char *cudaGetErrorString(cudaError_t) { return "fake CUDA error"; }
 
-size_t cudensitymatGetVersion() { return 700; }
+size_t cudensitymatGetVersion() { return 800; }
 
 cudensitymatStatus_t cudensitymatCreate(cudensitymatHandle_t *handle) {
   *handle = new FakeCudmHandle{};
@@ -143,14 +143,14 @@ cudensitymatCreateState(const cudensitymatHandle_t,
                         cudensitymatStatePurity_t purity, int32_t numSpaceModes,
                         const int64_t spaceModeExtents[], int64_t batchSize,
                         cudaDataType_t dataType, cudensitymatState_t *state) {
-  if (dataType != CUDA_C_64F)
+  if (dataType != CUDA_C_64F || batchSize < 1)
     return CUDENSITYMAT_STATUS_INVALID_VALUE;
   size_t size = 1;
   for (int32_t i = 0; i < numSpaceModes; ++i)
     size *= static_cast<size_t>(spaceModeExtents[i]);
   if (purity == CUDENSITYMAT_STATE_PURITY_MIXED)
     size *= size;
-  const size_t batch = batchSize > 1 ? static_cast<size_t>(batchSize) : 1;
+  const auto batch = static_cast<size_t>(batchSize);
   *state = new FakeCudmState{size * batch, nullptr, batch};
   return CUDENSITYMAT_STATUS_SUCCESS;
 }
@@ -309,7 +309,7 @@ cudensitymatStatus_t cudensitymatOperatorComputeAction(
     cudensitymatWorkspaceDescriptor_t workspace, cudaStream_t) {
   if (!workspace->attached)
     return CUDENSITYMAT_STATUS_INVALID_VALUE;
-  if (static_cast<size_t>(batchSize > 1 ? batchSize : 1) != stateIn->batch ||
+  if (batchSize < 1 || static_cast<size_t>(batchSize) != stateIn->batch ||
       stateIn->batch != stateOut->batch)
     return CUDENSITYMAT_STATUS_INVALID_VALUE;
   std::vector<Complex> scalars(stateIn->batch);

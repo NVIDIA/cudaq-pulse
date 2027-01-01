@@ -630,11 +630,11 @@ CudmStatus cudm_state_alloc(CudmHandle handle, CudmState *state,
   data->purity = purity;
   auto nativePurity = purity == 0 ? CUDENSITYMAT_STATE_PURITY_PURE
                                   : CUDENSITYMAT_STATE_PURITY_MIXED;
-  auto status = checkCudm(
-      cudensitymatCreateState(owner->native, nativePurity, numModes,
-                              modeExtents, owner->batch == 1 ? 0 : owner->batch,
-                              CUDA_C_64F, &data->native),
-      "cudensitymatCreateState");
+  auto status =
+      checkCudm(cudensitymatCreateState(owner->native, nativePurity, numModes,
+                                        modeExtents, owner->batch, CUDA_C_64F,
+                                        &data->native),
+                "cudensitymatCreateState");
   int32_t numComponents = 0;
   if (status == CUDM_SUCCESS)
     status = checkCudm(cudensitymatStateGetNumComponents(

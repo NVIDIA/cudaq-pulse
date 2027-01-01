@@ -13,7 +13,7 @@ set -euo pipefail
 # Each runtime is compiled against the oldest CUDA minor its extra allows, so
 # it runs with any newer runtime of that major. crt/host_defines.h ships with
 # nvcc for CUDA 12 and in its own wheel for CUDA 13.
-CUDENSITYMAT_VERSION="0.7.0"
+CUDENSITYMAT_VERSION="0.8.0"
 cuda12_wheels=(
   "nvidia-cuda-runtime-cu12==12.9.79"
   "nvidia-cuda-nvcc-cu12==12.9.86"

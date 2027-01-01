@@ -637,8 +637,8 @@ test = [
 requires-dist = [
     { name = "cuda-toolkit", extras = ["cublas", "cudart", "curand", "cusolver", "cusparse", "nvjitlink"], marker = "extra == 'cu13'", specifier = ">=13.0,<14" },
     { name = "cudaq-pulse", extras = ["cu12"], marker = "extra == 'gpu'" },
-    { name = "cudensitymat-cu12", marker = "extra == 'cu12'", specifier = "==0.7.*" },
-    { name = "cudensitymat-cu13", marker = "extra == 'cu13'", specifier = "==0.7.*" },
+    { name = "cudensitymat-cu12", marker = "extra == 'cu12'", specifier = "==0.8.*" },
+    { name = "cudensitymat-cu13", marker = "extra == 'cu13'", specifier = "==0.8.*" },
     { name = "matplotlib", marker = "extra == 'viz'", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "numpy", marker = "python_full_version >= '3.13'", specifier = ">=2.1" },
@@ -711,72 +711,72 @@ test = [
 
 [[package]]
 name = "cudensitymat-cu12"
-version = "0.7.1"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cutensor-cu12" },
     { name = "cutensornet-cu12" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/21/a8/860e4f01092df38d62f00351e22fa42a6a3b8476aeb352f264f2219cc6c7/cudensitymat_cu12-0.7.1-py3-none-manylinux2014_aarch64.whl", hash = "sha256:584c6066c58549c686af0ada0bd89ab14f90a35be0975d6b1972ccca909044eb", size = 56505255, upload-time = "2026-11-10T22:55:35.474Z" },
-    { url = "https://files.pythonhosted.org/packages/02/fd/0dc27a840a0fd61f461b6a9a6ddc1725b6f30b6807880e43034a2fa48fb8/cudensitymat_cu12-0.7.1-py3-none-manylinux2014_x86_64.whl", hash = "sha256:411a5a82c470d73950744278bd523721a9a103c9ea93623f567eab091158a15f", size = 56559798, upload-time = "2026-11-10T22:56:03.32Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/ad/dce7529ac34264162047db4b7318e4678e8cefb11fe2c4c363fe0780db1c/cudensitymat_cu12-0.8.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:fdb0f145b62195c73c47368c87f0a39e44f572507279514afa8411e7d889223c", size = 105968843, upload-time = "2026-12-15T23:35:55.781Z" },
+    { url = "https://files.pythonhosted.org/packages/70/62/d5650a8b82d01f5e65b08855375b170c0a6e7becae74111232de2126eda5/cudensitymat_cu12-0.8.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:25079d94b79b6fe4b2aa582502d4fa5c0cbb03be24d64ba745300a0cb6b5709f", size = 106029116, upload-time = "2026-12-15T23:36:23.603Z" },
 ]
 
 [[package]]
 name = "cudensitymat-cu13"
-version = "0.7.1"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cutensor-cu13" },
     { name = "cutensornet-cu13" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/09/51dc78e87c740bf3811d01fb268295ae7ec7d136b89e9dbe9781c1d3ed0c/cudensitymat_cu13-0.7.1-py3-none-manylinux2014_aarch64.whl", hash = "sha256:b21ebde310ff4f1c033d70964ce6917ed6a0c2482cc563cc5ff3e070fa49b29a", size = 37582892, upload-time = "2026-11-10T22:57:17.54Z" },
-    { url = "https://files.pythonhosted.org/packages/68/a1/7b610bb435ee674fa0bfd30e613ae0c756277d6a0c7c96857b47203b71f2/cudensitymat_cu13-0.7.1-py3-none-manylinux2014_x86_64.whl", hash = "sha256:0daf487e84e19597727c5742c1db3c9e6197f1326d46e43136927dda8f0d8575", size = 37666529, upload-time = "2026-11-10T22:58:01.376Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/d4/998109d735a630caeb271b57be5608dc5c92ae8368f47f60ce7c8274cfdb/cudensitymat_cu13-0.8.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:dfdefbefa863874dafe60fd67d7354ecf4e76aec8e1cad493bf03eb524255755", size = 57007289, upload-time = "2026-12-15T23:37:00.716Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/2c/24c42502866dd33ab0d6b51839113cc90fde0eeb6eeb36670fe81e08ad68/cudensitymat_cu13-0.8.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:5b3a94d524e03a9d06889033bea40bc29f8bcc5caff2ac4cc305cfc60996fd0c", size = 57109072, upload-time = "2026-12-15T23:37:28.889Z" },
 ]
 
 [[package]]
 name = "cutensor-cu12"
-version = "2.8.1"
+version = "2.9.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/be/83/984098675edb71655c04e3655fa6a2fec5a90946b6c6ec74721779d418c4/cutensor_cu12-2.8.1-py3-none-manylinux2014_aarch64.whl", hash = "sha256:dc02e56c7b21d2e918134b81d01fe4a037e72356cc9a076cb7d2b76b3e8b62cd", size = 304816155, upload-time = "2026-09-21T20:57:38.173Z" },
-    { url = "https://files.pythonhosted.org/packages/dd/c1/4c6556fa75d0b613710021d428f52115401be32c734a189c698828a319e5/cutensor_cu12-2.8.1-py3-none-manylinux2014_x86_64.whl", hash = "sha256:07193cd98a7132ace004c0cc501756a56dcf8a4b1a611c7804816eae3a03eb75", size = 306587976, upload-time = "2026-09-21T20:58:49.68Z" },
-    { url = "https://files.pythonhosted.org/packages/70/18/9e4ea3cedcbb4f134d28a99b18d291bbc353cbd5316dc7d0f0d71f3473e3/cutensor_cu12-2.8.1-py3-none-win_amd64.whl", hash = "sha256:06de3707b9aac65e174539abdb23ae9a66df3d4a09c9ad4ca394b987d156ce3a", size = 282301100, upload-time = "2026-09-21T21:00:11.27Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/5c/1c2413eeab9b5d57e3ff51792e144630784de5cea447073285d21d320717/cutensor_cu12-2.9.0-py3-none-manylinux2014_aarch64.whl", hash = "sha256:f6af64d7261715cf891c22a105908634b9ada31e27d6ae30ecf6219e6c4392d9", size = 321185171, upload-time = "2026-12-07T22:27:43.275Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/8d/2ba8e3b0021d0d2a05aaa995ad654fe0fd594775948a2df6e72c2c8fcfe5/cutensor_cu12-2.9.0-py3-none-manylinux2014_x86_64.whl", hash = "sha256:a9bef8288204ad0628978d623875c5fa15ec75c6bb6f3b6400eaa56bd508e92a", size = 323069552, upload-time = "2026-12-07T22:28:52.29Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/5f/2d9c47d2f660353142b70b5b3a28e87cb4929e4df69fabc7cfa0a23e4a43/cutensor_cu12-2.9.0-py3-none-win_amd64.whl", hash = "sha256:cc22b9a5d908718bdd4ab17611b8f8d35ab4224a218a3aa0a26105dab6dfcc5b", size = 298176062, upload-time = "2026-12-07T22:29:57.554Z" },
 ]
 
 [[package]]
 name = "cutensor-cu13"
-version = "2.8.1"
+version = "2.9.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/aa/e5/a5ae94ac6877063c122033299031f06d5c869b06db979f7387157fca6285/cutensor_cu13-2.8.1-py3-none-manylinux2014_aarch64.whl", hash = "sha256:bc3a9a5182cfc58b8fdbf245045784bf134c5e039b948271df8e4299646cb46a", size = 208502966, upload-time = "2026-09-21T20:54:11.67Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/64/a9a8d9a5e36fb944deab0e2f1118598076cdf829f2e0df030d5b46215478/cutensor_cu13-2.8.1-py3-none-manylinux2014_x86_64.whl", hash = "sha256:49a6e319c956c2b80e4322d43a9442d595deea176413cd2fa2d45967edea09c5", size = 210477452, upload-time = "2026-09-21T20:55:17.392Z" },
-    { url = "https://files.pythonhosted.org/packages/75/ba/1fd4ab29ebaf876b39f6b140eeb7b0870e2b12d471a65bd14a3b96c815d8/cutensor_cu13-2.8.1-py3-none-win_amd64.whl", hash = "sha256:7e32a123f03fbbbe361c825fcd19c844ea53442a28740b4fea192d1f2095b864", size = 187305921, upload-time = "2026-09-21T20:56:26.577Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/9d/9075828ed60b167934922f2bf9d1b5b627e9a0077b0649cd3dcda314fb06/cutensor_cu13-2.9.0-py3-none-manylinux2014_aarch64.whl", hash = "sha256:0812d8211c139f0eb63dc2d82c487f64392e2cde574d34695fbb07057fd0fbc4", size = 219148190, upload-time = "2026-12-07T22:24:46.239Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/c3/41464e9e8e6842590b8a3cd4ec26963f5f57208ff91ed7e5e6aa0cad037d/cutensor_cu13-2.9.0-py3-none-manylinux2014_x86_64.whl", hash = "sha256:022c78da4d8107b4a9a60c17b5ab88a8ab41eacd01b10893d10eda36b11e26ec", size = 221279872, upload-time = "2026-12-07T22:25:23.995Z" },
+    { url = "https://files.pythonhosted.org/packages/47/72/6a235e45b82001f3fb6c4aca198fdff7d7fac061d7219cc0c65bf7dd52df/cutensor_cu13-2.9.0-py3-none-win_amd64.whl", hash = "sha256:4a1dbb21297b79e090884ffbba13db9d5683cc0fb2a4f7cbc25fd080028983c7", size = 197525644, upload-time = "2026-12-07T22:26:29.89Z" },
 ]
 
 [[package]]
 name = "cutensornet-cu12"
-version = "2.14.0"
+version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cutensor-cu12" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b4/5d/d806eecebb5c0f5e820eaac5e8065e41afc1ff7e5e0fc32a65c4fbc80eb0/cutensornet_cu12-2.14.0-py3-none-manylinux2014_aarch64.whl", hash = "sha256:c30838eeb9ac8e7824c75287d1316988c8225d9726932bff591dd28be2c65121", size = 3572364, upload-time = "2026-09-11T01:38:09.324Z" },
-    { url = "https://files.pythonhosted.org/packages/1c/76/f30c0c575b524536e147620e9f24285bea75a1924a2e788f9300e0ef3fd8/cutensornet_cu12-2.14.0-py3-none-manylinux2014_x86_64.whl", hash = "sha256:3be984a3d13edb8df9062b6c3f75d5b78906a1c2721f72927382a140e92b083f", size = 3682729, upload-time = "2026-09-11T01:38:29.98Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/9b/2bf55cc4914eceb6962888386081c39e2d94860a45356316f1f390160957/cutensornet_cu12-2.16.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:5a9a4d0efad02bcba80c81823b0d312c1c54d632f3ae3e1179c2ca74f2abb6c9", size = 8083442, upload-time = "2026-12-15T23:59:50.45Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/c3/b66bb0defdee5c99e17f00dfcf8bb9d3b72da6346413a366f2adf85e6e19/cutensornet_cu12-2.16.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:4c3ba13d8c691204d836e543b849a1e3fd9f859c4f151a17247971baaa16cdbb", size = 8007895, upload-time = "2026-12-16T00:00:17.187Z" },
 ]
 
 [[package]]
 name = "cutensornet-cu13"
-version = "2.14.0"
+version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cutensor-cu13" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/99/513da6fc84b5a9580845542299fe6035260a96b3d7ad50d1f232abfa9fe4/cutensornet_cu13-2.14.0-py3-none-manylinux2014_aarch64.whl", hash = "sha256:c8a9da37a8d0ff44d649e334080c85fd2e18a615fd161d2bd81267489c2a9e38", size = 3378935, upload-time = "2026-09-11T01:39:21.029Z" },
-    { url = "https://files.pythonhosted.org/packages/5e/7a/101f198c51237c004045707eb4293e5fa985bf3bdd392e2e7a943716ef5f/cutensornet_cu13-2.14.0-py3-none-manylinux2014_x86_64.whl", hash = "sha256:3e84b020f203fedf7e3baff8c0a37ebcfd41afe211103f6c200c5bd6c6a34f24", size = 3499606, upload-time = "2026-09-11T01:39:46.772Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/c5/4783206d8f8140f93d36ff9783f0ed52475d81f4f51e5ed55108f7ec6d1b/cutensornet_cu13-2.16.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:c5a5d361fa14c5c858f72940738c902e46977b3589c65fe73b0b7a1e7f97280f", size = 7789541, upload-time = "2026-12-16T00:01:02.808Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/e5/e7094dee12a4d4c91cd22c39d9227996356bb6d28c4e57949b6ad22c2cb4/cutensornet_cu13-2.16.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:19bd9b3af7657dd58f803f69782b745c7786024551c2fe626c9c3d6c15f6c49a", size = 7723617, upload-time = "2026-12-16T00:01:31.719Z" },
 ]
 
 [[package]]
