@@ -278,6 +278,14 @@ class Output(Part):
             raise InvalidValueError("Output.dacs must hold at least one DAC, got none")
         for dac in dacs:
             _one_of("Output", "dacs", dac, DAC)
+        if len(dacs) > 2:
+            raise InvalidValueError(
+                f"Output.dacs must hold one or two DACs for I and Q, got {len(dacs)}"
+            )
+        if len(dacs) == 2 and dacs[0] is dacs[1]:
+            raise InvalidValueError(
+                "Output.dacs requires separate DACs for I and Q, each with its own DAC(...) object"
+            )
         _set(self, "dacs", dacs)
         _one_of("Output", "tones", self.tones, Tones)
         _one_of("Output", "memory", self.memory, Memory)

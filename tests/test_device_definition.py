@@ -623,9 +623,18 @@ def test_a_quantum_system_passed_to_quantum_system_says_to_replace_it(keywords):
     )
 
 
-def test_a_missing_file_is_an_os_error(tmp_path: Path):
-    with pytest.raises(FileNotFoundError):
-        pulse.QuantumSystem.load(tmp_path / "absent.json")
+def test_a_path_that_is_not_a_file_is_not_found(tmp_path: Path):
+    (tmp_path / "lab.json").write_text("{}")
+    for path in (tmp_path / "absent.json", tmp_path / "lab.json" / "absent.json"):
+        with pytest.raises(pulse.NotFoundError) as missing:
+            pulse.QuantumSystem.load(path)
+        assert str(missing.value) == f"cannot read the system file {path}: not a file"
+    with pytest.raises(pulse.NotFoundError) as directory:
+        pulse.QuantumSystem.load(tmp_path)
+    assert str(directory.value) == (
+        f"cannot read the system file {tmp_path}: it is a directory, and QuantumSystem.load "
+        "takes the path of a system file, such as lab.json"
+    )
 
 
 def test_a_target_name_is_a_device(tmp_path: Path, monkeypatch):
@@ -634,7 +643,7 @@ def test_a_target_name_is_a_device(tmp_path: Path, monkeypatch):
     assert len(pulse.quantum_system("transmon_lattice:4").qudits) == 4
     with pytest.raises(pulse.NotFoundError, match=r"did you mean 'transmon_surface17'\?"):
         pulse.quantum_system("transmon_transmon_surface17s")
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(pulse.NotFoundError, match="absent.json: not a file"):
         pulse.QuantumSystem.load("absent.json")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "lab.json").write_text(json.dumps({"name": TRANSMON_SURFACE17, "layout": [4]}))

@@ -214,7 +214,6 @@ _SIMPLE = {
     "MAP_ADD": MAP_ADD,
     "UNPACK_SEQUENCE": UNPACK_SEQUENCE,
     "POP_TOP": POP_TOP,
-    "POP_ITER": POP_TOP,
     "COPY": COPY,
     "SWAP": SWAP,
     "GET_ITER": GET_ITER,
@@ -775,6 +774,12 @@ def _decode(code: CodeType) -> DecodedCode:
                 continue
         if in_genexpr and name == "RETURN_GENERATOR":
             drop_pop = True  # the None it pushes is popped next
+            continue
+
+        if name == "POP_ITER":
+            # any(genexpr) and all(genexpr), run inline, leave their loop
+            # early with it: it pops every slot of the iterator.
+            out.extend([POP_TOP, None] for _ in range(ITER_SLOTS))
             continue
 
         op = _SIMPLE.get(name)

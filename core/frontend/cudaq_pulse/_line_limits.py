@@ -243,7 +243,7 @@ def limited(line: _Line, slew: Any, offset: Any) -> Any:
         _checked(slew, "max_slew_per_ns", owner, zero=False),
         _checked(offset, "max_frequency_offset_hz", owner, zero=True),
     )
-    plain = tuple.__new__(base, tuple(line))
+    plain: Any = tuple.__new__(base, tuple(line))
     # A line with a name, transition, Rabi scale or calibrations: its base
     # is of the class _named_lines made, and it keeps them.
     extras = getattr(line, "_extras", None)

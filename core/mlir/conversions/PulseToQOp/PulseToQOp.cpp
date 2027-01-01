@@ -1330,6 +1330,11 @@ struct PulseToQOpPass
 
   void runOnOperation() override {
     auto module = getOperation();
+    // A module already in operators stays as it is: with no pulse operation
+    // left to read, lowering it again would keep only the static terms. The
+    // GPU backend compiles such a module, its coupling-line pulses mapped.
+    if (isLowered(module))
+      return;
     // Asked once of the module (Variant.h). What a pulse on a coupling
     // line does is the quantum system's to say (its tunings and controls),
     // which this pass does not hold: it writes the pulse's samples as a
@@ -1347,6 +1352,17 @@ struct PulseToQOpPass
         return lower<true>(module);
       }
     lower<false>(module);
+  }
+
+  /// Whether `module` holds an evolution and no pulse operation.
+  static bool isLowered(ModuleOp module) {
+    bool evolves = false;
+    bool pulses = false;
+    module.walk([&](Operation *op) {
+      evolves |= isa<qop::EvolveOp>(op);
+      pulses |= isa_and_nonnull<pulse::PulseDialect>(op->getDialect());
+    });
+    return evolves && !pulses;
   }
 
   /// The lowering of `module`. `Coupled` is the lowering of a module that
