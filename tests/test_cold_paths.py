@@ -863,7 +863,9 @@ _FIRST_COMPILE = {
     # body or an arm, the tracer's own reads of an iterator (for, *, in,
     # unpacking, +=) ask kernel/_host_state.check_read, loaded there, whether
     # the body made it. Elsewhere an iterator costs two compares more.
-    "cudaq_pulse.kernel._emitter": 30_928,
+    # Plus 19 (30,928 -> 30,947) from main: the annotations of _Tones that
+    # mypy 2.5 reads (#1707).
+    "cudaq_pulse.kernel._emitter": 30_947,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if
