@@ -16,6 +16,8 @@ from .ir_builder import IRValue
 __tracebackhide__ = _hide
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ._emitter import PulseIREmitter, _Held
 
 
@@ -107,7 +109,7 @@ def calibrated_waveform(emitter: PulseIREmitter, pulse: Any) -> IRValue | None:
         return None
     from .._units import ns
 
-    emit = emitter._emit_pulse_call
+    emit: Callable[[str, list[Any]], tuple[IRValue, ...]] = emitter._emit_pulse_call
     waveform: IRValue
     if cls is DragPulse:
         try:

@@ -23,7 +23,7 @@ import math
 import numbers
 import sys
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
+from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex, overload
 
 from ._errors import InvalidTypeError, InvalidValueError, PulseError, _hide
 
@@ -487,6 +487,14 @@ def _with_array(expression: str, advice: str, element: str) -> UnitError:
         f"{expression} would hold bare numbers, not times; {advice} instead: "
         f"[{element} for x in array]"
     )
+
+
+@overload
+def as_nanoseconds(value: float | Time) -> float: ...
+@overload
+def as_nanoseconds(value: None) -> None: ...
+@overload
+def as_nanoseconds(value: Any) -> Any: ...
 
 
 def as_nanoseconds(value: Any) -> Any:

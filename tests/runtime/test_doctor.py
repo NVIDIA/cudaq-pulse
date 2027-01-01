@@ -372,9 +372,11 @@ def test_system_reports_a_good_or_unreadable_file(tmp_path):
         0,
         f"{path}: ok, quantum system transmon_surface17 with 2 qudits\n",
     )
-    code, output = _run("--system", str(tmp_path / "absent.json"))
+    absent = tmp_path / "absent.json"
+    code, output = _run("--system", str(absent))
     assert code == 1
-    assert output.startswith(f"{tmp_path / 'absent.json'}: error: cannot read the file: ")
+    assert output.startswith(f"{absent}: error: cannot read the file: ")
+    assert output.count("error: ") == 1
 
 
 def test_system_reports_a_directory(tmp_path):

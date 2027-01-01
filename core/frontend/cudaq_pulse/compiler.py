@@ -1468,12 +1468,14 @@ class ScheduledKernel:
         with self._lock:
             events = module.event_tree(_LISTED_EVENTS)
         if type(events) is list:
-            end: int | None = 0
+            end: int | None = None
+            latest = 0
             for _, _, _, start, length in events:
                 if start is None or length is None:
-                    end = None
                     break
-                end = max(end, start + length)
+                latest = max(latest, start + length)
+            else:
+                end = latest
         else:
             from ._loops import Schedule
 
