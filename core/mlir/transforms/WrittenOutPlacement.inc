@@ -184,8 +184,8 @@ private:
     for (int64_t k : rounds) {
       mlir::IRMapping map;
       map.map(loop.getInductionVar(),
-              builder.create<mlir::arith::ConstantIndexOp>(loop.getLoc(),
-                                                           lower + k * step));
+              mlir::arith::ConstantIndexOp::create(builder, loop.getLoc(),
+                                                   lower + k * step));
       for (auto [argument, value] :
            llvm::zip_equal(loop.getRegionIterArgs(), current))
         map.map(argument, value);
@@ -384,7 +384,7 @@ private:
 /// does: refused wins, then written out, else as many rounds off each end
 /// as any asks.
 void noteAsk(llvm::SmallVectorImpl<pulse::AnswerCrossing> &crossings,
-             const WrittenOutPlacement::Ask &ask) {
+             WrittenOutPlacement::Ask ask) {
   for (auto &[noted, before, after, by] : crossings)
     if (noted == ask.loop.getOperation()) {
       if (before < 0)
