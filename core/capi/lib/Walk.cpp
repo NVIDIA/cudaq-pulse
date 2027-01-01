@@ -272,14 +272,16 @@ void collectTiming(const TimingRead &source,
   const auto &[lines, breaks, reserved] = source;
   for (const auto &[role, qudit, end] : lines)
     lineRows.push_back({strings.index(role), qudit, end});
+  // What a loop left at run time moves each line by is not in the C table:
+  // the C API reads no program that leaves a loop at run time.
   for (const auto &[kind, site, line, function, lowest, highest, trips, start,
-                    held, free, moved] : breaks)
+                    held, free, moved, movedBy] : breaks)
     breakRows.push_back({strings.index(kind), site, line,
                          strings.index(function), lowest, highest, trips, start,
                          append(lineLists, held), append(lineLists, free),
                          append(lineLists, moved)});
-  for (const auto &[trips, stated, first, repeat, span, parent, file, line] :
-       loops)
+  for (const auto &[trips, stated, first, repeat, span, parent, file, line,
+                    left] : loops)
     loopRows.push_back({trips, stated, first, repeat, span, parent,
                         strings.index(file), line});
   for (const auto &[function, calls, cycles] : reserved)
