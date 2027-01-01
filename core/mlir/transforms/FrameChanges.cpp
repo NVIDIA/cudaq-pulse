@@ -1475,6 +1475,7 @@ public:
             carried && notBefore(*carried, *time))
           reached = std::move(carried);
       mlir::Operation *by = nullptr;
+      bool readLine = false;
       if (reached) {
         reached->periods.resize(depth, 0);
         by = sourceOf(line);
@@ -1483,6 +1484,7 @@ public:
         // carries the line through a sync or plays on it): read from the
         // rounds that bound it, never from its tone alone.
         reached = lineRead(change, line, depth, by);
+        readLine = reached.has_value();
       }
       // It has no line, or where its line is reached is not known: nothing
       // found places it in each round.
@@ -1523,7 +1525,27 @@ public:
       }
       // Later than its tone is free, and no later than the drive or readout
       // that plays with it (on another line, it can be earlier).
-      if (reached && isLater(*reached, time)) {
+      if (readLine && !chosen) {
+        // Its line read from the rounds: where neither is the later in
+        // every round, the later of the two in each part of the pattern,
+        // so no round makes it before either; where that is past the drive
+        // or readout that plays with it, at that pulse. Where neither
+        // holds, nothing found places it in each round.
+        if (!notBefore(*time, *reached)) {
+          Time bound =
+              notBefore(*reached, *time) ? *reached : *latestOf(time, reached);
+          std::optional<Time> next = nextPulse(change->getResult(0), depth);
+          if (!next || notBefore(*next, bound)) {
+            time = std::move(bound);
+            source = by;
+          } else if (notBefore(*next, *time)) {
+            time = std::move(next);
+            source = change;
+          } else {
+            unanchored = true;
+          }
+        }
+      } else if (reached && isLater(*reached, time)) {
         std::optional<Time> next = nextPulse(change->getResult(0), depth);
         if (!next || (chosen ? notBeforeIn(*next, *reached, trips)
                              : notBefore(*next, *reached))) {
