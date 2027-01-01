@@ -728,12 +728,12 @@ def read_tone(
 
 def later(event: Pulse, left: Mapping[int, tuple[int, int, int]]) -> int:
     """How many cycles later than listed `event` starts, by its
-    ``ran_out_cycles``: `left` holds each loop before it, by its first
+    ``later_by_way_out``: `left` holds each loop before it, by its first
     ``Leave``, as the round it is left in, its number of rounds (then it runs
     out) and its ``round_cycles``."""
     ran = tuple(sorted(first for first, (k, n, _) in left.items() if k == n))
     moved = [0]
-    for (ran_out, counted), cycles in event.ran_out_cycles.items():
+    for (ran_out, counted), cycles in event.later_by_way_out.items():
         if ran_out == ran:
             moved.append(cycles + sum(left[j][0] * left[j][2] for j in counted))
     return max(moved)
@@ -1089,7 +1089,7 @@ def test_two_loops_take_up_the_slack_after_them_once(natives):
             continue
         assert not check_shape(s)
         for event in _detail(_lower(kept_source(s), _system(s)), 0).events:
-            by = event.ran_out_cycles if isinstance(event, Pulse) else {}
+            by = event.later_by_way_out if isinstance(event, Pulse) else {}
             out = {ran: cycles for (ran, counted), cycles in by.items() if not counted}
             for ran, cycles in out.items():
                 apart += len(ran) == 2 and cycles != sum(out.get((one,), 0) for one in ran)
@@ -1267,7 +1267,7 @@ def test_the_start_of_what_waits_for_a_loop_and_a_busy_line_is_the_later():
     # The first round is left at cycle 680, the other line is busy until 2000.
     assert (leave.start_cycles, drive_.start_cycles) == (680, 2000)
     loop = (leave.index,)
-    assert drive_.ran_out_cycles == {((), loop): 680 - 2000, (loop, ()): 2120 - 2000}
+    assert drive_.later_by_way_out == {((), loop): 680 - 2000, (loop, ()): 2120 - 2000}
 
 
 @pytest.mark.parametrize(

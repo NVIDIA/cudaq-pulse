@@ -59,9 +59,9 @@ class Pulse:
     Otherwise ``tone_paths`` maps every way out to the pulse's
     ``(frequency_hz, phase_rad)`` on it (``None`` where the program knows it
     only when it runs). Each value is the pulse's own, at its own start on
-    that way out (``ran_out_cycles``).
+    that way out (``later_by_way_out``).
 
-    ``ran_out_cycles`` says how many cycles later than listed the pulse
+    ``later_by_way_out`` says how many cycles later than listed the pulse
     starts on each way out of those loops. Each key is a pair of sorted
     tuples of loops, each named by the ``index`` of its first ``Leave``:
     ``(ran_out, counted)``. On a way out where the loops ``ran_out`` run out
@@ -95,7 +95,7 @@ class Pulse:
     tone_paths: Mapping[tuple[int, ...], tuple[float | None, float | None]] = field(
         default_factory=dict
     )
-    ran_out_cycles: Mapping[tuple[tuple[int, ...], tuple[int, ...]], int] = field(
+    later_by_way_out: Mapping[tuple[tuple[int, ...], tuple[int, ...]], int] = field(
         default_factory=dict
     )
 
@@ -139,7 +139,7 @@ class Leave:
     gives its lines on ``k * round_cycles`` later; run to the end of its
     budget without being left, ``ran_out_cycles`` later at the most. How
     much later that starts a pulse after the loop, which may wait for
-    something else too, is the pulse's own ``Pulse.ran_out_cycles``.
+    something else too, is the pulse's own ``Pulse.later_by_way_out``.
     ``ran_out_cycles`` here is at most the
     highest of ``TimingBreak.bounds_cycles`` less the lowest, which is the
     longest run: leaving in the last round, the controller's
@@ -476,7 +476,7 @@ def _left_in_first_round(
                     for ran, terms in later.items()
                     for counted, by in terms
                 }
-                event = replace(event, ran_out_cycles=named)
+                event = replace(event, later_by_way_out=named)
             # One that no loop moves too: its tone can have changed at a place
             # one does.
             event = _ran_on(event, record, ways, firsts, counts)
@@ -485,7 +485,7 @@ def _left_in_first_round(
 
 
 # How much later a place is on the ways out where a set of loops runs out: the
-# loops whose rounds each term counts, and its cycles (Pulse.ran_out_cycles),
+# loops whose rounds each term counts, and its cycles (Pulse.later_by_way_out),
 # by loop number.
 _Later = dict[tuple[int, ...], list[tuple[tuple[int, ...], int]]]
 
@@ -555,7 +555,7 @@ def _ran_on(
     """*event* with its phase on each way out where the places its tone
     changes at, or the pulse itself, move by other cycles than the walk
     counts its phase over (what follows a loop as if it moved by the rounds
-    the loop ran, or, run out, by the ``ran_out_cycles`` its run-out tones
+    the loop ran, or, run out, by the ``later_by_way_out`` its run-out tones
     are read on): moved on, between each two of those places, by the tone's
     frequency there, less the one its phase is counted from, over the
     difference. *counts* holds each loop's rounds, by its first ``Leave``."""

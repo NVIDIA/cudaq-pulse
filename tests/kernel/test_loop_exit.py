@@ -195,12 +195,12 @@ def test_the_outcome_a_loop_is_left_on_can_be_tested_after_it():
     # It waits for the loop alone: later by each round, and by its own cycles
     # where the loop runs out.
     loop = (first.index,)
-    assert set(drive_.ran_out_cycles) == {((), loop), (loop, ())}
-    assert drive_.ran_out_cycles[(), loop] == 0
+    assert set(drive_.later_by_way_out) == {((), loop), (loop, ())}
+    assert drive_.later_by_way_out[(), loop] == 0
     ends = []
     for left in range(5):
         written = pulse.compile(bound_after_the_break_written, quantum_system=QS).lower(Q0, 4, left)
-        moved = left * first.round_cycles if left < 4 else drive_.ran_out_cycles[loop, ()]
+        moved = left * first.round_cycles if left < 4 else drive_.later_by_way_out[loop, ()]
         assert drive_.start_cycles + moved == _the_drive(written).start_cycles
         ends.append(written.timing.latest_end_cycles)
     assert lowered.timing.latest_end_cycles == max(ends)

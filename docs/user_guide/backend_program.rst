@@ -104,11 +104,11 @@ is computed from (``readouts``). A backend lowers it to a test of those
 outcomes that jumps past the loop. Events after the loop are listed as a
 shot that leaves the loop in its first round plays them: their starts, and
 the frequency and phase of each tone. On another way out each pulse after the loop
-starts later by its own ``ran_out_cycles``, never earlier: what follows the
+starts later by its own ``later_by_way_out``, never earlier: what follows the
 loop starts no earlier than its first leave point and the controller's exit
 cycles.
 
-Each entry of ``Pulse.ran_out_cycles`` is one thing the pulse waits for. Its
+Each entry of ``Pulse.later_by_way_out`` is one thing the pulse waits for. Its
 key is a pair of tuples of loops, ``(ran_out, counted)``, each loop named by
 the ``index`` of its first ``Leave``; its value is a number of cycles. Take
 the way out where the loops ``ran_out``, of those before the pulse, run their
@@ -126,7 +126,7 @@ none says more):
            [0]
            + [
                cycles + sum(k[j] * round_cycles[j] for j in counted)
-               for (ran, counted), cycles in pulse.ran_out_cycles.items()
+               for (ran, counted), cycles in pulse.later_by_way_out.items()
                if ran == ran_out
            ]
        )

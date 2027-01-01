@@ -241,7 +241,7 @@ def _on_path(event, groups, ks):
         [0]
         + [
             cycles + sum(left[j][0] * left[j][2] for j in counted)
-            for (ran_out, counted), cycles in event.ran_out_cycles.items()
+            for (ran_out, counted), cycles in event.later_by_way_out.items()
             if ran_out == ran
         ]
     )

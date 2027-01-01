@@ -738,7 +738,7 @@ def _moved(event, groups, ks, n):
         [0]
         + [
             cycles + sum(rounds[j] for j in counted)
-            for (ran_out, counted), cycles in event.ran_out_cycles.items()
+            for (ran_out, counted), cycles in event.later_by_way_out.items()
             if ran_out == ran
         ]
     )
