@@ -460,6 +460,15 @@ def test_requests_on_two_grids_schedule_10_9_rounds_in_bounded_time_and_memory(p
     assert all(line.endswith(": accepted") for line in found), found
 
 
+@pytest.mark.parametrize("seed", [29, 40])
+@pytest.mark.parametrize("policy", ["rcp", "alap_rcp"])
+def test_readout_controlled_drives_schedule_10_9_rounds_in_bounded_time_and_memory(seed, policy):
+    # The readout gains on the optional drive. In the preliminary ALAP
+    # schedule for seed 40 it catches the drive before the loop ends.
+    spec = [["seed", seed, policy]]
+    assert _bounded(spec) == verdicts(spec, None) == [f"seed {seed} {policy}: accepted"]
+
+
 def test_nests_of_10_9_rounds_schedule_in_bounded_time_and_memory_under_every_policy():
     spec = [
         ["seed", seed, *[p for p in POLICIES if (seed, p) not in _STILL_WALKED]]
@@ -620,20 +629,25 @@ def test_resource_nests_with_even_and_odd_rounds_agree_with_walking():
     # the events, including the tail after the last complete run of lanes.
     from tests.test_skip_walk_agree import outcome, program
 
-    cases = [(seed, n) for seed in (347, 330, 328, 356) for n in (37, 38)]
+    cases = [(seed, n, "alap_rcp") for seed in (347, 330, 328, 356) for n in (37, 38)]
+    cases += [
+        (seed, n, policy) for seed in (29, 40) for n in (37, 38) for policy in ("rcp", "alap_rcp")
+    ]
     normal = []
-    for seed, n in cases:
+    for seed, n, policy in cases:
         text, policies = program(seed, n, at_scale=True)
-        normal.append(outcome(text, "alap_rcp", dict(policies)["alap_rcp"]))
+        scheduled = outcome(text, policy, dict(policies)[policy])
+        assert scheduled and scheduled[0] != "refused", (seed, n, policy, scheduled[:2])
+        normal.append(scheduled)
     code = """
 import json, os
 from cudaq_pulse._native import _cudaq_pulse_native
 del os.environ['CUDAQ_PULSE_TEST_WALK_LOOPS']
 from tests.test_skip_walk_agree import outcome, program
 found = []
-for seed, n in CASES:
+for seed, n, policy in CASES:
     text, policies = program(seed, n, at_scale=True)
-    found.append(outcome(text, 'alap_rcp', dict(policies)['alap_rcp']))
+    found.append(outcome(text, policy, dict(policies)[policy]))
 print(json.dumps(found))
 """
     walked = json.loads(
