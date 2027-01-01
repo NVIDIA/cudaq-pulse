@@ -3152,8 +3152,11 @@ def _control_line_facts(
 
 if TYPE_CHECKING:
     # With `exits`, each row ends with the controller's loop_exit_cycles.
+    type _ControllerBase = tuple[
+        int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool
+    ]
     type _ControllerFact = (
-        tuple[int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool]
+        _ControllerBase
         | tuple[int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool, int]
     )
 
@@ -3175,7 +3178,7 @@ def _control_controller_facts(
         blocks = controller is not None and controller.blocks_on_calls
         leave = controller.loop_exit_cycles if exits and controller is not None else 0
         if grid > 1 or persistent or blocks or leave:
-            row = (grid, 1, 1, 0, None, [], 0, persistent, blocks)
+            row: _ControllerBase = (grid, 1, 1, 0, None, [], 0, persistent, blocks)
             return [(*row, leave) if exits else row]
         return []
 
@@ -3189,20 +3192,18 @@ def _control_controller_facts(
         peers = item.peer_latency_cycles
         scalar = None if isinstance(peers, Mapping) else peers
         by_index = sorted(peers.items()) if isinstance(peers, Mapping) else []
-        rows.append(
-            (
-                1 if clock is None else clock.grid,
-                numerator,
-                denominator,
-                item.feedback_latency_cycles,
-                scalar,
-                by_index,
-                item.clock_skew_cycles + extra,
-                False,
-                item.blocks_on_calls,
-                *((item.loop_exit_cycles,) if exits else ()),
-            )
+        base: _ControllerBase = (
+            1 if clock is None else clock.grid,
+            numerator,
+            denominator,
+            item.feedback_latency_cycles,
+            scalar,
+            by_index,
+            item.clock_skew_cycles + extra,
+            False,
+            item.blocks_on_calls,
         )
+        rows.append((*base, item.loop_exit_cycles) if exits else base)
     return rows
 
 

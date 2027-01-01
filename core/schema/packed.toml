@@ -452,8 +452,9 @@ note = "Written by _loop_entries.py to hold or serve a stand-in for a value."
 name = "LEAVE_POINT"
 value = 47
 writer = "_loop_exit"
-payload = 3
-slots = ["flag:int", "negated:int", "run_out:int"]
+payload = "variable"
+slots = ["flag:int", "negated:int", "run_out:int", "line:int", "name_bytes:int"]
+tail = "File name of the break in UTF-8, packed eight bytes per word."
 
 [[opcodes]]
 name = "LEAVE_VALUES"
