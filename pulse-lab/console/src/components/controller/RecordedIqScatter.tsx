@@ -143,7 +143,7 @@ export default function RecordedIqScatter({ artifact, download, downloadName, lo
       </div>
     </div>
     {exportError && <p role="alert" className="break-words text-[var(--danger)]">{exportError}</p>}
-    {error ? <p role="alert" className="break-words text-rose-400">Could not read IQ samples. {error}</p> :
+    {error ? <p role="alert" className="break-words text-danger">Could not read IQ samples. {error}</p> :
       loading ? <p role="status" className="text-[var(--muted)]">Loading recorded IQ samples…</p> :
       !payload ? <p className="text-[var(--muted)]">IQ samples cannot be plotted from this export.</p> :
       !payload.measurements.length ? <p className="text-[var(--muted)]">No measurements are recorded in the IQ artifact.</p> : <>

@@ -14,6 +14,7 @@ states a ``Shot``, or a program is asked for its shot."""
 from __future__ import annotations
 
 import math
+import operator
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
@@ -428,6 +429,11 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
                 f"from it; reset is {reset!r}"
             )
         ns = as_nanoseconds(reset)
+        if not isinstance(ns, bool) and not isinstance(ns, (int, float)):
+            try:
+                ns = operator.index(ns)
+            except TypeError:
+                pass
         if isinstance(ns, bool) or not isinstance(ns, (int, float)):
             raise InvalidTypeError(
                 f"shot_duration(reset=) is a time, a number of ns or 'relax', got {reset!r}"

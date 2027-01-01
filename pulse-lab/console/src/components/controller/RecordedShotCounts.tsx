@@ -33,7 +33,7 @@ export default function RecordedShotCounts({ artifact, loading, error }: {
     try { return summarizeShots(JSON.parse(artifact.text)); }
     catch { return undefined; }
   }, [artifact]);
-  if (error) return <p role="alert" className="break-words text-rose-400">Could not read shot records. {error}</p>;
+  if (error) return <p role="alert" className="break-words text-danger">Could not read shot records. {error}</p>;
   if (loading) return <p role="status" className="text-[var(--muted)]">Loading retained shots…</p>;
   if (!summary) return <p className="text-[var(--muted)]">Use the shot artifact download to inspect this export.</p>;
   if (!summary.total) return <p className="text-[var(--muted)]">The artifact contains no shot records.</p>;

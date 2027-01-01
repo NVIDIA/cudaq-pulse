@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import CopyButton from "../../design/CopyButton";
 import { history, recordChange } from "../../design/history";
 import { rpc } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
@@ -180,7 +181,7 @@ function summaryCards(preview: CompositionPreview, document: Composition): Summa
 function DerivedSystem({ preview, document, experiment }: {
   preview: CompositionPreview; document: Composition; experiment: RecipeFile | null;
 }) {
-  const [copyStatus, setCopyStatus] = useState("");
+  const mlir = useRef<HTMLPreElement>(null);
   const controllers = preview.control_system.controllers;
   const device = preview.device;
   return <div className="min-w-0 space-y-3 rounded-md border border-[var(--pl-line)] bg-[var(--pl-surface-2)] p-3">
@@ -213,14 +214,10 @@ function DerivedSystem({ preview, document, experiment }: {
     </details>
     {preview.mlir && <details className="space-y-2">
       <summary className="cursor-pointer text-xs font-medium">{browserRuntime ? "Checked Pulse MLIR" : "Pulse MLIR"}</summary>
-      {navigator.clipboard && <div className="flex items-center gap-2">
-        <button type="button" className={controlButton} onClick={() => {
-          void navigator.clipboard.writeText(preview.mlir ?? "").then(() => setCopyStatus("Copied Pulse MLIR."),
-            cause => setCopyStatus(errorText(cause)));
-        }}>Copy Pulse MLIR</button>
-        {copyStatus && <p className={controlMuted} role="status">{copyStatus}</p>}
-      </div>}
-      <pre tabIndex={0} className="max-h-80 overflow-auto text-xs" aria-label="Pulse MLIR">{preview.mlir}</pre>
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyButton className={controlButton} label="Copy Pulse MLIR" text={preview.mlir} target={mlir} />
+      </div>
+      <pre ref={mlir} tabIndex={0} className="max-h-80 overflow-auto text-xs" aria-label="Pulse MLIR">{preview.mlir}</pre>
     </details>}
   </div>;
 }

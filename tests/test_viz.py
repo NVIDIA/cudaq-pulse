@@ -360,6 +360,19 @@ def test_a_figsize_that_is_not_two_positive_numbers_is_refused_before_matplotlib
         assert str(raised.value) == message
 
 
+@pytest.mark.parametrize("title", [0, {}, 1j])
+def test_plotting_rejects_a_non_string_title(lowered, tmp_path, title):
+    path = tmp_path / "invalid-title.png"
+    message = rf"title.*\b{type(title).__name__}\b"
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.plot_schedule(lowered, title=title)
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.save_schedule(lowered, path, title=title)
+    assert not path.exists()
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        lowered.timeline(title=title)
+
+
 def test_timeline_takes_the_keywords_of_plot_schedule(lowered):
     fig = lowered.timeline(figsize=(6, 2), title="two lines")
     assert tuple(fig.get_size_inches()) == (6, 2)

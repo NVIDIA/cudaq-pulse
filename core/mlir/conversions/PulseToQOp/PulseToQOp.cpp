@@ -14,6 +14,9 @@
 // walk order), over the window [qop.t_start, qop.t_end]: the window must
 // end by the first measurement on the path that has no outcome, and the
 // caller projects the state at each measurement between windows.
+// Alternatively, pulse.path_dense = [length, index, outcome] describes the
+// first readout in loop iterations [0, length): every outcome is 0 except
+// at index (none when -1). A value of [-1] selects pulse.path again.
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -1327,6 +1330,11 @@ struct PulseToQOpPass
 
   void runOnOperation() override {
     auto module = getOperation();
+    // A module already in operators stays as it is: with no pulse operation
+    // left to read, lowering it again would keep only the static terms. The
+    // GPU backend compiles such a module, its coupling-line pulses mapped.
+    if (isLowered(module))
+      return;
     // Asked once of the module (Variant.h). What a pulse on a coupling
     // line does is the quantum system's to say (its tunings and controls),
     // which this pass does not hold: it writes the pulse's samples as a
@@ -1344,6 +1352,17 @@ struct PulseToQOpPass
         return lower<true>(module);
       }
     lower<false>(module);
+  }
+
+  /// Whether `module` holds an evolution and no pulse operation.
+  static bool isLowered(ModuleOp module) {
+    bool evolves = false;
+    bool pulses = false;
+    module.walk([&](Operation *op) {
+      evolves |= isa<qop::EvolveOp>(op);
+      pulses |= isa_and_nonnull<pulse::PulseDialect>(op->getDialect());
+    });
+    return evolves && !pulses;
   }
 
   /// The lowering of `module`. `Coupled` is the lowering of a module that
@@ -1478,14 +1497,30 @@ struct PulseToQOpPass
     }
     pulse::Path path;
     auto pathAttr = module->getAttrOfType<ArrayAttr>("pulse.path");
-    if (!readouts.empty() && !pathAttr) {
+    auto denseAttr =
+        module->getAttrOfType<DenseI64ArrayAttr>("pulse.path_dense");
+    if (!readouts.empty() && !pathAttr && !denseAttr) {
       readouts.front()->emitError(
           "a program that measures evolves in intervals between measurements; "
           "lower it along a measurement-outcome path (pulse.path), as "
           "pulse.simulate() does");
       return signalPassFailure();
     }
-    if (pathAttr)
+    if (denseAttr && denseAttr.size() == 3) {
+      // [length, index, outcome]: iterations [0, length) of the one readout
+      // are outcome 0, except `index` (none if -1) which is `outcome`.
+      auto values = denseAttr.asArrayRef();
+      if (values.size() != 3 || readouts.empty() || values[0] < 0) {
+        module.emitError("pulse.path_dense is [length, index, outcome] for the "
+                         "first readout of a program");
+        return signalPassFailure();
+      }
+      path.denseReadout = readouts.front();
+      path.denseLength = values[0];
+      if (values[1] >= 0)
+        path[{readouts.front(), std::vector<int64_t>{values[1]}}] = values[2];
+    }
+    if (pathAttr && !(denseAttr && denseAttr.size() == 3))
       for (Attribute entry : pathAttr) {
         auto values = dyn_cast<DenseI64ArrayAttr>(entry);
         if (!values || values.size() < 2 || values[0] < 0 ||
@@ -1516,6 +1551,7 @@ struct PulseToQOpPass
     std::conditional_t<Coupled, SmallVector<pulse::Occurrence>, std::monostate>
         pumped;
     pulse::ExecutionWalker walker(clockGHz, path);
+    walker.jumpKind = pulse::ExecutionWalker::JumpKind::lowering;
     walker.onTimed = [&](const pulse::Occurrence &occurrence) {
       endCycles = std::max(endCycles,
                            occurrence.startCycles + occurrence.durationCycles);
@@ -1619,6 +1655,10 @@ struct PulseToQOpPass
       pulse::coupled::Path taken;
       for (const auto &[key, outcome] : path)
         taken[{key.readout, key.iteration}] = outcome;
+      if (path.denseReadout) {
+        taken.denseReadout = path.denseReadout;
+        taken.denseLength = path.denseLength;
+      }
       pulse::coupled::ExecutionWalker second(clockGHz, taken);
       second.onTimed = [&](const pulse::coupled::Occurrence &occurrence) {
         endCycles = std::max(endCycles, occurrence.startCycles +

@@ -73,7 +73,7 @@ const GatePalette = () => {
 
       <button
         onClick={clear}
-        className="rounded px-2 py-0.5 text-[10px] text-[var(--muted)] hover:text-rose-400 hover:bg-rose-500/10"
+        className="rounded px-2 py-0.5 text-[10px] text-[var(--muted)] hover:text-danger hover:bg-danger-soft"
         title="Clear all gates"
       >
         Clear

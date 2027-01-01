@@ -565,7 +565,9 @@ class _Line(tuple[Any, ...]):
         return (type(self), tuple(self))
 
     def _undelayed(self) -> Self:
-        """A shared line without its delay."""
+        """This line without its delay."""
+        if len(self) == 2:
+            return tuple.__new__(type(self), (self[0], 0.0))
         return type(self)(self[0], max_concurrent_tones=self[1])
 
     def _data(self) -> int | dict[str, Any]:
@@ -2934,11 +2936,20 @@ class ControlSystem:
 
                 controllers = undelayed(self.controllers)
             else:
+
+                def _plain_undelayed(lines: Sequence[Any]) -> list[Any]:
+                    return [
+                        each[0]
+                        if len(each) == 2 and type(each) in (DriveLine, ReadoutLine)
+                        else each._undelayed()
+                        for each in lines
+                    ]
+
                 controllers = [
                     dataclasses.replace(
                         c,
-                        drive_lines=list(map(_QUDIT, c.drive_lines)),
-                        readout_lines=list(map(_QUDIT, c.readout_lines)),
+                        drive_lines=_plain_undelayed(c.drive_lines),
+                        readout_lines=_plain_undelayed(c.readout_lines),
                     )
                     for c in self.controllers
                 ]

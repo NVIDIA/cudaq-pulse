@@ -27,7 +27,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator, Sequence
-from typing import TYPE_CHECKING, Any
+from types import EllipsisType
+from typing import TYPE_CHECKING, Any, overload
 
 import numpy as np
 
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from .._device import Qudit
-    from .simulate import SimulationResult
+    from .simulate import Branch, Measurement, SimulationResult
 
 __all__ = ["SweepResult"]
 
@@ -342,10 +343,15 @@ class SweepResult:
     - ``gate_error(gate)`` and ``leakage()``: the sweep's shape;
       ``pauli_error(gate)``: a dict by Pauli label of arrays of the sweep's
       shape;
-    - every other attribute or method of ``SimulationResult`` read on the
-      sweep gives the members' values over the sweep's shape: a number
-      array where they are numbers or arrays of one shape, an array of
-      objects otherwise (``records`` with shots, ``branches``).
+    - every other reader of ``SimulationResult`` (``records``,
+      ``true_records``, ``returned``, ``errors``, ``counts``, ``times_ns``,
+      ``acceptance``, ``measurements``, ``branches``, ``code_state(qudit)``,
+      ``iq``, ``iq_trace(measurement)``) gives the members' values over the
+      sweep's shape: a number array where they are numbers or arrays of
+      one shape (``records`` with shots), an array of objects otherwise
+      (``branches``, ``records`` without shots);
+    - ``postselect(keep)``: the sweep of each member's post-selected
+      result.
 
     ``qudits`` and ``dims`` are those of every member. A selection that
     takes no member, as a mask may, keeps both, and its readers return
@@ -397,18 +403,34 @@ class SweepResult:
     def __len__(self) -> int:
         return self.shape[0]
 
-    def __iter__(self) -> Iterator[Any]:
+    def __iter__(self) -> Iterator[SimulationResult | SweepResult]:
+        """The members along the first axis: each member's
+        ``SimulationResult`` for a sweep of one dimension; for a grid, the
+        ``SweepResult`` of each row, one dimension fewer. A type does not
+        say how many dimensions a sweep has, so each is typed as either."""
         for k in range(self.shape[0]):
             yield self[k]
 
-    def __getitem__(self, index: Any) -> Any:
+    # A type does not say how many dimensions a sweep has. An int is typed
+    # as it reads a sweep of one dimension, a member (on a grid it takes a
+    # row, a SweepResult); a tuple may take a member or a sweep of them.
+    @overload
+    def __getitem__(
+        self, index: slice | EllipsisType | list[Any] | npt.NDArray[Any] | None
+    ) -> SweepResult: ...
+    @overload
+    def __getitem__(self, index: int | np.integer[Any]) -> SimulationResult: ...
+    @overload
+    def __getitem__(self, index: tuple[Any, ...]) -> SimulationResult | SweepResult: ...
+    def __getitem__(self, index: Any) -> SimulationResult | SweepResult:
         try:
             found = self._indices[index]
         except IndexError as refused:
             raise _bad_index(index, self.shape, refused) from None
         if isinstance(found, np.ndarray):
             return SweepResult([self._members[k] for k in found.flat], found.shape, self._first)
-        return self._members[found]
+        member: SimulationResult = self._members[found]
+        return member
 
     def _each(self, read: Callable[[SimulationResult], Any]) -> Any:
         if not self._members:
@@ -464,32 +486,101 @@ class SweepResult:
         found: dict[str, npt.NDArray[np.float64]] = self._each(lambda m: m.pauli_error(gate))
         return found
 
-    def __getattr__(self, name: str) -> Any:
-        if name.startswith("_"):
-            raise AttributeError(name)
-        member = self._first
-        try:
-            first = getattr(member, name)
-        except AttributeError as error:
-            if error.obj is not member or error.name != name:
-                raise
-            raise AttributeError(
-                f"{type(self).__name__!r} object has no attribute {name!r}", name=name, obj=self
-            ) from None
-        if callable(first):
+    @property
+    def measurements(self) -> npt.NDArray[Any]:
+        """Each member's ``measurements``, a list, over the sweep's shape:
+        an array of objects (of numbers, with a last axis of no entries,
+        where no member measures)."""
+        found: npt.NDArray[Any] = self._each(lambda m: m.measurements)
+        return found
 
-            def each(*args: Any, **kwargs: Any) -> Any:
-                return self._each(lambda m: getattr(m, name)(*args, **kwargs))
+    @property
+    def branches(self) -> npt.NDArray[np.object_]:
+        """Each member's ``branches``, a list, over the sweep's shape."""
+        found: npt.NDArray[np.object_] = self._each(lambda m: m.branches)
+        return found
 
-            each.__name__ = name
-            each.__doc__ = getattr(first, "__doc__", None)
-            return each
-        return self._each(lambda m: getattr(m, name))
+    @property
+    def records(self) -> npt.NDArray[Any]:
+        """Each member's ``records``: with shots, the sweep's shape, then a
+        row per shot and a column per measurement; an array of objects
+        where the members hold no records (``None`` each) or records of
+        different shapes."""
+        found: npt.NDArray[Any] = self._each(lambda m: m.records)
+        return found
 
-    def __dir__(self) -> list[str]:
-        from .simulate import SimulationResult
+    @property
+    def true_records(self) -> npt.NDArray[Any]:
+        """Each member's ``true_records``, shaped as ``records``."""
+        found: npt.NDArray[Any] = self._each(lambda m: m.true_records)
+        return found
 
-        return sorted(set(super().__dir__()) | {n for n in dir(SimulationResult) if n[0] != "_"})
+    @property
+    def times_ns(self) -> npt.NDArray[np.float64]:
+        """Each member's ``times_ns``: the sweep's shape, then the start
+        and the end."""
+        found: npt.NDArray[np.float64] = self._each(lambda m: m.times_ns)
+        return found
+
+    @property
+    def acceptance(self) -> npt.NDArray[np.float64]:
+        """Each member's ``acceptance``, over the sweep's shape."""
+        found: npt.NDArray[np.float64] = self._each(lambda m: m.acceptance)
+        return found
+
+    def postselect(self, keep: Callable[[Branch], bool], /) -> SweepResult:
+        """The sweep of each member's ``postselect(keep)``, of the same
+        shape."""
+        found: SweepResult = self._each(lambda m: m.postselect(keep))
+        return found
+
+    @property
+    def returned(self) -> npt.NDArray[Any] | dict[Any, Any]:
+        """Each member's ``returned`` over the sweep's shape: an array of
+        the sweep's shape, then each member's own axes (one entry per shot
+        for a returned measurement); for a kernel that returns a dict, a
+        dict of such arrays by its keys; an array of objects where the
+        members return nothing (``None`` each) or values that do not
+        stack."""
+        found: npt.NDArray[Any] | dict[Any, Any] = self._each(lambda m: m.returned)
+        return found
+
+    @property
+    def errors(self) -> npt.NDArray[Any] | dict[Any, Any]:
+        """Each member's ``errors`` over the sweep's shape, an array or a
+        dict of arrays as ``returned`` is; an array of objects (``None``
+        each) for a kernel that returns no expectation."""
+        found: npt.NDArray[Any] | dict[Any, Any] = self._each(lambda m: m.errors)
+        return found
+
+    @property
+    def counts(self) -> npt.NDArray[Any] | dict[Any, Any]:
+        """Each member's ``counts`` over the sweep's shape, an array or a
+        dict of arrays as ``returned`` is; an array of objects (``None``
+        each) for a kernel that returns no expectation."""
+        found: npt.NDArray[Any] | dict[Any, Any] = self._each(lambda m: m.counts)
+        return found
+
+    def code_state(self, qudit: int | Qudit | None = None) -> npt.NDArray[np.object_]:
+        """Each member's ``code_state(qudit)``, a ``CodeState``, over the
+        sweep's shape."""
+        found: npt.NDArray[np.object_] = self._each(lambda m: m.code_state(qudit))
+        return found
+
+    @property
+    def iq(self) -> npt.NDArray[Any]:
+        """Each member's ``iq``: the sweep's shape, then a row per shot and
+        a column per measurement, complex; an array of objects where the
+        members keep different numbers of shots, as after ``postselect``."""
+        found: npt.NDArray[Any] = self._each(lambda m: m.iq)
+        return found
+
+    def iq_trace(self, measurement: int | Measurement) -> npt.NDArray[Any]:
+        """Each member's ``iq_trace(measurement)``: the sweep's shape, then
+        a row per shot and a column per sample, complex; an array of
+        objects where the members keep different numbers of shots."""
+        found: npt.NDArray[Any] = self._each(lambda m: m.iq_trace(measurement))
+        return found
 
     def __reduce__(self) -> tuple[Any, ...]:
         return SweepResult, (list(self._members), self.shape, self._first)

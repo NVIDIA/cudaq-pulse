@@ -147,6 +147,15 @@ def test_how_fast_the_output_changes_is_checked_in_volts_per_ns():
     _lower(net_zero, _box(CouplingLine(0), max_slew_per_ns=0.01))
 
 
+def test_how_fast_the_output_changes_is_checked_at_four_samples_in_three_cycles():
+    line = CouplingLine(0, amplitude_per_volt=0.5, max_volts_per_ns=1.4, sample_rate_ghz=2.4)
+    qs = _system(_box(line), clock_ghz=1.8)
+    with pytest.raises(pulse.controller.ControllerLimitError) as raised:
+        pulse.compile(flux, quantum_system=qs).lower(*qs.qudits)
+    # 0.62 V from one sample to the next, 2.4 of them per ns.
+    assert [e["value"] for e in raised.value.exceeded] == [pytest.approx(1.488)]
+
+
 def _exceeded(kernel, *controllers):
     """The entries of the refusal of *kernel* on *controllers*: each limit,
     its line, count, value, bound, unit and first cycle."""

@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Pulse Lab console nightly
+
+# Nightly run of the Pulse Lab console end-to-end tests (headless
+# Chromium against a local pulselab server, including the axe
+# accessibility checks), modelled on the lab job in docs.yml /
+# pulse-lab-preview.yml. These are too slow and browser-dependent
+# for every pull request, so they run on a schedule and on demand
+# instead; the unit tests and build stay in pulse-lab-console.yml.
+# Scheduled workflows only run from the default branch, so this
+# starts once it is merged. See pulse-lab/console/e2e/README.md.
+on:
+  schedule:
+    # 07:47 UTC daily, offset from property-nightly (07:17 UTC).
+    - cron: "47 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulse-lab-console-nightly
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: Pulse Lab console e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: pulse-lab
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+          cache: npm
+          cache-dependency-path: pulse-lab/console/package-lock.json
+      - name: Install console dependencies
+        working-directory: pulse-lab/console
+        run: npm ci --ignore-scripts
+      - name: Install Chromium
+        working-directory: pulse-lab/console
+        run: npx --yes playwright@1.66.1 install --with-deps chromium
+      - name: Run console e2e tests
+        working-directory: pulse-lab/console
+        env:
+          # A folder, relative to pulse-lab/console: the one uploaded below.
+          E2E_SCREENSHOTS: e2e/screenshots
+        run: |
+          CHROME_BIN="$(find "$HOME/.cache/ms-playwright" -type f \( -name chrome -o -name headless_shell \) | head -n 1)"
+          test -x "$CHROME_BIN"
+          CHROME_BIN="$CHROME_BIN" npm run test:e2e
+      - name: Upload e2e screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pulse-lab-console-e2e-screenshots
+          path: pulse-lab/console/e2e/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  report:
+    name: Report nightly failure
+    needs: e2e
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Pulse Lab console nightly e2e failing"
+          body="The scheduled Pulse Lab console e2e run failed: $RUN_URL"
+          existing="$(gh issue list --state open --search "in:title $title" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

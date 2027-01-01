@@ -364,7 +364,7 @@ def summarize(
             "with matching Rust test targets",
         ),
         ("E9", "Python instruction-count gate requires hosted CI evidence for this revision"),
-        ("E10", "Stable ABI 1.0 comparison requires built-library and release lock evidence"),
+        ("E10", "C ABI comparison with main requires built-library and symbol lock evidence"),
         ("E11", "Sustained acceptance on main requires release history"),
         ("E12", performance),
     ]

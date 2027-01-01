@@ -2188,12 +2188,15 @@ def _round_zero_held_back(rounds):
 
 def test_a_kept_change_held_back_in_round_zero_keeps_its_tone_known_in_version_2():
     lowered = _kept_program(_round_zero_held_back(4))
+    # The phase of the loops written out: shift_frequency(v, ...) after the
+    # inner loop, whose rounds only sync db, is made where db is (56, then
+    # 100), not at 53 in both rounds (#1254).
     one = [e for e in lowered.export_to_controller()["events"] if e["kind"] == "drive"]
-    assert one[-1]["phase_rad"] == pytest.approx(2.518499, abs=1e-6)
+    assert one[-1]["phase_rad"] == pytest.approx(2.518750, abs=1e-6)
     (*_, last) = _plays(lowered.export_to_controller(version=2)["events"], [])
     (tone,) = last["tones"]
     assert last["start_cycles"] == 106
-    assert tone["phase_rad"] == pytest.approx(2.518499, abs=1e-6)
+    assert tone["phase_rad"] == pytest.approx(2.518750, abs=1e-6)
     assert tone["frequency_hz"] == pytest.approx(9.70006e9)
 
 

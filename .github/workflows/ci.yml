@@ -36,8 +36,10 @@ jobs:
   # Which jobs the change needs, from the paths it touches
   # (tools/ci-changes.py): "native" runs every job, "python" every job but
   # old-compilers, "docs" only test-docs beside lint, and a change of none of
-  # them lint alone. A path the tool does not name is native. Only a pull
-  # request is classed: a push and a manual run are native. The ci-ok job
+  # them lint alone. A path the tool does not name is native. "console"
+  # stands apart and runs the console job alone beside lint. Only a pull
+  # request is classed: a push and a manual run are native, and a push is
+  # console when it changes the console or its workflow. The ci-ok job
   # holds the run to these answers (tools/ci-ok.py): a job's condition here
   # and its line in that tool's plan say the same.
   changes:
@@ -50,6 +52,7 @@ jobs:
       python: ${{ steps.kind.outputs.python }}
       docs: ${{ steps.kind.outputs.docs }}
       rust: ${{ steps.kind.outputs.rust }}
+      console: ${{ steps.kind.outputs.console }}
     steps:
       # actions/checkout sometimes takes 7 to 9 minutes for what is
       # otherwise 1 to 20 seconds. The first attempt stops after 3 minutes
@@ -129,6 +132,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
 
+  # Pulse Lab's browser console (pulse-lab/console): its type check, its
+  # Vitest suite and its production build, in one small job
+  # (pulse-lab-console.yml). It runs for a change of the console or of that
+  # workflow, never otherwise; a change of the console alone runs it and
+  # lint, and none of the native jobs.
+  console:
+    name: pulse-lab console
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.console == 'true' }}
+    needs: changes
+    uses: ./.github/workflows/pulse-lab-console.yml
+
   rust:
     # Share the performance lane with ARM Rust so it does not queue behind
     # both the x86 and macOS Rust legs on staging.
@@ -181,9 +195,11 @@ jobs:
           fi
           rustup toolchain install "$minimum" --profile minimal
           cargo +"$minimum" check --locked --workspace --all-targets --all-features
+      # The symbol lock and the record layouts are compared with main's C API
+      # on every branch, staging included: a difference needs a higher minor.
       - name: Build and test the C API
         env:
-          ABI_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          ABI_BASE: origin/main
         run: |
           uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
           uv run --no-sync cmake --build build/dev --target cudaq_pulse_c cqp-capi-test
@@ -208,7 +224,7 @@ jobs:
           done
       - name: Compare native C and Rust ABI layouts
         env:
-          ABI_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          ABI_BASE: origin/main
         run: uv run --no-sync python tools/gen-rust-bindings.py --check-layouts --baseline "$ABI_BASE"
       - name: Format, lint and test Rust
         working-directory: rust
@@ -1426,7 +1442,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, perf-gate-rust, full-parity, build-free-threaded, test-free-threaded, old-compilers, native-equivalence-build, native-equivalence]
+    needs: [changes, lint, console, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, perf-gate-rust, full-parity, build-free-threaded, test-free-threaded, old-compilers, native-equivalence-build, native-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

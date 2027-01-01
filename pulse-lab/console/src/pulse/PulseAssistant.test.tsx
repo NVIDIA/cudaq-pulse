@@ -92,8 +92,8 @@ it("reopens a native proposal by URL after reload without preparing or applying 
   await waitFor(() => expect(screen.getByRole("button", { name: "Prepare proposal" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Prepare proposal" }));
   expect(await screen.findByText(id)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId("url")).toHaveTextContent(`/run?proposal=${id}`));
   const route = screen.getByTestId("url").textContent!;
-  expect(route).toBe(`/run?proposal=${id}`);
   original.unmount();
 
   openPath(route);

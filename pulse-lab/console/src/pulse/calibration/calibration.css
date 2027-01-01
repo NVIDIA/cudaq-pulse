@@ -111,6 +111,9 @@
   font-size: var(--pl-text-xs);
 }
 .qubit-chart__body { display: flex; gap: var(--pl-space-2); min-width: 0; }
+.qubit-chart__scroll { position: relative; flex: 1; min-width: 0; }
+.qubit-chart__scroll.has-overflow::after { content: ""; position: absolute; z-index: 1; inset: 0 0 0 auto; width: 1.5rem; background: linear-gradient(90deg, transparent, var(--pl-surface-2)); pointer-events: none; opacity: 0; }
+.qubit-chart__scroll-hint { display: none; color: var(--pl-fg-subtle); font-size: var(--pl-text-2xs); }
 .qubit-chart__scale {
   display: flex;
   flex-direction: column;
@@ -125,17 +128,23 @@
 }
 .qubit-chart__plot {
   display: flex;
-  flex: 1;
+  width: 100%;
   gap: var(--pl-space-1);
   min-width: 0;
   overflow-x: auto;
+  scroll-snap-type: x mandatory;
   padding-block-start: calc(var(--qubit-chart-target) / 2);
+  scrollbar-width: thin;
+  scrollbar-color: var(--pl-line-strong) transparent;
 }
+.qubit-chart__plot::-webkit-scrollbar { height: 0.375rem; }
+.qubit-chart__plot::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--pl-line-strong); }
 .qubit-chart__column {
   display: grid;
   justify-items: center;
   gap: calc(var(--qubit-chart-target) / 2);
   flex: 1 0 var(--qubit-chart-target);
+  scroll-snap-align: start;
 }
 .qubit-chart__lane {
   position: relative;
@@ -177,4 +186,13 @@
 
 @media (pointer: coarse) {
   .qubit-chart { --qubit-chart-target: var(--pl-touch-target); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qubit-chart__plot { scroll-behavior: smooth; }
+}
+
+@media (max-width: 600px) {
+  .qubit-chart__scroll.has-overflow::after { opacity: 1; }
+  .qubit-chart__scroll-hint { display: block; }
 }

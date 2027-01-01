@@ -357,7 +357,7 @@ const CircuitBuilder = () => {
           </span>
         )}
         {selectedGateId && (
-          <span className="text-amber-400">
+          <span className="text-warning">
             Selected -- press Delete to remove, Esc to deselect
           </span>
         )}

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
+import CopyButton from "../../design/CopyButton";
 import { useCompilerStore, type OutputFilters } from "../../stores/compilerStore";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { rpc, scopedUrl } from "../../pulse/rpc";
@@ -193,7 +194,6 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const [assetError, setAssetError] = useState("");
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [selectedLine, setSelectedLine] = useState(1);
-  const [copyState, setCopyState] = useState("");
   const [hoveredEvent, setHoveredEvent] = useState<number | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<number | null>(null);
   const [pendingEvent, setPendingEvent] = useState<number>();
@@ -242,7 +242,6 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   useEffect(() => {
     let use = true;
     setAssetError("");
-    setCopyState("");
     setSelectedLine(1);
     if (!selected || selected.local || !run) return;
     rpc<ArtifactData>("read_artifact", { id: run.id, name: selected.name, ...(result?.pointIndex === undefined ? {} : { index: result.pointIndex }) })
@@ -298,6 +297,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     }
     return loadedText.split(/\r?\n/).map((text, index) => ({ text, number: index + 1 }));
   }, [capturedText, linkedMlir, loadedText, point, run, selected, source]);
+  const copyText = useCallback(() => actualLines.map(line => line.text).join("\n"), [actualLines]);
   const visible = useMemo(() => {
     const language = selected?.language ?? "";
     const rows = filteredLines(actualLines, filters, language);
@@ -499,11 +499,11 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
           <Icon name="link" size={13} /> Code links
         </button>
         <div className="compiler-output-status ml-auto flex flex-wrap items-center gap-2">
-          {status && <span role="status" className={`text-[10px] ${notice && !differentPoint ? "text-rose-400" : busy || differentPoint ? "text-amber-400" : "text-[var(--pl-accent-fg)]"}`}>{status}</span>}
+          {status && <span role="status" className={`text-[10px] ${notice && !differentPoint ? "text-danger" : busy || differentPoint ? "text-warning" : "text-[var(--pl-accent-fg)]"}`}>{status}</span>}
           {!busy && compileTime(run) && <span className="text-[10px] text-[var(--muted)]">{compileTime(run)}</span>}
           {!!diagnostics.length && (
             <button type="button" aria-expanded={showDiagnostics} onClick={() => setShowDiagnostics(!showDiagnostics)}
-              className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-400">
+              className="rounded bg-warning-soft px-1.5 py-0.5 text-[9px] font-medium text-warning">
               Diagnostics ({diagnostics.length})
             </button>
           )}
@@ -523,7 +523,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       {showDiagnostics && !!diagnostics.length && (
         <div className="max-h-40 overflow-y-auto border-b border-[var(--border)] bg-[var(--bg)] px-3 py-2">
           <LearnButton topic="pulse_lab_compile_diagnostics" compact />
-          {diagnostics.map((message, index) => <pre key={index} className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-amber-500">{describeError(message)}</pre>)}
+          {diagnostics.map((message, index) => <pre key={index} className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-warning">{describeError(message)}</pre>)}
         </div>
       )}
       {run && !blocksOutput && <ScheduleGantt events={events} linked={linked} onLink={hoverEvent} onPick={inspectEvent} compact={compact} />}
@@ -557,11 +557,8 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       </div>
       {run && <div className="compiler-output-actions flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--muted)]">
         <span className="break-all">{run.id.slice(0, 8)}{sourceStatus && ` · ${sourceStatus}`}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
-        {actualLines.length > 0 && <button type="button" className={action}
-          title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} onClick={() => {
-          const text = actualLines.map(({ text }) => text).join("\n");
-          navigator.clipboard.writeText(text).then(() => setCopyState("Copied")).catch(() => setCopyState("Copy unavailable"));
-        }}>{copyState || "Copy"}</button>}
+        {actualLines.length > 0 && <CopyButton className={action} text={copyText}
+          title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} />}
         {downloadHref && <a className={action} href={downloadHref} download={browserRuntime ? undefined : true}>Download</a>}
         {selected?.name === "scheduled_mlir" && artifact?.encoding === "utf-8" && run.status === "succeeded" && (
           <button type="button" className={action} onClick={() => onSaveMlir(loadedText, run, recordedPoint)}>

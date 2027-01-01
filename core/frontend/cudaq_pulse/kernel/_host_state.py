@@ -5,10 +5,11 @@ back: an iterator made before the loop, an object a method changes, a
 random generator, a NumPy array changed in place.
 
 A rolled body is traced once, and every iteration would then read the state
-that one trace left. So a call or an assignment that may change such state
-stops the trace before it runs, and the loop is unrolled from the state
-before it. The tracer imports this module when a branch arm or a rolled
-body first calls Python or changes an object in place.
+that one trace left. So a call, an assignment or a read of an iterator that
+may change such state stops the trace before it runs, and the loop is
+unrolled from the state before it. The tracer imports this module when a
+branch arm or a rolled body first calls Python, changes an object in place
+or reads an iterator.
 """
 
 from __future__ import annotations
@@ -155,6 +156,22 @@ def advances_an_iterator(
             if noted is None or noted[1] is not None:
                 return True
     return False
+
+
+def check_read(iterator: Any) -> None:
+    """Stop a rolled body's trace before the tracer itself takes items from
+    *iterator*, as ``for`` and ``*`` do, unless the body made it."""
+    arm = PulseIREmitter._trace_arm.__code__
+    roll = PulseIREmitter._roll.__code__
+    frame: types.FrameType | None = sys._getframe(1)
+    while frame is not None:
+        if frame.f_code is arm or frame.f_code is roll:
+            noted = frame.f_locals["mutated"].get(id(iterator))
+            if noted is not None and noted[1] is None:
+                return
+            if frame.f_code is roll:
+                raise ChangesStateError
+        frame = frame.f_back
 
 
 def checked_call(

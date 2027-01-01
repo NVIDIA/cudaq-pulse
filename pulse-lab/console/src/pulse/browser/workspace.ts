@@ -248,12 +248,17 @@ function starterAssetUrl(asset: string) {
   return new URL("starter/" + asset, new URL(import.meta.env.BASE_URL, location.href));
 }
 
+function isStarterResponse(response: Response) {
+  // A development server or static host may serve its app shell with status 200.
+  return response.ok && !/^text\/html\b/i.test(response.headers?.get("content-type") ?? "");
+}
+
 function starterPack(project: typeof catalog[number]) {
   const family = project.starter;
   let pack = starterPacks.get(family);
   if (!pack) {
     pack = fetch(starterAssetUrl(`packs/${family}.json`))
-      .then(response => response.ok ? response.json() as Promise<Record<string, string>> : undefined)
+      .then(response => isStarterResponse(response) ? response.json() as Promise<Record<string, string>> : undefined)
       .catch(() => undefined)
       .then(loaded => {
         if (!loaded) starterPacks.delete(family);
@@ -265,11 +270,15 @@ function starterPack(project: typeof catalog[number]) {
 }
 
 async function readStarterAsset({ path, asset }: { path: string; asset: string }, pack?: Record<string, string>) {
-  const text = pack?.[asset];
-  if (typeof text === "string") return file(path, text);
-  const response = await fetch(starterAssetUrl(asset));
-  if (!response.ok) fail(`The public lab is missing ${path}.`, "starter_unavailable");
-  return file(path, await response.text());
+  let text = pack?.[asset];
+  if (typeof text !== "string") {
+    const response = await fetch(starterAssetUrl(asset));
+    if (isStarterResponse(response)) text = await response.text();
+  }
+  if (typeof text !== "string" || /^\s*<(?:!doctype|html)\b/i.test(text)) {
+    fail(`The public lab is missing ${path}.`, "starter_unavailable");
+  }
+  return file(path, text);
 }
 
 function seed() {

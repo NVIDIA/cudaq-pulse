@@ -56,6 +56,18 @@ def lines(qudit):
         r.get_calibration(pulse.gates.READOUT)
 """
 
+_PAIR = """
+def k(a, b, rounds):
+    da, ra, half_a, flip_a, ro_a = lines(a)
+    db, rb, half_b, flip_b, ro_b = lines(b)
+    for _ in range(rounds):
+        drive(da, half_a); drive(db, half_b); sync(da, ra, db, rb)
+        m0 = readout(ra, ro_a)
+        m1 = readout(rb, ro_b)
+        if {condition}:
+            break
+"""
+
 # Each: the source of a kernel ``k`` (and what it calls), and its arguments
 # after the qudits.
 SOURCES = {
@@ -90,6 +102,8 @@ def k(a, b, rounds):
         2,
         (3,),
     ),
+    "both measurements must be set": (_PAIR.format(condition="m0 and m1"), 2, (4,)),
+    "either measurement is set": (_PAIR.format(condition="m0 or m1"), 2, (4,)),
     "nested, the inner loop is left": (
         """
 def k(qudit, rounds, tries):

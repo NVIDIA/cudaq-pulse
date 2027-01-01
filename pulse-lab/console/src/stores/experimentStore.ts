@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { readTheme, saveTheme, type Theme } from "../../../web/theme.js";
 import type {
   DriveEvent,
   IQPoint,
@@ -9,7 +10,7 @@ import type {
 } from "../types/pulse";
 import type { ExperimentSummary } from "../types/experiment";
 
-export type Theme = "nvidia" | "nvidia-light" | "nvidia-retro";
+export type { Theme };
 export type FontScale = 0.875 | 1 | 1.125;
 export type LearnerMode = "learner" | "research";
 export type ConnectionStatus =
@@ -128,15 +129,7 @@ const resolveTheme = (): Theme => {
   if (typeof window === "undefined") {
     return "nvidia";
   }
-  const stored = readStored("nvqconsole.theme");
-  if (
-    stored === "nvidia" ||
-    stored === "nvidia-light" ||
-    stored === "nvidia-retro"
-  ) {
-    return stored;
-  }
-  return "nvidia";
+  return readTheme() ?? "nvidia";
 };
 
 const resolveFontScale = (): FontScale => {
@@ -162,7 +155,7 @@ const resolveLearnerMode = (): LearnerMode => {
 /**
  * Global experiment store for schedules, telemetry, and UI state.
  */
-export const useExperimentStore = create<ExperimentState>((set, get) => ({
+export const useExperimentStore = create<ExperimentState>((set) => ({
   status: "idle",
   connectionStatus: "disconnected",
   schedule: null,
@@ -220,7 +213,7 @@ export const useExperimentStore = create<ExperimentState>((set, get) => ({
   clearWaveformFocus: () => set({ waveformFocus: null }),
   setTheme: (theme) => {
     if (typeof window !== "undefined") {
-      writeStored("nvqconsole.theme", theme);
+      saveTheme(theme);
     }
     set({ theme });
   },

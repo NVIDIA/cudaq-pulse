@@ -1447,3 +1447,115 @@ def test_paths_kept_apart_past_the_bytes_a_batch_holds_run_one_at_a_time(
     np.testing.assert_allclose(found.superoperator, batched.superoperator, rtol=0, atol=1e-9)
     alone = _one_at_a_time(program, levels=2, quantum_system=qs)
     np.testing.assert_allclose(found.superoperator, alone.superoperator, rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("kind", "rounds"),
+    [
+        ("reset", 3),
+        ("reset", 4),
+        ("reset", 6),
+        ("reset", 16),
+        ("unread", 7),
+        ("flip0", 16),
+        ("two-readouts", 3),
+    ],
+)
+def test_dense_and_explicit_paths_agree_at_loop_jump_boundaries(kind, rounds, monkeypatch):
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    kernel, args = {
+        "reset": (reset_rounds, (rounds, True)),
+        "unread": (unread_rounds, (rounds,)),
+        "flip0": (flip_on_zero_rounds, (rounds,)),
+        "two-readouts": (first_outcome_read_after_the_second_readout, ()),
+    }[kind]
+    qs = _target(t1_us=30.0)
+    program = kernel.lower(qs.qudits[0], *args)
+    options = dict(levels=3, quantum_system=qs, branches="sampled", shots_count=1)
+    captured = []
+    through = simulate_module._through_measurements
+
+    def capture(module, engine, *args, **kwargs):
+        captured.append((module, engine))
+        return through(module, engine, *args, **kwargs)
+
+    result = pulse.simulate(program, **options)
+    with monkeypatch.context() as m:
+        m.setattr(simulate_module, "_through_measurements", capture)
+        sizes = _evolves(m)
+        fast = result._process_map()
+    assert captured
+    if kind == "unread":
+        assert sizes == [9] * rounds, "retired outcomes must join into one stack"
+    module, engine = captured[0]
+
+    if kind != "two-readouts":
+        for length in sorted({0, 1, rounds // 2, rounds - 1, rounds}):
+            for index in sorted({-1, 0, length - 1} if length else {-1}):
+                explicit = [[0, i, 1 if i == index else 0] for i in range(length)]
+                dense = (length, index, 1 if index >= 0 else 0)
+                assert module.next_measurement_dense(*dense) == module.next_measurement(explicit)
+                ended, unrun, unnamed = module.outcome_reads(explicit)
+                d_ended, d_unrun, d_unnamed = module.outcome_reads_dense(*dense)
+                assert d_unnamed == unnamed
+                assert list(d_ended) == [e for e in ended if index >= 0 and list(e[1]) == [index]]
+                assert list(d_unrun) == [e for e in unrun if index >= 0 and list(e[1]) == [index]]
+
+        path = simulate_module._DensePath(())
+        for i in range(rounds):
+            path = simulate_module._extend_path(path, (0, i, 1 if i == rounds - 1 else 0))
+        explicit = [list(entry) for entry in path]
+        # The original explicit encoding and the compact one lower alike,
+        # including when successive intervals switch between them.
+        lowered = []
+        for entries in (explicit, path, explicit, path):
+            attributes = simulate_module._interval_attributes(entries, 0.0, 120.0, 1)
+            module.set_attributes(engine.base, attributes)
+            lowered.append(repr(module.operator_program(engine.arguments)))
+        assert all(item == lowered[0] for item in lowered[1:])
+
+    class ExplicitPath(simulate_module._DensePath):
+        def __new__(cls, entries, dense=None):
+            return super().__new__(cls, entries, None)
+
+    with monkeypatch.context() as m:
+        m.setattr(simulate_module, "_DensePath", ExplicitPath)
+        reference = _map_of(program, **options)
+    np.testing.assert_allclose(fast.superoperator, reference.superoperator, rtol=0, atol=1e-9)
+
+
+def test_measured_reset_loop_scales_linearly(monkeypatch):
+    """Each interval passes a constant-size path, and four times as many
+    rounds take well under the sixteen times as long of a quadratic walk."""
+    import time
+
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    qs = _target(t1_us=30.0)
+    times = {}
+    for rounds in (40, 160, 640):
+        program = reset_rounds.lower(qs.qudits[0], rounds, False)
+        result = pulse.simulate(
+            program, levels=2, quantum_system=qs, branches="sampled", shots_count=1
+        )
+        serialized = []
+        interval = simulate_module._interval_attributes
+
+        def counted(entries, *args, _interval=interval, _serialized=serialized):
+            text = _interval(entries, *args)
+            _serialized.append(len(text))
+            return text
+
+        with monkeypatch.context() as m:
+            m.setattr(simulate_module, "_interval_attributes", counted)
+            start = time.process_time()
+            result._process_map()
+            times[rounds] = time.process_time() - start
+        assert serialized
+        assert len(serialized) <= 8 * rounds + 32
+        assert max(serialized) < 256, "an interval serialized a growing measurement path"
+
+    # Allow for fixed costs and timing noise while rejecting quadratic growth.
+    assert times[640] < 10 * max(times[160], 1e-6) + 0.1, times
+    assert times[640] < 40 * max(times[40], 1e-6) + 0.1, times
