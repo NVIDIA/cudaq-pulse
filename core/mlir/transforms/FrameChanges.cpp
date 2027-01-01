@@ -892,12 +892,12 @@ public:
     // One that does not retime, right after a change placed so: made with it,
     // as its tone is free there. At the start of its round it could come after
     // the pulse that plays with it, where the rounds take no time.
-    if (depth && !opensRounds && !carriedLines.empty() && !retimes(change) &&
-        !chosenHere(change))
+    if (depth && !opensRounds && !carriedLines.empty())
       if (mlir::Operation *def = change->getOperand(0).getDefiningOp();
           def && def->getBlock() == change->getBlock())
         if (auto with = carriedLines.find(def);
-            with != carriedLines.end() && with->second == line) {
+            with != carriedLines.end() && with->second == line &&
+            !retimes(change) && !chosenHere(change)) {
           finish(change, timeOf(def, 0), nullptr, opener, depth);
           carriedLines[change] = line;
           return;
@@ -4284,16 +4284,7 @@ private:
     if (!at)
       return std::nullopt;
     std::optional<Time> next = nextPulse(change->getResult(0), depth);
-    // The rounds taken off are placed on their own, once they are: `at` is
-    // not where they make the change.
-    llvm::SmallVector<mlir::scf::ForOp, 2> loops =
-        pulse::enclosingLoops(change);
-    Rounds from(depth, 0);
-    for (mlir::scf::ForOp loop : peeled)
-      if (auto level = llvm::find(loops, loop);
-          level != loops.end() && !loop->hasAttr("pulse.period_cycles"))
-        from[level - loops.begin()] = std::max<int64_t>(fronts.lookup(loop), 1);
-    if (next && !atOrAfter(*next, *at, loops, from))
+    if (next && !nextAfter(change, *next, *at, peeled, fronts, trips))
       return std::nullopt;
     // A change in an arm is made once the outcome the arm waits for is in:
     // there only where that is no later than the time found, in every round.
@@ -4318,6 +4309,27 @@ private:
     }
     askFirstRounds(change, peeled, fronts);
     return at;
+  }
+
+  /// Whether `next`, the pulse after `change`, is at or after `at` in every
+  /// round of the loops around it that are not taken off (`peeled`, as many
+  /// first rounds as `fronts` says, else one): those are placed on their
+  /// own, once they are, and `at` is not where they make the change.
+  bool
+  nextAfter(mlir::Operation *change, const Time &next, const Time &at,
+            llvm::ArrayRef<mlir::scf::ForOp> peeled,
+            const llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts,
+            llvm::ArrayRef<std::optional<int64_t>> trips) {
+    if (peeled.empty()) [[likely]]
+      return notBeforeIn(next, at, trips);
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops =
+        pulse::enclosingLoops(change);
+    Rounds from(loops.size(), 0);
+    for (mlir::scf::ForOp loop : peeled)
+      if (auto level = llvm::find(loops, loop);
+          level != loops.end() && !loop->hasAttr("pulse.period_cycles"))
+        from[level - loops.begin()] = std::max<int64_t>(fronts.lookup(loop), 1);
+    return atOrAfter(next, at, loops, from);
   }
 
   /// Asks for the first rounds of each of `peeled` taken off for `change`:
