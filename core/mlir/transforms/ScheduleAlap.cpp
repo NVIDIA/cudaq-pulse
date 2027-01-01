@@ -2816,12 +2816,7 @@ public:
   /// Backward, where a loop is left at run time: every op keeps its forward
   /// start where it has one (backwardAfterLeaves, backwardLeave).
   [[gnu::cold, gnu::noinline]] void noteLeftStarts() {
-    for (auto &[op, list] : samples)
-      for (const Sample &sample : list)
-        forwardStarts[op][sample.iteration] = sample.start;
-    forwardExtrapolations = extrapolations;
-    forwardExtrapolationsByLoop = ExtrapolationsByLoop(extrapolations);
-    noteForwardCovers();
+    noteForwardStarts(/*all=*/true);
   }
 
   /// backwardBlock() of the function's block, which holds loops left at run
