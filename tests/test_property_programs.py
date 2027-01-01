@@ -228,10 +228,14 @@ def test_the_default_passes_keep_the_simulated_state(drawn):
     )
 
 
-# A frequency change on a line that enters a kept loop only through a sync is
-# timed at cycle 0 rather than where the loop puts it, so unrolling changes the
-# state (#995). Draw frequency changes here again once that is fixed, and take
-# the mark off the test below.
+# Under alap, a frequency change after a sync in a kept loop, where every
+# line of the sync comes from the round before (none has an op in the round
+# before the sync), is made at the round's first pulse in a kept loop and where
+# the sync meets with the loop written out, so unrolling changes the state by
+# up to about 1e-3 (random examples of the nightly profile find one). Draw
+# frequency changes here again once that is fixed. A line that enters a kept
+# loop only through a sync another line of the round reaches first no longer
+# does this (#995, #1254): see the test below.
 @given(drawn=programs(frequency_changes=False))
 @settings(max_examples=examples(30))
 def test_unrolling_keeps_the_simulated_state(drawn):
@@ -243,7 +247,9 @@ def test_unrolling_keeps_the_simulated_state(drawn):
     )
 
 
-# The example the test above shrank to with frequency changes drawn.
+# The example the test above shrank to with frequency changes drawn, before a
+# frequency change on a line that enters a kept loop only through a sync was
+# timed where the line is (#995, #1254).
 _FREQUENCY_CHANGE_IN_A_LOOP_ENTERED_THROUGH_A_SYNC = """\
 def program(q0, q1):
     d0 = get_drive_line(q0)
@@ -261,9 +267,6 @@ def program(q0, q1):
 """
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#995: the frequency change is timed at cycle 0 in the kept loop"
-)
 def test_unrolling_keeps_a_frequency_change_in_a_loop_entered_through_a_sync():
     kernel = _kernel(_FREQUENCY_CHANGE_IN_A_LOOP_ENTERED_THROUGH_A_SYNC)
     group = (0, 10)
