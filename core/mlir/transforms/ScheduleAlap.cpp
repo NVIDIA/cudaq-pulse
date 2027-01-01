@@ -203,11 +203,19 @@ namespace {
 constexpr int64_t kNever = std::numeric_limits<int64_t>::max() / 4;
 
 /// These maps look up times by SSA value identity on every scheduling round.
-/// Use the pointer hash for that identity, as DenseMap does for raw pointers.
+/// The hash is as cheap as DenseMap's for raw pointers, but the buckets it
+/// gives do not depend on where the values lie, only on how far apart: the
+/// low bits of the address over 16 (no two values are closer) times an odd
+/// constant. Values moved together by some offset, as a change elsewhere in
+/// the library or the process moves them, then fill the same buckets, in
+/// the same order, and each lookup probes as many times: the pointer hash's
+/// shifted bits changed with the offset, and with them the probes, by up to
+/// 2% of a kept loop's compile.
 struct ValueTimeKey : llvm::DenseMapInfo<mlir::Value> {
   static unsigned getHashValue(mlir::Value value) {
-    return llvm::DenseMapInfo<const void *>::getHashValue(
-        value.getAsOpaquePointer());
+    auto address = reinterpret_cast<uintptr_t>(value.getAsOpaquePointer());
+    return static_cast<unsigned>(static_cast<uint64_t>(address >> 4) *
+                                 0x9E3779B97F4A7C15ULL);
   }
 };
 using ValueTimes = llvm::DenseMap<mlir::Value, int64_t, ValueTimeKey>;
@@ -7477,14 +7485,35 @@ private:
     return {begin, end};
   }
 
+  /// Whether the ops on each line move by one period, given each op's in
+  /// turn (add). Ops on one line that move apart do not repeat as one
+  /// pattern: the loop would be written out a round at a time
+  /// (periodMismatch), so it is gone through without the jump. roundsMoved
+  /// gives the ops in the order of the body, so the first two that move
+  /// apart, and the lines traced before them, are the same from one run to
+  /// the next, wherever the ops lie.
+  struct LinePeriods {
+    pulse::AllocationTracer trace;
+    llvm::DenseMap<mlir::Operation *, int64_t> ofLine;
+    bool add(mlir::Operation *op, int64_t period) {
+      if (mlir::isa<classical::WaitOp>(op) || op->getNumOperands() == 0 ||
+          !isLineType(op->getOperand(0).getType()))
+        return true;
+      auto [it, inserted] =
+          ofLine.try_emplace(trace(op->getOperand(0)), period);
+      return inserted || it->second == period;
+    }
+  };
+
   /// Whether every op of `loop` that has samples in round `later` has as
   /// many in round `earlier`, for the same iterations of the loops inside,
   /// each `periodOf` it later (none: the first one's difference, which
-  /// `periods` then notes); false where `periodOf` has none for one.
+  /// `periods` then notes); false where `periodOf` has none for one, or
+  /// where `lines` finds two ops of one line with periods of their own.
   bool roundsMoved(mlir::scf::ForOp loop, int64_t earlier, int64_t later,
                    llvm::DenseMap<mlir::Operation *, int64_t> *periods,
                    const llvm::DenseMap<mlir::Operation *, int64_t> *periodOf,
-                   int64_t sign) {
+                   int64_t sign, LinePeriods *lines = nullptr) {
     size_t depth = iteration.size() - 1;
     bool apart = true;
     loop.getBody()->walk([&](mlir::Operation *op) {
@@ -7525,29 +7554,13 @@ private:
       }
       if (periods)
         (*periods)[op] = period;
+      if (lines && !lines->add(op, period)) {
+        apart = false;
+        return mlir::WalkResult::interrupt();
+      }
       return mlir::WalkResult::advance();
     });
     return apart;
-  }
-
-  /// Whether the ops on each line move by one period, `periods` having
-  /// each op's. Ops on one line that move apart do not repeat as one
-  /// pattern: the loop would be written out a round at a time
-  /// (periodMismatch), so it is gone through without the jump.
-  static bool
-  onePeriodPerLine(const llvm::DenseMap<mlir::Operation *, int64_t> &periods) {
-    pulse::AllocationTracer trace;
-    llvm::DenseMap<mlir::Operation *, int64_t> ofLine;
-    for (auto [op, period] : periods) {
-      if (mlir::isa<classical::WaitOp>(op) || op->getNumOperands() == 0 ||
-          !isLineType(op->getOperand(0).getType()))
-        continue;
-      auto [it, inserted] =
-          ofLine.try_emplace(trace(op->getOperand(0)), period);
-      if (!inserted && it->second != period)
-        return false;
-    }
-    return true;
   }
 
   /// Which values `loop` carries come from a measurement (carriesOutcome),
@@ -7703,8 +7716,9 @@ private:
       }
     auto periods =
         std::make_shared<llvm::DenseMap<mlir::Operation *, int64_t>>();
-    if (!roundsMoved(loop, k - sign, k, periods.get(), nullptr, sign) ||
-        periods->empty() || !onePeriodPerLine(*periods))
+    LinePeriods lines;
+    if (!roundsMoved(loop, k - sign, k, periods.get(), nullptr, sign, &lines) ||
+        periods->empty())
       return std::nullopt;
     for (int64_t i = 1; i < n; ++i)
       if (!roundsMoved(loop, k - sign * (i + 1), k - sign * i, nullptr,
