@@ -48,7 +48,10 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
   const [importError, setImportError] = useState("");
   const [managementError, setManagementError] = useState("");
   const [management, setManagement] = useState<Management>();
+  const [filter, setFilter] = useState("");
   const projects = entries.filter(entry => !entry.starter);
+  const normalizedFilter = filter.trim().toLowerCase();
+  const visibleProjects = normalizedFilter ? projects.filter(project => project.name.toLowerCase().includes(normalizedFilter)) : projects;
   const blocked = disabled || busy;
 
   function selectMode(next: Mode) {
@@ -168,8 +171,19 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
 
     <Panel title="Saved in this browser">
       {projects.length === 0 ? <p className="text-xs text-[var(--muted)]">No saved workspaces yet.</p> :
-        <ul className="space-y-2">
-          {projects.map(project => <li key={project.id} className="min-w-0 space-y-2 rounded-md border border-[var(--border)] px-3 py-2">
+        <>
+        <div className="mb-3 flex flex-wrap items-end gap-2">
+          <label className="grid min-w-0 flex-1 gap-1 text-xs text-[var(--muted)]">Filter saved workspaces
+            <input className={field} value={filter} onChange={event => setFilter(event.target.value)}
+              autoComplete="off" spellCheck={false} disabled={blocked} />
+          </label>
+          <button type="button" className={action} disabled={blocked || !filter} onClick={() => setFilter("")}>Clear</button>
+        </div>
+        {visibleProjects.length === 0 && <p role="status" className="text-xs text-[var(--muted)]">
+          No saved workspaces match "{filter.trim()}".
+        </p>}
+        {visibleProjects.length > 0 && <ul className="space-y-2">
+          {visibleProjects.map(project => <li key={project.id} className="min-w-0 space-y-2 rounded-md border border-[var(--border)] px-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {project.root === currentRoot ? <div aria-current="true" className="break-words text-sm font-semibold">
                 {project.name} <span className="text-xs font-normal text-[var(--accent)]">Open here</span>
@@ -200,6 +214,8 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
             </form>}
           </li>)}
         </ul>}
+        </>
+      }
       {projects.length > 0 && <p className="mt-3 text-xs text-[var(--muted)]">
         Open a downloaded workspace in the local Lab to use your installed toolchain or a hardware adapter.
       </p>}
