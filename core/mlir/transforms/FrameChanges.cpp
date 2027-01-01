@@ -1535,7 +1535,22 @@ public:
           Time bound =
               notBefore(*reached, *time) ? *reached : *latestOf(time, reached);
           std::optional<Time> next = nextPulse(change->getResult(0), depth);
-          if (!next || notBefore(*next, bound)) {
+          // Where the line table reads it, of the line's pattern, the later
+          // of the two, the rounds' starts and the pulse's: the one whose
+          // last round is earliest, each round's change after the round
+          // before's and none past that pulse.
+          llvm::SmallVector<llvm::SmallVector<int64_t, 2>, 4> candidates{
+              reached->periods, bound.periods};
+          if (std::optional<Time> starts = roundStarts(change, depth))
+            candidates.push_back(starts->periods);
+          if (next)
+            candidates.push_back(next->periods);
+          if (std::optional<Time> fit =
+                  depth ? bestFit(change, line, depth, time, candidates, next)
+                        : std::nullopt) {
+            time = std::move(fit);
+            source = change;
+          } else if (!next || notBefore(*next, bound)) {
             time = std::move(bound);
             source = by;
           } else if (notBefore(*next, *time)) {
@@ -1665,13 +1680,15 @@ public:
         // make it, not at the start of each round.
         time = std::move(reached);
         source = sourceOf(line);
-      } else if (mlir::Operation *by = nullptr;
-                 line && !opensRounds &&
-                 (reached = lineRead(change, line, depth, by))) {
-        // Where its line is free, read from the rounds that bound it: never
-        // before its line is ready.
+      } else if (std::optional<Time> starts = roundStarts(change, depth);
+                 line && !opensRounds && starts &&
+                 (reached = bestFit(change, line, depth, starts,
+                                    {starts->periods}, std::nullopt))) {
+        // At the start of each round, as where nothing places it, and no
+        // earlier than where its line is free, read from the rounds that
+        // bound it.
         time = std::move(reached);
-        source = by;
+        source = change;
       } else {
         time = Time{};
         unanchored = true;
@@ -5139,7 +5156,7 @@ private:
     // where they have one: the pattern the rounds keep once the line is in
     // them.
     auto second = [&](size_t l) { return std::min<int64_t>(trips[l] - 1, 1); };
-    Time time{0, llvm::SmallVector<int64_t, 3>(depth, 0)};
+    Time time{0, llvm::SmallVector<int64_t, 2>(depth, 0)};
     llvm::SmallVector<int64_t, 6> at(own);
     for (size_t l = 0; l < own; ++l) {
       int64_t rise = 0, rounds = 1, last = trips[l] - 1;
@@ -5170,6 +5187,120 @@ private:
       return std::nullopt;
     time.base = *base;
     return time;
+  }
+
+  /// Whether `time`, a change's pattern in loops of `trips` rounds, makes
+  /// each round's change no earlier than the round before's last: each
+  /// loop's period no less than the rounds inside it take.
+  static bool ordered(const Time &time, llvm::ArrayRef<int64_t> trips) {
+    int64_t inside = 0;
+    for (size_t l = time.periods.size(); l-- > 0;) {
+      if (l >= trips.size())
+        continue;
+      // A loop of one round has no round after.
+      if (trips[l] > 1 && time.periods[l] < inside)
+        return false;
+      inside += time.periods[l] * std::max<int64_t>(trips[l] - 1, 0);
+    }
+    return true;
+  }
+
+  /// The earliest pattern of `periods` over the `depth` loops around
+  /// `change` no earlier than where `line` is free, nor than `floor` (if
+  /// any), at each round sampledRounds gives of those loops, read from the
+  /// line table. None where the table cannot say.
+  std::optional<Time> fitLine(mlir::Operation *change, mlir::Value line,
+                              size_t depth, const std::optional<Time> &floor,
+                              llvm::ArrayRef<int64_t> periods) {
+    size_t own = std::min(FreeTable::loopsOf(line).size(), depth);
+    if (own > 6 || depth > 4 || periods.size() != depth)
+      return std::nullopt;
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    llvm::SmallVector<llvm::SmallVector<int64_t, 5>, 4> sampled;
+    for (mlir::scf::ForOp loop : loops) {
+      std::optional<int64_t> count = tripsOf(loop);
+      if (!count || *count <= 0)
+        return std::nullopt;
+      sampled.push_back(sampledRounds(*count));
+    }
+    if (!lineTable)
+      lineTable = std::make_unique<FreeTable>();
+    lineTable->use(outcomes);
+    std::optional<int64_t> base = lineTable->most(
+        line, llvm::ArrayRef<mlir::scf::ForOp>(loops).take_front(own),
+        llvm::ArrayRef<llvm::SmallVector<int64_t, 5>>(sampled).take_front(own),
+        periods.take_front(own));
+    if (!base)
+      return std::nullopt;
+    Time time{*base,
+              llvm::SmallVector<int64_t, 2>(periods.begin(), periods.end())};
+    if (!floor)
+      return time;
+    // No earlier than `floor` at each round read of every loop.
+    llvm::SmallVector<int64_t, 4> at(depth, 0);
+    std::function<void(size_t)> each = [&](size_t l) {
+      if (l == depth) {
+        int64_t need = floor->base;
+        for (size_t k = 0; k < depth; ++k)
+          need += (floor->periods[k] - time.periods[k]) * at[k];
+        time.base = std::max(time.base, need);
+        return;
+      }
+      for (int64_t round : sampled[l]) {
+        at[l] = round;
+        each(l + 1);
+      }
+    };
+    each(0);
+    return time;
+  }
+
+  /// Of the patterns whose periods are `candidates`, the one fitLine gives
+  /// that keeps each round's change after the round before's, is not past
+  /// `next` (the drive or readout that plays with the change) in any
+  /// round, and makes the last round's change earliest. None if none does.
+  std::optional<Time>
+  bestFit(mlir::Operation *change, mlir::Value line, size_t depth,
+          const std::optional<Time> &floor,
+          llvm::ArrayRef<llvm::SmallVector<int64_t, 2>> candidates,
+          const std::optional<Time> &next) {
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    llvm::SmallVector<int64_t, 3> trips;
+    for (mlir::scf::ForOp loop : loops) {
+      std::optional<int64_t> count = tripsOf(loop);
+      if (!count || *count <= 0)
+        return std::nullopt;
+      trips.push_back(*count);
+    }
+    std::optional<Time> best;
+    int64_t bestLast = 0;
+    for (const llvm::SmallVector<int64_t, 2> &periods : candidates) {
+      std::optional<Time> fit = fitLine(change, line, depth, floor, periods);
+      if (!fit || !ordered(*fit, trips) ||
+          (next && !atOrAfter(*next, *fit, loops)))
+        continue;
+      int64_t last = fit->base;
+      for (size_t l = 0; l < depth; ++l)
+        last += fit->periods[l] * (trips[l] - 1);
+      if (!best || last < bestLast) {
+        best = std::move(fit);
+        bestLast = last;
+      }
+    }
+    return best;
+  }
+
+  /// Where each round of the innermost loop around `change` starts, over
+  /// the `depth` loops around it; none outside loops or where no op of
+  /// that loop is timed.
+  std::optional<Time> roundStarts(mlir::Operation *change, size_t depth) {
+    if (!depth)
+      return std::nullopt;
+    std::optional<Time> first =
+        firstIteration(pulse::enclosingLoops(change).back());
+    if (first)
+      first->periods.resize(depth, 0);
+    return first;
   }
 
   /// Where the next op after `change` that takes `line`, its tone's line,
