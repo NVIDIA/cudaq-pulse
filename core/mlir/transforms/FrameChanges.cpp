@@ -1163,7 +1163,10 @@ private:
       auto number =
           leave->getAttrOfType<mlir::IntegerAttr>(pulse::kLeftNumberAttr);
       auto loop = mlir::dyn_cast<mlir::scf::ForOp>(leave->getParentOp());
-      llvm::ArrayRef<int64_t> periods = pulse::periodCycles(leave);
+      // A leave point's timing is read through LeaveIfTiming: periodCycles
+      // does not dispatch to it.
+      llvm::ArrayRef<int64_t> periods =
+          pulse::LeaveIfTiming{leave}.getPeriodCycles();
       if (number && loop && !periods.empty() && number.getInt() >= 0 &&
           number.getInt() < pulse::kMostRunOutLoops)
         (*lastOf)[number.getInt()] =

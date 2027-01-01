@@ -710,7 +710,16 @@ def _ran_on(
         return event
     leaves, table = _fewest(leaves, table)
     if not leaves:
-        return event
+        # The same on every way out once moved on: no longer one per way.
+        frequency, phase = table[()]
+        return replace(
+            event,
+            frequency_hz=frequency,
+            phase_rad=phase,
+            tone_leaves=(),
+            tone_steps_rad=(),
+            tone_paths={},
+        )
     return replace(event, tone_leaves=leaves, tone_steps_rad=(), tone_paths=table)
 
 
