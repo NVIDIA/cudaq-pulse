@@ -411,8 +411,8 @@ def test_a_change_kept_before_its_tone_is_free_writes_its_loop_out():
     # Oracle seed 847: in round 1 of the outer loop the changes of U follow
     # a drive on U at 824..832, but its rounds written out follow no one
     # pattern, and the kept place would be at 634: before the drive ends.
-    # A change takes effect at its start, so that loop is written out and
-    # each change is made where U is free, as written out.
+    # That loop is written out, and each change is made where U is free, as
+    # written out.
     from tests import test_tone_oracle as oracle
 
     source, clock = oracle.program(847, False)
@@ -427,7 +427,7 @@ def test_a_change_kept_before_its_tone_is_free_writes_its_loop_out():
     kept = _rows(oracle.lowered(source, clock, 0, "alap"))
     [(_, _, frequency, phase)] = [row for row in kept if row[:2] == (832, 1)]
     assert frequency == pytest.approx(4.69968e9)
-    assert phase == pytest.approx(1.4981198584838253, abs=1e-9)
+    assert phase == pytest.approx(1.5178490603483692, abs=1e-9)
 
 
 # A module with a call: the change before the if is placed as branch 1 and

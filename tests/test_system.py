@@ -1356,9 +1356,8 @@ def test_checker_frequencies_bind_on_a_controller_that_changes_no_tone_while_run
 
 
 def _changed_in_a_driving_arm(threshold):
-    # The change on v in round 0 of the kept loop starts while the if's arm
-    # may still be driving v: it takes effect when that drive ends where
-    # the readout gave a 1, and at its own start where it gave a 0.
+    # The change on v in a kept loop just after an if whose arm drives v:
+    # placed by the loop's pattern, round 0 would start inside that drive.
     def k(a, b, f: float):
         da = get_drive_line(a)
         db = get_drive_line(b)
@@ -1380,16 +1379,13 @@ def _changed_in_a_driving_arm(threshold):
     return pulse.kernel(k, unroll_threshold=threshold)
 
 
-def test_a_change_whose_cycle_depends_on_the_arm_leaves_its_tone_unknown():
+def test_a_kept_change_after_a_driving_arm_is_placed_after_the_if():
     from cudaq_pulse.compiler import DEFAULT_PASSES
 
     from tests._handles import ladder_target
 
     target = ladder_target(2, clock_ghz=1.0)
     passes = [p for p in DEFAULT_PASSES if p is not pulse.Pass.FUSE_PULSES]
-    full = pulse.ControlSystem(
-        controllers=[pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1])]
-    )
     lacking = pulse.ControlSystem(
         controllers=[
             pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=_NO_TONE_CHANGES)
@@ -1407,53 +1403,11 @@ def test_a_change_whose_cycle_depends_on_the_arm_leaves_its_tone_unknown():
         events = compiled.lower(*qudits, 1e5).export_to_controller()["events"]
         return [e for e in events if e["kind"] == "drive"][-1]["phase_rad"]
 
-    # Kept, the phase is 0.076969 after a 1 and 0.079796 after a 0.
-    assert last_on_v(0, full) is None
-    kept = pulse.compile(
-        _changed_in_a_driving_arm(0), control_system=lacking, quantum_system=target, passes=passes
-    )
-    with pytest.raises(ControllerLimitError, match="needs 'runtime_phase'"):
-        kept.lower(*qudits, 1e5)
-    with pytest.raises(ControllerLimitError, match="needs 'runtime_phase'"):
-        kept.lower(*qudits, 0.0).generic.bind([1e5])
-    # Written out, the change follows the if, in both arms.
+    # The kept loop's round 0 makes its change where the loop written out
+    # does, after the if: one phase for both outcomes, on a controller that
+    # changes no tone while running, kept as written out.
+    assert last_on_v(0, lacking) == pytest.approx(0.076969, abs=1e-6)
     assert last_on_v(10**7, lacking) == pytest.approx(0.076969, abs=1e-6)
-
-
-def test_a_change_whose_cycle_depends_on_the_arm_needs_runtime_phase_alone():
-    # The kept loop leaves v's phase unknown and its frequency known: a
-    # controller with runtime_phase alone lowers it, one with
-    # runtime_frequency alone is refused for runtime_phase.
-    from cudaq_pulse.compiler import DEFAULT_PASSES
-
-    from tests._handles import ladder_target
-
-    target = ladder_target(2, clock_ghz=1.0)
-    passes = [p for p in DEFAULT_PASSES if p is not pulse.Pass.FUSE_PULSES]
-    qudits = target.qudits[:2]
-
-    def compiled(capability):
-        control = pulse.ControlSystem(
-            controllers=[
-                pulse.Controller(
-                    drive_lines=[0, 1],
-                    readout_lines=[0, 1],
-                    supports=[*_NO_TONE_CHANGES, capability],
-                )
-            ]
-        )
-        return pulse.compile(
-            _changed_in_a_driving_arm(0),
-            control_system=control,
-            quantum_system=target,
-            passes=passes,
-        )
-
-    compiled("runtime_phase").lower(*qudits, 1e5)
-    with pytest.raises(ControllerLimitError) as refused:
-        compiled("runtime_frequency").lower(*qudits, 1e5)
-    assert "needs 'runtime_phase'" in str(refused.value)
-    assert "needs 'runtime_frequency'" not in str(refused.value)
 
 
 def _kept_program(kernel, clock_ghz=1.0, supports=None, values=(1e5,)):

@@ -90,6 +90,9 @@ public:
     mlir::OpBuilder builder(context);
     mlir::OwningOpRef<mlir::ModuleOp> copy =
         mlir::ModuleOp::create(function.getLoc());
+    // With the module's attributes: its control system, its lines' delays.
+    if (auto module = function->getParentOfType<mlir::ModuleOp>())
+      (*copy)->setAttrs(module->getAttrDictionary());
     builder.setInsertionPointToEnd(copy->getBody());
     auto written =
         mlir::cast<mlir::func::FuncOp>(builder.clone(*function.getOperation()));
@@ -255,6 +258,8 @@ private:
     size_t depth = loops.size();
     if (pulse::periodCycles(op).size() != depth)
       return false;
+    if (depth == 0)
+      return false;
     std::vector<Point> kept;
     for (Point &p : list) {
       bool stands = true;
@@ -275,10 +280,6 @@ private:
           return pulse::scheduledStart(op, p.at) == p.start;
         }))
       return false;
-    if (depth == 0) {
-      pulse::setTiming(op, kept.front().start, 0, {});
-      return true;
-    }
     std::vector<const Point *> later, first;
     for (const Point &p : kept)
       (p.at[depth - 1] ? later : first).push_back(&p);
