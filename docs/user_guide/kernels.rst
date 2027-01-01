@@ -672,7 +672,10 @@ has at most 1,024 rounds, and refused otherwise. Compiling keeps the
 branch as an ``scf.if`` on ``pulse.is_set`` (whether the readout
 observed a nonzero level), whose arms yield the lines and tones they
 advance; both arms start once the measurement completes, and the code after
-the ``if`` waits for the longer arm.
+the ``if`` waits for the longer arm. An arm cannot change a number in a list,
+or a NumPy array, made before the ``if``: the code after it would read the
+change for every outcome. Make the arm an array of its own
+(``scaled = amps * 2``).
 
 A condition on measurement results can be kept in a name and tested later,
 once or in several ``if`` statements:

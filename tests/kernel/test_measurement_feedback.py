@@ -10,6 +10,7 @@ import random
 import threading
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 from cudaq_pulse.kernel.ir_builder import CompilationError, Parameter
 
@@ -1435,6 +1436,118 @@ def test_an_arm_that_changes_a_container_of_any_kind_is_rejected(case):
     exec(compile(source, f"<{case}>", "exec"), scope, namespace)
     with pytest.raises(CompilationError, match="may only change list entries that hold lines"):
         pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+
+
+def _scales(amps, by=6.0):
+    amps *= by
+
+
+class _Held:
+    def __init__(self, amps):
+        self.amps = amps
+
+
+# What changes a NumPy array in place. ``amps`` and ``held`` hold it.
+_WRITES = {
+    "item": "amps[0] = 0.6",
+    "item, +=": "amps[0] += 0.5",
+    "slice": "amps[:] = 0.6",
+    "+= on its name": "amps += 0.5",
+    "+= on a view of it": "part = amps[:1]; part += 0.5",
+    "a view of it": "amps[:1][0] = 0.6",
+    "flat": "amps.flat[0] = 0.6",
+    "method": "amps.fill(0.6)",
+    "out=": "np.add(amps, 0.5, out=amps)",
+    "out by position": "np.add(amps, 0.5, amps)",
+    "ufunc.at": "np.add.at(amps, [0], 0.5)",
+    "copyto": "np.copyto(amps, 0.6)",
+    "function": "_scales(amps)",
+    "kernel helper": "_scales_and_plays(d, amps)",
+    "in an object": "held.amps[0] = 0.6",
+    "in an object, by a function": "_scales(held.amps)",
+    "in a dict": "table['x'][0] = 0.6",
+    "in a dict, +=": "table['x'] += 0.5",
+    "of the module": "_AMPS[0] = 0.6",
+}
+
+
+_SCALES_AND_PLAYS = """\
+def _scales_and_plays(line, amps):
+    amps *= 6.0
+    drive(line, square(16, float(amps[0])))
+
+"""
+
+
+def _array_kernel(body, **options):
+    scope = vars(pulse) | {"np": np, "_scales": _scales, "_AMPS": np.array([0.1, 0.2])}
+    source = _SCALES_AND_PLAYS + "def k(q, amps, held, table):\n" + body
+    exec(compile(source, "<array>", "exec"), scope)
+    return pulse.kernel(**options)(scope["k"]), scope["_AMPS"]
+
+
+def _array_arguments():
+    return np.array([0.1, 0.2]), _Held(np.array([0.1, 0.2])), {"x": np.array([0.1, 0.2])}
+
+
+_MEASURED_WRITE = """\
+    d = get_drive_line(q)
+    m = readout(get_readout_line(q), square(40, 0.05))
+    if m:
+        {then}
+    else:
+        {other}
+    drive(d, square(16, float(amps[0])))
+"""
+
+
+@pytest.mark.parametrize("arm", ["then", "other"])
+@pytest.mark.parametrize("write", list(_WRITES))
+def test_an_arm_that_changes_a_numpy_array_made_before_it_is_rejected(write, arm):
+    # The code after the if would read the change for every outcome.
+    arms = {"then": "drive(d, square(16, 0.3))", "other": "drive(d, square(16, 0.4))"}
+    arms[arm] = _WRITES[write]
+    kernel, module = _array_kernel(_MEASURED_WRITE.format(**arms))
+    amps, held, table = _array_arguments()
+    with pytest.raises(CompilationError, match="cannot change a NumPy array made before it"):
+        pulse.compile(kernel).lower(Q[0], amps, held, table)
+    # The caller's arrays hold what they did.
+    for array in (amps, held.amps, table["x"], module):
+        assert array.tolist() == [0.1, 0.2]
+
+
+@pytest.mark.parametrize(
+    ("own", "amplitude"),
+    [
+        ("own = amps * 6; own[1] = 0.5", "amps[0] * 6"),
+        ("own = np.zeros(2); own += 0.6", "0.6"),
+        ("own = amps.copy(); _scales(own)", "amps[0] * 6.0"),
+        ("own = np.empty(2); np.multiply(amps, 6, own)", "amps[0] * 6"),
+    ],
+)
+def test_an_arm_may_change_an_array_of_its_own(own, amplitude):
+    play = "drive(d, square(16, float({})))".format
+    arms = (f"{own}; {play('own[0]')}", play(amplitude))
+    kernels = (_array_kernel(_MEASURED_WRITE.format(then=arm, other="pass"))[0] for arm in arms)
+    own_array, number = (pulse.compile(k).lower(Q[0], *_array_arguments()).mlir() for k in kernels)
+    assert own_array == number
+
+
+@pytest.mark.parametrize("write", ["np.add(amps, 0.1, amps)", "np.add.at(amps, [0], 0.1)"])
+def test_a_loop_that_writes_an_array_in_a_call_is_unrolled(write):
+    def body(loop):
+        return (
+            "    d = get_drive_line(q)\n"
+            f"    {loop}\n"
+            "        drive(d, square(16, float(amps[0])))\n"
+            "        wait(d, 8)\n"
+            f"        {write}\n"
+        )
+
+    kept, _ = _array_kernel(body("for _ in range(4):"), unroll_threshold=0)
+    each, _ = _array_kernel(body("for _ in (0, 1, 2, 3):"))
+    programs = [pulse.compile(k).lower(Q[0], *_array_arguments()).mlir() for k in (kept, each)]
+    assert programs[0] == programs[1]
 
 
 @pytest.mark.parametrize("made", ["collections.deque()", "bytearray()"])
