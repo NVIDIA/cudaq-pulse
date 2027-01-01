@@ -853,22 +853,13 @@ def check_shape(s: Shape, reader: Reader = read_tone, schedule: str = "asap") ->
 
 def _placed_as_asap(s: Shape, system: Any, views: list[tuple[int | None, set[int]]]) -> bool:
     """Whether the kept program of `s` under alap is placed as under asap,
-    pulse for pulse, on every view."""
+    record for record (tone changes and tones included), on every view."""
     threshold = NESTED if s.nested else None
     placed = []
     try:
         for policy in ("alap", "asap"):
             lowered = _lower(kept_source(s), system, threshold, policy)
-            placed.append(
-                [
-                    [
-                        (e.start_cycles, e.qudit, e.kind)
-                        for e in _detail(lowered, controller).events
-                        if isinstance(e, Pulse)
-                    ]
-                    for controller, _ in views
-                ]
-            )
+            placed.append([_detail(lowered, controller).events for controller, _ in views])
     except pulse.PulseError:
         return False
     return placed[0] == placed[1]
