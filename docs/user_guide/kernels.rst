@@ -221,7 +221,9 @@ them from a calibration the kernel closes over.
 
 - A time that is not a whole number of cycles is an error that names its
   cycles; ``pulse.round_duration(line, 10.3 * pulse.ns)`` rounds it to whole
-  :ref:`timesteps <timestep>` of the line instead.
+  :ref:`timesteps <timestep>` of the line instead. The rounding of a float
+  does not count: a program's ``duration``, or ``7 / clock_ghz * pulse.ns``,
+  is whole cycles at every clock.
 - A time times a number, a time plus a time, a time over a number and minus
   a time are times. A time plus a number of cycles, and a time times a
   time, are errors. ``0.1 * pulse.us`` is exactly 100 ns: a time holds its
@@ -979,9 +981,9 @@ program again, as a wait's does:
   two edges are equal. A call's length is computed in floats, so a length
   within 1e-9 of a cycle of a whole number of cycles (and, past a million
   cycles, within the float's own rounding) is that number, where a compile
-  with the length written in converts it exactly. A call that breaks one
-  raises ``InvalidValueError`` naming the kernel, the waveform and the
-  value, before anything runs.
+  with the length written in allows only the float's rounding. A call that
+  breaks one raises ``InvalidValueError`` naming the kernel, the waveform
+  and the value, before anything runs.
 - A length that needs more than arithmetic (``length // 2``,
   ``int(length)``) still makes the parameter static, with the warning; so
   does the length of ``custom``, whose samples are made while tracing.

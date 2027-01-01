@@ -536,6 +536,32 @@ def test_a_time_that_is_not_whole_cycles_is_an_error():
     )
 
 
+@pytest.mark.parametrize("clock_ghz", [1 / 3, 1.1, 1.2, 1 / 0.45, 2.4, 3.6])
+def test_whole_cycles_of_any_clock_are_a_duration(clock_ghz):
+    @pulse.kernel
+    def first(q):
+        drive(get_drive_line(q), square(240, 0.1))
+
+    @pulse.kernel
+    def second(q, t):
+        d = get_drive_line(q)
+        wait(d, t)
+        drive(d, square(8, 0.1))
+
+    qs = pulse.quantum_system("transmon_surface17", clock_ghz=clock_ghz)
+    # No float holds these clocks, and no decimal most of these times.
+    times = {
+        240: first.lower(qs.qudits[0]).duration,
+        1: 1 / clock_ghz * ns,
+        20: 20 / clock_ghz * ns,
+        1201: 1201 / clock_ghz * ns,
+    }
+    for cycles, time in times.items():
+        assert _events(second.lower(qs.qudits[0], time))[0] == ("wait", 0, cycles)
+    with pytest.raises(pulse.CompilationError, match="durations are whole cycles"):
+        second.lower(qs.qudits[0], 20.000001 / clock_ghz * ns)
+
+
 def test_round_duration_rounds_a_time_onto_the_grid():
     @pulse.kernel
     def k(q):
