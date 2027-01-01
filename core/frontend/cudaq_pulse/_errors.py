@@ -320,10 +320,13 @@ class PulseError(Exception):
         text = self._header()
         if not self.problems:
             return text
-        lines = [str(p) for p in self.problems[:_SHOWN]]
+        lines = [self._format_problem(p) for p in self.problems[:_SHOWN]]
         if len(self.problems) > _SHOWN:
             lines.append(f"... and {len(self.problems) - _SHOWN} more")
         return text + ":\n  " + "\n  ".join(lines)
+
+    def _format_problem(self, problem: Problem) -> str:
+        return str(problem)
 
 
 class QuantumSystemDefinitionError(PulseError, ValueError):
@@ -373,6 +376,13 @@ class CompilationError(PulseError, RuntimeError):
     raised it.
     """
 
+    # The code as raised (``code`` reads it as an ``ErrorCode``); the tracer
+    # reads it as is, with no import (``PulseIREmitter._traced``).
+    _code: str | None = None
+    _invalid_drive_waveform: bool = False
+    _pulse_rolled_back: bool = False
+    _trace_kernel_name: str | None = None
+
     def __init__(
         self,
         *args: object,
@@ -390,6 +400,18 @@ class CompilationError(PulseError, RuntimeError):
         self.did_you_mean = did_you_mean
         if misspelled is not None:
             self._misspelled = misspelled
+
+    def _header(self) -> str:
+        """Summarize a kernel's collected errors while keeping other headers unchanged."""
+        if self._trace_kernel_name is not None:
+            return f"{len(self.problems)} problems in kernel '{self._trace_kernel_name}'"
+        return super()._header()
+
+    def _format_problem(self, problem: Problem) -> str:
+        """Display each collected tracing problem on one line."""
+        if self._trace_kernel_name is not None:
+            return str(problem).partition("\n")[0]
+        return super()._format_problem(problem)
 
     @property
     def code(self) -> ErrorCode:

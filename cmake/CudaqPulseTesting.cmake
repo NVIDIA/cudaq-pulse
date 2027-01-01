@@ -15,6 +15,7 @@ if(NOT CUDAQ_PULSE_BUILD_PYTHON OR NOT CUDAQ_PULSE_BUILD_OPT)
 endif()
 
 enable_testing()
+find_package(Threads REQUIRED)
 
 set(CUDAQ_PULSE_TOOLS_DIR "${LLVM_RUNTIME_OUTPUT_INTDIR}")
 
@@ -23,6 +24,11 @@ add_subdirectory(${CUDAQ_PULSE_SOURCE_DIR}/examples/custom_passes/cpp
                  ${CUDAQ_PULSE_BINARY_DIR}/examples/custom_passes)
 set(CUDAQ_PULSE_EXAMPLE_PLUGIN
     "${CUDAQ_PULSE_BINARY_DIR}/lib/PulseExamplePlugin${LLVM_PLUGIN_EXT}")
+if(CUDAQ_PULSE_BUILD_CAPI)
+  set(CUDAQ_PULSE_CAPI_TEST "${CUDAQ_PULSE_BINARY_DIR}/cqp-capi-test${CMAKE_EXECUTABLE_SUFFIX}")
+  set(CUDAQ_PULSE_CAPI_MODULE_TEST "${CUDAQ_PULSE_BINARY_DIR}/cqp-capi-module-test${CMAKE_EXECUTABLE_SUFFIX}")
+  file(MAKE_DIRECTORY "${CUDAQ_PULSE_BINARY_DIR}/test/CAPI")
+endif()
 configure_file(
   ${CUDAQ_PULSE_SOURCE_DIR}/test/lit.site.cfg.py.in
   ${CUDAQ_PULSE_BINARY_DIR}/test/lit.site.cfg.py
@@ -50,12 +56,41 @@ set(_cudaq_pulse_pytest_command
   ${Python_EXECUTABLE} ${CUDAQ_PULSE_SOURCE_DIR}/tests/_run.py
   ${CUDAQ_PULSE_SOURCE_DIR}/tests -q)
 
+add_executable(cudaq-pulse-controller-unroll-test
+  ${CUDAQ_PULSE_SOURCE_DIR}/test/Tools/controller_unroll_test.cpp)
+target_compile_options(cudaq-pulse-controller-unroll-test PRIVATE -UNDEBUG)
+target_link_libraries(cudaq-pulse-controller-unroll-test PRIVATE CudaqPulseCore)
+
 # test/Python runs the frontend of the built package (%python).
 add_custom_target(check-pulse-mlir
+  COMMAND cudaq-pulse-controller-unroll-test
   COMMAND ${_cudaq_pulse_lit_command}
-  DEPENDS cudaq-pulse-opt PulseExamplePlugin pulse
+  DEPENDS cudaq-pulse-opt PulseExamplePlugin pulse cudaq-pulse-controller-unroll-test
   COMMENT "Running cudaq-pulse MLIR tests"
   USES_TERMINAL)
+
+if(CUDAQ_PULSE_BUILD_CAPI)
+  add_executable(cqp-capi-test EXCLUDE_FROM_ALL ${CUDAQ_PULSE_SOURCE_DIR}/test/CAPI/version.c)
+  add_executable(cqp-capi-module-test EXCLUDE_FROM_ALL ${CUDAQ_PULSE_SOURCE_DIR}/test/CAPI/module.c)
+  foreach(_capi_test IN ITEMS cqp-capi-test cqp-capi-module-test)
+    set_target_properties(${_capi_test} PROPERTIES
+      C_STANDARD 11 C_STANDARD_REQUIRED TRUE C_EXTENSIONS FALSE
+      RUNTIME_OUTPUT_DIRECTORY "${CUDAQ_PULSE_BINARY_DIR}")
+    target_compile_options(${_capi_test} PRIVATE -UNDEBUG -Wall -Wextra -Werror -pedantic)
+    target_link_libraries(${_capi_test} PRIVATE cudaq_pulse_c Threads::Threads)
+  endforeach()
+  add_dependencies(cqp-capi-test cqp-capi-module-test)
+  add_dependencies(check-pulse-mlir cqp-capi-test)
+
+  add_custom_target(check-pulse-capi
+    COMMAND ${_cudaq_pulse_lit_command} --filter " :: CAPI/"
+    COMMAND "${Python_EXECUTABLE}" "${CUDAQ_PULSE_SOURCE_DIR}/tools/check-capi-abi.py"
+      "$<TARGET_FILE:cudaq_pulse_c>"
+    DEPENDS cqp-capi-test
+    COMMENT "Checking the cudaq-pulse C API"
+    USES_TERMINAL
+    VERBATIM)
+endif()
 
 add_custom_target(check-pulse-python
   COMMAND ${_cudaq_pulse_pytest_command} -m "not gpu"
@@ -66,7 +101,6 @@ add_custom_target(check-pulse-python
 # The cuDensityMat runtime built against a host fake of cuDensityMat
 # (tests/runtime/fake_cudensitymat), so its callback table, state handling and
 # integrators are tested without CUDA.
-find_package(Threads REQUIRED)
 add_executable(cudaq-pulse-cudm-host-test
   ${CUDAQ_PULSE_SOURCE_DIR}/core/runtime/cudm/cudm_runtime.cpp
   ${CUDAQ_PULSE_SOURCE_DIR}/tests/runtime/fake_cudensitymat/fake_cudensitymat.cpp
@@ -97,7 +131,8 @@ add_custom_target(check-pulse
   DEPENDS check-pulse-mlir check-pulse-python check-pulse-runtime)
 
 add_test(NAME PulseMLIRTests COMMAND ${_cudaq_pulse_lit_command})
-set_tests_properties(PulseMLIRTests PROPERTIES LABELS "pulse;mlir")
+add_test(NAME PulseControllerUnrollTest COMMAND cudaq-pulse-controller-unroll-test)
+set_tests_properties(PulseMLIRTests PulseControllerUnrollTest PROPERTIES LABELS "pulse;mlir")
 
 add_test(NAME PulsePythonUnitTests
   COMMAND ${_cudaq_pulse_pytest_command} -m "not gpu")

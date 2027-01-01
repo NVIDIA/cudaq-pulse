@@ -114,11 +114,11 @@ def export(
         }
     module = lowered._concrete()
     tied = _tied(lowered)
-    program: dict[str, Any]
     with lowered._lock:
-        program, slots, unknown = module.controller_export_v2(
+        exported, slots, unknown = module.controller_export_v2(
             lowered.classical != (), metadata, ratio, role is not None, tied
         )
+    program: dict[str, Any] = exported
     program["sample_rate_ghz"] = rate
 
     if own is not None and own.grid > 1 and _computes_at_run_time(lowered):

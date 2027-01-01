@@ -2351,6 +2351,31 @@ def _walked(lowered, box=None):
     ),
     rounds=70,
 )
+@example(
+    # The nested loop's last drive, of the line's own tone, touches only the
+    # next round's drive of the 1-2 tone, at its frequency, and a loose turn
+    # turns the two apart each round.
+    plan=(
+        [],
+        [("turn", math.pi, 0), ("drive", 2, 0), ("drive", 0, 1)],
+        ([("drive", 0, 1), ("loose", 0.5, 0)], 65),
+        [],
+        -3.0e8,
+        False,
+    ),
+    rounds=8,
+)
+@example(
+    plan=(
+        [],
+        [("turn", 0.5, 0), ("drive", 1, 0), ("drive", 0, 1)],
+        ([("drive", 0, 1), ("loose", 0.5, 0)], 65),
+        [],
+        -3.0e8,
+        False,
+    ),
+    rounds=8,
+)
 @given(plan=_TONE_PLAN, rounds=st.one_of(st.sampled_from((8, 9, 70)), st.integers(65, 300)))
 def test_a_kept_loop_that_changes_its_tone_is_checked_as_walking_every_round(plan, rounds):
     """A kept loop whose rounds set or turn the phase of either of a line's

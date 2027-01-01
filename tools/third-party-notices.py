@@ -5,9 +5,9 @@
 
 Usage:
   python tools/third-party-notices.py write --notices FILE
-      [--map MAP ...] [--wheel WHEEL ...]
+      [--map MAP ...] [--wheel WHEEL ...] [--emscripten-root SDK]
   python tools/third-party-notices.py check --notices FILE
-      [--map MAP ...] [--wheel WHEEL ...]
+      [--map MAP ...] [--wheel WHEEL ...] [--emscripten-root SDK]
 
 A MAP is a linker map (ld64 -map, GNU ld or lld -Map), which the build writes
 to <build dir>/link-maps/<target>.map for every binary a wheel ships. The
@@ -150,6 +150,49 @@ COMPONENTS = [
 ]
 _BY_NAME = {component.name: component for component in COMPONENTS}
 
+_EMSCRIPTEN_RUNTIME_ARCHIVES = {
+    "libc.a": "musl (in Emscripten)",
+    "libc++.a": "libc++ (in Emscripten)",
+    "libc++abi.a": "libc++abi (in Emscripten)",
+    "libcompiler_rt.a": "compiler-rt (in Emscripten)",
+    "libdlmalloc.a": "Emscripten",
+    "libnoexit.a": "Emscripten",
+    "libstubs.a": "Emscripten",
+}
+
+
+def emscripten_components(root: Path) -> list[Component]:
+    source = "https://github.com/emscripten-core/emscripten"
+    llvm_license = "Apache-2.0 WITH LLVM-exception"
+    return [
+        Component("Emscripten", "MIT OR NCSA", source, "", str(root / "LICENSE")),
+        Component(
+            "musl (in Emscripten)", "MIT", source, "", str(root / "system/lib/libc/musl/COPYRIGHT")
+        ),
+        Component(
+            "libc++ (in Emscripten)",
+            llvm_license,
+            source,
+            "",
+            str(root / "system/lib/libcxx/LICENSE.TXT"),
+        ),
+        Component(
+            "libc++abi (in Emscripten)",
+            llvm_license,
+            source,
+            "",
+            str(root / "system/lib/libcxxabi/LICENSE.TXT"),
+        ),
+        Component(
+            "compiler-rt (in Emscripten)",
+            llvm_license,
+            source,
+            "",
+            str(root / "system/lib/compiler-rt/LICENSE.TXT"),
+        ),
+    ]
+
+
 # (archive, member) patterns over the map's archive members, and what each
 # brings in. A member matches every row whose patterns it matches.
 _ARCHIVE_COMPONENTS = [
@@ -204,7 +247,7 @@ def _read_map(path: Path) -> str:
     return head if sep else text
 
 
-def linked_components(maps: list[Path]) -> tuple[set[str], list[str]]:
+def linked_components(maps: list[Path], *, emscripten: bool = False) -> tuple[set[str], list[str]]:
     """The components the maps' archive members bring in, and the problems."""
     found: set[str] = set()
     problems: list[str] = []
@@ -212,17 +255,20 @@ def linked_components(maps: list[Path]) -> tuple[set[str], list[str]]:
         if not path.is_file():
             problems.append(f"{path}: no linker map; relink the binary")
             continue
-        members = {
-            (Path(archive).name, member)
-            for archive, member in _ARCHIVE_MEMBER.findall(_read_map(path))
-        }
-        for archive, member in sorted(members):
+        members = set(_ARCHIVE_MEMBER.findall(_read_map(path)))
+        for filename, member in sorted(members):
+            library = Path(filename)
+            archive = library.name
             names = [
                 name
                 for archive_re, member_re, components in _ARCHIVE_COMPONENTS
                 if re.fullmatch(archive_re, archive) and re.fullmatch(member_re, member)
                 for name in components
             ]
+            if emscripten and library.parent.name == "wasm32-emscripten":
+                runtime = _EMSCRIPTEN_RUNTIME_ARCHIVES.get(archive)
+                if runtime:
+                    names.append(runtime)
             for member_re, terms in _UNCOVERED_MEMBERS.items():
                 if re.fullmatch(member_re, member):
                     problems.append(
@@ -267,9 +313,9 @@ def wheel_components(wheels: list[Path]) -> tuple[set[str], list[str]]:
     return found, problems
 
 
-def render(names: set[str]) -> str:
+def render(names: set[str], available=COMPONENTS) -> str:
     """The THIRD_PARTY_NOTICES text for the named components."""
-    components = [component for component in COMPONENTS if component.name in names]
+    components = [component for component in available if component.name in names]
     width = max(len(component.name) for component in components)
     lines = [
         "Third-party software notices",
@@ -299,11 +345,11 @@ def listed_components(text: str) -> set[str]:
     return set(re.findall(r"^Component: (.+)$", text, re.MULTILINE))
 
 
-def missing_license_files(names: set[str]) -> list[str]:
+def missing_license_files(names: set[str], by_name=_BY_NAME) -> list[str]:
     return [
-        f"{_BY_NAME[name].license_file} is missing; add {name}'s license text from its source"
+        f"{by_name[name].license_file} is missing; add {name}'s license text from its source"
         for name in sorted(names)
-        if not (_ROOT / _BY_NAME[name].license_file).is_file()
+        if not (_ROOT / by_name[name].license_file).is_file()
     ]
 
 
@@ -313,21 +359,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--notices", type=Path, required=True)
     parser.add_argument("--map", type=Path, action="append", default=[])
     parser.add_argument("--wheel", type=Path, action="append", default=[])
+    parser.add_argument("--emscripten-root", type=Path)
     args = parser.parse_args(argv)
 
-    linked, problems = linked_components(args.map)
+    linked, problems = linked_components(args.map, emscripten=args.emscripten_root is not None)
+    available = COMPONENTS
+    by_name = _BY_NAME
+    if args.emscripten_root is not None:
+        available = [*COMPONENTS, *emscripten_components(args.emscripten_root.resolve())]
+        by_name = {component.name: component for component in available}
+        # The ES module contains Emscripten's loader even with a minimal link map.
+        linked.add("Emscripten")
     grafted, graft_problems = wheel_components(args.wheel)
     found = linked | grafted
     problems += graft_problems
     if args.command == "write":
-        problems += missing_license_files(found)
+        problems += missing_license_files(found, by_name)
         if not problems:
-            args.notices.write_text(render(found))
+            args.notices.write_text(render(found, available))
             print(f"wrote {args.notices}: {', '.join(sorted(found))}")
     else:
         text = args.notices.read_text() if args.notices.is_file() else ""
         listed = listed_components(text)
-        unknown = sorted(listed - _BY_NAME.keys())
+        unknown = sorted(listed - by_name.keys())
         problems += [
             f"{args.notices} lists {name}, which this tool does not know" for name in unknown
         ]
@@ -335,9 +389,10 @@ def main(argv: list[str] | None = None) -> int:
             f"{args.notices} does not list {name}, which the binaries link or the wheels graft"
             for name in sorted(found - listed)
         ]
-        known = listed & _BY_NAME.keys()
-        problems += missing_license_files(known)
-        if not unknown and known and not missing_license_files(known) and text != render(known):
+        known = listed & by_name.keys()
+        missing = missing_license_files(known, by_name)
+        problems += missing
+        if not unknown and known and not missing and text != render(known, available):
             problems.append(f"{args.notices} is not what this tool generates for what it lists")
         for name in sorted(listed - found):
             print(f"note: {args.notices.name} lists {name}, which nothing given here links")

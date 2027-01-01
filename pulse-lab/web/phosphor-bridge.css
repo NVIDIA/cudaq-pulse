@@ -1,0 +1,54 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Aligns the embedded Pulse Builder with the console's Phosphor tokens (see console/src/design/tokens.css). */
+:root[data-theme="dark"] {
+  --surface: #131619;
+  --background: #0c0e10;
+  --panel: #131619;
+  --input: #1a1e22;
+  --rail: #131619;
+  --border: #2a3137;
+  --border-active: #4d6b1a;
+  --ink: #e8ecef;
+  --dim: #a3adb4;
+  --faint: #8b959c;
+  --accent: #76b900;
+  --accent-on: #0c0e10;
+  --active: rgba(118, 185, 0, 0.14);
+  --blue: #5ec9f3;
+  --purple: #c3a3ff;
+  --orange: #f5c451;
+  --danger: #ff8a80;
+  --sunken: #0c0e10;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+:root[data-theme="light"] {
+  --surface: #f3f5f6;
+  --background: #f3f5f6;
+  --panel: #ffffff;
+  --input: #f8fafb;
+  --rail: #ffffff;
+  --border: #d8dde1;
+  --border-active: #3d6a00;
+  --ink: #10161a;
+  --dim: #48525a;
+  --faint: #5d676e;
+  --accent: #3d6a00;
+  --accent-on: #ffffff;
+  --active: rgba(118, 185, 0, 0.14);
+  --blue: #08668f;
+  --purple: #7349cc;
+  --orange: #855600;
+  --danger: #b42318;
+  --sunken: #f3f5f6;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+button { text-transform: none; letter-spacing: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

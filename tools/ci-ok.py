@@ -19,8 +19,8 @@ pull-request/<N> branch, which runs the gpu job alone) plans no job, and
 plans the classifier and the perf gate. ``PULL_REQUEST=true`` plans no test
 job: on a pull request each leg is tested in its build job.
 
-``ci-ok.py classifier NAME...`` is the first step of a job that another
-workflow gates on the classifier (``docs.yml``, ``sanitizers.yml``): it fails
+``ci-ok.py classifier NAME...`` is the first step of a job that
+``sanitizers.yml`` gates on the classifier: it fails
 unless ``changes`` succeeded and each answer NAME is ``true`` or ``false``.
 Such a job is skipped only when the answer is ``false``, so a classifier
 that failed fails the job instead of skipping it.
@@ -32,7 +32,9 @@ import json
 import os
 import sys
 
-CLASSES = ("native", "python", "docs")
+CLASSES = ("native", "python", "docs", "console")
+# Each of these includes the ones after it; console stands apart.
+NESTED = ("native", "python", "docs")
 
 
 def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bool], list[str]]:
@@ -53,8 +55,8 @@ def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bo
     if problems:
         return {}, problems
     answers = {name: outputs[name] == "true" for name in names}
-    # Each class includes the ones after it (tools/ci-changes.py).
-    for wider, narrower in zip(CLASSES, CLASSES[1:], strict=False):
+    # Each nested class includes the ones after it (tools/ci-changes.py).
+    for wider, narrower in zip(NESTED, NESTED[1:], strict=False):
         if answers.get(wider) and answers.get(narrower) is False:
             problems.append(f"changes: {wider} is true but {narrower} is false")
     return ({}, problems) if problems else (answers, [])
@@ -65,6 +67,7 @@ def plan(
     native: bool,
     python: bool,
     docs: bool,
+    console: bool,
     gpu_only: bool = False,
     perf_baseline: bool = False,
     pull_request: bool = False,
@@ -80,6 +83,7 @@ def plan(
     return {
         "changes": not gpu_only,
         "lint": whole,
+        "console": whole and console,
         "build": whole and python,
         # macOS runs on a push to main and a manual run, not on a pull request.
         "build-macos": shards,

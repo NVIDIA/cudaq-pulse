@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "name": "rydberg_rabi",
+  "label": "Rydberg Rabi sweep",
+  "channels": [
+    {"id": "laser", "kind": "drive", "carrier": 0}
+  ],
+  "parameters": [
+    {"name": "amplitude", "type": "float", "unit": "", "default": 1.0},
+    {"name": "detuning_hz", "type": "float", "unit": "Hz", "default": 0}
+  ],
+  "operations": [
+    {"id": "set_detuning", "kind": "frequency", "channel": "laser", "hz": "detuning_hz"},
+    {"id": "excite_rydberg", "kind": "square", "channel": "laser", "amplitude": "amplitude", "duration_ns": 250}
+  ]
+}

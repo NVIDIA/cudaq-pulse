@@ -1,0 +1,107 @@
+{
+  "title": "Ion Trap Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Experiment orchestration",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 18240, "avgLatencyUs": 95, "packetSizeBytes": 2048, "lastCall": "3ms ago" }
+    },
+    {
+      "id": "timing",
+      "name": "Timing FPGA",
+      "type": "fpga",
+      "description": "Deterministic trigger sequencing",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 620000, "avgLatencyUs": 0.7, "packetSizeBytes": 256, "lastCall": "80μs ago" }
+    },
+    {
+      "id": "awg",
+      "name": "RF AWG/DDS",
+      "type": "rf",
+      "description": "RF drive for trap electrodes",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 420000, "avgLatencyUs": 1.5, "packetSizeBytes": 1024, "lastCall": "120μs ago" }
+    },
+    {
+      "id": "laser",
+      "name": "Laser Rack",
+      "type": "laser",
+      "description": "Cooling + gate lasers",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 180000, "avgLatencyUs": 2.1, "packetSizeBytes": 512, "lastCall": "200μs ago" }
+    },
+    {
+      "id": "aom",
+      "name": "AOM/EOM Bank",
+      "type": "aom",
+      "description": "Amplitude/phase modulation",
+      "status": "online",
+      "row": 3,
+      "col": 2,
+      "metrics": { "calls": 180000, "avgLatencyUs": 0.5, "packetSizeBytes": 128, "lastCall": "200μs ago" }
+    },
+    {
+      "id": "optics",
+      "name": "Beam Delivery",
+      "type": "optics",
+      "description": "Fiber + free-space optics",
+      "status": "online",
+      "row": 4,
+      "col": 2,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (optical)" }
+    },
+    {
+      "id": "vacuum",
+      "name": "UHV Chamber",
+      "type": "vacuum",
+      "description": "Ion trap vacuum system",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 12, "avgLatencyUs": 4000, "packetSizeBytes": 64, "lastCall": "2s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "QCCD Trap",
+      "type": "qpu",
+      "description": "Segmented ion trap array",
+      "status": "online",
+      "row": 6,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    },
+    {
+      "id": "camera",
+      "name": "EMCCD/PMT",
+      "type": "camera",
+      "description": "State-dependent fluorescence",
+      "status": "online",
+      "row": 3,
+      "col": 0,
+      "metrics": { "calls": 250000, "avgLatencyUs": 4.2, "packetSizeBytes": 4096, "lastCall": "150μs ago" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "timing", "direction": "bidirectional", "protocol": "PCIe", "active": true },
+    { "from": "timing", "to": "awg", "direction": "down", "protocol": "TTL", "active": true },
+    { "from": "timing", "to": "laser", "direction": "down", "protocol": "TTL", "active": true },
+    { "from": "laser", "to": "aom", "direction": "down", "protocol": "Optical", "active": true },
+    { "from": "aom", "to": "optics", "direction": "down", "protocol": "Free-space", "active": true },
+    { "from": "optics", "to": "vacuum", "direction": "down", "protocol": "Beam path", "active": true },
+    { "from": "awg", "to": "vacuum", "direction": "down", "protocol": "RF feed", "active": true },
+    { "from": "vacuum", "to": "qpu", "direction": "bidirectional", "protocol": "Trap electrodes", "active": true },
+    { "from": "vacuum", "to": "camera", "direction": "up", "protocol": "Imaging", "active": true },
+    { "from": "camera", "to": "host", "direction": "up", "protocol": "10GbE", "active": true }
+  ]
+}

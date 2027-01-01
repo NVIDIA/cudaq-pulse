@@ -133,6 +133,35 @@ def test_bits_pack_lsb_first():
     assert wire.decode_request(fn, request)[2] == [case["bits"]]
 
 
+def test_wire_codecs_need_a_version_when_list_lengths_come_from_calls():
+    @pulse.classical(max_latency_ns=0)
+    def flip(bits: pulse.Bits) -> pulse.Bits:
+        return [1 - b for b in bits]
+
+    version = flip.specialize(bits=3)
+    args = [[1, 0, 1]]
+    answer = [0, 1, 0]
+    request = wire.encode_request(version, args)
+    response = wire.encode_answer(version, answer)
+    for codec, data in (
+        (wire.encode_request, args),
+        (wire.decode_request, request),
+        (wire.encode_answer, answer),
+        (wire.decode_answer, response),
+    ):
+        with pytest.raises(pulse.InvalidTypeError, match=r"flip\.specialize\(bits="):
+            codec(flip, data)
+    assert wire.decode_request(version, request)[2] == args
+    assert wire.decode_answer(version, response)[2] == answer
+
+
+@pytest.mark.parametrize("size", [2, 4, 9])
+def test_request_list_length_must_match_the_schema(size):
+    fn = _schema_function("decode", (_Integer(), _Bits(3)))
+    with pytest.raises(pulse.InvalidValueError, match=rf"argument 1.*3.*got {size}"):
+        wire.encode_request(fn, [0, [1] * size])
+
+
 def test_round_trips():
     @pulse.classical(max_latency_ns=0)
     def mixed(

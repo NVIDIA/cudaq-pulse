@@ -277,10 +277,16 @@ def rebind(program: ScheduledKernel, values: Any) -> ScheduledKernel:
             "rebind() takes a mapping of each value's name to its number, "
             f"got {type(values).__name__}"
         )
-    if program._role is not None:
+    role = program._role
+    if role is not None and role.slots:
+        # A list parameter's items are float parameters by name (amps[0]); a
+        # qudit parameter's qudits would have to be bound again with them.
+        found = dict.fromkeys(of for _, kind, of, _ in role.symbols if kind == "slot")
+        qudits = ", ".join(repr(name) for name in found)
         raise UnsupportedError(
-            "rebind() does not take a program with list or qudit parameters yet; "
-            "give all its values to program.generic.bind()"
+            f"rebind() does not take a program with qudit parameters yet, and {qudits} "
+            + ("is one" if len(found) == 1 else "are")
+            + "; lower the kernel again with the new values"
         )
     generic = program.generic
     names = generic.parameters

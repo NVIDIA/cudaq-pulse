@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 import re
 import subprocess
 import sys
@@ -524,7 +525,7 @@ def test_a_program_that_moves_no_qudit_loads_none_of_it(tmp_path):
     root = str(Path(pulse.__file__).parent.parent)
     result = subprocess.run(
         [sys.executable, str(script)],
-        env={"PYTHONPATH": root, "PATH": "/usr/bin:/bin"},
+        env=dict(os.environ, PYTHONPATH=root, PATH="/usr/bin:/bin"),
         capture_output=True,
         text=True,
         check=False,
@@ -846,7 +847,7 @@ def test_a_program_that_moves_qudits_is_not_refused_what_only_a_coupling_line_is
     )
     result = subprocess.run(
         [sys.executable, "-c", script],
-        env={"PYTHONPATH": f"{root}:{tests}", "PATH": "/usr/bin:/bin"},
+        env=dict(os.environ, PYTHONPATH=f"{root}:{tests}", PATH="/usr/bin:/bin"),
         capture_output=True,
         text=True,
         check=False,

@@ -109,9 +109,11 @@ def _atom_array(arg: str | None) -> Any:
             "e.g. atom_array:16 or atom_array:16:grid" + ("" if arg is None else f"; got {arg!r}")
         )
     if colon and topology != "grid":
+        close = _closest(topology.lower(), ("grid",))
+        hint = f"; did you mean {close!r}?" if close else ""
         raise InvalidValueError(
             f"quantum system 'atom_array' is a row or a grid ('atom_array:{count}' or "
-            f"'atom_array:{count}:grid'); got {topology!r}"
+            f"'atom_array:{count}:grid'); got {topology!r}{hint}"
         )
     from .neutral_atom import _described_atom_array
 
@@ -255,7 +257,8 @@ def make_quantum_system(spec: str) -> _Description:
     if factory is None:
         names = available_quantum_systems()
         close = _closest(name, names)
-        hint = f"did you mean {close!r}? " if close else ""
+        suggestion = f"{close}{spec[len(name) :]}" if close else ""
+        hint = f"did you mean {suggestion!r}? " if close else ""
         raise UnknownQuantumSystemError(
             f"no registered quantum system {spec!r}; {hint}the registered names are "
             f"{', '.join(names)}"
@@ -280,6 +283,19 @@ def names_system_file(spec: str) -> bool:
     if spec.partition(":")[0] in _registry():
         return False
     return spec.lower().endswith(".json") or os.path.isfile(spec)
+
+
+def system_directory_error(spec: str) -> str | None:
+    """Error message when *spec* names a directory instead of a system file or
+    registered name; ``None`` otherwise. A registered name always wins."""
+    if spec.partition(":")[0] in _registry() or not os.path.isdir(spec):
+        return None
+    example = os.path.join(spec, "lab.json")
+    names = ", ".join(available_quantum_systems())
+    return (
+        f"{spec} is a directory, not a system file; give the path of a system file, "
+        f"such as {example}, or a registered name: {names}"
+    )
 
 
 def current_quantum_system() -> QuantumSystem:

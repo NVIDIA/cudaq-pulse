@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Cat register displacement sweep · C0",
+  "target": "cat_chain:5",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/cat-register-displacement.pulse.json",
+    "entry": "cat_register_displacement",
+    "options": {
+      "language": "mlir",
+      "clock_ghz": 1,
+      "modes": [0],
+      "level_counts": [20],
+      "population_level": 0,
+      "dt_ns": 0.025,
+      "drive_frequencies_hz": [4000000000],
+      "drive_scale_rad_per_ns": [0.12566370614359174],
+      "t1_ns": [100000],
+      "t2_ns": [150000],
+      "anharmonicity_hz": [-10000],
+      "qudit_frequency_hz": [4000000000],
+      "thermal_populations": [0],
+      "target_profile": "devices/system.json",
+      "device_profile": "devices/cat-chain5-system.json"
+    }
+  },
+  "axes": [
+    { "name": "amplitude", "label": "Drive amplitude", "start": 0, "stop": 0.35, "count": 9 }
+  ]
+}

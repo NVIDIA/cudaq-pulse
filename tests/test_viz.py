@@ -7,12 +7,12 @@ from __future__ import annotations
 import re
 import sys
 import sysconfig
-from types import SimpleNamespace
 
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
-from cudaq_pulse import InvalidValueError, viz
+from cudaq_pulse import InvalidValueError, NotFoundError, viz
+from cudaq_pulse.compiler import ScheduledEvent
 
 from tests._handles import Q
 from tests._tools import import_module
@@ -118,6 +118,27 @@ def test_a_schedule_list_plots_like_its_program(lowered):
     ]
 
 
+@pytest.mark.parametrize("per_controller", [False, True])
+def test_each_link_instance_has_its_own_submit_bars_and_answer_markers(per_controller):
+    from tests.test_per_controller_links import _device, _lower, two_rounds
+
+    program = _lower(two_rounds, _device(per_controller))
+    (ax,) = program.timeline().axes
+    labels = [t.get_text() for t in ax.get_yticklabels()]
+    links = ["link decoder@0", "link decoder@1"] if per_controller else ["link decoder"]
+    assert labels[4:] == links
+    bars = [(start, width, row) for start, width, row, _ in _bars(ax) if row >= 4]
+    markers = sorted(
+        (line.get_xdata()[0], line.get_ydata()[0]) for line in ax.lines if line.get_marker() == "v"
+    )
+    assert bars == [(40, 20, 4), (40, 20, 5) if per_controller else (460, 20, 4)]
+    assert markers == [(460, 4), (460, 5) if per_controller else (880, 4)]
+
+    # The bare events carry the link id alone.
+    (ax,) = viz.plot_schedule(program.schedule).axes
+    assert [t.get_text() for t in ax.get_yticklabels()][4:] == ["link 0"]
+
+
 def test_rows_are_in_line_order_even_when_the_later_line_plays_first():
     @pulse.kernel
     def k(q0, q1):
@@ -172,14 +193,34 @@ def test_each_line_of_a_qudit_with_a_named_line_is_labelled_by_its_own_line(
     assert [t.get_text() for t in ax.get_yticklabels()] == expected
 
 
-def test_an_empty_schedule_plots_an_empty_axis():
+def test_an_empty_schedule_plots_an_empty_axis(tmp_path):
     (ax,) = viz.plot_schedule([]).axes
     assert len(ax.patches) == 0
     assert ax.get_xlim() == pytest.approx((-2.0, 105.0))
+    path = tmp_path / "empty.png"
+    viz.save_schedule([], path)
+    assert path.read_bytes().startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        ([1, 2], "item 0 is int"),
+        ([None], "item 0 is NoneType"),
+        ([ScheduledEvent("wait", 0, 0, 0, 4), "bad", None], "item 1 is str"),
+    ],
+)
+def test_a_schedule_list_names_the_first_item_that_is_not_an_event(events, message, tmp_path):
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.plot_schedule(events)
+    path = tmp_path / "schedule.png"
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.save_schedule(events, path)
+    assert not path.exists()
 
 
 def test_an_unscheduled_event_is_an_error():
-    event = SimpleNamespace(kind="wait", line=0, start_cycles=None, duration_cycles=None)
+    event = ScheduledEvent("wait", 0, 0, None, None)
     with pytest.raises(InvalidValueError, match="not scheduled"):
         viz.plot_schedule([event])
 
@@ -208,6 +249,16 @@ def test_save_schedule_writes_the_image_and_closes_its_figure(lowered, tmp_path)
         viz.save_schedule(lowered, path, dpi=300)  # type: ignore[call-arg]
 
 
+def test_save_schedule_needs_no_pyplot_window(lowered, tmp_path, monkeypatch):
+    def unexpected_window(*args, **kwargs):
+        pytest.fail("saving a schedule started the interactive backend")
+
+    monkeypatch.setattr(plt, "new_figure_manager", unexpected_window)
+    path = tmp_path / "schedule.png"
+    viz.save_schedule(lowered, path)
+    assert path.read_bytes().startswith(b"\x89PNG")
+
+
 def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
     lowered, tmp_path, monkeypatch
 ):
@@ -217,7 +268,7 @@ def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
     def unexpected_draw(*args, **kwargs):
         pytest.fail("save_schedule() drew the figure before checking the path extension")
 
-    monkeypatch.setattr(plt, "subplots", unexpected_draw)
+    monkeypatch.setattr(matplotlib.figure.Figure, "subplots", unexpected_draw)
     with pytest.raises(
         InvalidValueError,
         match=r"save_schedule\(\):.*extension \.pgn, which is no format matplotlib writes",
@@ -227,6 +278,31 @@ def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
     assert str(path) in str(raised.value)
     assert not path.exists()
     assert plt.get_fignums() == before
+
+
+def test_save_schedule_refuses_a_missing_folder_before_drawing(tmp_path, monkeypatch):
+    folder = tmp_path / "missing"
+    path = folder / "s.png"
+    before = plt.get_fignums()
+
+    def unexpected_draw(*args, **kwargs):
+        pytest.fail("save_schedule() drew the figure before checking the parent folder")
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "subplots", unexpected_draw)
+    with pytest.raises(NotFoundError, match=r"save_schedule\(\):.*folder.*missing") as raised:
+        viz.save_schedule([], path)
+
+    assert str(folder) in str(raised.value)
+    assert "does not create folders" in str(raised.value)
+    assert "os.makedirs" in str(raised.value)
+    assert not folder.exists()
+    assert plt.get_fignums() == before
+
+
+def test_save_schedule_writes_to_the_current_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    viz.save_schedule([], "s.png")
+    assert (tmp_path / "s.png").read_bytes().startswith(b"\x89PNG")
 
 
 def test_save_schedule_closes_its_figure_when_savefig_fails(lowered, tmp_path):
@@ -260,6 +336,19 @@ def test_a_figsize_that_is_not_two_positive_numbers_is_refused_before_matplotlib
         with pytest.raises(InvalidValueError) as raised:
             plot()
         assert str(raised.value) == message
+
+
+@pytest.mark.parametrize("title", [0, {}, 1j])
+def test_plotting_rejects_a_non_string_title(lowered, tmp_path, title):
+    path = tmp_path / "invalid-title.png"
+    message = rf"title.*\b{type(title).__name__}\b"
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.plot_schedule(lowered, title=title)
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        viz.save_schedule(lowered, path, title=title)
+    assert not path.exists()
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        lowered.timeline(title=title)
 
 
 def test_timeline_takes_the_keywords_of_plot_schedule(lowered):

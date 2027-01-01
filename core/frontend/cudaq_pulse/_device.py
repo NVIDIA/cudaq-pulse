@@ -18,6 +18,7 @@ in them.
 from __future__ import annotations
 
 import dataclasses
+import operator
 import os
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from operator import attrgetter
@@ -361,7 +362,17 @@ class Register(Sequence[Qudit]):
     __slots__ = ("_qudits",)
 
     def __init__(self, qudits: Sequence[Qudit]) -> None:
-        qudits = tuple(qudits)
+        if isinstance(qudits, Qudit):
+            raise InvalidTypeError(
+                "a Register takes a sequence of Qudit handles, not one Qudit; "
+                "pass [q] or take a slice like qs.qudits[i:j]"
+            )
+        try:
+            qudits = tuple(qudits)
+        except TypeError:
+            raise InvalidTypeError(
+                f"a Register takes a sequence of Qudit handles, got {type(qudits).__name__}"
+            ) from None
         for position, qudit in enumerate(qudits):
             if not isinstance(qudit, Qudit):
                 raise InvalidTypeError(
@@ -389,16 +400,18 @@ class Register(Sequence[Qudit]):
     def __getitem__(self, index: slice | Sequence[int]) -> Register: ...
 
     def __getitem__(self, index: Any) -> Qudit | Register:
-        qudit: Qudit
         try:
             if index.__class__ is int:
-                qudit = self._qudits[index]
-                return qudit
+                return self._qudits[index]
+            if isinstance(index, bool):
+                raise _not_an_index(index)
             if isinstance(index, slice):
                 return _register(self._qudits[index])
             if isinstance(index, Sequence) and not isinstance(index, str):
+                if any(isinstance(i, bool) for i in index):
+                    raise _not_an_index(index)
                 return _register([self._qudits[i] for i in index])
-            qudit = self._qudits[index]
+            qudit: Qudit = self._qudits[index]
         except IndexError:
             raise _out_of_range(index, len(self._qudits), self._owner()) from None
         except TypeError:
@@ -499,10 +512,15 @@ def _out_of_range(index: Any, n: int, owner: str) -> IndexOutOfRangeError:
 def _not_an_index(index: Any) -> InvalidTypeError:
     wrong = index
     if isinstance(index, Sequence) and not isinstance(index, str):
-        wrong = next((i for i in index if not hasattr(i, "__index__")), index)
-    return InvalidTypeError(
+        wrong = next(
+            (i for i in index if isinstance(i, bool) or not hasattr(i, "__index__")), index
+        )
+    message = (
         f"a register is indexed by an int, a slice or a list of ints, got {type(wrong).__name__}"
     )
+    if isinstance(wrong, str):
+        message += f"; to find a qudit by its label, use qs.qudit({wrong!r})"
+    return InvalidTypeError(message)
 
 
 class QuantumSystem:
@@ -897,9 +915,27 @@ class QuantumSystem:
         """
         for handle in (a, b):
             if handle.__class__ is not Qudit:
+                suggestion = ""
+                if isinstance(handle, str):
+                    arguments = []
+                    for argument in (a, b):
+                        if isinstance(argument, str):
+                            arguments.append(f"qs.qudit({argument!r})")
+                        elif argument.__class__ is Qudit:
+                            arguments.append(f"qs.qudits[{argument.index}]")
+                        elif isinstance(argument, int) and not isinstance(argument, bool):
+                            arguments.append(f"qs.qudits[{argument}]")
+                        else:
+                            arguments.append(None)
+                    if all(argument is not None for argument in arguments):
+                        suggestion = (
+                            f"; for a label, use qs.coupling({arguments[0]}, {arguments[1]})"
+                        )
+                elif isinstance(handle, int) and not isinstance(handle, bool):
+                    suggestion = f"; for an index, use qs.qudits[{handle}]"
                 raise InvalidTypeError(
                     f"QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got "
-                    f"{handle!r}"
+                    f"{handle!r}{suggestion}"
                 )
             if handle.quantum_system is not self and handle.quantum_system != self:
                 if handle.quantum_system.name != self.name:
@@ -915,6 +951,22 @@ class QuantumSystem:
                     f"{'; '.join(differences)}; take the qudits from this quantum system "
                     "(its qudits[i])"
                 )
+        if a.index == b.index:
+            partners = sorted(
+                q
+                for coupling in self._description.couplings
+                if a.index in coupling.qudits
+                for q in coupling.qudits
+                if q != a.index
+            )
+            if partners:
+                which = f"qudit {a.index} couples to {', '.join(map(str, partners))}"
+            else:
+                which = f"qudit {a.index} has no couplings"
+            raise InvalidValueError(
+                f"QuantumSystem.coupling takes two different qudits, got qudit {a.index} "
+                f"twice; {which}"
+            )
         return self._description.coupling(a.index, b.index)
 
     if TYPE_CHECKING:
@@ -989,7 +1041,8 @@ class QuantumSystem:
         names one not given is refused, naming it). A file
         with problems raises ``QuantumSystemDefinitionError`` listing all of them,
         each with its path in the file, its line and its column; ``python -m
-        cudaq_pulse.doctor --system FILE`` runs the same checks."""
+        cudaq_pulse.doctor --system FILE`` runs the same checks. A path that
+        names no file, or a directory, raises ``NotFoundError``."""
         if not isinstance(path, (str, os.PathLike)):
             hint = (
                 "; to load its data, call QuantumSystem.from_dict"
@@ -1175,6 +1228,14 @@ class QuantumSystem:
                 "QuantumSystem.replace(): attribution must be a str, "
                 f"got {type(changes['attribution']).__name__}"
             )
+        if "qudits" in changes:
+            _validate_qudits(changes["qudits"])
+        for arg, kind in (
+            ("couplings", "couplings"),
+            ("residual_zz", "residual ZZ entries"),
+        ):
+            if arg in changes:
+                _validate_iterable_arg("QuantumSystem.replace()", arg, changes[arg], kind)
         try:
             return QuantumSystem(
                 described.replace(**changes),
@@ -1384,13 +1445,15 @@ def _layout(
     known = target.qudits if target is not None else None
     for k, entry in enumerate(layout):
         path = f"layout[{k}]"
-        index = getattr(type(entry), "__index__", None)
-        if index is None or isinstance(entry, bool):
+        try:
+            carrier = None if isinstance(entry, bool) else operator.index(entry)
+        except TypeError:
+            carrier = None
+        if carrier is None:
             problems.append(
                 Problem(f"must be a carrier index, got {entry!r}", path=path, value=entry)
             )
             continue
-        carrier: int = index(entry)
         if known is not None and carrier not in known and carrier not in rejected_qudit_indices:
             problems.append(
                 Problem(
@@ -1816,16 +1879,12 @@ def quantum_system(
                     "pulse.quantum_system's attribution must be a str, "
                     f"got {type(attribution).__name__}"
                 )
-            if not isinstance(qudits, Mapping):
-                raise InvalidTypeError(
-                    "qudits= maps each index to a PhysicalQudit, as in {0: PhysicalQudit(0, ...)}; "
-                    f"got {type(qudits).__name__}"
-                )
-            for key, qudit in qudits.items():
-                if not isinstance(qudit, PhysicalQudit):
-                    raise InvalidTypeError(
-                        f"qudits[{key!r}] must be a PhysicalQudit, got {type(qudit).__name__}"
-                    )
+            _validate_qudits(qudits)
+            for arg, value, kind in (
+                ("couplings", couplings, "couplings"),
+                ("residual_zz", residual_zz, "residual ZZ entries"),
+            ):
+                _validate_iterable_arg("pulse.quantum_system", arg, value, kind)
             described: _Description = _Description(
                 name=name,
                 qudits=qudits,
@@ -2014,6 +2073,28 @@ def _with_crosstalk(target: _Description, given: Any, problems: list[Problem]) -
         return target
 
 
+# Raise unless *qudits* maps each index to a PhysicalQudit.
+def _validate_qudits(qudits: Any) -> None:
+    if not isinstance(qudits, Mapping):
+        raise InvalidTypeError(
+            "qudits= maps each index to a PhysicalQudit, as in {0: PhysicalQudit(0, ...)}; "
+            f"got {type(qudits).__name__}"
+        )
+    for key, qudit in qudits.items():
+        if not isinstance(qudit, PhysicalQudit):
+            raise InvalidTypeError(
+                f"qudits[{key!r}] must be a PhysicalQudit, got {type(qudit).__name__}"
+            )
+
+
+# Raise unless *value*, *owner*'s *arg*, is an iterable of *kind* (not a str).
+def _validate_iterable_arg(owner: str, arg: str, value: Any, kind: str) -> None:
+    if not isinstance(value, Iterable) or isinstance(value, (str, bytes)):
+        raise InvalidTypeError(
+            f"{owner}'s {arg} must be an iterable of {kind}, got {type(value).__name__}"
+        )
+
+
 # Raise for a QuantumSystem given where ``pulse.quantum_system`` takes a name.
 def _not_a_name(name: Any) -> None:
     if isinstance(name, QuantumSystem):
@@ -2080,8 +2161,30 @@ def _from_file(path: str | os.PathLike[str]) -> QuantumSystem:
     import json
 
     file = os.fspath(path)
-    with open(file, encoding="utf-8") as f:
-        text = f.read()
+    try:
+        opened = open(file, encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise NotFoundError(f"cannot read the system file {file}: not a file") from error
+    except IsADirectoryError as error:
+        raise NotFoundError(
+            f"cannot read the system file {file}: it is a directory, and QuantumSystem.load "
+            "takes the path of a system file, such as lab.json"
+        ) from error
+    with opened as f:
+        try:
+            text = f.read()
+        except UnicodeDecodeError as error:
+            prefix = error.object[: error.start].decode("utf-8")
+            prefix = prefix.replace("\r\n", "\n").replace("\r", "\n")
+            problem = Problem(
+                f"not valid UTF-8: {error.reason}",
+                file=file,
+                line=prefix.count("\n") + 1,
+                column=len(prefix) - prefix.rfind("\n"),
+            )
+            raise QuantumSystemDefinitionError(
+                f"1 problem in quantum system file {file}", problems=[problem]
+            ) from error
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:

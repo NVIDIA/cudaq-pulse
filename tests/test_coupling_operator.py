@@ -444,10 +444,12 @@ def test_a_step_given_to_an_eliminated_buffer_does_not_warn_of_the_pumps_rate():
     np.testing.assert_allclose(given, default, atol=1e-8)
 
 
-def test_the_gpu_path_is_refused_by_name():
-    qs = _system()
-    with pytest.raises(UnsupportedError, match=r"states its own operator .* backend='cpu'"):
-        pulse.simulate(_lowered(qs, idle_pair, 0, 1), levels={0: 4, 1: 3}, backend="gpu")
+@pytest.mark.gpu
+def test_the_gpu_path_matches_the_cpu():
+    lowered = _lowered(_system(), idle_pair, 0, 1)
+    cpu = pulse.simulate(lowered, levels={0: 4, 1: 3})
+    gpu = pulse.simulate(lowered, levels={0: 4, 1: 3}, backend="gpu")
+    np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-6)
 
 
 def test_the_operator_is_called_at_each_simulation():

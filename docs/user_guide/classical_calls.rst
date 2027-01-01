@@ -347,7 +347,8 @@ has depleted (``PhysicalQudit.depletion_ns``, from its ``DispersiveReadout``'s
 work that had to happen anyway, so a latency within the depletion time costs
 nothing. The
 timeline (``ScheduledKernel.timeline()``) draws each link as a row of its own,
-labelled with its name.
+labelled with its name. For a per-controller link, each instance in use gets
+its own row, such as ``link decoder@0`` for controller 0.
 
 .. themed-figure:: figures/call_submit_take.svg
    :alt: Timeline of feed_forward on a drive line, a readout line and the gpu link. The readout ends at 500 ns and decode is submitted then; the request holds the link for 102.5 ns, the answer has a timeout of 4000 ns and 50 ns of feedback, and it is due at 4652.5 ns, 4152.5 ns after its submission, where the correction pulse starts, dashed because it plays only on some outcomes. A second panel shows 4502.5 to 4722.5 ns closer: the end of the timeout, the feedback and the pulse.

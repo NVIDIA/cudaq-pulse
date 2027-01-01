@@ -1,0 +1,154 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.output-panel:has(> #compilation-output) { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+#compilation-output {
+  --output-editor: #1e1e1e;
+  --output-gutter: #1b1b1b;
+  --output-comment: #9eb58c;
+  --output-keyword: #77c5ff;
+  --output-string: #e6aa8c;
+  --output-number: #b6d9a9;
+  --output-symbol: #b9daff;
+  --output-type: #deb7f9;
+  --output-rule: color-mix(in srgb, var(--accent) 19%, var(--border));
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+}
+[data-theme="light"] #compilation-output {
+  --output-editor: #fcfcfb;
+  --output-gutter: #f0f1eb;
+  --output-comment: #4d6e3e;
+  --output-keyword: #185d97;
+  --output-string: #9f431f;
+  --output-number: #2d6835;
+  --output-symbol: #305688;
+  --output-type: #734091;
+}
+.compiler-output-toolbar,
+.compiler-output-actions,
+.compiler-output-page {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  padding: 7px 10px;
+  background: var(--panel);
+}
+.compiler-output-toolbar { min-height: 43px; border-bottom: 1px solid var(--output-rule); }
+.compiler-format {
+  min-width: 0;
+  max-width: min(100%, 225px);
+  padding: 5px 8px;
+  border-color: var(--output-rule);
+  background: var(--input);
+  font-size: 12px;
+  font-weight: 650;
+}
+.compiler-output-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.compiler-filter-heading, .compiler-filter { font-size: 10px; color: var(--dim); }
+.compiler-filter-heading { text-transform: uppercase; }
+.compiler-filter { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.compiler-filter:hover { color: var(--ink); }
+.compiler-filter:has(:disabled) { color: var(--faint); cursor: default; }
+.compiler-filter input { width: 12px; height: 12px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.compiler-output-status {
+  margin-left: auto;
+  padding: 2px 5px;
+  color: var(--dim);
+  font: 10px/1.4 var(--mono);
+  text-transform: uppercase;
+}
+.compiler-output-status[data-phase="recorded"] { color: var(--accent); }
+.compiler-output-status[data-phase="failed"] { color: var(--danger); }
+.compiler-output-status[data-phase="active"] { color: var(--orange); }
+
+.compiler-output-diagnostics, .compiler-output-envelope {
+  background: var(--input);
+  border-bottom: 1px solid var(--output-rule);
+}
+.compiler-output-diagnostics summary, .compiler-output-envelope summary {
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 620;
+  cursor: pointer;
+}
+.compiler-output-diagnostics summary { color: var(--orange); }
+.compiler-output-diagnostics .diagnostic-list {
+  max-height: 148px;
+  overflow: auto;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.compiler-diagnostic-level { margin-right: .65ch; color: var(--orange); text-transform: uppercase; }
+.compiler-diagnostic-level[data-level="error"] { color: var(--danger); }
+.compiler-output-notices .inline-status { border-top: 0; border-bottom: 1px solid var(--output-rule); }
+.compiler-output-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: clamp(250px, 37vh, 540px);
+  background: var(--output-editor);
+}
+.compiler-output-placeholder { margin: 0; padding: 12px 14px; color: var(--dim); font: 12px/1.6 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.compiler-output-placeholder.error-text { color: var(--danger); }
+.compiler-output-placeholder .button { margin-top: 7px; }
+
+#compilation-output .compiler-output-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: clamp(215px, 33vh, 480px);
+  max-height: clamp(340px, 62vh, 845px);
+  padding: 7px 0;
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font: 12px/1.6 var(--mono);
+  tab-size: 4;
+}
+.compiler-output-lines { display: block; min-width: 100%; width: max-content; font: inherit; }
+.compiler-output-line { display: flex; width: 100%; min-height: 1.6em; }
+.compiler-line-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: 0 0 calc(max(var(--line-digits), 2) * 1ch + 16px);
+  display: inline-block;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--output-rule);
+  border-radius: 0;
+  color: var(--dim);
+  background: var(--output-gutter);
+  font: inherit;
+  text-align: right;
+  user-select: none;
+}
+.compiler-line-link { color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.compiler-line-link:hover { color: var(--ink); background: var(--active); }
+.compiler-line-text { display: block; padding: 0 12px; min-width: 1ch; }
+.compiler-output-line:hover .compiler-line-text { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.compiler-token-comment { color: var(--output-comment); }
+.compiler-token-keyword { color: var(--output-keyword); }
+.compiler-token-string { color: var(--output-string); }
+.compiler-token-number { color: var(--output-number); }
+.compiler-token-symbol { color: var(--output-symbol); }
+.compiler-token-type { color: var(--output-type); }
+.compiler-output-actions, .compiler-output-page { border-top: 1px solid var(--output-rule); }
+.compiler-output-actions a { text-decoration: none; }
+.compiler-output-provenance {
+  margin-left: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dim);
+  font: 10px/1.4 var(--mono);
+}

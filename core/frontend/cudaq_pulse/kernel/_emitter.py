@@ -33,6 +33,7 @@ import numbers
 import operator
 import sys
 import types
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import compress, count
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -96,13 +97,13 @@ if TYPE_CHECKING:
     _PLAY_FUNCTIONS: dict[Any, str]
     _GLOBAL_NAMES: dict[int, tuple[types.CodeType, frozenset[str]]]
     _PLAIN_VALUES: tuple[type, ...]
-    _HASHED: frozenset[type]
+    _SEQUENCES: frozenset[type]
     _CHOICE_OPS: dict[str, Callable[[Any, Any], Any]]
     _CHOICE_COMPARE: dict[str, Callable[[Any, Any], Any]]
     _OPERAND_TYPES: dict[str, tuple[tuple[str, ...], ...]]
     _identity_keys: Callable[[dict[str, Any], Any, Any], tuple[str | None, str | None]] | None
     _journal_lines: type[_Lines] | None
-    _SIGNATURES: dict[int, tuple[Any, inspect.Signature]]
+    _SIGNATURES: weakref.WeakKeyDictionary[types.FunctionType, inspect.Signature]
 
 _WAVEFORMS = frozenset(
     {"gaussian", "square", "drag", "cosine", "tanh_ramp", "gaussian_square", "custom"}
@@ -153,7 +154,7 @@ _SCALARS = (int, float, complex, str, bytes, bool, type(None))
 
 # Bad-argument failures of a Python call evaluated at trace time. Anything
 # else (CompilationError, MemoryError, KeyboardInterrupt, ...) propagates.
-_EVALUATION_ERRORS = (TypeError, ValueError, ArithmeticError, LookupError)
+_EVALUATION_ERRORS = (TypeError, ValueError, ArithmeticError, LookupError, AttributeError)
 
 
 class _EmptyCell:
@@ -469,8 +470,8 @@ def _identity_unknown(left: Any, right: Any) -> bool:
 _NUMBERS = (bool, int, float)
 
 
-# The containers `in` looks a value up in by its hash.
-_HASHED = frozenset({dict, set, frozenset, type({}.keys())})
+# What reading leaves as it was, and `in` compares a value with item by item.
+_SEQUENCES = frozenset({list, tuple, range, str})
 
 
 # ── Values a measurement-conditioned if chose ───────────────────────────
@@ -935,6 +936,11 @@ def take_timed_line(kind: str, word: str) -> None:
     _TIMED_LINES = timed
 
 
+# The codes of the errors of a kernel mistake tracing may go on past
+# (_emit_errors._RECOVERABLE_OPERATIONS names the ops).
+_RECOVERABLE_CODES = ("invalid_duration", "wrong_argument")
+
+
 # Record where tracing failed: ``pulse_source`` is the innermost
 # instruction, ``pulse_callers`` the calls that led to it, innermost
 # first.
@@ -993,22 +999,12 @@ def _kept_attribute(obj: Any, attr: str, kept: dict[Any, Any] | None) -> Any:
     return value
 
 
-# How an operand error names what the kernel passed.
+# How an operand error names what the kernel passed: worded in
+# kernel/_emit_errors.py, loaded there.
 def _describe(value: Any) -> str:
-    if value.__class__ is IRValue:
-        word = _TYPE_WORDS.get(value.vtype, value.vtype)
-        return f"an {word}" if word[0] in "aeiou" else f"a {word}"
-    if isinstance(value, (list, tuple)):
-        return f"a {type(value).__name__} of {len(value)}"
-    if value.__class__ is _Choice:
-        return str(value.origin)
-    if value.__class__ is _NotMeasurement:
-        return f"`not` of {_describe(value.value)}"
-    if value.__class__ is UndecidableComparison:
-        from ._conditions import quoted
+    from ._emit_errors import describe
 
-        return f"the comparison {quoted(value)}"
-    return f"{type(value).__name__} {value!r}"
+    return describe(value)
 
 
 # The current values of the lines passed to *fname*, with lists and
@@ -1122,11 +1118,11 @@ def _sample_envelope(
 # The items of *value*, which is not a tuple or list, unpacked into *count*
 # names, or the error: ``_unpack.unpack_iterable``, which takes this name's
 # place at a process's first such unpack.
-def _unpack_iterable(value: Any, count: int) -> list[Any]:
+def _unpack_iterable(value: Any, count: int, emitter: PulseIREmitter) -> list[Any]:
     global _unpack_iterable
     from ._unpack import unpack_iterable as _unpack_iterable
 
-    return _unpack_iterable(value, count)
+    return _unpack_iterable(value, count, emitter)
 
 
 class _Chan:
@@ -1238,7 +1234,9 @@ class _Lines:
     # its rounds (``_round_joins``). ``written``: None until a loop the
     # default threshold writes out is written out as its rounds differ; then
     # (code, index, rounds) of each such loop, which is not traced as one
-    # body again with those rounds.
+    # body again with those rounds. ``errors``: from the first kernel
+    # mistake the trace goes on past (``_emit_errors.resume``) on, each such
+    # mistake, raised together where the trace ends; read with getattr.
     __slots__ = (
         "held",
         "shared",
@@ -1256,6 +1254,7 @@ class _Lines:
         "sites",
         "differ",
         "written",
+        "errors",
     )
 
     if TYPE_CHECKING:
@@ -1275,6 +1274,7 @@ class _Lines:
         sites: Any
         differ: bool
         written: set[tuple[Any, int, int]] | None
+        errors: list[CompilationError]
 
     def __init__(self) -> None:
         self.held: dict[tuple[Any, ...], _Held] = {}
@@ -1392,6 +1392,7 @@ class _Tones(Mapping[tuple[int, int], IRValue]):
     then is."""
 
     __slots__ = ("_emitter", "_held", "_default", "_frequencies", "_slot")
+    _frequencies: Mapping[tuple[int, int], float]
 
     def __init__(self, emitter: PulseIREmitter, held: _Held) -> None:
         builder = emitter.b
@@ -1425,16 +1426,15 @@ class _Tones(Mapping[tuple[int, int], IRValue]):
             from ._arm_lines import first_take
 
             first_take(self._emitter, held.key, key, "line.tones")
-        value: IRValue
         # A qudit with a carrier per transition (quantum_systems._carriers.
         # Carriers): the tone says which it is of.
         levels = transition if getattr(self._frequencies, "per_transition", False) else ()
-        (value,) = self._emitter.b.emit(
+        value: IRValue = self._emitter.b.emit(
             "pulse.tone",
             (),
             ("tone",),
             {"frequency_hz": frequency, "phase_rad": 0.0, "transition": levels},
-        )
+        )[0]
         # Made once for the whole program, like a line: a rolled loop body
         # that makes one is unrolled.
         self._emitter._acquired[0] += 1
@@ -1531,12 +1531,21 @@ def _parameter_names(value: Any) -> list[str]:
 
 
 # ``iter(value)`` for a ``for`` loop, with a kernel-specific error.
-def _iterate(value: Any) -> Any:
+#
+# A branch arm or a rolled body of *emitter* that reads an iterator changes
+# it, as a call that is passed one does.
+def _iterate(value: Any, emitter: PulseIREmitter) -> Any:
     if not isinstance(value, IRValue) and not is_symbolic(value):
         try:
-            return iter(value)
+            iterator = iter(value)
         except TypeError:
             pass
+        else:
+            if iterator is value and emitter._mutated is not None:
+                from ._host_state import check_read
+
+                check_read(value)
+            return iterator
     from ._emit_errors import not_iterable
 
     raise not_iterable(value) from None
@@ -1591,7 +1600,7 @@ def _slot_holds(slot: tuple[list[Any], int, IRValue], value: IRValue) -> bool:
 
 
 # The positional arguments of ``f(*value)``, unpacked at trace time.
-def _star_args(value: Any) -> list[Any]:
+def _star_args(value: Any, emitter: PulseIREmitter) -> list[Any]:
     if value.__class__ is tuple or value.__class__ is list:
         return list(value)
     if isinstance(value, IRValue):
@@ -1599,7 +1608,7 @@ def _star_args(value: Any) -> list[Any]:
             f"cannot unpack a pulse {value.vtype} value with *; pass it as an argument",
             code="wrong_argument",
         )
-    return list(_iterate(value))
+    return list(_iterate(value, emitter))
 
 
 # ``**other`` into the keyword arguments *target* of a call (or a dict display).
@@ -1769,18 +1778,42 @@ class PulseIREmitter:
         resolves it to a source span.
         """
         prog = decode(code)
-        return self._loop(prog, 0, -1, len(prog.instrs), -1)
+        try:
+            return self._loop(prog, 0, -1, len(prog.instrs), -1)
+        except CompilationError as e:
+            return self._traced(e)
 
     def trace(self, prog: bc.DecodedCode) -> StackVal:
         """Trace a whole kernel, as ``run`` traces a helper. A name read
         before it is bound raises a plain ``CompilationError``: the private
-        error is how a loop being rolled learns that, and stops here."""
+        error is how a loop being rolled learns that, and stops here. The
+        kernel mistakes the trace went on past are raised here, together."""
         try:
-            return self._loop(prog, 0, -1, len(prog.instrs), -1)
+            try:
+                result = self._loop(prog, 0, -1, len(prog.instrs), -1)
+            except CompilationError as e:
+                result = self._traced(e)
         except _UndefinedLocalError as e:
             from ._emit_errors import unassigned
 
             raise unassigned(e) from None
+        if getattr(self._lines, "errors", None):
+            from ._emit_errors import raise_recorded
+
+            raise_recorded(self, prog)
+        return result
+
+    # _loop on from where *error* stopped it, past the kernel mistakes
+    # tracing can go on past; called in the handler of the _loop call that
+    # raised. An error with one of their codes, or any error once one is
+    # recorded, goes to _emit_errors.resume (loaded there), which records
+    # each such mistake and runs _loop on, or raises.
+    def _traced(self, error: CompilationError) -> Any:
+        if error._code in _RECOVERABLE_CODES or getattr(self._lines, "errors", None):
+            from ._emit_errors import resume
+
+            return resume(self, error)
+        raise error
 
     # ── Interpreter loop ─────────────────────────────────────────────
 
@@ -1827,7 +1860,7 @@ class PulseIREmitter:
         _not: int = bc.NOT,
         _is: int = bc.IS,
         _contains: int = bc.CONTAINS,
-        _hashed: frozenset[type] = _HASHED,
+        _sequences: frozenset[type] = _SEQUENCES,
         _iter_slots: int = ITER_SLOTS,
         _not_kept: set[type] = _ATTRIBUTES_NOT_KEPT,
     ) -> Any:
@@ -2045,14 +2078,14 @@ class PulseIREmitter:
                     else:
                         if vt is dict and dict_items is not None:
                             self.b.dict_whole.add(id(value))
-                        push(_Unrolled(_iterate(value)))
+                        push(_Unrolled(_iterate(value, self)))
                     if _iter_slots > 1:
                         stack.extend([None] * (_iter_slots - 1))
 
                 elif op is _unpack:
                     val = pop()
                     if not isinstance(val, (tuple, list)):
-                        val = _unpack_iterable(val, arg)
+                        val = _unpack_iterable(val, arg, self)
                     elif len(val) != arg:
                         raise CompilationError(
                             f"cannot unpack {len(val)} values into {arg} names; "
@@ -2091,6 +2124,8 @@ class PulseIREmitter:
                         if val.__class__ is IRValue and val.vtype in LINEAR_TYPES:
                             self._slots[id(val)] = (lst, len(lst) - 1, val)
                     else:
+                        if val.__class__ not in _sequences:
+                            val = _iterate(val, self)
                         lst.extend(val)
                         self._track_slots(lst, 0)
 
@@ -2132,10 +2167,10 @@ class PulseIREmitter:
                 elif op is _contains:
                     right = pop()
                     left = pop()
-                    if right.__class__ in _hashed:
-                        from ._conditions import hashed_operand
+                    if right.__class__ not in _sequences:
+                        from ._conditions import searched_operand
 
-                        right = hashed_operand(self, left, right)
+                        right = searched_operand(self, left, right)
                     try:
                         push((left in right) != arg)
                     except CompilationError as e:
@@ -2173,7 +2208,7 @@ class PulseIREmitter:
                     index = pop()
                     obj = pop()
                     value = pop()
-                    self._note_mutation(obj)
+                    self._note_mutation(obj, value)
                     try:
                         obj[index] = value
                     except (TypeError, IndexError, KeyError, ValueError) as e:
@@ -2237,7 +2272,7 @@ class PulseIREmitter:
                 elif op is bc.CALL_EX:
                     star_kwargs = pop() if arg else None
                     star = pop()
-                    self._dispatch_call(pop(), _star_args(star), star_kwargs or None)
+                    self._dispatch_call(pop(), _star_args(star, self), star_kwargs or None)
 
                 elif op is bc.DICT_MERGE:
                     index, strict = arg
@@ -2280,7 +2315,7 @@ class PulseIREmitter:
 
                 elif op is bc.SET_UPDATE:
                     val = pop()
-                    stack[-arg].update(val)
+                    stack[-arg].update(_iterate(val, self))
 
                 elif op is bc.MAP_ADD:
                     val = pop()
@@ -2295,12 +2330,7 @@ class PulseIREmitter:
                             f"cannot unpack a pulse {val.vtype} value",
                             code="wrong_argument",
                         )
-                    try:
-                        items = list(val)
-                    except TypeError:
-                        raise CompilationError(
-                            f"cannot unpack {type(val).__name__}", code="python_error"
-                        ) from None
+                    items = list(_iterate(val, self))
                     if len(items) < before + after:
                         raise CompilationError(
                             f"not enough values to unpack: expected at least {before + after}, "
@@ -2337,7 +2367,7 @@ class PulseIREmitter:
                 elif op is bc.NOTE_INPLACE:
                     # The augmented assignment next may change its left
                     # operand, under the right one, in place.
-                    self._note_mutation(stack[-2])
+                    self._note_mutation(stack[-2], stack[-1])
 
                 else:  # pragma: no cover - decode only produces the ops above
                     raise CompilationError(f"unknown canonical instruction {op}")
@@ -3045,7 +3075,10 @@ class PulseIREmitter:
                 # (_branch_journal.Logged).
                 lazy.begin(lines, mutated, around)
         try:
-            outcome = self._loop(view, start, branch, end, header)
+            try:
+                outcome = self._loop(view, start, branch, end, header)
+            except CompilationError as e:
+                outcome = self._traced(e)
         except _NotRollableError as e:
             if e.__class__ is not _NotRollableError:
                 # A rolled body's trace stopped before a change of state
@@ -3211,7 +3244,10 @@ class PulseIREmitter:
         # ``delta`` is.
         crossing: list[str] = []
         try:
-            self._loop(prog, for_idx + 1, for_idx, exit_idx, for_idx)
+            try:
+                self._loop(prog, for_idx + 1, for_idx, exit_idx, for_idx)
+            except CompilationError as e:
+                self._traced(e)
             if mutated or entered:
                 # A list place left on another channel? (_kept_slots)
                 from ._kept_slots import left_places
@@ -3533,10 +3569,13 @@ class PulseIREmitter:
 
     # Remember what *obj* held before a rolled body or branch arm changed it.
     # A rolled body's trace stops instead before it changes another object in
-    # place, which cannot be put back.
-    def _note_mutation(self, obj: Any) -> None:
+    # place, which cannot be put back, or an iterator *source* that the
+    # change reads.
+    def _note_mutation(self, obj: Any, source: Any = None) -> None:
         self._acquired[1] += 1
         mutated = self._mutated
+        if mutated is not None and hasattr(source.__class__, "__next__"):
+            _iterate(source, self)
         if mutated is not None and id(obj) not in mutated:
             lines: Any = self._lines
             arms = getattr(lines, "watched", None)
@@ -4796,25 +4835,26 @@ def _container_unchanged(obj: Any, copy: Any) -> bool:
     )
 
 
-_SIGNATURES = {}
+# A helper can close over large objects that should die with the helper.
+_SIGNATURES = weakref.WeakKeyDictionary()
 
 
 def _bound(fn: Any, args: list[StackVal], kwargs: dict[str, StackVal]) -> inspect.BoundArguments:
-    hit = _SIGNATURES.get(id(fn))
-    if hit is None or hit[0] is not fn:
+    signature = _SIGNATURES.get(fn)
+    if signature is None:
         try:
-            hit = (fn, inspect.signature(fn, follow_wrapped=False))
+            signature = inspect.signature(fn, follow_wrapped=False)
         except (TypeError, ValueError) as e:
             raise CompilationError(
                 f"cannot bind keyword arguments for {fn!r}", code="wrong_argument"
             ) from e
-        _SIGNATURES[id(fn)] = hit
+        _SIGNATURES[fn] = signature
     try:
-        bound = hit[1].bind(*args, **kwargs)
+        bound = signature.bind(*args, **kwargs)
     except TypeError as e:
         from ._emit_errors import bind_error
 
-        raise bind_error(hit, args, kwargs, e) from e
+        raise bind_error((fn, signature), args, kwargs, e) from e
     bound.apply_defaults()
     return bound
 

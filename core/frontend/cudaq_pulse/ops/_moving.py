@@ -30,6 +30,13 @@ def get_move_line(*, line: str | None = None) -> Line:
     *line*. Like a qudit's line, it is one line for the whole program:
     ``move`` carries qudits on it, and ``sync`` and ``wait`` take it.
 
+    Example::
+
+        @pulse.kernel
+        def park(atom, duration: int):
+            tweezers = get_move_line()
+            move(tweezers, atom, to=4, duration=duration)
+
     Args:
         line: The name of the ``MoveLine``, when the control system has
             several.
@@ -70,6 +77,13 @@ def move(
     states do not change while they move, and time passes; a program that
     ends with a move is simulated to that move's end. A program that moves
     qudits may not also hold a coupling line yet.
+
+    Example::
+
+        @pulse.kernel
+        def park_pair(a, b, duration: int):
+            tweezers = get_move_line()
+            move(tweezers, a, b, to=(4, 5), duration=duration)
 
     Args:
         line: A move line from ``get_move_line()``.

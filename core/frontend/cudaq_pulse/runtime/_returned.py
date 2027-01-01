@@ -25,7 +25,7 @@ import numpy as np
 
 from .._errors import CompilationError, ExecutionError, UnsupportedError, _hide
 from ..kernel._kernel import _Measured, _Sequence
-from ..kernel._returned import chosen
+from ..kernel._returned import NUMBER_KINDS, chosen
 from .simulate import SimulationResult
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -33,7 +33,11 @@ __tracebackhide__ = _hide
 
 __all__: list[str] = []
 
-_NUMBERS = (bool, int, float, complex)
+# The classes of a number: Python's, and NumPy's, such as what np.cos() gives.
+_NUMBERS: tuple[type, ...] = (
+    *(bool, int, float, complex, np.bool_),
+    *(t for t in np.ScalarType if issubclass(t, np.number)),
+)
 
 
 def first_read(result: SimulationResult, name: str) -> Any:
@@ -47,7 +51,7 @@ def _numbers(spec: Any) -> bool:
     """Whether *spec* is one number per shot: a measurement, a number, or a
     number measurements chose."""
     if spec.__class__ is _Sequence:
-        return spec.kind is chosen
+        return spec.kind in NUMBER_KINDS
     return spec.__class__ is _Measured or spec.__class__ in _NUMBERS
 
 

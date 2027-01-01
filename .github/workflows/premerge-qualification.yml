@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Maintainers set PREMERGE_QUALIFICATION_REF to a protected branch in this
+# repository. Leave it unset to disable the job. PREMERGE_QUALIFICATION_GROUP
+# can name an existing hosted job concurrency group to share its runner slot.
+# The candidate owns .github/scripts/premerge-qualification.sh. It must exit
+# successfully only after its qualification suite passes. A manual dispatch
+# can rehearse the workflow. Scheduled evidence is recorded separately.
+name: Pre-merge qualification
+
+on:
+  schedule:
+    - cron: "47 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    name: Qualify protected candidate
+    if: >-
+      ${{ vars.PREMERGE_QUALIFICATION_REF != '' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: ${{ vars.PREMERGE_QUALIFICATION_GROUP || 'premerge-qualification' }}
+      queue: max
+    steps:
+      - name: Resolve the protected candidate and record provenance
+        id: candidate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          QUALIFICATION_REF: ${{ vars.PREMERGE_QUALIFICATION_REF }}
+        with:
+          script: |
+            const { writeFileSync } = require('node:fs');
+            const { join } = require('node:path');
+            const branch = process.env.QUALIFICATION_REF;
+            if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(branch)) {
+              throw new Error('PREMERGE_QUALIFICATION_REF must be a branch name');
+            }
+            const { data } = await github.rest.repos.getBranch({ ...context.repo, branch });
+            if (data.name !== branch || !data.protected || !/^[0-9a-f]{40}$/.test(data.commit?.sha)) {
+              throw new Error('The candidate must be an exact commit on a protected branch of this repository');
+            }
+            const evidence = {
+              event: context.eventName,
+              schedule: context.payload.schedule ?? null,
+              run_id: process.env.GITHUB_RUN_ID,
+              run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+              repository: process.env.GITHUB_REPOSITORY,
+              workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+              candidate_ref: `refs/heads/${branch}`,
+              candidate_sha: data.commit.sha,
+              seed: process.env.GITHUB_RUN_ID,
+            };
+            writeFileSync(join(process.env.RUNNER_TEMP, 'premerge-qualification.json'),
+              `${JSON.stringify(evidence, null, 2)}\n`);
+            await core.summary.addHeading('Qualification provenance')
+              .addCodeBlock(JSON.stringify(evidence, null, 2), 'json').write();
+            core.setOutput('sha', data.commit.sha);
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.candidate.outputs.sha }}
+          # The build derives its version from the repository tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the checkout and qualification entry point
+        shell: bash
+        env:
+          QUALIFICATION_SHA: ${{ steps.candidate.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$QUALIFICATION_SHA"
+          git ls-files --error-unmatch .github/scripts/premerge-qualification.sh
+          test -f .github/scripts/premerge-qualification.sh
+          test ! -L .github/scripts/premerge-qualification.sh
+
+      - name: Publish exact candidate provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: premerge-qualification-provenance
+          path: ${{ runner.temp }}/premerge-qualification.json
+          if-no-files-found: error
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.23"
+          python-version: "3.12"
+          enable-cache: false
+      - run: uv sync --locked
+      # Load the MLIR lock and installer from the candidate checkout.
+      - uses: ./.github/actions/mlir-toolchain
+
+      - name: Run candidate qualification
+        id: suite
+        shell: bash
+        env:
+          QUALIFICATION_REF: ${{ vars.PREMERGE_QUALIFICATION_REF }}
+          QUALIFICATION_SHA: ${{ steps.candidate.outputs.sha }}
+          QUALIFICATION_SEED: ${{ github.run_id }}
+          QUALIFICATION_EVIDENCE_DIR: ${{ runner.temp }}/premerge-qualification-reports
+        run: |
+          mkdir -p "$QUALIFICATION_EVIDENCE_DIR"
+          bash .github/scripts/premerge-qualification.sh
+
+      - name: Upload qualification reports
+        if: ${{ !cancelled() && (steps.suite.outcome == 'success' || steps.suite.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: premerge-qualification-reports
+          path: ${{ runner.temp }}/premerge-qualification-reports/
+          if-no-files-found: ignore

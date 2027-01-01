@@ -26,7 +26,7 @@ import operator
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, overload
@@ -215,7 +215,7 @@ class SimulationResult:
     #: ``records`` (which holds the reported ones); ``records`` itself
     #: where every level is reported as it is.
     true_records: npt.NDArray[np.int64] | None = None
-    _states: list[Any] = field(default_factory=list, repr=False)
+    _states: list[Any] = field(default_factory=list, repr=False, compare=False)
     #: What the process readers (gate_error, leakage, pauli_error) read: an
     #: ``_Origin`` that ``simulate`` sets, then the map they read from it;
     #: None for a result made otherwise.
@@ -225,6 +225,21 @@ class SimulationResult:
     # simulation with ``iq=True``, so a result without it holds nothing for
     # them and pickles, compares and converts (``dataclasses.asdict``) as
     # one without the points.
+
+    # The dataclass's own compares the fields as a tuple, and arrays there
+    # have no single truth.
+    def __eq__(self, other: object) -> bool:
+        if other.__class__ is not self.__class__:
+            return NotImplemented
+        for f in fields(self):
+            if f.compare:
+                a, b = getattr(self, f.name), getattr(other, f.name)
+                if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+                    if not np.array_equal(a, b):
+                        return False
+                elif a != b:
+                    return False
+        return True
 
     def __repr__(self) -> str:
         paths = len(self.branches)
@@ -251,9 +266,10 @@ class SimulationResult:
         ``latency_branching``), a shot's levels do not say which it took,
         and ``records`` is ``None``.
 
-        A test that keeps no branch raises ``InvalidValueError``. A result
-        that holds no state per branch, such as one simulated by
-        trajectories, raises ``UnsupportedError``.
+        A test that keeps no branch raises ``InvalidValueError``, and a
+        result that holds no state per branch ``UnsupportedError``. A result
+        simulated by trajectories keeps the trajectories of the kept
+        branches: its values are their means, with the errors so many state.
 
         Example::
 
@@ -278,8 +294,8 @@ class SimulationResult:
         states = self._states
         if len(states) != len(branches):
             raise UnsupportedError(
-                "this result holds no state per branch to post-select (a simulation by "
-                "trajectories keeps none); post-select its records instead"
+                "this result holds no state per branch to post-select; post-select its "
+                "records instead"
             )
         kept = [bool(keep(branch)) for branch in branches]
         accepted = sum(b.probability for b, k in zip(branches, kept, strict=True) if k)
@@ -2209,6 +2225,8 @@ def _simulate_lowered(
                 compiled_for.clock_ghz,
                 lowered.qudits,
                 levels,
+                # True and 1+0j compare equal to 1.0 but must reach _step's type check.
+                type(dt_ns),
                 dt_ns,
             )
         )
@@ -2277,25 +2295,32 @@ def _simulate_lowered(
             ) from None
         from ._expectations import simulated
 
-        held: SimulationResult = simulated(
-            lowered,
-            target,
-            levels=levels,
-            initial_state=initial_state,
-            shots_count=shots_count,
-            seed=seed,
-            backend=backend,
-            t_start=t_start,
-            t_end=t_end,
-            dt_ns=step,
-            integrator=integrator,
-            clock_ghz=compiled_for.clock_ghz,
-            dephasing=dephasing,
-            handlers=handlers,
-            readout=readout,
-            branches=branches,
-            accuracy=accuracy,
-        )
+        held: SimulationResult
+        try:
+            held = simulated(
+                lowered,
+                target,
+                compiled_for if quantum_system is None else quantum_system,
+                levels=levels,
+                initial_state=initial_state,
+                shots_count=shots_count,
+                seed=seed,
+                backend=backend,
+                t_start=t_start,
+                t_end=t_end,
+                dt_ns=step,
+                integrator=integrator,
+                clock_ghz=compiled_for.clock_ghz,
+                dephasing=dephasing,
+                handlers=handlers,
+                readout=readout,
+                branches=branches,
+                accuracy=accuracy,
+            )
+        except _DivergedError as e:
+            raise _diverged_error(
+                lowered, target, levels, as_nanoseconds(dt_ns), e.step_ns
+            ) from None
         if getattr(simulates, "code_states", None) is not None:
             # A model whose qudits encode their qubit in states of its own
             # (CatModel) keeps itself on its results, for code_state.
@@ -2386,6 +2411,7 @@ def _step(
             lowered.quantum_system.clock_ghz,
             lowered.qudits,
             levels,
+            type(dt_ns),
             dt_ns,
         )
         _remember(key, step, compiled, target)
@@ -3379,6 +3405,7 @@ def _simulate_compiled(
     latency_branching: bool = False,
     sampled: bool = False,
     cpu_backend: Callable[..., _Backend] = _CpuBackend,
+    gpu_backend: Callable[..., _Backend] | None = None,
     values_put_in: bool = False,
     iq: bool = False,
     accuracy: float | None = None,
@@ -3555,7 +3582,7 @@ def _simulate_compiled(
         # A program with classical calls lowers only with their answers
         # bound: the backend lowers its placeholders, as each interval does.
         probe = module.placeholders() if functions else module
-        engine = _GpuBackend(probe, dims, dt_ns, base, lock, integrator)
+        engine = (gpu_backend or _GpuBackend)(probe, dims, dt_ns, base, lock, integrator)
     state = engine.prepare(state)
 
     if tree:
@@ -3702,6 +3729,105 @@ _Entry = tuple[int, ...]
 _PathKey = tuple[_Entry, ...]
 
 
+class _DensePath(tuple[_Entry, ...]):
+    """A path of outcomes that remembers, while it stays a dense path of one
+    readout's loop rounds (entries [0, i, outcome] for i in order, at most one
+    outcome not 0), the triple (length, index, outcome) that describes it in
+    constant space. `dense` is None once it is not."""
+
+    dense: tuple[int, int, int] | None
+
+    def __new__(
+        cls, entries: tuple[_Entry, ...], dense: tuple[int, int, int] | tuple[()] | None = ()
+    ) -> _DensePath:
+        self = super().__new__(cls, entries)
+        if dense is not None and len(dense) == 0:
+            self.dense = (0, -1, 0) if len(entries) == 0 else None
+        else:
+            self.dense = dense
+        return self
+
+
+def _extend_path(path: _PathKey, entry: _Entry) -> _PathKey:
+    dense = getattr(path, "dense", None)
+    entries = (*path, entry)
+    if dense is None:
+        return entries
+    length, index, outcome = dense
+    if len(entry) != 3 or entry[0] != 0 or entry[1] != length:
+        return _DensePath(entries, None)
+    if entry[2] != 0:
+        if index >= 0:
+            return _DensePath(entries, None)
+        return _DensePath(entries, (length + 1, length, entry[2]))
+    return _DensePath(entries, (length + 1, index, outcome))
+
+
+def _dense_of(path: _PathKey) -> tuple[int, int, int] | None:
+    """(length, index, outcome) of *path* if it is a dense path of one
+    readout's loop rounds: entries [0, i, outcome] for i = 0..length-1,
+    all outcome 0 except at most one. A plain tuple path, as the trajectory
+    simulations keep, is never dense and takes the explicit route."""
+    return getattr(path, "dense", None)
+
+
+# The all-zero dense path of each length, reused so that the paths retired to
+# it are one key. Only the current round's sibling outcomes reuse it.
+_retired_dense_paths: dict[int, _DensePath] = {}
+
+
+def _retired(module: Any, path: _PathKey, t: float, joinable: bool) -> _PathKey:
+    """*path*, with outcome 0 put for each measurement that nothing reads
+    from *t* on, which every path of the other outcomes of it shares.
+    *joinable*: no branch of the program changes a tone, so the arms of a
+    branch that have ended leave nothing behind. A dense path (see
+    ``_DensePath``) is retired in constant space; any other path, a plain
+    tuple included, is retired entry by entry."""
+    dense = _dense_of(path)
+    if dense is not None:
+        if dense[1] < 0:
+            return path
+    elif not any(entry[-1] != 0 for entry in path):
+        return path
+    if dense is not None and hasattr(module, "outcome_reads_dense"):
+        ended, unrun, unnamed = module.outcome_reads_dense(*dense)
+    else:
+        ended, unrun, unnamed = module.outcome_reads([list(entry) for entry in path])
+    if unnamed:
+        return path
+    ends = {(index, tuple(iteration)): ns for index, iteration, ns in ended}
+    held = {(index, tuple(iteration)) for index, iteration in unrun}
+    if dense is not None:
+        length, index, _ = dense
+        if index < 0:
+            return path
+        key = (path[index][0], path[index][1:-1])
+        if key not in held:
+            end = ends.get(key)
+            if end is None or (joinable and end <= t + _JOIN_TOLERANCE_NS):
+                # The tuple is also the key that joins equivalent paths.
+                # Reuse the canonical all-zero path when possible.
+                retired = _retired_dense_paths.get(length)
+                if retired is None:
+                    retired = _DensePath(
+                        tuple((*e[:-1], 0) if i == index else e for i, e in enumerate(path)),
+                        (length, -1, 0),
+                    )
+                    _retired_dense_paths.clear()
+                    _retired_dense_paths[length] = retired
+                return retired
+        return path
+    kept: list[_Entry] = []
+    for entry in path:
+        key = (entry[0], entry[1:-1])
+        if entry[-1] != 0 and key not in held:
+            end = ends.get(key)
+            if end is None or (joinable and end <= t + _JOIN_TOLERANCE_NS):
+                entry = (*entry[:-1], 0)
+        kept.append(entry)
+    return tuple(kept)
+
+
 def _through_measurements(
     module: Any,
     engine: _Backend,
@@ -3744,37 +3870,23 @@ def _through_measurements(
     done: list[Any] = []
 
     def listed(path: _PathKey) -> list[list[int]]:
+        if getattr(path, "dense", None) is not None:
+            return path  # type: ignore[return-value]
         return [list(entry) for entry in path]
-
-    def retire(path: _PathKey, t: float) -> _PathKey:
-        """*path*, with outcome 0 put for each measurement that nothing reads
-        from *t* on, which every path of the other outcomes of it shares."""
-        if not any(entry[-1] != 0 for entry in path):
-            return path
-        ended, unrun, unnamed = module.outcome_reads(listed(path))
-        if unnamed:
-            return path
-        ends = {(index, tuple(iteration)): ns for index, iteration, ns in ended}
-        held = {(index, tuple(iteration)) for index, iteration in unrun}
-        kept: list[_Entry] = []
-        for entry in path:
-            key = (entry[0], entry[1:-1])
-            if entry[-1] != 0 and key not in held:
-                end = ends.get(key)
-                if end is None or (joinable and end <= t + _JOIN_TOLERANCE_NS):
-                    entry = (*entry[:-1], 0)
-            kept.append(entry)
-        return tuple(kept)
 
     def put(table: dict[Any, Any], key: Any, stack: Any) -> None:
         table[key] = table[key] + stack if key in table else stack
 
     def stage(path: _PathKey, t: float, stack: Any) -> None:
-        put(ready, (retire(path, t), t), stack)
+        put(ready, (_retired(module, path, t, joinable), t), stack)
 
     def advance(path: _PathKey, t: float, stack: Any) -> None:
         entries = listed(path)
-        found = module.next_measurement(entries)
+        dense = _dense_of(path)
+        if dense is not None and hasattr(module, "next_measurement_dense"):
+            found = module.next_measurement_dense(*dense)
+        else:
+            found = module.next_measurement(entries)
         if found is None or found[4] > t_end:
             if t_end > t:
                 stack = engine.evolve(stack, entries, t, t_end)
@@ -3784,8 +3896,13 @@ def _through_measurements(
         if end > t:
             stack = engine.evolve(stack, entries, t, end)
         t = max(end, t)
-        joined = retire(path, t)
-        if joined != path and module.next_measurement(listed(joined)) != found:
+        joined = _retired(module, path, t, joinable)
+        dense_joined = _dense_of(joined)
+        if dense_joined is not None and hasattr(module, "next_measurement_dense"):
+            again = module.next_measurement_dense(*dense_joined)
+        else:
+            again = module.next_measurement(listed(joined))
+        if joined != path and again != found:
             joined = path
         measurement = (found[0], tuple(found[1]), found[2], found[3], found[4])
         put(arrived, (joined, t, measurement), stack)
@@ -3796,9 +3913,10 @@ def _through_measurements(
             raise _UnbatchedError
         slot = mode[qudit]
         for k in range(dims[slot]):
-            stage((*path, (index, *iteration, k)), t, engine.project(stack, dims, slot, k))
+            extended = _extend_path(path, (index, *iteration, k))
+            stage(extended, t, engine.project(stack, dims, slot, k))
 
-    stage((), t_start, states)
+    stage(_DensePath(()), t_start, states)
     while ready or arrived:
         next_ready = min((key[1] for key in ready), default=math.inf)
         next_arrival = min((key[1] for key in arrived), default=math.inf)
@@ -3850,9 +3968,10 @@ def _simulate_members(
     share a module (calls of one compiled program with their own values) or
     each has its own (values that set lengths). Each member then goes on
     alone from its own state there, as ``simulate`` of it alone does: it
-    measures, branches and draws its shots from its own seed. The GPU
-    backend, a program that calls functions, takes expectations or reads
-    run-time values, a readout model, a backend of its own (a coupled
+    measures, branches and draws its shots from its own seed. A program
+    without measurements can take expectations on the stack at its end.
+    The GPU backend, a program that calls functions, takes expectations at
+    earlier times or reads run-time values, a readout model, a backend of its own (a coupled
     program's), programs on different qudits and a register whose steps
     adapt to its state refuse the members with ``_UnbatchedError``: each is
     then simulated alone by ``simulate``."""
@@ -3904,6 +4023,7 @@ def _simulate_members(
 
     # The members by the module each is simulated with.
     programs: dict[int, _Program] = {}
+    final: dict[int, tuple[int, ...]] | None = None
     for k, member in enumerate(lowered):
         arguments = list(member.arguments)
         for v in arguments:
@@ -3920,11 +4040,21 @@ def _simulate_members(
                 levels=level_fields,
                 module=module,
             )
+            layout = None
             try:
                 found = module.next_measurement([])
             except _ExpectationsHeldError:
-                raise _UnbatchedError from None
-            end = _program_end(module, clock_ghz) if t_end is None else t_end
+                from . import _expectations
+
+                if iq or sampled or values_put_in or t_end is not None:
+                    raise _UnbatchedError from None
+                end, layout = _expectations.final_stops(module, target, member.qudits, clock_ghz)
+                found = None
+            else:
+                end = _program_end(module, clock_ghz) if t_end is None else t_end
+            if programs and layout != final:
+                raise _UnbatchedError
+            final = layout
             if end < t_start:
                 raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
             # To the first measurement, or to the end.
@@ -3939,7 +4069,20 @@ def _simulate_members(
     if members.states is None:
         state = _thermal_state(target, qudits, dims, state)
     states = np.broadcast_to(_Backend.density(state), (len(lowered), dim, dim))
+    if final is not None:
+        from . import _expectations
+
+        matrices = _expectations.member_matrices(lowered, dims, final)
     states = _evolve_members(list(programs.values()), states, t_start)
+    if final is not None:
+        ends = [0.0] * len(lowered)
+        for program in programs.values():
+            for k in program.members:
+                ends[k] = program.end
+        members.results = _expectations.member_results(
+            lowered, states, dims, final, matrices, t_start, ends, shots_count, seed
+        )
+        return members.results[0]
     results: list[Any] = [None] * len(lowered)
     for program in programs.values():
         for k in program.members:
@@ -4598,7 +4741,7 @@ def _measurement_tree(
             pending.extend(child for _, child in reversed(children))
 
     norm = engine.weight(state)
-    root = [[], state, t_start, shots]
+    root: list[Any] = [[], state, t_start, shots]
     if sampled:
         follow([root])
     else:
@@ -4804,9 +4947,17 @@ def _level_mask(dims: tuple[int, ...], qudit: int, level: int) -> npt.NDArray[np
 
 
 def _interval_attributes(entries: list[list[int]], t0: float, t1: float, steps: int) -> str:
+    dense = getattr(entries, "dense", None)
+    if dense is not None:
+        return (
+            f"{{pulse.path_dense = array<i64: {dense[0]}, {dense[1]}, {dense[2]}>, "
+            f"qop.t_start = {_f64(t0)}, qop.t_end = {_f64(t1)}, "
+            f"qop.step_count = {steps} : i64}}"
+        )
     path = ", ".join(f"array<i64: {', '.join(map(str, e))}>" for e in entries)
     return (
-        f"{{pulse.path = [{path}], qop.t_start = {_f64(t0)}, qop.t_end = {_f64(t1)}, "
+        f"{{pulse.path = [{path}], pulse.path_dense = array<i64: -1>, "
+        f"qop.t_start = {_f64(t0)}, qop.t_end = {_f64(t1)}, "
         f"qop.step_count = {steps} : i64}}"
     )
 
@@ -5547,13 +5698,6 @@ class _GpuBackend(_Backend):
         lock: Any,
         integrator: str,
     ) -> None:
-        if "pulse.operator_terms = array<f64:" in base:
-            raise UnsupportedError(
-                "this system has a coupling that states its own operator (Coupling(..., "
-                "operator=...)), whose terms the GPU path has not been run with yet: it needs a "
-                "run of those products of two matrix leaves on a GPU against the CPU path; "
-                "simulate with backend='cpu'"
-            )
         super().__init__(module, dims, dt_ns, base, lock)
         from ._jit import JITCompiler
 

@@ -1,0 +1,595 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.0.0+unknown",
+  "name": "cat_chain:5",
+  "model": {
+    "kind": "cat",
+    "cats": {
+      "0": 1,
+      "2": 3,
+      "4": 5,
+      "6": 7,
+      "8": 9
+    },
+    "photons": 4.0,
+    "levels": {
+      "0": 20,
+      "1": 4,
+      "2": 20,
+      "3": 4,
+      "4": 20,
+      "5": 4,
+      "6": 20,
+      "7": 4,
+      "8": 20,
+      "9": 4,
+      "10": 2,
+      "11": 2,
+      "12": 2,
+      "13": 2
+    },
+    "dense_up_to": 512,
+    "buffer": "modeled"
+  },
+  "attribution": "Illustrative values of the order the public literature reports for cat qubits stabilized by a two-photon exchange: g2 of 1 MHz at pump amplitude 1, a buffer kappa_b of 10 MHz, a storage T1 of 100 us and Kerr of -10 kHz, cats of 4 photons, and transmon ancillas shifted by 1 MHz per photon of each neighbour. Not a device.",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 4000000000.0,
+      "anharmonicity_hz": -10000.0,
+      "t1_us": 100.0,
+      "t2_star_us": 150.0,
+      "label": "C0",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 1,
+      "frequency_hz": 7000000000.0,
+      "anharmonicity_hz": null,
+      "t1_us": 0.016,
+      "t2_star_us": 0.032,
+      "label": "B0",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 2,
+      "frequency_hz": 4200000000.0,
+      "anharmonicity_hz": -10000.0,
+      "t1_us": 100.0,
+      "t2_star_us": 150.0,
+      "label": "C1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 3,
+      "frequency_hz": 7200000000.0,
+      "anharmonicity_hz": null,
+      "t1_us": 0.016,
+      "t2_star_us": 0.032,
+      "label": "B1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 4,
+      "frequency_hz": 4400000000.0,
+      "anharmonicity_hz": -10000.0,
+      "t1_us": 100.0,
+      "t2_star_us": 150.0,
+      "label": "C2",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 5,
+      "frequency_hz": 7400000000.0,
+      "anharmonicity_hz": null,
+      "t1_us": 0.016,
+      "t2_star_us": 0.032,
+      "label": "B2",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 6,
+      "frequency_hz": 4600000000.0,
+      "anharmonicity_hz": -10000.0,
+      "t1_us": 100.0,
+      "t2_star_us": 150.0,
+      "label": "C3",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 7,
+      "frequency_hz": 7600000000.0,
+      "anharmonicity_hz": null,
+      "t1_us": 0.016,
+      "t2_star_us": 0.032,
+      "label": "B3",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 8,
+      "frequency_hz": 4800000000.0,
+      "anharmonicity_hz": -10000.0,
+      "t1_us": 100.0,
+      "t2_star_us": 150.0,
+      "label": "C4",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 9,
+      "frequency_hz": 7800000000.0,
+      "anharmonicity_hz": null,
+      "t1_us": 0.016,
+      "t2_star_us": 0.032,
+      "label": "B4",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 10,
+      "frequency_hz": 6000000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 50.0,
+      "t2_star_us": 30.0,
+      "label": "A01",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 8000000000.0,
+        "dispersive_shift_hz": null,
+        "linewidth_hz": null,
+        "confusion": [
+          [
+            0.99,
+            0.01
+          ],
+          [
+            0.02,
+            0.98
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": null,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 50.0,
+          "sigma_ns": 12.5,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 3.141592653589793
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 25.0,
+          "sigma_ns": 6.25,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 1.5707963267948966
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "frequency_hz": 6100000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 50.0,
+      "t2_star_us": 30.0,
+      "label": "A12",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 8050000000.0,
+        "dispersive_shift_hz": null,
+        "linewidth_hz": null,
+        "confusion": [
+          [
+            0.99,
+            0.01
+          ],
+          [
+            0.02,
+            0.98
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": null,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 50.0,
+          "sigma_ns": 12.5,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 3.141592653589793
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 25.0,
+          "sigma_ns": 6.25,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 1.5707963267948966
+        }
+      ]
+    },
+    {
+      "index": 12,
+      "frequency_hz": 6200000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 50.0,
+      "t2_star_us": 30.0,
+      "label": "A23",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 8100000000.0,
+        "dispersive_shift_hz": null,
+        "linewidth_hz": null,
+        "confusion": [
+          [
+            0.99,
+            0.01
+          ],
+          [
+            0.02,
+            0.98
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": null,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 50.0,
+          "sigma_ns": 12.5,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 3.141592653589793
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 25.0,
+          "sigma_ns": 6.25,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 1.5707963267948966
+        }
+      ]
+    },
+    {
+      "index": 13,
+      "frequency_hz": 6300000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 50.0,
+      "t2_star_us": 30.0,
+      "label": "A34",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": 0.12566370614359174
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 8150000000.0,
+        "dispersive_shift_hz": null,
+        "linewidth_hz": null,
+        "confusion": [
+          [
+            0.99,
+            0.01
+          ],
+          [
+            0.02,
+            0.98
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": null,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 50.0,
+          "sigma_ns": 12.5,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 3.141592653589793
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 25.0,
+          "sigma_ns": 6.25,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 1.5707963267948966
+        }
+      ]
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "strength_hz": 0.0
+    },
+    {
+      "qudits": [
+        2,
+        3
+      ],
+      "strength_hz": 0.0
+    },
+    {
+      "qudits": [
+        4,
+        5
+      ],
+      "strength_hz": 0.0
+    },
+    {
+      "qudits": [
+        6,
+        7
+      ],
+      "strength_hz": 0.0
+    },
+    {
+      "qudits": [
+        8,
+        9
+      ],
+      "strength_hz": 0.0
+    }
+  ],
+  "residual_zz": [
+    {
+      "qudits": [
+        0,
+        10
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        2,
+        10
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        2,
+        11
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        4,
+        11
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        4,
+        12
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        6,
+        12
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        6,
+        13
+      ],
+      "rate_hz": 1000000.0
+    },
+    {
+      "qudits": [
+        8,
+        13
+      ],
+      "rate_hz": 1000000.0
+    }
+  ],
+  "layout": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "clock_ghz": 1.0,
+  "controls": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "kind": "table",
+      "amplitudes": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "values": [
+        -1000000.0,
+        0.0,
+        1000000.0
+      ],
+      "source": "g2 / 2 pi against the pump amplitude"
+    },
+    {
+      "qudits": [
+        2,
+        3
+      ],
+      "kind": "table",
+      "amplitudes": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "values": [
+        -1000000.0,
+        0.0,
+        1000000.0
+      ],
+      "source": "g2 / 2 pi against the pump amplitude"
+    },
+    {
+      "qudits": [
+        4,
+        5
+      ],
+      "kind": "table",
+      "amplitudes": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "values": [
+        -1000000.0,
+        0.0,
+        1000000.0
+      ],
+      "source": "g2 / 2 pi against the pump amplitude"
+    },
+    {
+      "qudits": [
+        6,
+        7
+      ],
+      "kind": "table",
+      "amplitudes": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "values": [
+        -1000000.0,
+        0.0,
+        1000000.0
+      ],
+      "source": "g2 / 2 pi against the pump amplitude"
+    },
+    {
+      "qudits": [
+        8,
+        9
+      ],
+      "kind": "table",
+      "amplitudes": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "values": [
+        -1000000.0,
+        0.0,
+        1000000.0
+      ],
+      "source": "g2 / 2 pi against the pump amplitude"
+    }
+  ]
+}

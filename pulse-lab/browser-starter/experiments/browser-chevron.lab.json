@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "name": "Rabi chevron · Pulse MLIR",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "mlir",
+    "source": "routines/chevron.mlir",
+    "entry": "chevron",
+    "options": {
+      "clock_ghz": 2,
+      "carriers": [
+        0
+      ],
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        3
+      ],
+      "drive_frequencies_hz": [
+        3884968867.2938495
+      ],
+      "anharmonicity_hz": [
+        -183995398.73549747
+      ],
+      "t1_ns": [
+        29100
+      ],
+      "t2_ns": [
+        35000
+      ],
+      "thermal_populations": [
+        0.021
+      ],
+      "sample_rate_ghz": 2,
+      "dt_ns": 0.025,
+      "target_profile": "devices/chevron-target.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "amplitude",
+      "label": "Amplitude",
+      "unit": "",
+      "start": 0,
+      "stop": 0.32,
+      "count": 17
+    },
+    {
+      "name": "detuning_hz",
+      "label": "Detuning",
+      "unit": "MHz",
+      "start": -20,
+      "stop": 20,
+      "count": 9
+    }
+  ]
+}

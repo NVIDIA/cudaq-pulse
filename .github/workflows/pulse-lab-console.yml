@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: pulse-lab console
+
+# Pulse Lab's browser console (pulse-lab/console), called by ci.yml's
+# console job for a change of the console or of this workflow
+# (tools/ci-changes.py, CONSOLE and CONSOLE_INPUTS), so ci-ok holds its
+# result and ci.yml's concurrency stops a superseded run. One job: the
+# lockfile's install, the type check, the Vitest suite and the production
+# build, on Node 24 (Node 25 and later shadow jsdom's localStorage with
+# their own, and some of the suite fails there). ESLint is not run: npm run
+# lint does not pass yet.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: tsc, vitest and build (node 24)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pulse-lab/console
+    steps:
+      # As ci.yml's jobs: a checkout that hangs is stopped and started
+      # afresh. The console imports files from the rest of pulse-lab.
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          sparse-checkout: pulse-lab
+      - if: steps.checkout.outcome != 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: pulse-lab
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+          cache: npm
+          cache-dependency-path: pulse-lab/console/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: tsc
+        run: npx tsc --noEmit
+      - name: vitest
+        run: npm run test:run
+      - name: build
+        run: npm run build

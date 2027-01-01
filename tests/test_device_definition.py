@@ -171,6 +171,17 @@ def test_each_check_names_its_path(config, path, text):
     assert text in str(problem)
 
 
+def test_a_layout_reports_an_array_that_cannot_give_a_carrier_index():
+    import numpy as np
+
+    with pytest.raises(pulse.QuantumSystemDefinitionError) as info:
+        pulse.quantum_system("transmon_lattice:2", layout=[np.array([0]), 99])
+    invalid, unknown = info.value.problems
+    assert invalid.path == "layout[0]" and "must be a carrier index" in invalid.message
+    assert unknown.path == "layout[1]" and unknown.value == 99
+    assert _pair(layout=[np.int64(1), np.array(0)]).layout == (1, 0)
+
+
 def test_a_calibration_loaded_for_another_measurement_run():
     calibration = Calibration.load("transmon_surface17", measurement_run="2025-flux-tuning")
     (problem,) = _problems(
@@ -296,6 +307,14 @@ def test_a_file_problem_gives_its_file_line_and_column(tmp_path: Path):
         '"calibration", a shipped name or a file path, or remove "measurement_run"',
     ]
     assert error.location == error.problems[0]
+
+
+def test_a_system_file_with_invalid_utf8(tmp_path: Path):
+    path = tmp_path / "lab.json"
+    path.write_bytes('{\r\n"é'.encode() + b'\xff": 1}')
+    (problem,) = _problems(path).problems
+    assert (problem.file, problem.line, problem.column) == (str(path), 2, 3)
+    assert "UTF-8" in problem.message
 
 
 def test_a_file_that_is_not_json_or_not_an_object(tmp_path: Path):
@@ -532,6 +551,47 @@ def test_replace_refuses_empty_or_non_string_name_and_non_string_attribution():
         qs.replace(attribution=3)
 
 
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"qudits": 5},
+            r"^qudits= maps each index to a PhysicalQudit, "
+            r"as in \{0: PhysicalQudit\(0, \.\.\.\)\}; got int$",
+        ),
+        (
+            {"qudits": "x"},
+            r"^qudits= maps each index to a PhysicalQudit, "
+            r"as in \{0: PhysicalQudit\(0, \.\.\.\)\}; got str$",
+        ),
+        (
+            {"couplings": None},
+            r"^QuantumSystem\.replace\(\)'s couplings must be "
+            r"an iterable of couplings, got NoneType$",
+        ),
+        (
+            {"couplings": ""},
+            r"^QuantumSystem\.replace\(\)'s couplings must be "
+            r"an iterable of couplings, got str$",
+        ),
+        (
+            {"residual_zz": 5},
+            r"^QuantumSystem\.replace\(\)'s residual_zz must be "
+            r"an iterable of residual ZZ entries, got int$",
+        ),
+        (
+            {"residual_zz": ""},
+            r"^QuantumSystem\.replace\(\)'s residual_zz must be "
+            r"an iterable of residual ZZ entries, got str$",
+        ),
+    ],
+)
+def test_replace_refuses_invalid_qudits_couplings_and_residual_zz(changes, message):
+    qs = pulse.quantum_system(TRANSMON_SURFACE17)
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        qs.replace(**changes)
+
+
 def test_a_variant_is_the_quantum_system_its_keywords_build():
     qs = pulse.quantum_system(TRANSMON_SURFACE17)
     q4 = qs.physical_qudits[4].replace(frequency_hz=5.0e9)
@@ -563,9 +623,18 @@ def test_a_quantum_system_passed_to_quantum_system_says_to_replace_it(keywords):
     )
 
 
-def test_a_missing_file_is_an_os_error(tmp_path: Path):
-    with pytest.raises(FileNotFoundError):
-        pulse.QuantumSystem.load(tmp_path / "absent.json")
+def test_a_path_that_is_not_a_file_is_not_found(tmp_path: Path):
+    (tmp_path / "lab.json").write_text("{}")
+    for path in (tmp_path / "absent.json", tmp_path / "lab.json" / "absent.json"):
+        with pytest.raises(pulse.NotFoundError) as missing:
+            pulse.QuantumSystem.load(path)
+        assert str(missing.value) == f"cannot read the system file {path}: not a file"
+    with pytest.raises(pulse.NotFoundError) as directory:
+        pulse.QuantumSystem.load(tmp_path)
+    assert str(directory.value) == (
+        f"cannot read the system file {tmp_path}: it is a directory, and QuantumSystem.load "
+        "takes the path of a system file, such as lab.json"
+    )
 
 
 def test_a_target_name_is_a_device(tmp_path: Path, monkeypatch):
@@ -574,7 +643,7 @@ def test_a_target_name_is_a_device(tmp_path: Path, monkeypatch):
     assert len(pulse.quantum_system("transmon_lattice:4").qudits) == 4
     with pytest.raises(pulse.NotFoundError, match=r"did you mean 'transmon_surface17'\?"):
         pulse.quantum_system("transmon_transmon_surface17s")
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(pulse.NotFoundError, match="absent.json: not a file"):
         pulse.QuantumSystem.load("absent.json")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "lab.json").write_text(json.dumps({"name": TRANSMON_SURFACE17, "layout": [4]}))

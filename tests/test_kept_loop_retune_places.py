@@ -24,9 +24,10 @@ from typing import Any
 
 import cudaq_pulse as pulse
 import pytest
-from cudaq_pulse.controller import DriveLine, ReadoutLine
+from cudaq_pulse.controller import _AMPLITUDES, _PARAMETERS, DriveLine, ReadoutLine
 from cudaq_pulse.ops import (
     drive,
+    get_coupling_line,
     get_drive_line,
     get_readout_line,
     readout,
@@ -38,6 +39,7 @@ from cudaq_pulse.ops import (
     wait,
 )
 from cudaq_pulse.quantum_systems import PhysicalQudit
+from cudaq_pulse.quantum_systems.tuning import FluxTuning
 
 from ._exports import written_out_differs
 
@@ -135,6 +137,60 @@ INNER = """\
 
 PROGRAMS = {
     "inner_loop": INNER,
+    "measured_set_before_a_late_wait": """\
+    for _ in range(3):
+        if readout(r, square(24, 0.05)):
+            set_phase(t12, 0.7)
+        set_phase(t12, -0.2)
+        shift_frequency(t12, 1e5)
+        if readout(r, square(24, 0.05)):
+            wait(d, 12)
+""",
+    "phase_reset_after_an_inner_loop_in_an_arm": """\
+    for _ in range(3):
+        if readout(r, square(24, 0.05)):
+            for _ in range(2):
+                set_phase(d.tone, -0.2)
+        set_phase(d.tone, 0.7)
+        shift_frequency(d.tone, 1e5)
+""",
+    "phase_reset_after_retunes_passed_through_an_arm": """\
+    for _ in range(3):
+        for _ in range(2):
+            shift_frequency(d.tone, 1e5)
+        if readout(r, square(24, 0.05)):
+            set_phase(d.tone, 0.7)
+        for _ in range(2):
+            set_phase(d.tone, -0.2)
+            _read(r)
+""",
+    "retune_after_a_conditional_phase_and_wait": """\
+    for _ in range(3):
+        shift_phase(d.tone, 0.3)
+        if readout(r, square(24, 0.05)):
+            set_phase(d.tone, 0.7)
+            wait(d, 12)
+        shift_frequency(d.tone, 1e5)
+        set_phase(d.tone, -0.2)
+""",
+    "phase_shift_before_a_wait_on_a_faster_line": """\
+    for _ in range(3):
+        shift_frequency(d.tone, 1e5)
+        for _ in range(2):
+            _read(r)
+            shift_phase(d.tone, 0.3)
+            wait(d, 20)
+""",
+    # Under asap the last conditional wait frees d at 68, then 156, while the
+    # readouts keep the outer round going for 88 cycles (#1413).
+    "retune_before_nested_conditional_wait": """\
+    for _ in range(3):
+        shift_frequency(t12, 1e5)
+        for _ in range(2):
+            if readout(r, square(24, 0.05)):
+                wait(d, 20)
+        _read(r)
+""",
     # Under alap the first round's drive starts later than the tone came in.
     "before_drive": """\
     for _ in range(3):
@@ -557,6 +613,16 @@ DELAYED = pulse.quantum_system(
 # gate, or with their change values passed as kernel arguments, each is
 # compared with the inline, literal program written out.
 GIVEN = {
+    "set_phase_before_nested_conditional_wait": """\
+    shift_frequency(d.tone, DF)
+    for _ in range(3):
+        set_phase(d.tone, 0.7)
+        for _ in range(2):
+            if readout(r, square(24, 0.05)):
+                wait(d, 20)
+        _read(r)
+    TWO
+""",
     "retune_before_a_readout": """\
     for _ in range(3):
         shift_frequency(d.tone, DF)
@@ -619,12 +685,12 @@ def test_kept_loop_retunes_as_written_out_with_a_gate_call_or_an_argument(
 def test_a_kept_loop_calling_a_gate_on_a_late_line_plays_as_the_gate_inline(
     name: str, policy: str
 ) -> None:
-    # On lines with delays a kept loop's tone changes keep the places they
-    # had before issue #1319 (the place the rounds written out give them is
-    # not looked for there), so the call is compared with the same kept loop
-    # inline: each of the gate's pulses is late once, by the line's delay.
+    # Each pulse is late once, by the line's delay. The retune must also
+    # land where the rounds written out put it, with or without a call.
+    written = _given(GIVEN[name], WRITTEN_OUT, policy, "late")
     inline = _given(GIVEN[name], KEPT, policy, "late")
     called = _given(GIVEN[name], KEPT, policy, "call on a late line")
+    assert written_out_differs(written, inline) == []
     assert written_out_differs(inline, called) == []
 
 
@@ -658,3 +724,91 @@ def test_a_kept_loop_with_a_measured_phase_shift_and_a_gate_call_plays_as_writte
     # The phases after the if are known only as the program runs.
     assert any(event["phase_rad"] is None for event in written)
     assert written_out_differs(written, _given(MEASURED[name], KEPT, policy, "call")) == []
+
+
+_TUNING = FluxTuning(ec_hz=1.65e8, ej_max_hz=2.6e10, asymmetry=0.47, idle_flux=0.0)
+COUPLED = pulse.quantum_system(
+    name="retuned_coupled",
+    qudits={
+        0: PhysicalQudit(0, 5.0e9, 50.0, 30.0, anharmonicity_hz=-3.0e8, tuning=_TUNING),
+    },
+)
+
+
+def _coupled_events(lowered: Any) -> tuple[list[dict], set[int], int]:
+    """The drives and readouts from the typed walk of a coupling-line module,
+    its coupling line numbers, and how many drives played on them."""
+    with lowered._lock:
+        lines, events, *_ = lowered._concrete().coupled_controller_program(_PARAMETERS, _AMPLITUDES)
+    coupling = {line["line"] for line in lines if line["role"] == "coupling"}
+    assert coupling
+    coupled = sum(1 for ev in events if ev.get("line") in coupling and ev["kind"] == "drive")
+    pulses = [
+        {key: event[key] for key in SAID}
+        for event in events
+        if event["kind"] in ("drive", "readout")
+    ]
+    return (
+        sorted(pulses, key=lambda e: (e["start_cycles"], e["line"], e["kind"])),
+        coupling,
+        coupled,
+    )
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_retune_before_nested_feedback_with_coupling_line(policy: str) -> None:
+    # The conditional wait frees the drive line before the readouts finish.
+    # A coupling line in the module must not prevent peeling the first round.
+    def lower(threshold: int) -> Any:
+        @pulse.kernel(unroll_threshold=threshold)
+        def k(q):
+            r = get_readout_line(q)
+            d = get_drive_line(q)
+            drive(get_coupling_line(q), square(12, 0.05))
+            for _ in range(3):
+                shift_frequency(d.tone, 1e5)
+                for _ in range(2):
+                    if readout(r, square(24, 0.05)):
+                        wait(d, 20)
+                _read(r)
+            drive(d, square(16, 0.45))
+
+        return pulse.compile(k, quantum_system=COUPLED, schedule=policy).lower(COUPLED.qudits[0])
+
+    kept, _, kept_coupled = _coupled_events(lower(KEPT))
+    written, coupling, written_coupled = _coupled_events(lower(WRITTEN_OUT))
+    assert kept_coupled == written_coupled == 1
+    assert all(event["phase_rad"] is not None for event in written if event["line"] not in coupling)
+    assert written_out_differs(written, kept) == []
+
+
+@pytest.mark.parametrize("where", ["outside", "inside"])
+@pytest.mark.parametrize("policy", POLICIES)
+def test_kept_loop_with_coupling_line_retunes_as_written_out(policy: str, where: str) -> None:
+    """Issue #1341: a module with a coupling line peels a loop's first round
+    when a retune differs there, matching the written-out drives and readouts."""
+
+    def lower(threshold: int) -> Any:
+        @pulse.kernel(unroll_threshold=threshold)
+        def k(q):
+            r = get_readout_line(q)
+            d = get_drive_line(q)
+            c = get_coupling_line(q)
+            if where == "outside":
+                drive(c, square(12, 0.05))
+            for _ in range(3):
+                if where == "inside":
+                    drive(c, square(12, 0.05))
+                for _ in range(2):
+                    shift_frequency(d.tone, 1e5)
+                _read(r)
+                _two(d)
+            drive(get_drive_line(q), square(16, 0.45))
+
+        return pulse.compile(k, quantum_system=COUPLED, schedule=policy).lower(COUPLED.qudits[0])
+
+    kept, _, kept_coupled = _coupled_events(lower(KEPT))
+    written, coupling, written_coupled = _coupled_events(lower(WRITTEN_OUT))
+    assert kept_coupled == written_coupled > 0
+    assert all(event["phase_rad"] is not None for event in written if event["line"] not in coupling)
+    assert written_out_differs(written, kept) == []

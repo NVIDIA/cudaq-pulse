@@ -32,11 +32,15 @@ include(GNUInstallDirs)
 # cudaq-pulse-tools the cudaq-pulse-opt driver (packaging/cudaq-pulse-tools).
 option(CUDAQ_PULSE_BUILD_PYTHON "Build the cudaq_pulse Python package and its native extension" ON)
 option(CUDAQ_PULSE_BUILD_OPT "Build the cudaq-pulse-opt MLIR driver" ON)
+option(CUDAQ_PULSE_BUILD_CAPI "Build the shared cudaq_pulse C API" OFF)
 # The perf gate names the native functions in its Callgrind dumps, which a
 # stripped extension does not; keeping the symbols leaves its code the same.
 option(CUDAQ_PULSE_KEEP_SYMBOLS "Keep the native extension's symbols (no strip)" OFF)
-if(NOT CUDAQ_PULSE_BUILD_PYTHON AND NOT CUDAQ_PULSE_BUILD_OPT)
-  message(FATAL_ERROR "CUDAQ_PULSE_BUILD_PYTHON and CUDAQ_PULSE_BUILD_OPT are both OFF")
+if(EMSCRIPTEN AND (CUDAQ_PULSE_BUILD_PYTHON OR CUDAQ_PULSE_BUILD_OPT))
+  message(FATAL_ERROR "The Emscripten build supports the CPU C API only. Turn off CUDAQ_PULSE_BUILD_PYTHON and CUDAQ_PULSE_BUILD_OPT.")
+endif()
+if(NOT CUDAQ_PULSE_BUILD_PYTHON AND NOT CUDAQ_PULSE_BUILD_OPT AND NOT CUDAQ_PULSE_BUILD_CAPI)
+  message(FATAL_ERROR "Enable CUDAQ_PULSE_BUILD_PYTHON, CUDAQ_PULSE_BUILD_OPT or CUDAQ_PULSE_BUILD_CAPI")
 endif()
 
 if(CUDAQ_PULSE_BUILD_PYTHON)
@@ -89,6 +93,9 @@ else()
     NO_CMAKE_PACKAGE_REGISTRY
     NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
 endif()
+if(NOT MLIR_FOUND AND EMSCRIPTEN)
+  message(FATAL_ERROR "Set MLIR_DIR to LLVM/MLIR ${CUDAQ_PULSE_LLVM_VERSION} built for Emscripten. Native MLIR archives cannot link into WebAssembly.")
+endif()
 if(NOT MLIR_FOUND)
   execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${_cudaq_pulse_fetch_script}" --list-platforms
@@ -140,6 +147,9 @@ if(LLVM_ENABLE_RTTI)
     "configuring fetches, configure a fresh build directory with neither "
     "MLIR_DIR nor CMAKE_PREFIX_PATH naming this one.")
 endif()
+if(EMSCRIPTEN AND LLVM_ENABLE_THREADS)
+  message(FATAL_ERROR "Build the Emscripten LLVM/MLIR toolchain with LLVM_ENABLE_THREADS=OFF.")
+endif()
 message(STATUS "Using MLIR from ${MLIR_DIR} (LLVM ${LLVM_PACKAGE_VERSION})")
 
 list(APPEND CMAKE_MODULE_PATH
@@ -180,11 +190,17 @@ add_subdirectory(core/mlir/include/cudaq-pulse)
 
 include(CudaqPulseVersion)
 include(CudaqPulseDialectSource)
+if(CUDAQ_PULSE_BUILD_PYTHON OR CUDAQ_PULSE_BUILD_CAPI)
+  include(CudaqPulseBuildStamp)
+endif()
 
 # Build the dialects, transforms, conversions, and optimizer driver.
 add_subdirectory(core/mlir)
 if(CUDAQ_PULSE_BUILD_OPT)
   add_subdirectory(core/mlir/tools/cudaq-pulse-opt)
+endif()
+if(CUDAQ_PULSE_BUILD_CAPI)
+  add_subdirectory(core/capi)
 endif()
 
 if(CUDAQ_PULSE_BUILD_PYTHON)
@@ -197,7 +213,13 @@ if(CUDAQ_PULSE_BUILD_PYTHON)
   # Stage the Python package and register the aggregate build/install target.
   include(CudaqPulsePython)
 else()
-  add_custom_target(pulse DEPENDS cudaq-pulse-opt)
+  add_custom_target(pulse)
+  if(CUDAQ_PULSE_BUILD_OPT)
+    add_dependencies(pulse cudaq-pulse-opt)
+  endif()
+endif()
+if(CUDAQ_PULSE_BUILD_CAPI)
+  add_dependencies(pulse cudaq_pulse_c)
 endif()
 
 # Keep test and documentation target definitions out of the package entrypoint.

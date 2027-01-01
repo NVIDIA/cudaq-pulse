@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+CUDA-Q Pulse Lab branch preview
+Lab-only build artifact
+
+This ZIP contains the browser Lab and its licenses.
+The download follows the repository's GitHub Actions artifact retention period.
+
+Extract the artifact and run this command from the extracted directory:
+
+  python3 -m http.server 8850 --bind 127.0.0.1
+
+Open http://127.0.0.1:8850/cudaq-pulse/pulse-lab/ in a browser. Choose a simulated
+workspace to open its bundled experiment in Compiler. Switch workspaces from any
+tab to stay on that tab. Run shows the plot and recorded outputs for each point.
+The Transmons workspace includes an archived Simulated I/Q recording under
+Compiler > Examples.
+
+Device opens with Quantum profile and qudit topology above Control System wiring
+and resources. Select a category to focus it. Each simulated starter opens with
+its saved wiring loaded in Control System. In Calibration, open the Calibration
+database to inspect MLIR definitions by qudit, or choose Run calibration to set
+up and run a calibration sweep.
+
+In Compiler, choose an example or use New file and enter a filename such as
+routines/my_pulse.py. Set up the experiment in Compiler, then execute it in Run.
+The bundled Python runtime captures kernels and runs workspace scripts. The Pulse
+C ABI compiles and simulates in WebAssembly, and the bundled Python SDK derives
+control wiring. The browser stores experiments and recordings.
+
+Use the local Lab to create a workspace, use a project Python environment, or
+connect hardware adapters. The browser workspace picker imports compatible
+workspaces, runs, and compiled points.
+Notices are under cudaq-pulse/pulse-lab/licenses/.

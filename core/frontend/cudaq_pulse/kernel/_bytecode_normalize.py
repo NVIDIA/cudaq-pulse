@@ -214,7 +214,6 @@ _SIMPLE = {
     "MAP_ADD": MAP_ADD,
     "UNPACK_SEQUENCE": UNPACK_SEQUENCE,
     "POP_TOP": POP_TOP,
-    "POP_ITER": POP_TOP,
     "COPY": COPY,
     "SWAP": SWAP,
     "GET_ITER": GET_ITER,
@@ -777,6 +776,12 @@ def _decode(code: CodeType) -> DecodedCode:
             drop_pop = True  # the None it pushes is popped next
             continue
 
+        if name == "POP_ITER":
+            # any(genexpr) and all(genexpr), run inline, leave their loop
+            # early with it: it pops every slot of the iterator.
+            out.extend([POP_TOP, None] for _ in range(ITER_SLOTS))
+            continue
+
         op = _SIMPLE.get(name)
         if op is not None:
             if op == CALL and pending_kw_names:
@@ -872,9 +877,16 @@ def _decode(code: CodeType) -> DecodedCode:
             asserting = False
             out.append([RAISE, ins.argval])
         elif name == "FORMAT_VALUE":
-            if iarg & 0x3:
-                out.append([CONVERT, iarg & 0x3])
-            out.append([FORMAT, bool(iarg & 0x4)])
+            conversion = iarg & 0x3
+            has_spec = bool(iarg & 0x4)
+            if conversion:
+                # On 3.12 the format spec is already above the value on the stack.
+                if has_spec:
+                    out.append([SWAP, 2])
+                out.append([CONVERT, conversion])
+                if has_spec:
+                    out.append([SWAP, 2])
+            out.append([FORMAT, has_spec])
         elif name == "UNPACK_EX":
             out.append([UNPACK_EX, (iarg & 0xFF, iarg >> 8)])
         elif name == "CONVERT_VALUE":

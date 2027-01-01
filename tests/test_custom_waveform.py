@@ -198,6 +198,38 @@ def test_a_real_numpy_envelope_compiles(qudit, envelope):
         good.lower(qudit)
 
 
+@pytest.mark.parametrize("as_given", [np.asarray, np.ndarray.tolist], ids=["array", "list"])
+def test_complex_samples_are_rejected_without_a_complex_warning(qudit, as_given):
+    samples = as_given(0.1 * np.exp(1j * np.linspace(0, np.pi, 40)))
+
+    @pulse.kernel
+    def bad(q):
+        line = get_drive_line(q)
+        drive(line, custom_samples(samples))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", np.exceptions.ComplexWarning)
+        with pytest.raises(CompilationError, match="complex custom samples are not supported yet"):
+            bad.lower(qudit)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+def test_real_samples_in_a_numpy_array_compile_as_a_list_does(qudit, dtype):
+    values = [0.1, 0.2, 0.3, 0.2]
+
+    def compiled(samples):
+        @pulse.kernel
+        def good(q):
+            line = get_drive_line(q)
+            drive(line, custom_samples(samples))
+
+        return good.lower(qudit).mlir()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", np.exceptions.ComplexWarning)
+        assert compiled(np.array(values, dtype=dtype)) == compiled(values)
+
+
 @pytest.mark.parametrize(
     "duration, message",
     [

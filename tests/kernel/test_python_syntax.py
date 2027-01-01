@@ -24,6 +24,15 @@ def _compiles(kernel, *args) -> None:
     pulse.compile(kernel).lower(*args)
 
 
+def test_f_string_converts_the_value_before_formatting_it():
+    def label(q):
+        x = 3.14159
+        name = "π"
+        return f"{x!s:.3} {name!r:>8} {name!a:^9}"
+
+    assert pulse.kernel(label)(Q[0]) == label(Q[0])
+
+
 # ── Star-argument and ** calls ───────────────────────────────────────
 
 
@@ -154,6 +163,25 @@ def test_helpers_take_star_args_keyword_only_and_double_star_parameters():
     waits = [op for op in ops if op.kind == "pulse.wait"]
     assert waits[1].operands[0] is sync_op.results[1]
     _compiles(k, Q[0], Q[1])
+
+
+def test_a_traced_helper_with_defaults_can_be_collected():
+    import gc
+    import weakref
+
+    @pulse.kernel
+    def k(q, helper):
+        helper(get_drive_line(q))
+
+    def gate(line, width=16):
+        drive(line, square(width, 0.1))
+
+    ref = weakref.ref(gate)
+    k.lower(Q[0], gate)
+    del gate
+    k.cache_clear()
+    gc.collect()
+    assert ref() is None
 
 
 def test_helper_binding_errors_name_the_helper():

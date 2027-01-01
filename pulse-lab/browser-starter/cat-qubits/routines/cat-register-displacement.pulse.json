@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "name": "cat_register_displacement",
+  "label": "Cat register displacement sweep · C0",
+  "channels": [
+    { "id": "drive_q0", "kind": "drive", "carrier": 0 }
+  ],
+  "parameters": [
+    { "name": "amplitude", "type": "float", "unit": "", "default": 0.175 }
+  ],
+  "operations": [
+    { "id": "pulse", "kind": "square", "channel": "drive_q0", "amplitude": "amplitude", "duration_ns": 32 }
+  ]
+}

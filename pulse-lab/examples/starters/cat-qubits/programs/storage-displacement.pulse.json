@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "name": "storage_displacement",
+  "label": "Storage-mode displacement",
+  "channels": [
+    {"id": "storage_drive", "kind": "drive", "carrier": 0}
+  ],
+  "parameters": [
+    {"name": "drive_amplitude", "type": "float", "unit": "", "default": 0.35}
+  ],
+  "operations": [
+    {"id": "displace_storage", "kind": "square", "channel": "storage_drive", "duration_ns": 32, "amplitude": "drive_amplitude"}
+  ]
+}

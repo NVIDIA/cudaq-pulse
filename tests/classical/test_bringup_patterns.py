@@ -139,6 +139,22 @@ def test_a_random_source_is_marked_in_the_manifest_and_emulated_locally():
         random_index(1)
 
 
+def test_a_timed_random_source_binds_its_ready_flag_and_index():
+    @pulse.kernel
+    def timed_rotation(q):
+        ready, index = gate.submit().result(timeout=80 * pulse.ns)
+        if ready:
+            if index == 1:
+                drive(get_drive_line(q), square(40, PI_AMP))
+
+    dev = _device()
+    lowered = pulse.compile(timed_rotation, quantum_system=dev).lower(dev.qudits[0])
+    run = emulation.emulate(lowered, shots_count=64, seed=29)
+    calls = [shot[0] for shot in run.calls]
+    assert {call.answer for call in calls} == {0, 1, 2, 3}
+    assert all(call.in_time and call.latency_ns == 20.0 for call in calls)
+
+
 @pytest.mark.parametrize("depletion_ns", [0.0, 150.0, 300.0, 500.0])
 def test_latency_within_the_depletion_time_is_hidden(depletion_ns):
     dev = _device(depletion_ns=depletion_ns)

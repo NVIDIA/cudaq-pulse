@@ -53,14 +53,16 @@ if TYPE_CHECKING:
 # and a drive on one, which has no tone (line, waveform, result, start,
 # duration).
 # OpCodes
-_ALLOC_COUPLING = 44
-_DRIVE_COUPLING = 45
 # The tone of a coupling line (result, frequency, phase, a, scale a, b,
 # scale b), and its key among the trace's held lines and tones.
-_COUPLING_TONE = 50
 # A drive on a coupling line at its tone (line, waveform, tone, result
 # line, result tone, start, duration).
+# BEGIN GENERATED packed-schema
+_ALLOC_COUPLING = 44
+_DRIVE_COUPLING = 45
+_COUPLING_TONE = 50
 _DRIVE_COUPLING_TONED = 51
+# END
 _TONE = "tone"
 # The key of a coupling line's tone among the trace's held tones, after the
 # line's: a pair, as a drive line's transition tone's (lower, upper) is.

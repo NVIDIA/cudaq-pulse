@@ -175,6 +175,16 @@ def test_yes_and_project_need_setup_editor(tmp_path, capsys):
         doctor.main(["--yes"])
 
 
+@pytest.mark.parametrize("name", ["missing", "notes.txt"])
+def test_project_must_be_a_directory(tmp_path, capsys, name):
+    (tmp_path / "notes.txt").touch()
+    project = tmp_path / name
+    with pytest.raises(SystemExit) as exc:
+        doctor.main(["--setup-editor", "--project", str(project)])
+    assert exc.value.code == 2
+    assert f"--project {project} is not a directory" in capsys.readouterr().err
+
+
 def test_importing_the_package_writes_nothing(tmp_path):
     (tmp_path / "pyproject.toml").write_text("[tool.ruff]\n[tool.mypy]\n")
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}

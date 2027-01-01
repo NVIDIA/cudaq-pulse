@@ -137,6 +137,16 @@ if __name__ == "__main__":
     for branch in result.branches:
         print(f"  measured {branch.levels}: p = {branch.probability:.3f}")
     print(f"  final |0> population: {result.level_population(0):.4f}")
+    assert len(result.branches) == 2, (
+        f"Active reset should produce two branches, got {len(result.branches)}"
+    )
+    assert all(abs(branch.probability - 0.5) < 0.01 for branch in result.branches), (
+        "Each active reset branch should have probability 0.5, got "
+        f"{[(branch.levels, branch.probability) for branch in result.branches]}"
+    )
+    assert result.level_population(0) > 0.99, (
+        f"Active reset should leave level 0 above 0.99, got {result.level_population(0):.4f}"
+    )
 
     print("\n=== Repeated measurement (5 shots) ===")
     shot_gap = 250 * pulse.ns

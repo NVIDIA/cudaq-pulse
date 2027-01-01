@@ -294,7 +294,45 @@ assert_type(sweep.level_populations(), npt.NDArray[np.float64])
 assert_type(sweep.gate_error(pulse.gates.X), npt.NDArray[np.float64])
 assert_type(sweep.pauli_error(pulse.gates.X), dict[str, npt.NDArray[np.float64]])
 assert_type(sweep.density_matrix, npt.NDArray[np.complex128])
-assert_type(sweep[0], Any)
+# A type does not say how many dimensions a sweep has: an int is typed as it
+# reads a sweep of one dimension, a member; a slice, a list, an array, None
+# and ... take a sweep; a tuple, and iterating, either.
+assert_type(sweep[0], pulse.SimulationResult)
+assert_type(sweep[np.int64(0)], pulse.SimulationResult)
+assert_type(sweep[1:], pulse.SweepResult)
+assert_type(sweep[[1, 0]], pulse.SweepResult)
+assert_type(sweep[amplitudes > 0.1], pulse.SweepResult)
+assert_type(sweep[...], pulse.SweepResult)
+assert_type(sweep[None], pulse.SweepResult)
+assert_type(sweep[0, 1], pulse.SimulationResult | pulse.SweepResult)
+assert_type(sweep[0, 1:], pulse.SimulationResult | pulse.SweepResult)
+sweep["amplitude"]  # type: ignore[call-overload]
+sweep[0.5]  # type: ignore[call-overload]
+for member in sweep:
+    assert_type(member, pulse.SimulationResult | pulse.SweepResult)
+assert_type(sweep[0].level_population(1), float)
+# Every reader of a member reads the sweep, as an array over its shape.
+assert_type(sweep.records, npt.NDArray[Any])
+assert_type(sweep.true_records, npt.NDArray[Any])
+assert_type(sweep.times_ns, npt.NDArray[np.float64])
+assert_type(sweep.acceptance, npt.NDArray[np.float64])
+assert_type(sweep.measurements, npt.NDArray[Any])
+assert_type(sweep.branches, npt.NDArray[np.object_])
+assert_type(sweep.code_state(), npt.NDArray[np.object_])
+assert_type(sweep.code_state(qubit), npt.NDArray[np.object_])
+assert_type(sweep.iq, npt.NDArray[Any])
+assert_type(sweep.iq_trace(0), npt.NDArray[Any])
+sweep.iq_trace("0")  # type: ignore[arg-type]
+# What follows the kernel's return is an array, or a dict of arrays for a
+# kernel that returns a dict.
+assert_type(sweep.returned, npt.NDArray[Any] | dict[Any, Any])
+assert_type(sweep.errors, npt.NDArray[Any] | dict[Any, Any])
+assert_type(sweep.counts, npt.NDArray[Any] | dict[Any, Any])
+assert_type(sweep.postselect(lambda branch: branch.levels[0] == 0), pulse.SweepResult)
+sweep.postselect("levels")  # type: ignore[arg-type]
+# A reader the members do not have is an error, not Any.
+sweep.level_populaton(1)  # type: ignore[attr-defined]
+_missing = sweep.record  # type: ignore[attr-defined]
 kept = simulated.postselect(lambda branch: branch.levels[0] == 0)
 assert_type(kept, pulse.SimulationResult)
 assert_type(kept.acceptance, float)

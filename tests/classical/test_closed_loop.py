@@ -12,7 +12,7 @@ import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse.classical import calibration as cal
-from cudaq_pulse.classical.loop import EstimateLog, ParameterStore
+from cudaq_pulse.classical.loop import Estimate, EstimateLog, ParameterStore
 from cudaq_pulse.quantum_systems import PhysicalQudit
 from cudaq_pulse.quantum_systems.drift import Drift, Telegraph
 
@@ -49,14 +49,41 @@ def test_the_store_versions_every_change_and_the_log_round_trips():
         log.tracking_error("amplitude")
 
 
+@pytest.mark.parametrize("values", [0, "", "amp", [], [("amp", 0.5)]])
+def test_parameter_store_requires_a_mapping(values):
+    with pytest.raises(pulse.InvalidTypeError, match="mapping"):
+        ParameterStore(values)
+    store = ParameterStore(amp=0.5)
+    with pytest.raises(pulse.InvalidTypeError, match="mapping"):
+        store.update(values)
+    assert store.snapshot() == {"amp": 0.5}
+    assert store.version == 1
+
+
+def test_parameter_store_only_accepts_none_at_construction():
+    store = ParameterStore(None, amp=0.5)
+    with pytest.raises(pulse.InvalidTypeError, match="mapping"):
+        store.update(None)
+    with pytest.raises(pulse.InvalidTypeError, match="parameter name"):
+        store[[]]
+    assert store["amp"] == 0.5
+
+
+def test_parameter_store_keywords_override_the_initial_mapping():
+    store = ParameterStore({"amp": 0.1, "wait": 10}, amp=0.5)
+    assert store.snapshot() == {"amp": 0.5, "wait": 10}
+    assert store.version == 2
+
+
 @pytest.mark.parametrize(
     "store_it",
     [
+        lambda store: store[3],
         lambda store: store.set(3, 1.0),
         lambda store: store.update({3: 1.0}),
         lambda store: ParameterStore({3: 1.0}),
     ],
-    ids=["set", "update", "constructor"],
+    ids=["lookup", "set", "update", "constructor"],
 )
 def test_parameter_store_refuses_a_name_that_is_not_a_str(store_it):
     store = ParameterStore(amplitude=0.5)
@@ -140,6 +167,22 @@ def test_estimate_log_from_json_says_which_estimate_is_malformed(text, message):
         EstimateLog.from_json(text)
 
 
+def test_estimate_log_from_json_converts_numbers_as_record_does():
+    log = EstimateLog.from_json(
+        '[{"iteration": 0, "name": "t1_us", "value": "18", "truth": "20", "time_s": null}]'
+    )
+    assert log.tracking_error("t1_us") == 2.0
+
+
+def test_estimate_log_from_json_names_the_entry_with_a_bad_value():
+    text = (
+        '[{"iteration": 0, "name": "t1_us", "value": 18},'
+        ' {"iteration": 1, "name": "t1_us", "value": 19, "truth": "unknown"}]'
+    )
+    with pytest.raises(pulse.InvalidValueError, match=r"estimate 1.*t1_us.*truth"):
+        EstimateLog.from_json(text)
+
+
 def test_parameter_store_reader_is_named_live_and_clamped():
     store = ParameterStore(x=2.0)
     reader = store.reader("x", bounds=(0.0, 3.0))
@@ -154,6 +197,16 @@ def test_parameter_store_reader_is_named_live_and_clamped():
 
     with pytest.raises(KeyError, match="no parameter 'missing'"):
         store.reader("missing")
+
+
+def test_parameter_store_reader_keeps_the_bounds_it_checked():
+    store = ParameterStore(wait=40.0)
+    bounds = [0.0, 30.0]
+    read = store.reader("wait", bounds=bounds)
+    bounds.clear()
+    assert read() == 30.0
+    store.set("wait", 20.0)
+    assert read() == 20.0
 
 
 @pytest.mark.parametrize(
@@ -213,6 +266,37 @@ def test_parameter_store_snapshot_is_an_independent_copy():
     assert snapshot == {"amplitude": 0.2, "wait_ns": 1000.0}
 
 
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (1, "estimate 0 must be an Estimate, got int"),
+        (Estimate(0, "t1_us", "x"), "t1_us must be a number"),
+    ],
+)
+def test_estimate_log_extend_refuses_invalid_entries(entry, message):
+    log = EstimateLog()
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        log.extend([entry])
+    assert not log.entries
+
+
+def test_estimate_log_extend_checks_the_whole_batch_before_adding_anything():
+    log = EstimateLog()
+    log.record(0, "t1_us", 18.0)
+    before = log.entries.copy()
+    with pytest.raises(pulse.InvalidTypeError, match="estimate 1 must be an Estimate, got int"):
+        log.extend(iter([Estimate(1, "t1_us", 20), 1]))
+    assert log.entries == before
+
+
+def test_estimate_log_extend_converts_numbers_as_record_does():
+    log = EstimateLog()
+    log.extend([Estimate(0, "t1_us", 21, uncertainty=1, truth=20, time_s=2)])
+    expected = EstimateLog()
+    expected.record(0, "t1_us", 21, uncertainty=1, truth=20, time_s=2)
+    assert log.to_json() == expected.to_json()
+
+
 def test_estimate_log_extend_preserves_order_series_and_length():
     log = EstimateLog()
     log.record(0, "t1_us", 18.0)
@@ -224,6 +308,7 @@ def test_estimate_log_extend_preserves_order_series_and_length():
     log.extend(additional.entries)
 
     assert len(log) == 4
+    assert EstimateLog.from_json(log.to_json()).entries == log.entries
     assert [entry.iteration for entry in log.entries] == [0, 1, 2, 3]
     assert [entry.iteration for entry in log.series("t1_us")] == [0, 2]
     assert [entry.iteration for entry in log.series("amplitude")] == [1, 3]

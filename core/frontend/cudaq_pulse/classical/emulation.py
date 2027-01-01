@@ -54,6 +54,7 @@ from . import (
     _NOT_READY,
     _RESERVED_KEYS,
     ClassicalFunction,
+    _handler_for,
     _handlers_for,
     _NotReadyError,
     wire,
@@ -154,7 +155,7 @@ class InProcess:
 
     def call(self, function: ClassicalFunction[..., Any], request: bytes) -> tuple[bytes, float]:
         """Deliver *request*; returns the answer bytes and the service's time in ns."""
-        handler = self._handlers.get(function.name) or self._handlers.get(function.base_name)
+        handler = _handler_for(function, self._handlers)
         if handler is None:
             return self._call(function, request, None)
         key = self._keys.get(function.name)
@@ -169,7 +170,7 @@ class InProcess:
     ) -> tuple[bytes, float]:
         """``call``, giving a handler that keeps state per path *history*,
         the calls the shot made before this one (``None``: its own state)."""
-        handler = self._stateful.get(function.name) or self._stateful.get(function.base_name)
+        handler = _handler_for(function, self._stateful)
         if handler is None:
             if history is None:
                 raise NotFoundError(f"no service for {function.name!r}")
@@ -274,7 +275,9 @@ def serve_udp(
     # Each function's handler, else its body.
     served: dict[str, Callable[..., Any]] = {}
     for fn in functions:
-        handler = handlers.get(fn.name) or handlers.get(fn.base_name) or fn.implementation
+        handler = _handler_for(fn, handlers)
+        if handler is None:
+            handler = fn.implementation
         if handler is None:
             raise NotFoundError(
                 f"classical function {fn.base_name!r} is external and has no handler; pass "
@@ -794,7 +797,10 @@ def emulate(
                         traces.append(
                             CallTrace(callee, start, fn.nominal_latency_ns, budget, True, (), value)
                         )
-                        module = module.bind_call(index, [float(value)], *schedule_args, entries)
+                        values = [float(value)]
+                        if answered and (timeout >= 0 or fn.timeout_ns is not None):
+                            values.insert(0, 1.0)
+                        module = module.bind_call(index, values, *schedule_args, entries)
                         continue
                     request = wire.encode_request(fn, inputs, request_id, dispatch_key=keys[callee])
                     answer_bytes, service_ns = call_service(fn, request)
