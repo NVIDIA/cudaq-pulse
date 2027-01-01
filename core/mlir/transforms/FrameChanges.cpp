@@ -4946,24 +4946,6 @@ private:
     } else if (mlir::isa<simulation::ExpectationOp>(def)) {
       // A statement gives each line back as it came in.
       reads.push_back(def->getOperand(index));
-    } else if (pulse::isLeaveIf(def)) [[unlikely]] {
-      // A leave point hands on a tone as it came in, and its lines where
-      // they meet, as at a sync (findFree).
-      auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def->getParentOp());
-      auto read = [&](mlir::Value value) {
-        auto argument = mlir::dyn_cast<mlir::BlockArgument>(value);
-        if (argument && loop && argument.getArgNumber() != 0 &&
-            argument.getOwner()->getParentOp() == loop.getOperation())
-          reads.push_back(loop.getInitArgs()[argument.getArgNumber() - 1]);
-        else
-          reads.push_back(value);
-      };
-      if (isLine(tone))
-        for (mlir::Value line : def->getOperands().drop_front())
-          if (isLine(line))
-            read(line);
-      if (!isLine(tone))
-        read(def->getOperand(index + 1));
     }
   }
 
@@ -5443,54 +5425,6 @@ private:
     // A statement gives each line back free where it came in.
     if (mlir::isa<simulation::ExpectationOp>(def))
       return freeAt(def->getOperand(index));
-    // The round that goes on past a leave point: it goes on once the flag
-    // is known, where the leave point is placed; the lines the loop holds
-    // meet there, as at a sync, and a tone is handed on as it came in.
-    if (pulse::isLeaveIf(def)) [[unlikely]] {
-      if (!pulse::hasStart(def))
-        return std::nullopt;
-      std::optional<Time> latest = timeOf(def, 0);
-      latest->periods.resize(depth, 0);
-      auto meet = [&](mlir::Value value, int64_t delay) {
-        // What a round takes from the round before is free by the start of
-        // the round, before the leave point in it; in the first round, where
-        // it comes in free before the leave point, the same.
-        auto argument = mlir::dyn_cast<mlir::BlockArgument>(value);
-        auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def->getParentOp());
-        if (argument && loop && argument.getArgNumber() != 0 &&
-            argument.getOwner()->getParentOp() == loop.getOperation()) {
-          std::optional<Time> before =
-              freeAt(loop.getInitArgs()[argument.getArgNumber() - 1]);
-          if (!before)
-            return false;
-          before->periods.resize(depth, 0);
-          return !latest->periods.empty() &&
-                 before->periods.size() == latest->periods.size() &&
-                 llvm::ArrayRef(before->periods).drop_back() ==
-                     llvm::ArrayRef(latest->periods).drop_back() &&
-                 before->base - delay <= latest->base;
-        }
-        std::optional<Time> time = freeAt(value);
-        if (!time)
-          return false;
-        // Each line on its own timeline; lines of other periods are left
-        // to the pulse after the change.
-        time->periods.resize(depth, 0);
-        time->base -= delay;
-        if (latest->periods != time->periods)
-          return false;
-        if (time->base > latest->base)
-          latest = std::move(time);
-        return true;
-      };
-      if (!isLine(tone))
-        return meet(def->getOperand(index + 1), 0) ? latest : std::nullopt;
-      for (mlir::Value line : def->getOperands().drop_front())
-        if (isLine(line) && !meet(line, outcomes.delayOf(line)))
-          return std::nullopt;
-      latest->base += outcomes.delayOf(tone);
-      return latest;
-    }
     return std::nullopt;
   }
 
