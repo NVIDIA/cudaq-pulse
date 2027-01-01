@@ -1653,6 +1653,11 @@ struct ControllerEventWalk : ControllerExpressions {
     // in the body, and once more.
     std::optional<size_t> restartsLeft;
     const size_t depth = iteration.size() - 1;
+    // A body that shifts a tone's frequency by as much each iteration (a
+    // ramp) is compared again from the next iteration on, with the tones
+    // after the first of those kept (framesZero).
+    bool ramp = false;
+    llvm::DenseMap<mlir::Operation *, Frame> framesZero;
   again:
     // The changes held back from here on, in the iterations walked now.
     const size_t passMark = heldBack.size();
@@ -1663,6 +1668,8 @@ struct ControllerEventWalk : ControllerExpressions {
     block<RunTime>(body);
     Mark one = mark();
     segmentStates[1] = segmentsNow();
+    if (ramp) [[unlikely]]
+      framesZero = frames;
     iteration.back() = base + 1;
     block<RunTime>(body);
     Mark two = mark();
@@ -1676,12 +1683,21 @@ struct ControllerEventWalk : ControllerExpressions {
     segmentStates[3] = segmentsNow();
     std::map<int64_t, int64_t> periods;
     auto period = repeating(zero, one, two, three, framesOne, reachedOne,
-                            latestOne, periods);
+                            latestOne, periods, ramp ? &framesZero : nullptr);
     if constexpr (RunTime)
       if (period && !sameRunTime(zero, one, two, three))
         period.reset();
     if (period && segmentWalk && !SegmentWalk::steady(segmentStates))
       period.reset();
+    // Iterations that differ only as a tone's frequency moves on: compared
+    // again from the next one, as a ramp (repeating).
+    if (!period && !ramp && trips - base >= 6 && retunedSince(framesOne))
+        [[unlikely]] {
+      ramp = true;
+      base += 3;
+      end = trips;
+      goto again;
+    }
     // A change held back otherwise in one iteration than in the next moves
     // its tone otherwise than the copies would. Where each is held to one
     // cycle its start moves on to, the iterations until that changes are
@@ -1753,7 +1769,7 @@ struct ControllerEventWalk : ControllerExpressions {
       llvm::SmallVector<std::pair<mlir::Operation *, int64_t>, 4> loose;
       if (heldBack.size() > passMark) [[unlikely]]
         loose = heldBackLoose(passMark, depth, base, end - base - 3);
-      advanceTones(framesOne, end - base - 3);
+      advanceTones(framesOne, end - base - 3, ramp ? &framesZero : nullptr);
       if (!loose.empty()) [[unlikely]]
         heldBackCycles(loose, end - base - 3, std::max<int64_t>(*period, 0),
                        framesOne);
@@ -1872,18 +1888,26 @@ struct ControllerEventWalk : ControllerExpressions {
   /// phase and the time it holds at move on by as much per iteration as from
   /// `before` (after iteration 1) to now (after iteration 2), the turns of an
   /// iteration and a detuned tone's turning over a period alike.
+  /// A tone the loop shifts the frequency of by as much each iteration (a
+  /// ramp, `ramp`: the tones an iteration before `before`) moves its
+  /// frequency on by as much per iteration, and its phase by a turn per
+  /// iteration that grows by as much each time.
   void advanceTones(const llvm::DenseMap<mlir::Operation *, Frame> &before,
-                    int64_t later) {
+                    int64_t later,
+                    const llvm::DenseMap<mlir::Operation *, Frame> *ramp) {
     std::vector<std::pair<mlir::Operation *, Frame>> moved;
     for (auto &[root, now] : frames) {
       const Frame &was = before.find(root)->second;
-      if (now.phase == was.phase && now.cycles == was.cycles)
+      bool retunes = ramp && !same(now.frequencyHz, was.frequencyHz);
+      if (now.phase == was.phase && now.cycles == was.cycles && !retunes)
         continue;
       Frame after = now;
       // A phase unknown after either iteration stays unknown.
       after.phase = was.phase.known()
                         ? extend(turns(), was.phase, now.phase, later)
                         : pulse::Turns::unknown();
+      if (retunes) [[unlikely]]
+        rampOn(after, now, was, ramp->find(root)->second, later);
       std::optional<int64_t> shift = checkedMul(later, now.cycles - was.cycles);
       std::optional<int64_t> cycles =
           shift ? checkedAdd(now.cycles, *shift) : std::nullopt;
@@ -1897,6 +1921,39 @@ struct ControllerEventWalk : ControllerExpressions {
     }
     for (auto &[root, after] : moved)
       setFrame(root, after);
+  }
+
+  /// `after`, a tone shifted by as much each iteration (`earlier`, `was`
+  /// and `now` after three in a row), moved on `later` more: its frequency
+  /// by the shift each, and its phase (moved on as the iterations' turn
+  /// in `after`) by the growth of that turn, later * (later + 1) / 2 times.
+  void rampOn(Frame &after, const Frame &now, const Frame &was,
+              const Frame &earlier, int64_t later) {
+    after.frequencyHz =
+        now.frequencyHz +
+        static_cast<double>(later) * (now.frequencyHz - was.frequencyHz);
+    if (!after.phase.known() || !earlier.phase.known()) {
+      after.phase = pulse::Turns::unknown();
+      return;
+    }
+    const pulse::TurnGrid &grid = turns();
+    pulse::Turns growth = grid.minus(grid.minus(now.phase, was.phase),
+                                     grid.minus(was.phase, earlier.phase));
+    int64_t half = later % 2 == 0 ? later / 2 : (later + 1) / 2;
+    int64_t whole = later % 2 == 0 ? later + 1 : later;
+    after.phase =
+        grid.plus(after.phase, grid.times(grid.times(growth, half), whole));
+  }
+
+  /// Whether a tone's frequency now differs from `before`'s.
+  bool
+  retunedSince(const llvm::DenseMap<mlir::Operation *, Frame> &before) const {
+    for (const auto &[root, frame] : frames)
+      if (auto found = before.find(root);
+          found != before.end() &&
+          !same(frame.frequencyHz, found->second.frequencyHz))
+        return true;
+    return false;
   }
 
   /// The later copies of a loop whose lines repeat at `periods`, as
@@ -2009,7 +2066,8 @@ struct ControllerEventWalk : ControllerExpressions {
             const llvm::DenseMap<mlir::Operation *, std::optional<int64_t>>
                 &reachedOne,
             const llvm::DenseMap<mlir::Operation *, int64_t> &latestOne,
-            std::map<int64_t, int64_t> &periods) {
+            std::map<int64_t, int64_t> &periods,
+            const llvm::DenseMap<mlir::Operation *, Frame> *ramp) {
     const int64_t len = static_cast<int64_t>(two.event - one.event);
     const int64_t stride = two.branch - one.branch;
     if (three.event - two.event != two.event - one.event ||
@@ -2129,8 +2187,22 @@ struct ControllerEventWalk : ControllerExpressions {
     for (auto &[root, frame] : frames) {
       auto found = framesOne.find(root);
       if (found == framesOne.end() ||
-          !same(frame.frequencyHz, found->second.frequencyHz) ||
           !same(frame.frameFrequencyHz, found->second.frameFrequencyHz))
+        return std::nullopt;
+      if (same(frame.frequencyHz, found->second.frequencyHz))
+        continue;
+      // With `ramp` (the tones an iteration before `framesOne`), a tone
+      // shifted by as much each iteration, its cycle moving on by as much:
+      // advanceTones moves it on in closed form.
+      auto first = ramp ? ramp->find(root) : decltype(ramp->find(root))();
+      if (!ramp || first == ramp->end())
+        return std::nullopt;
+      const Frame &x = first->second, &y = found->second;
+      if (x.low != kSameCycles || y.low != kSameCycles ||
+          frame.low != kSameCycles ||
+          !same(x.frameFrequencyHz, y.frameFrequencyHz) ||
+          frame.frequencyHz - y.frequencyHz != y.frequencyHz - x.frequencyHz ||
+          frame.cycles - y.cycles != y.cycles - x.cycles)
         return std::nullopt;
     }
     for (auto &[allocation, time] : reached) {
