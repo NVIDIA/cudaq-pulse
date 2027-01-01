@@ -5943,8 +5943,21 @@ private:
                 firstPulse(loop.getRegionIterArg(index), true)) {
           size_t level = pulse::enclosingLoops(loop).size();
           Time time = timeOf(first, 0);
-          if (time.periods.size() > level)
+          if (time.periods.size() > level) {
             time.base += time.periods[level];
+            // The last round has no round after: the first pulse after
+            // the loop plays with its change, and where that is earlier
+            // than the pattern reaches there, no pattern bounds each
+            // round's change.
+            std::optional<int64_t> trips = tripsOf(loop);
+            if (!trips)
+              return std::nullopt;
+            if (mlir::Operation *beyond =
+                    firstPulse(loop->getResult(index), true);
+                beyond && timeOf(beyond, 0).base <
+                              time.base + time.periods[level] * (*trips - 1))
+              return std::nullopt;
+          }
           return inRounds(first, std::move(time));
         }
       } else if (!mlir::isa<mlir::scf::IfOp>(parent)) {
