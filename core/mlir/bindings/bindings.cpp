@@ -6972,7 +6972,8 @@ public:
   using ControlLineRow = std::tuple<bool, int64_t, int64_t, int64_t, double>;
   using ControlControllerRow =
       std::tuple<int64_t, int64_t, int64_t, int64_t, std::optional<int64_t>,
-                 std::vector<std::pair<int64_t, int64_t>>, int64_t, bool, bool>;
+                 std::vector<std::pair<int64_t, int64_t>>, int64_t, bool, bool,
+                 int64_t>;
   using ControlLimitRow = std::tuple<int64_t, double, std::string>;
   using ControlLinkRow = std::tuple<int64_t, double, double, double, double,
                                     int64_t, int64_t, bool, std::string>;
@@ -6990,10 +6991,11 @@ public:
     for (const auto &[readout, qudit, owner, shift, fine] : lines)
       inputs.lines.push_back({readout, qudit, owner, shift, fine});
     for (const auto &[grid, numerator, denominator, feedback, peer, peers,
-                      uncertainty, persistent, blocks] : controllers)
+                      uncertainty, persistent, blocks, exitCycles] :
+         controllers)
       inputs.controllers.push_back({grid, numerator, denominator, feedback,
                                     peer, peers, uncertainty, persistent,
-                                    blocks});
+                                    blocks, exitCycles});
     for (const auto &[controller, duration, name] : limits)
       inputs.programLimits.push_back({controller, duration, name});
     inputs.usedLinks = usedLinks;

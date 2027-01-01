@@ -3111,7 +3111,7 @@ def _clocked_module(
         shifts, fine_delays = _line_delays(self, target, clocks)
     program_ghz = target.clock_ghz
     line_facts = _control_line_facts(self, shifts, fine_delays)
-    controllers = _control_controller_facts(self, clocks, program_ghz)
+    controllers = _control_controller_facts(self, clocks, program_ghz, exits=True)
     limits = _control_program_limit_facts(self)
     links = _control_link_facts(self, used_links, program_ghz)
     if line_facts or controllers or limits or links or max_duration_cycles is not None:
@@ -3151,21 +3151,32 @@ def _control_line_facts(
 
 
 if TYPE_CHECKING:
-    type _ControllerFact = tuple[
-        int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool
-    ]
+    # With `exits`, each row ends with the controller's loop_exit_cycles.
+    type _ControllerFact = (
+        tuple[int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool]
+        | tuple[int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool, int]
+    )
 
 
 def _control_controller_facts(
-    machine: _MachineModel, clocks: _clocks.ClockPlan | None, program_ghz: float
+    machine: _MachineModel,
+    clocks: _clocks.ClockPlan | None,
+    program_ghz: float,
+    *,
+    exits: bool = False,
 ) -> list[_ControllerFact]:
+    """Each controller's facts for the module's control system; with
+    `exits`, each followed by its ``loop_exit_cycles`` (the module's own,
+    not the target description's)."""
     controller, system = machine.controller, machine._system
     if system is None or controller is not None:
         grid = 1 if clocks is None else clocks.controllers[0].grid
         persistent = controller is not None and controller.persistent_frames
         blocks = controller is not None and controller.blocks_on_calls
-        if grid > 1 or persistent or blocks:
-            return [(grid, 1, 1, 0, None, [], 0, persistent, blocks)]
+        leave = controller.loop_exit_cycles if exits and controller is not None else 0
+        if grid > 1 or persistent or blocks or leave:
+            row = (grid, 1, 1, 0, None, [], 0, persistent, blocks)
+            return [(*row, leave) if exits else row]
         return []
 
     clocks = system._clock_plan(program_ghz)
@@ -3189,6 +3200,7 @@ def _control_controller_facts(
                 item.clock_skew_cycles + extra,
                 False,
                 item.blocks_on_calls,
+                *((item.loop_exit_cycles,) if exits else ()),
             )
         )
     return rows
