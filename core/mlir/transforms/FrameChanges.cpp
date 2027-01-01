@@ -1581,7 +1581,7 @@ public:
           // Where that is not where the loop written out makes it in some
           // round, the schedule passes write the loop out or take its
           // first round off (only while they look for such loops).
-          if (crossings && !unanchored && depth)
+          if (!unanchored && depth)
             matchWrittenOut(change, line, depth, toneFree, *time);
         }
       } else if (reached && isLater(*reached, time)) {
@@ -5379,18 +5379,28 @@ private:
     each(0);
     if (unread || !differs)
       return;
-    if (!laterToo) {
-      crossed(change, loops[own - 1], /*front=*/1);
+    std::optional<size_t> written;
+    if (laterToo)
+      for (size_t l = own; l-- > 0 && !written;) {
+        int64_t rounds = trips[l];
+        for (size_t o = 0; o < l && rounds <= kMostRoundsWrittenOut; ++o)
+          if (trips[o] > 1)
+            rounds *= 2;
+        if (rounds <= kMostRoundsWrittenOut)
+          written = l;
+      }
+    if (laterToo && !written)
+      return;
+    // Outside the look for such loops: ask the schedule passes to run
+    // again and look (askFirstRounds).
+    if (!crossings) {
+      if (laterToo || trips[own - 1] > 1)
+        firstRoundsWanted = true;
       return;
     }
-    for (size_t l = own; l-- > 0;) {
-      int64_t rounds = trips[l];
-      for (size_t o = 0; o < l && rounds <= kMostRoundsWrittenOut; ++o)
-        if (trips[o] > 1)
-          rounds *= 2;
-      if (rounds <= kMostRoundsWrittenOut)
-        return note(loops[l], 0, 0, change);
-    }
+    if (!laterToo)
+      return crossed(change, loops[own - 1], /*front=*/1);
+    note(loops[*written], 0, 0, change);
   }
 
   /// Whether `periods`, a pattern over the loops around `change`, repeats
