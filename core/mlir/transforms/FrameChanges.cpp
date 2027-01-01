@@ -5746,8 +5746,10 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
                     lines.inOpeningLoop(op));
   });
 #if PULSE_COUPLED == 0
-  // The loops WrittenOutPlacement asks for, as placeAndMark finds them.
-  if (!classical::declaresClassicalCalls(module) &&
+  // The loops WrittenOutPlacement asks for, as placeAndMark finds them,
+  // where the placement asks for none: a loop it reshapes is placed again
+  // after, and WrittenOutPlacement gives its changes their patterns then.
+  if (loops.empty() && !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
     llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
     WrittenOutPlacement(function, latency).run(asks);
