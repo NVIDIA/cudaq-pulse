@@ -286,6 +286,75 @@ def test_a_number_a_generator_expression_assigns_is_not_followed():
     _rejected(f, "`n` is assigned in a generator expression", x=3)
 
 
+def _pairs_read_twice(x: pulse.Bits) -> pulse.Bits:
+    pairs = zip(x, x[1:], strict=False)
+    left = []
+    right = []
+    for a, _ in pairs:
+        left.append(a)
+    for _, b in pairs:
+        right.append(b)
+    return [0, *left, *right]
+
+
+def _map_read_twice(x: pulse.Bits) -> pulse.Bits:
+    flipped = map(lambda b: b ^ 1, x)
+    parity = sum(flipped) % 2
+    return [parity, *flipped]
+
+
+def _generator_read_twice(x: pulse.Bits) -> pulse.Bits:
+    flipped = (b ^ 1 for b in x)
+    return [any(flipped), *flipped]
+
+
+def _reversed_read_twice(x: pulse.Bits) -> pulse.Bits:
+    back = reversed(x)
+    return [*back, *back]
+
+
+def _read_to_a_break(x: pulse.Bits) -> pulse.Bits:
+    numbered = enumerate(x)
+    first = 0
+    for i, b in numbered:
+        if b:
+            first = i
+            break
+    return [first, *[0] * len(list(numbered))]
+
+
+def _list_then_map(x: pulse.Bits) -> pulse.Bits:
+    out = list(x)
+    for _ in range(3):
+        parity = sum(out) % 2
+        out = map(lambda b, p=parity: b ^ p, out)
+    return list(out)
+
+
+def _each_read_once(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    for _ in range(2):
+        pairs = zip(x, x, strict=True)
+        for a, b in pairs:
+            out.append(a ^ b)
+    back = reversed(out) if len(out) > 4 else out
+    return [b for b in back]
+
+
+def test_an_iterator_gives_its_items_once():
+    for fn, text in (
+        (_pairs_read_twice, "for a, _"),
+        (_map_read_twice, "sum(flipped)"),
+        (_generator_read_twice, "any(flipped)"),
+        (_reversed_read_twice, "*back"),
+        (_read_to_a_break, "for i, b"),
+    ):
+        _rejected(fn, f"is an iterator, and line {_line(fn, text)} already reads it", x=3)
+    _rejected(_list_then_map, "`out` changes inside the `for` loop", x=3)
+    for n in (1, 2, 3):
+        assert _lengths(_each_read_once, x=n) == (2 * n,)
+
+
 # ── Counting set bits ───────────────────────────────────────────────────────
 
 

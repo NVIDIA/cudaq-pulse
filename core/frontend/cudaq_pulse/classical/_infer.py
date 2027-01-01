@@ -367,15 +367,22 @@ class Seq:
     with *why* when it isn't an int. Mutable on purpose, so names bound to
     one list share one box. *frozen* names a module-level list, *src* an
     input whose items it still holds; *elem* says what its items unpack
-    to; *esc* marks a list put where an unseen call could reach it."""
+    to; *esc* marks a list put where an unseen call could reach it; *once*
+    marks an iterator, such as a zip object, whose items can be read once."""
 
-    __slots__ = ("n", "why", "frozen", "src", "elem", "esc")
+    __slots__ = ("n", "why", "frozen", "src", "elem", "esc", "once")
 
     def __init__(
-        self, n: Any, why: Any = None, frozen: Any = None, src: Any = None, elem: Any = None
+        self,
+        n: Any,
+        why: Any = None,
+        frozen: Any = None,
+        src: Any = None,
+        elem: Any = None,
+        once: bool = False,
     ) -> None:
         self.n, self.why, self.frozen, self.src, self.elem = n, why, frozen, src, elem
-        self.esc = False
+        self.esc, self.once = False, once
 
     def lose(self, why: Any) -> None:
         if self.n is not None:
@@ -574,7 +581,7 @@ def _cp(v: Any, memo: dict[int, Any]) -> Any:
     if c is Seq:
         r = memo.get(id(v))
         if r is None:
-            r = memo[id(v)] = Seq(v.n, v.why, v.frozen, v.src, v.elem)
+            r = memo[id(v)] = Seq(v.n, v.why, v.frozen, v.src, v.elem, v.once)
             r.esc = v.esc
         return r
     if c is Tup:
@@ -600,7 +607,7 @@ def _sig(v: Any) -> Any:
         return ("u",)
     c = v.__class__
     if c is Seq:
-        return ("s", _lkey(v.n) if v.n is not None else None)
+        return ("s", _lkey(v.n) if v.n is not None else None, v.once)
     if c is Const:
         return ("c", _lkey(v.v))
     if c is Tup:
@@ -793,7 +800,7 @@ class _Run:
         if c is Const:
             return self.decide(v.v)
         if c is Seq:
-            if v.n is None:
+            if v.n is None or v.once:
                 return None
             return self.decide(v.n) if v.n.__class__ not in _INT else v.n > 0
         if c is Tup:
@@ -808,6 +815,20 @@ class _Run:
         if c is It or c is Fn or c is Map:
             return True
         return None
+
+    def taken(self, v: Any, name: str, dec: Any, i: int) -> Any:
+        """*v* for what loads name *name* here. An iterator in it goes to
+        that one reader, which leaves the name without a length."""
+        boxes = _boxes(v)
+        if not any(box.once for box in boxes):
+            return v
+        out = _cp(v, {id(box): box for box in boxes if not box.once})
+        line = _line(dec, i)
+        why = _why(line, "`{}` is an iterator, and line {} already reads it", name, line)
+        for box in boxes:
+            if box.once:
+                box.lose(why)
+        return out
 
     def lose_all(self, v: Any, why: Any) -> None:
         if v.__class__ is Attr and v.name not in _CHANGES:
@@ -984,7 +1005,7 @@ class _Run:
                     throw(st)
                     st = None
                     continue
-                stack.append(v)
+                stack.append(self.taken(v, arg, dec, i) if v.__class__ in _SEQUENCES else v)
             elif op == _bc.STORE_FAST:
                 env[arg] = stack.pop()
             elif op == _bc.LOAD_CONST:
@@ -1103,7 +1124,7 @@ class _Run:
                         throw(st)
                         st = None
                         continue
-                stack.append(v)
+                stack.append(self.taken(v, arg, dec, i) if v.__class__ in _SEQUENCES else v)
             elif op == _bc.STORE_DEREF:
                 env[arg] = stack.pop()
             elif op == _bc.DELETE_FAST:
@@ -1388,7 +1409,7 @@ class _Run:
                     r.src = None
                 if x.frozen != y.frozen:
                     r.frozen = None
-                r.esc = x.esc or y.esc
+                r.esc, r.once = x.esc or y.esc, x.once or y.once
                 r.why = x.why or y.why
             else:
                 n = self.join_n(x.n, y.n, fork)
@@ -1398,7 +1419,7 @@ class _Run:
                     b_n = _fmt(y.n) if y.n is not None else "?"
                     sizes = f"{a_n} or {b_n}"
                     why = self.fork_reason("length", name, sizes, fork, dec, comp)
-                r = Seq(n, why)
+                r = Seq(n, why, once=x.once or y.once)
                 r.esc = x.esc or y.esc
             memo[key] = r
             return r
@@ -1626,6 +1647,8 @@ class _Run:
         for k, s_ in syms.items():
             v = _slot(two, k)
             n = v.n if v.__class__ is Seq else v.v if v.__class__ is Const else None
+            if v.__class__ is Seq and v.once:
+                n = None  # an iterator now, maybe a list at the entry
             step = None if n is None else _add(n, Lin(0, {s_: 1}), -1)
             terms = () if step is None or step.__class__ in _INT else step.t
             if step is None or any(t in loop_syms for t in terms) or trips is None:
@@ -2250,7 +2273,8 @@ class _Run:
                 return Seq(None, c.why)
             a = args[0]
             src = a.src if a.__class__ in (Seq, It) else None
-            return Seq(n, why, src=src, elem="enumerate" if kind == _ENUM else None)
+            once = kind == _ENUM or o is reversed
+            return Seq(n, why, src=src, elem="enumerate" if kind == _ENUM else None, once=once)
         if kind == _ZIP or kind == _MAP:
             seqs = list(enumerate(args))[1:] if kind == _MAP else list(enumerate(args))
             try:
@@ -2277,6 +2301,7 @@ class _Run:
                 n,
                 why if n.__class__ not in _INT else None,
                 elem=len(args) if kind == _ZIP else None,
+                once=True,
             )
         if kind == _FILTER:
             return Seq(
@@ -2396,7 +2421,7 @@ class _Run:
         for other in sizes[1:]:
             if other.n != box.n:
                 return Seq(None, box.why or other.why)
-        return Seq(box.n, box.why)
+        return Seq(box.n, box.why, once=True)
 
 
 _MISSING: Any = object()
