@@ -536,7 +536,7 @@ def _held_parameters(fn: Any, args: list[Any], kwargs: dict[str, Any] | None) ->
     ``np.array([a, b]).mean()``."""
     names: list[str] = []
     seen: set[int] = set()
-    held = [getattr(fn, "__self__", None), *args, *(kwargs or {}).values()][::-1]
+    held: list[Any] = [getattr(fn, "__self__", None), *args, *(kwargs or {}).values()][::-1]
     while held:
         value = held.pop()
         if isinstance(value, dict):
