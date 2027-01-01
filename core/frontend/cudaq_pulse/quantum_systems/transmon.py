@@ -17,7 +17,7 @@ import numbers
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .._errors import InvalidTypeError, InvalidValueError, _hide
+from .._errors import InvalidTypeError, InvalidValueError, _closest, _hide
 from . import _transmon_surface17 as _k
 from .base import (
     _DRIVE_GATES,
@@ -300,6 +300,17 @@ def _described_lattice(qudit_count: int, *, topology: str = "linear") -> _Descri
         raise InvalidTypeError(f"qudit_count must be an int, got {qudit_count!r}")
     if qudit_count < 1:
         raise InvalidValueError(f"qudit_count must be >= 1, got {qudit_count}")
+    if not isinstance(topology, str):
+        raise InvalidTypeError(f"topology is 'linear', 'ring' or 'grid', got {topology!r}")
+    topologies = ("linear", "ring", "grid")
+    if topology not in topologies:
+        close = _closest(topology.lower(), topologies)
+        hint = f"; did you mean {close!r}?" if close else ""
+        raise InvalidValueError(
+            "quantum system 'transmon_lattice' is a line, a ring or a grid "
+            f"('transmon_lattice:{qudit_count}', 'transmon_lattice:{qudit_count}:ring' "
+            f"or 'transmon_lattice:{qudit_count}:grid'); got {topology!r}{hint}"
+        )
     if topology == "ring" and qudit_count < 3:
         raise InvalidValueError(
             f"a ring needs 3 or more qudits, got {qudit_count}; "

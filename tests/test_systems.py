@@ -81,8 +81,20 @@ def test_the_function_arguments_are_checked_as_the_name_s_are():
         pulse.systems.atom_array(True)
     with pytest.raises(pulse.InvalidTypeError, match="grid must be a bool, got 'grid'"):
         pulse.systems.atom_array(4, grid="grid")  # type: ignore[arg-type]
-    with pytest.raises(pulse.InvalidValueError, match="Unknown topology 'star'"):
+    with pytest.raises(pulse.InvalidValueError) as caught:
         pulse.systems.transmon_lattice(4, topology="star")
+    assert str(caught.value) == (
+        "quantum system 'transmon_lattice' is a line, a ring or a grid ('transmon_lattice:4', "
+        "'transmon_lattice:4:ring' or 'transmon_lattice:4:grid'); got 'star'"
+    )
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        pulse.systems.transmon_lattice(4, topology="rign")
+    assert str(caught.value) == (
+        "quantum system 'transmon_lattice' is a line, a ring or a grid ('transmon_lattice:4', "
+        "'transmon_lattice:4:ring' or 'transmon_lattice:4:grid'); got 'rign'; did you mean 'ring'?"
+    )
+    with pytest.raises(pulse.InvalidTypeError, match="topology.*got None"):
+        pulse.systems.transmon_lattice(4, topology=None)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(("topology", "hint"), [("loop", ""), ("Ring", "; did you mean 'ring'?")])
