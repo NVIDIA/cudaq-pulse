@@ -213,7 +213,7 @@ def _static_key(value: Any) -> Any:
         return (t, tuple((k, _static_key(v)) for k, v in value.items()))
     try:
         hash(value)
-    except TypeError:
+    except (TypeError, SymbolicValueError):
         return (id, id(value))
     return (t, value)
 

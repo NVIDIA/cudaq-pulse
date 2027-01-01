@@ -107,6 +107,16 @@ def clock_ratio(clock_ghz: float, program_ghz: float) -> Fraction:
     return ratio
 
 
+def told(value: float) -> str:
+    """*value* as an error names one to use: in six digits, or in as many
+    more as it takes for what asked for it to read the same value."""
+    for digits in range(6, 17):
+        text = f"{value:.{digits}g}"
+        if abs(float(text) - value) <= 1e-12:
+            return text
+    return repr(value)
+
+
 def _fraction(ghz: float) -> Fraction:
     from fractions import Fraction
 
@@ -471,7 +481,7 @@ def line_delays(
                     f"{rest:g} ns past a whole number of its {step_ns:g} ns timesteps, more "
                     f"than half a step from the fine delay the controller adds, up to "
                     f"{top:g} ns in steps of {fine_step:g} ns; calibrate the delay to "
-                    f"{whole * step_ns + top:g} or {(whole + 1) * step_ns:g} ns"
+                    f"{told(whole * step_ns + top)} or {told((whole + 1) * step_ns)} ns"
                     + _coarser_timestep(held, grid, program_ghz)
                 )
             rest = added
@@ -480,8 +490,8 @@ def line_delays(
                 f"the {role} line of qudit {qudit} is delayed {ns:g} ns (its delay_ns), "
                 f"{rest:g} ns past a whole number of its {step_ns:g} ns timesteps, "
                 f"and the controller adds at most {fine_max:g} ns of fine delay; raise its "
-                f"max_fine_delay_ns to {rest:g}, or calibrate the delay to "
-                f"{whole * step_ns:g} or {(whole + 1) * step_ns:g} ns"
+                f"max_fine_delay_ns to {told(rest)}, or calibrate the delay to "
+                f"{told(whole * step_ns)} or {told((whole + 1) * step_ns)} ns"
                 + _coarser_timestep(held, grid, program_ghz)
             )
         if fine_max == 0 and abs(rest) * own_ghz > tolerance + _TOLERANCE:
@@ -491,8 +501,8 @@ def line_delays(
                 f"{abs(rest):g} ns ({abs(rest) * own_ghz:g} of its controller's cycles) from "
                 f"a whole number of its {step_ns:g} ns timesteps, and the controller has no fine "
                 f"delay; give it max_fine_delay_ns, raise its alignment_tolerance_cycles to "
-                f"{abs(rest) * own_ghz:g}, or calibrate the delay to {low:g} or "
-                f"{low + step_ns:g} ns" + _coarser_timestep(held, grid, program_ghz)
+                f"{told(abs(rest) * own_ghz)}, or calibrate the delay to {told(low)} or "
+                f"{told(low + step_ns)} ns" + _coarser_timestep(held, grid, program_ghz)
             )
         if abs(whole * grid) > 2**60:
             raise InvalidValueError(

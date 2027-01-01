@@ -123,6 +123,8 @@ def test_a_wait_length_through_floor_division_still_warns():
         ("amp // 0.03 * 0.01", "the operator //"),
         ("amp % 0.03", "the operator %"),
         ("amp ** 2", "the operator **"),
+        ("len({amp, 0.5}) / 10", "a set or a dict key"),
+        ("{amp: 0.2}[amp]", "a set or a dict key"),
     ],
 )
 def test_nonlinear_uses_name_the_operation_and_line(expression, operation):
@@ -303,6 +305,29 @@ def test_a_subscript_reads_by_the_arguments_value(expression):
     computed = _exec_kernel(source.format(", amp: float", expression), np=np)
     assert (
         computed.lower(Q[0], 0.7).mlir() == _exec_kernel(source.format("", 0.2)).lower(Q[0]).mlir()
+    )
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "len(set(xs)) / 10",
+        "len({xs[0] * 1, 0.1, 0.2}) / 10",
+        "len({(xs[0], 1), (0.1, 1), (0.1, 2)}) / 10",
+        "{0.1: 0.3, xs[0]: 0.2}[0.1]",
+        "sum({xs[0]: 0.1, xs[2]: 0.1, 0.1: 0.1}.values())",
+        "0.2 if 0.1 in {xs[0]: 1} else 0.3",
+        "0.2 if {xs[0]} == {0.1} else 0.3",
+    ],
+)
+@pytest.mark.filterwarnings("ignore::cudaq_pulse.PulseWarning")
+def test_a_set_and_a_dict_hold_equal_arguments_once(expression):
+    source = "def k(q{}):\n    d = get_drive_line(q)\n    drive(d, square(40, {}))\n"
+    computed = _exec_kernel(source.format(", xs: list[float]", expression))
+    assert eval(expression, {"xs": [0.1, 0.1, 0.2]}) == 0.2
+    assert (
+        computed.lower(Q[0], [0.1, 0.1, 0.2]).mlir()
+        == _exec_kernel(source.format("", 0.2)).lower(Q[0]).mlir()
     )
 
 

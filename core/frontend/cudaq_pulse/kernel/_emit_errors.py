@@ -1026,9 +1026,7 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
         )
     found = pulse_value((index,))
     if found is None:
-        # A dict finds a key by its value, which may be a float argument's.
-        keys = [*obj] if obj.__class__ is dict else []
-        names = tuple(dict.fromkeys(_held_parameters(None, [index, keys], None)))
+        names = tuple(dict.fromkeys(_held_parameters(None, [index], None)))
         if not names:
             return None
         return SymbolicValueError(

@@ -386,7 +386,7 @@ def _relaxation(program: ScheduledKernel, residual: Any) -> Fraction:
         p = float(qudit.thermal_population)
         if 1.0 - p > residual:
             longest = max(longest, float(t1) * 1e3 * math.log((1.0 - p) / residual))
-    return Fraction(longest)
+    return Fraction(repr(longest))
 
 
 def _common_period(periods: list[float], clock_ghz: float, per_cycle: Fraction) -> Fraction:
@@ -443,7 +443,7 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
             raise InvalidValueError(
                 f"shot_duration(reset=) must be a finite time, 0 or more; got {reset!r}"
             )
-        wait = Fraction(reset._n, reset._d) if reset.__class__ is Time else Fraction(ns)
+        wait = Fraction(reset._n, reset._d) if reset.__class__ is Time else Fraction(repr(ns))
     timing = program.timing
     latest = timing.latest_end_cycles
     if latest is None:
@@ -478,7 +478,7 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
             continue
         # Every point has a highest shift here: the latest end is not None.
         later = sum(_held_back(point, line, start, waits) for point in timing.breaks)
-        left = (end + later) * per_cycle + Fraction(readout._depletion_ns()) - length
+        left = (end + later) * per_cycle + Fraction(repr(readout._depletion_ns())) - length
         depletion = max(depletion, left)
     controllers = _controllers(program)
     machine = program.options.machine

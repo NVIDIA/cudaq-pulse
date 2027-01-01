@@ -727,6 +727,7 @@ def _delay_cycles(b: Any, line: Any, controller: Any, clock: Any, own: int) -> i
     """The delay of *line*, a coupling line of *controller* (whose clock is
     *clock*), in program cycles: whole timesteps of the line (*own*, its
     timestep of its own, else the controller's)."""
+    from .._clocks import told
     from .._errors import InvalidValueError
 
     program_ghz = float(b.clock_ghz)
@@ -744,8 +745,8 @@ def _delay_cycles(b: Any, line: Any, controller: Any, clock: Any, own: int) -> i
         raise InvalidValueError(
             f"{line!r} is delayed {ns:g} ns (its delay_ns), {rest:g} ns past a whole number "
             f"of its {step_ns:g} ns timesteps, and the controller adds at most {fine_max:g} ns "
-            f"of fine delay; raise its max_fine_delay_ns to {rest:g}, or calibrate the delay "
-            f"to {whole * step_ns:g} or {(whole + 1) * step_ns:g} ns"
+            f"of fine delay; raise its max_fine_delay_ns to {told(rest)}, or calibrate the "
+            f"delay to {told(whole * step_ns)} or {told((whole + 1) * step_ns)} ns"
         )
     if fine_max == 0 and abs(rest) * own_ghz > controller.alignment_tolerance_cycles + 1e-9:
         low = math.floor(steps + 1e-9) * step_ns
@@ -754,8 +755,8 @@ def _delay_cycles(b: Any, line: Any, controller: Any, clock: Any, own: int) -> i
             f"({abs(rest) * own_ghz:g} of its controller's cycles) from a whole number of its "
             f"{step_ns:g} ns timesteps, and the controller has no fine delay; give it "
             f"max_fine_delay_ns, raise its alignment_tolerance_cycles to "
-            f"{abs(rest) * own_ghz:g}, or calibrate the delay to {low:g} or "
-            f"{low + step_ns:g} ns"
+            f"{told(abs(rest) * own_ghz)}, or calibrate the delay to {told(low)} or "
+            f"{told(low + step_ns)} ns"
         )
     if abs(whole * grid) > 2**60:
         raise InvalidValueError(

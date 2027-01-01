@@ -11,6 +11,7 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from .._clocks import told
 from .._errors import InvalidTypeError, InvalidValueError, _hide
 from ._parts import (
     DAC,
@@ -988,12 +989,12 @@ class System:
                     f"the {what} is delayed {_ns(delay)}, {_ns(rest)} past {on_grid}, and "
                     f"{self._named(output)} has no FineDelay while {self._named(limit)} of its "
                     "sequencer has one: a controller adds fine delay to all its lines or none; "
-                    f"give it a FineDelay, or calibrate the delay to {low:g} or {high:g} ns"
+                    f"give it a FineDelay, or calibrate the delay to {told(low)} or {told(high)} ns"
                 )
             raise InvalidValueError(
                 f"the {what} is delayed {_ns(delay)}, {_ns(rest)} past {on_grid}, and "
                 f"{self._named(output)} has no FineDelay to add the rest; give it a "
-                f"FineDelay, or calibrate the delay to {low:g} or {high:g} ns"
+                f"FineDelay, or calibrate the delay to {told(low)} or {told(high)} ns"
             )
         from .._system import _fine_step
 
@@ -1004,8 +1005,8 @@ class System:
                 f"the {what} is delayed {_ns(delay)}, {_ns(rest)} past {on_grid}, more than "
                 f"half a step from the fine delay its controller adds, up to {_ns(top)} in "
                 f"steps of {_ns(fine.step_ns)} (the range of {self._named(limit.fine_delay)}, "
-                f"the shortest of its sequencer's); calibrate the delay to {low + top:g} or "
-                f"{high:g} ns, or give its outputs a FineDelay of a longer range"
+                f"the shortest of its sequencer's); calibrate the delay to {told(low + top)} "
+                f"or {told(high)} ns, or give its outputs a FineDelay of a longer range"
             )
         text = f" = {on_grid} + {_ns(added)} fine delay ({self._named(fine)})"
         residual = rest - added

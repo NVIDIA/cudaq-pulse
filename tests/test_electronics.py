@@ -1154,9 +1154,10 @@ def test_without_fine_delay_an_off_grid_delay_is_refused_when_the_system_is_made
         pulse.InvalidValueError,
         match=r"delayed 21\.5 ns, 1\.5 ns past 3 timesteps of 6\.66667 ns, and out has no "
         r"FineDelay to add the rest; give it a FineDelay, or calibrate the delay to 20 or "
-        r"26\.6667 ns",
+        r"26\.666666666667 ns",
     ):
         _fine(21.5)
+    assert lowered(_fine(26.666666666667)).schedule
     assert lowered(_fine(21.5, FineDelay(0.5, 4.0))).schedule
 
 

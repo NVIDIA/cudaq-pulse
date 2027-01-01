@@ -139,7 +139,7 @@ def test_relax_waits_for_the_slowest_qudit_to_reach_the_residual():
     qs = _system([Controller()], t1_us=30.0, thermal=0.01)
     low = pulse.compile(measured_reset, quantum_system=qs).lower(qs.qudits[0])
     wait = 30e3 * math.log(0.99 / 1e-3)
-    expected = Fraction(float(low.timing.latest_end_cycles)) / Fraction(2) + Fraction(wait)
+    expected = Fraction(float(low.timing.latest_end_cycles)) / Fraction(2) + Fraction(repr(wait))
     assert low.shot_duration(reset="relax", residual=1e-3) == pulse.Time(expected)
     # A residual above the excited population left needs no wait.
     assert low.shot_duration(reset="relax", residual=0.995) == low.shot_duration()
@@ -490,7 +490,7 @@ def test_the_shot_is_the_sum_written_out_for_random_controllers(seed):
     low = pulse.compile(rounds, quantum_system=qs).lower(qs.qudits[0], n)
     total = (
         Fraction(low.timing.latest_end_cycles, 2)
-        + Fraction(reset)
+        + Fraction(repr(reset))
         + Fraction(overhead)
         + Fraction(transfer) * n
     )

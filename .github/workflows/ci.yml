@@ -11,6 +11,9 @@ on:
   push:
     branches: [main, "pull-request/[0-9]+"]
   pull_request:
+  # The merge queue tests a group of pull requests on main as one, as a
+  # pull request is tested: the same jobs, against the group's base.
+  merge_group:
   workflow_dispatch:
     inputs:
       gpu:
@@ -135,7 +138,7 @@ jobs:
         || format('ci-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
-    name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (${{ matrix.platform }}, py${{ matrix.python }})
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'test' || 'build and lit' }} (${{ matrix.platform }}, py${{ matrix.python }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: ${{ matrix.runner }}
@@ -158,7 +161,7 @@ jobs:
           - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      PART: ${{ github.event_name == 'pull_request' && 'all' || 'build' }}
+      PART: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'all' || 'build' }}
     steps: &leg-steps
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,9 +237,9 @@ jobs:
       # test files among them beside level 0 (--changed-paths,
       # tools/ci-changed-tests.py). Without the list the job fails.
       - name: Paths this pull request changes
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changed-paths.txt"
 
       # As check-pulse runs it (cmake/CudaqPulseTesting.cmake), a failed
@@ -269,13 +272,13 @@ jobs:
           MKL_NUM_THREADS: "1"
           PYTEST_ADDOPTS: >-
             --durations=30 --level
-            ${{ github.event_name == 'pull_request'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
             && format('0 --changed-paths={0}/changed-paths.txt', runner.temp)
             || '2 -n auto --dist worksteal' }}
           # On the command line, not in the options above: a test's child pytest
           # inherits the environment, and runs its own tests whole.
           SHARD: >-
-            ${{ github.event_name == 'pull_request' && '1/1'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '1/1'
             || format('{0}/{1}', matrix.shard, env.SHARDS) }}
         run: >
           uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
@@ -427,7 +430,7 @@ jobs:
   # (property-nightly.yml) tests macOS with Python 3.12 to 3.15.
   build-macos:
     name: build and lit (macos-aarch64, py${{ matrix.python }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: macos-15
     timeout-minutes: 90
@@ -456,7 +459,7 @@ jobs:
   # failed fails at the download, and the other legs still run their tests.
   test:
     name: test (${{ matrix.platform }}, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'perf guard' || format('shard {0}', matrix.shard) }})
-    if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -489,7 +492,7 @@ jobs:
   # The macOS legs of the test job, after build-macos.
   test-macos:
     name: test (macos-aarch64, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'perf guard' || format('shard {0}', matrix.shard) }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build-macos]
     runs-on: macos-15
     timeout-minutes: 90
@@ -639,10 +642,12 @@ jobs:
         env:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base="$BEFORE"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ] \
             && [ "$PERF_BASELINE" != true ]; then
             base="$(git merge-base HEAD origin/main)"
@@ -755,9 +760,11 @@ jobs:
       - name: Measure the base
         env:
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           base="$BEFORE"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             base="$(git merge-base HEAD origin/main)"
           fi
@@ -841,7 +848,7 @@ jobs:
         || format('ci-build-free-threaded-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
-    name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (linux-x86_64, py3.14t)
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'test' || 'build and lit' }} (linux-x86_64, py3.14t)
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
@@ -851,7 +858,7 @@ jobs:
       # The type checkers' tests run in the test job (tests/_tools.py).
       CUDAQ_PULSE_OPTIONAL_TOOLS: pyright,mypy
       # As the build job's.
-      PART: ${{ github.event_name == 'pull_request' && 'all' || 'build' }}
+      PART: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'all' || 'build' }}
     steps: &free-threaded-steps
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -926,9 +933,9 @@ jobs:
 
       # As the build job.
       - name: Paths this pull request changes
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changed-paths.txt"
 
       # Level 0 and the test files of the change for a pull request, levels
@@ -946,13 +953,13 @@ jobs:
           MKL_NUM_THREADS: "1"
           PYTEST_ADDOPTS: >-
             --durations=30 --level
-            ${{ github.event_name == 'pull_request'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
             && format('0 --changed-paths={0}/changed-paths.txt', runner.temp)
             || '2 -n auto --dist worksteal' }}
           # On the command line, not in the options above: a test's child pytest
           # inherits the environment, and runs its own tests whole.
           SHARD: >-
-            ${{ github.event_name == 'pull_request' && '1/1'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '1/1'
             || format('{0}/{1}', matrix.shard, env.SHARDS) }}
         run: >
           uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
@@ -980,7 +987,7 @@ jobs:
   # As the test job, on a push to main and a manual run.
   test-free-threaded:
     name: test (linux-x86_64, py3.14t, shard ${{ matrix.shard }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build-free-threaded]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -1148,7 +1155,7 @@ jobs:
   # request's head, and must not stand in for the real one.
   ci-ok:
     name: >-
-      ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+      ${{ ((github.event_name == 'pull_request' || github.event_name == 'merge_group') || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
     needs: [changes, lint, console, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
@@ -1170,7 +1177,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           GPU_ONLY: ${{ startsWith(github.ref, 'refs/heads/pull-request/') }}
           PERF_BASELINE: ${{ inputs.perf_baseline }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          PULL_REQUEST: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         run: python3 tools/ci-ok.py summary
 
   export-v2-equivalence-build:
