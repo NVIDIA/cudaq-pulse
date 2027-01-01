@@ -5276,9 +5276,18 @@ private:
     int64_t bestLast = 0;
     for (const llvm::SmallVector<int64_t, 2> &periods : candidates) {
       std::optional<Time> fit = fitLine(change, line, depth, floor, periods);
-      if (!fit || !ordered(*fit, trips) ||
-          (next && !atOrAfter(*next, *fit, loops)))
+      if (!fit || !ordered(*fit, trips))
         continue;
+      // Not past `next` in any round: what the two differ by is least at a
+      // corner of the rounds.
+      if (next) {
+        int64_t least = next->base - fit->base;
+        for (size_t l = 0; l < depth; ++l)
+          least += std::min<int64_t>(0, (next->periods[l] - fit->periods[l]) *
+                                            (trips[l] - 1));
+        if (least < 0)
+          continue;
+      }
       int64_t last = fit->base;
       for (size_t l = 0; l < depth; ++l)
         last += fit->periods[l] * (trips[l] - 1);
@@ -5290,17 +5299,18 @@ private:
     return best;
   }
 
-  /// Where each round of the innermost loop around `change` starts, over
-  /// the `depth` loops around it; none outside loops or where no op of
-  /// that loop is timed.
+  /// Where each round starts of the innermost loop around `change` that
+  /// times an op, over the `depth` loops around it (the loops inside it
+  /// with no period); none outside loops or where no loop times an op.
   std::optional<Time> roundStarts(mlir::Operation *change, size_t depth) {
-    if (!depth)
-      return std::nullopt;
-    std::optional<Time> first =
-        firstIteration(pulse::enclosingLoops(change).back());
-    if (first)
-      first->periods.resize(depth, 0);
-    return first;
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    for (size_t l = std::min(depth, loops.size()); l-- > 0;)
+      if (std::optional<Time> first = firstIteration(loops[l])) {
+        first->periods.resize(l + 1);
+        first->periods.resize(depth, 0);
+        return first;
+      }
+    return std::nullopt;
   }
 
   /// Where the next op after `change` that takes `line`, its tone's line,
