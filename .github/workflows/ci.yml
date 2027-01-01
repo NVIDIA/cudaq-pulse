@@ -79,16 +79,23 @@ jobs:
         run: |
           set -euo pipefail
           identity="${STAGING_IDENTITY:?Configure the Rust staging commit identity}"
-          revisions="$(git rev-list "$BASE_SHA..$HEAD_SHA")"
+          # Only the branch's own line of commits is checked: the one merge
+          # allowed below brings in commits that are already on main.
+          revisions="$(git rev-list --first-parent "$BASE_SHA..$HEAD_SHA")"
           test -n "$revisions"
           for revision in $revisions; do
             actual="$(git show -s --format='%an <%ae>%n%cn <%ce>' "$revision")"
             signoff="$(git show -s --format=%B "$revision" | git interpret-trailers --parse |
               sed -n 's/^Signed-off-by: //Ip')"
             parents="$(git show -s --format=%P "$revision")"
+            # A merge of main: a second parent that is on origin/main.
+            if [[ "$parents" =~ ^([0-9a-f]{40})\ ([0-9a-f]{40})$ ]] &&
+              git merge-base --is-ancestor "${BASH_REMATCH[2]}" origin/main; then
+              parents="${BASH_REMATCH[1]}"
+            fi
             if [[ "$actual" != "$identity"$'\n'"$identity" ||
                   "$signoff" != "$identity" || ! "$parents" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "Rust staging commit $revision must have one parent, the staging author and committer, and one matching DCO sign-off." >&2
+              echo "Rust staging commit $revision must have one parent (a merge of main may have a second one on origin/main), the staging author and committer, and one matching DCO sign-off." >&2
               exit 1
             fi
           done

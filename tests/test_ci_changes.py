@@ -1694,3 +1694,74 @@ def test_every_gated_run_holds_the_cases_to_the_committed_anchor():
         "anchor=benchmarks/baselines/perf_gate.json",
     ]
     assert script.count("--anchor") == 1 and '${anchor:+--anchor "$anchor"}' in script
+
+
+def _provenance_script():
+    """The run block of ci.yml's staging provenance step, unindented."""
+    text = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    step = text[text.index("- name: Verify Rust staging commit provenance") :]
+    body = step[step.index("run: |\n") + len("run: |\n") : step.index("\n      - id: kind")]
+    return textwrap.dedent(body)
+
+
+@pytest.mark.parametrize("second_parent, passes", [("main", True), ("other", False)])
+def test_staging_provenance_takes_a_merge_of_main_alone(tmp_path, second_parent, passes):
+    """A pull request into staging may merge main (a second parent on
+    origin/main) and nothing else; the author check still holds for the
+    branch's own commits."""
+    if not shutil.which("git") or not shutil.which("bash"):
+        pytest.skip("needs git and bash")
+    staging = ("Staging Author", "staging@example.com")
+    other = ("Someone Else", "someone@example.com")
+
+    def git(*args, who=staging):
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": who[0],
+            "GIT_AUTHOR_EMAIL": who[1],
+            "GIT_COMMITTER_NAME": who[0],
+            "GIT_COMMITTER_EMAIL": who[1],
+        }
+        return subprocess.run(
+            ["git", "-c", "init.defaultBranch=main", *args],
+            cwd=tmp_path,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def commit(name, who=staging):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+        git("add", name)
+        git("commit", "-q", "-m", f"{name}\n\nSigned-off-by: {who[0]} <{who[1]}>", who=who)
+
+    git("init", "-q")
+    commit("base")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", "side")
+    commit("side", who=other)
+    git("checkout", "-q", "main")
+    commit("on-main", who=other)
+    git("update-ref", "refs/remotes/origin/main", "main")
+    git("checkout", "-q", "-b", "branch", base)
+    commit("own")
+    identity = f"{staging[0]} <{staging[1]}>"
+    merged = "origin/main" if second_parent == "main" else "side"
+    git("merge", "-q", "--no-ff", "-m", f"Merge\n\nSigned-off-by: {identity}", merged)
+    commit("after")
+    run = subprocess.run(
+        ["bash", "-c", _provenance_script()],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "BASE_SHA": base,
+            "HEAD_SHA": git("rev-parse", "HEAD"),
+            "STAGING_IDENTITY": identity,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (run.returncode == 0) == passes, run.stderr
+    if not passes:
+        assert "must have one parent" in run.stderr
