@@ -5,7 +5,9 @@ rounds' shifts held back to drives before the loop: the export that moves
 the tones on in closed form (version=2) ends every tone at the frequency and
 phase of the export that walks the rounds out (version=1), and of the same
 kernel with its loops written out (up to 1000 rounds in all); at 1e7 rounds
-and more it has as many events as at fewer, or refuses cleanly. Half the
+and more it has as many events as at fewer, unless format /2 writes the
+rounds out (a loop that drives a tone it shifts, or whose lines move at
+periods of their own). Half the
 programs wait on a tone's line before each shift of it. Some rounds open and
 close with a change of one tone, shift a tone twice, set a frequency or
 phase, drive another line at a changed tone, measure and branch, state their
@@ -371,20 +373,50 @@ def _memory_capped(gigabytes: int):
         resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
 
 
+def _drives_a_shifted_tone(program: dict) -> bool:
+    """Whether a loop of *program* drives a tone whose frequency it moves:
+    format /2 gives a drive in a loop one frequency, so those rounds are
+    written out."""
+    shifted = {i for kind, i, _ in program["body"] if kind.endswith("_frequency")}
+    shifted |= {i for _, i, _ in program["outer"]}
+    driven = {i for kind, i, _ in program["body"] if kind in ("drive", "measured")}
+    driven |= {value for kind, _, value in program["body"] if kind == "drive_with"}
+    return bool(shifted & driven)
+
+
+def _without_shifts(program: dict) -> dict:
+    """*program* with no frequency shift in its loops."""
+    body = [op for op in program["body"] if op[0] != "shift_frequency"]
+    return {**program, "body": body, "outer": []}
+
+
+def _v2_events(program: dict, rounds: int, policy: str) -> int:
+    return _events(_lowered(program, rounds, policy).export_to_controller(version=2)["events"])
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 def test_held_back_shifts_export_as_many_events_at_1e7_rounds(policy):
-    # Every program, its shifts scaled into the band (the loops whose lines
-    # move at periods of their own kept): format /2 exports as many events
-    # at 1e7 and 1e8 + 1 rounds as at 1e4, the tones moved on in closed
-    # form, or the program is refused cleanly as more events than are
-    # walked. Nothing grows with the rounds (MemoryError under a cap).
-    bounded, refused, failures = 0, 0, []
+    # Every program, its shifts scaled into the band: format /2 exports as
+    # many events at 1e7 and 1e8 + 1 rounds as at 1e4, the tones moved on
+    # in closed form. Only two kinds grow with the rounds, and are compared
+    # at 1e4 and 2e4 rounds alone: a loop that drives a tone it shifts (a
+    # drive in a loop has one frequency), and one whose lines move at
+    # periods of their own (a loop has one period), which grows without its
+    # shifts too. Nothing else grows (MemoryError under a cap).
+    bounded, grows, failures = 0, 0, []
     for name, program in _programs(SEEDS // 2):
         program = _scaled(program)
         tones = program["tones"]
         counts, finals = {}, {}
         try:
             with _memory_capped(4):
+                if _v2_events(program, 10_000, policy) != _v2_events(program, 20_000, policy):
+                    if not _drives_a_shifted_tone(program):
+                        free = _without_shifts(program)
+                        if _v2_events(free, 10_000, policy) == _v2_events(free, 20_000, policy):
+                            failures.append(f"{name} [{_forms(program)}]: grows with the rounds")
+                    grows += 1
+                    continue
                 for rounds in (10_000, 10_000_000, 100_000_001):
                     lowered = _lowered(program, rounds, policy)
                     counts[rounds] = _events(lowered.export_to_controller(version=2)["events"])
@@ -394,9 +426,7 @@ def test_held_back_shifts_export_as_many_events_at_1e7_rounds(policy):
             failures.append(f"{name} [{_forms(program)}]: grows with the rounds (MemoryError)")
             continue
         except (pulse.CompilationError, ValueError, RuntimeError) as error:
-            if "events" in str(error) or (program["stated"] and _CANNOT_KEEP in str(error)):
-                refused += 1
-            else:
+            if not (program["stated"] and _CANNOT_KEEP in str(error)):
                 first = str(error).splitlines()[0][:160] if str(error) else ""
                 failures.append(f"{name} [{_forms(program)}]: {type(error).__name__}: {first}")
             continue
@@ -422,5 +452,6 @@ def test_held_back_shifts_export_as_many_events_at_1e7_rounds(policy):
                     failures.append(
                         f"{name} [{_forms(program)}]: tone {i} at {rounds}: {f}, {phase}"
                     )
-    print(f"{policy}: {bounded} bounded, {refused} refused, {len(failures)} failed")
+    print(f"{policy}: {bounded} bounded, {grows} written out, {len(failures)} failed")
+    assert bounded
     assert not failures, f"{len(failures)} failed:\n" + "\n".join(failures)

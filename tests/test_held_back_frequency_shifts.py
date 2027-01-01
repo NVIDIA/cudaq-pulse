@@ -100,10 +100,7 @@ def _same_phase(a, b):
 
 
 @pytest.mark.parametrize("schedule", _SCHEDULES)
-@pytest.mark.parametrize(
-    ("tones", "nested"),
-    [pytest.param(1, False, marks=pytest.mark.level0), (8, False), (1, True), (2, True)],
-)
+@pytest.mark.parametrize(("tones", "nested"), [(1, False), (8, False), (1, True), (2, True)])
 def test_frequency_shifts_held_back_in_the_first_rounds_move_on_in_closed_form(
     tones, nested, schedule
 ):
@@ -123,9 +120,15 @@ def test_frequency_shifts_held_back_in_the_first_rounds_move_on_in_closed_form(
 
 
 @pytest.mark.parametrize(
-    "schedule", [pytest.param("asap", marks=pytest.mark.level0), "alap", "rcp", "alap_rcp"]
+    ("schedule", "tones", "nested"),
+    [pytest.param("asap", 1, False, marks=pytest.mark.level0)]
+    + [
+        (schedule, tones, nested)
+        for schedule in _SCHEDULES
+        for tones, nested in [(1, False), (8, False), (1, True)]
+        if (schedule, tones, nested) != ("asap", 1, False)
+    ],
 )
-@pytest.mark.parametrize(("tones", "nested"), [(1, False), (8, False), (1, True)])
 def test_a_loop_of_1e8_rounds_that_shifts_a_held_back_frequency_lowers_and_exports_at_once(
     tones, nested, schedule
 ):

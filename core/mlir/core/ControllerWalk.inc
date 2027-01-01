@@ -3574,21 +3574,35 @@ struct ControllerWalk : ControllerExpressions {
     if (retunes || setsPhase) {
       first = 1;
       bool repeats = left >= 3 && sameFrequencies(framesNext, frames);
-      if (!repeats && retunes && !setsPhase && left >= 4 &&
+      if (!repeats && retunes && left >= (setsPhase ? 5 : 4) &&
           heldBackTones.size() == heldBackMark) [[unlikely]] {
-        // Each round may shift a tone's frequency by as much: a third round
+        // Each round may shift a tone's frequency by as much: the next round
         // decides (rampsAlike). None of its changes is held back: a round
-        // whose change is held back moves its tone on otherwise.
-        rampFrom = std::move(framesNext);
+        // whose change is held back moves its tone on otherwise. A phase
+        // set before the body retunes holds, into the next round, the
+        // frequency the round started at, which the first round has from
+        // before the loop: there the rounds are compared one round later.
+        size_t from = a1, to = a2;
+        if (setsPhase) {
+          rampFrom = frames;
+          iteration.back() = base + 2;
+          loopBody(loop);
+          if (segments)
+            marks[3] = segments->mark();
+          from = a2, to = result.size();
+          first = 2;
+        } else {
+          rampFrom = std::move(framesNext);
+        }
         framesFirst = *rampFrom;
         framesNext = frames;
         reachedNext = reached;
         latestNext = latest;
-        iteration.back() = base + 2;
+        iteration.back() = base + first + 1;
         loopBody(loop);
         if (segments)
-          marks[3] = segments->mark();
-        a = a1, b = a2, e = result.size();
+          marks[first + 2] = segments->mark();
+        a = from, b = to, e = result.size();
         if (heldBackTones.size() != heldBackMark ||
             !rampsAlike(*rampFrom, framesNext))
           e = 0;
