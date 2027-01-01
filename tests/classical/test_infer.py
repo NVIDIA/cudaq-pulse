@@ -394,6 +394,79 @@ def test_a_list_something_unseen_could_change_has_no_length():
     assert _lengths(_aliased, x=3) == (4,)
 
 
+def _append_kept(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    append = out.append
+    for b in x:
+        append(b ^ 1)
+    return out
+
+
+def _append_kept_in_arms(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    append = out.append
+    if x[0]:
+        append(1)
+    else:
+        append(0)
+    append(x[0])
+    return out
+
+
+def _pop_kept(x: pulse.Bits) -> pulse.Bits:
+    out = list(x)
+    pop = out.pop
+    while len(out) > 2:
+        pop()
+    return out
+
+
+def _append_if_kept(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    append = out.append
+    if x[0]:
+        append(1)
+    return out
+
+
+def _one_of_two_methods(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    change = out.append if x[0] else out.remove
+    change(0)
+    return out
+
+
+def _append_passed(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    list(map(out.append, x))
+    return out
+
+
+def _append_in_a_list(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    steps = [out.append]
+    steps[0](1)
+    return out
+
+
+def _index_passed(x: pulse.Bits) -> pulse.Bits:
+    order = [1, 0]
+    return order + list(map(order.index, x))
+
+
+def test_a_method_of_a_list_kept_in_a_name():
+    assert _lengths(_append_kept, x=5) == (5,)
+    assert _lengths(_append_kept_in_arms, x=5) == (2,)
+    assert _lengths(_pop_kept, x=5) == (2,)
+    assert _lengths(_index_passed, x=3) == (5,)
+    message = _rejected(_append_if_kept, "`out` has length 2 or 1", x=5)
+    assert f"depending on the if at line {_line(_append_if_kept, 'if x')}" in message
+    _rejected(_one_of_two_methods, "depending on its test", x=5)
+    message = _rejected(_append_passed, "`out.append` is passed to `map\\(\\)`", x=5)
+    assert f"at line {_line(_append_passed, 'map')}, which could change its length" in message
+    _rejected(_append_in_a_list, "could change it", x=5)
+
+
 def test_a_nonlocal_number_the_function_assigns_is_followed():
     assert _lengths(_assigns_nonlocal(), x=3) == (4,)
 

@@ -23,7 +23,7 @@ from cudaq_pulse.quantum_systems import DispersiveReadout, PhysicalQudit
 PI_AMP = math.pi / 20
 
 
-def _system(controllers=None, t1_us=30.0, thermal=0.0, count=1, readout=None):
+def _system(controllers=None, t1_us=30.0, thermal=0.0, count=1, readout=None, clock_ghz=None):
     qudits = {
         i: PhysicalQudit(
             index=i,
@@ -37,7 +37,7 @@ def _system(controllers=None, t1_us=30.0, thermal=0.0, count=1, readout=None):
         for i in range(count)
     }
     cs = None if controllers is None else ControlSystem(controllers=controllers)
-    return pulse.quantum_system(name="shots", qudits=qudits, control_system=cs)
+    return pulse.quantum_system(name="shots", qudits=qudits, control_system=cs, clock_ghz=clock_ghz)
 
 
 @pulse.kernel
@@ -245,6 +245,31 @@ def test_of_several_controllers_the_slowest_counts_and_the_periods_meet():
     )
     low = pulse.compile(both, quantum_system=paced).lower(paced.qudits[0], paced.qudits[1])
     assert float(low.shot_duration()) == math.ceil(total / 600.0) * 600.0
+
+
+@pytest.mark.parametrize(
+    ("clock_ghz", "cycles", "stated", "expected"),
+    [
+        # 2400 cycles at 2.4 GHz, a clock no float holds, are 1 us.
+        (2.4, 2400, Shot(period=1000.0), 1000),
+        (2.4, 24_000, Shot(period=100.0), 10_000),
+        (2.4, 2400, Shot(period=1000.0, overhead=400.0, result_transfer=600.0), 2000),
+        # 250 periods of 4.8 ns, whose float is a little less.
+        (2.0, 2400, Shot(period=4.8), 1200),
+        # A cycle past them, a shot waits for the end of the next period.
+        (2.4, 2401, Shot(period=1000.0), 2000),
+        (2.4, 24_001, Shot(period=100.0), 10_100),
+        (2.0, 2401, Shot(period=4.8), 1204.8),
+    ],
+)
+def test_a_shot_of_whole_periods_ends_with_the_last_of_them(clock_ghz, cycles, stated, expected):
+    @pulse.kernel
+    def one_readout(q):
+        readout(get_readout_line(q), square(cycles, 0.05))
+
+    qs = _system([Controller(shot=stated)], clock_ghz=clock_ghz)
+    low = pulse.compile(one_readout, quantum_system=qs).lower(qs.qudits[0])
+    assert low.shot_duration() == pulse.Time(expected)
 
 
 def test_the_timing_report_shows_a_shot_only_where_a_controller_states_one():

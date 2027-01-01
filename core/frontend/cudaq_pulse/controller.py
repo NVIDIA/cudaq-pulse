@@ -900,13 +900,19 @@ def sample_waveform(
     offset = float(at)
     if not 0.0 <= offset < 1.0:
         raise InvalidValueError(f"at must be at least 0 and less than 1, got {at!r}")
-    # The rate as the decimal it is written as, so that rates such as 2.4
-    # samples per cycle divide exactly; made once for each rate.
+    # The rate as the decimal it is written as, or as the ratio it is the
+    # float of, so that rates such as 2.4 samples per cycle and 2.4 / 1.8 (a
+    # sample rate over a clock) divide exactly; made once for each rate.
     fraction = _RATE_FRACTIONS.get(rate)
     if fraction is None:
+        from ._clocks import _MAX_DENOMINATOR
+
         if len(_RATE_FRACTIONS) >= 64:
             _RATE_FRACTIONS.clear()
-        fraction = _RATE_FRACTIONS[rate] = Fraction(repr(rate))
+        fraction = Fraction(rate).limit_denominator(_MAX_DENOMINATOR)
+        if abs(float(fraction) - rate) > rate * 2.0**-50:
+            fraction = Fraction(repr(rate))
+        _RATE_FRACTIONS[rate] = fraction
     try:
         return _sample(node, cycles, fraction, np.empty, offset)
     except (TypeError, LookupError, AttributeError):

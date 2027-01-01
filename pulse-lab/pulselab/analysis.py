@@ -44,7 +44,9 @@ def _fit_rabi(samples):
         raise ValueError("A Rabi fit needs at least five distinct nonnegative amplitudes")
     x_span = samples[-1][0] - samples[0][0]
     spacing = min(right[0] - left[0] for left, right in zip(samples, samples[1:], strict=False))
-    lower = max(x_span / 5, 1.1 * spacing)
+    # Resolving a pi rotation takes a point for each; look for up to 100.
+    rotations = min(0.9 * (len(samples) - 1), 100)
+    lower = max(x_span / max(rotations, 5), 1.1 * spacing)
     upper = 2 * samples[-1][0]
 
     def evaluate(pi_amplitude):
@@ -71,9 +73,16 @@ def _fit_rabi(samples):
         return rss, offset, contrast
 
     bounds = (lower, upper)
+    # The error has a minimum for each number of rotations that nearly fits,
+    # all about as wide. Step evenly through them, at least four times per
+    # rotation, then refine the best one.
+    fewest, most = x_span / upper, x_span / lower
+    tried = [x_span / (fewest + (most - fewest) * index / 400) for index in range(401)]
+    index = min(range(401), key=lambda index: evaluate(tried[index])[0])
+    lower, upper = tried[min(index + 2, 400)], tried[max(index - 2, 0)]
     for _ in range(3):
-        step = (upper - lower) / 160
-        best = min((evaluate(lower + index * step), lower + index * step) for index in range(161))
+        step = (upper - lower) / 80
+        best = min((evaluate(lower + index * step), lower + index * step) for index in range(81))
         fitted, value = best
         lower, upper = max(bounds[0], value - 2 * step), min(bounds[1], value + 2 * step)
     rss, offset, contrast = fitted

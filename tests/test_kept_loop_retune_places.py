@@ -19,6 +19,7 @@ tone later in the round) and generated ones.
 
 from __future__ import annotations
 
+import math
 import random
 from typing import Any
 
@@ -812,3 +813,63 @@ def test_kept_loop_with_coupling_line_retunes_as_written_out(policy: str, where:
     assert kept_coupled == written_coupled > 0
     assert all(event["phase_rad"] is not None for event in written if event["line"] not in coupling)
     assert written_out_differs(written, kept) == []
+
+
+# A pair of drives fills exactly 24 cycles. The three readout pairs on a
+# different line last 120 cycles. With the closing drive of 16 cycles the
+# first drive thus starts at 32 under alap and at 0 under asap.
+def _fixed_retune(policy, kept):
+    @pulse.kernel(unroll_threshold=0)
+    def stated(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        for _ in range(3):
+            pulse.round_period(24)
+            shift_frequency(d.tone, 1e5)
+            _two(d)
+        _read(r)
+        _read(r)
+        _read(r)
+        drive(d, square(16, 0.45))
+
+    @pulse.kernel(unroll_threshold=0)
+    def spaced(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        shift_frequency(d.tone, 1e5)
+        _two(d)
+        shift_frequency(d.tone, 1e5)
+        _two(d)
+        shift_frequency(d.tone, 1e5)
+        _two(d)
+        _read(r)
+        _read(r)
+        _read(r)
+        drive(d, square(16, 0.45))
+
+    kernel = stated if kept else spaced
+    return pulse.compile(kernel, quantum_system=QS, schedule=policy).lower(QS.qudits[0])
+
+
+@pytest.mark.parametrize("policy", ["alap", "alap_rcp"])
+def test_stated_first_retune_refused(policy):
+    ref = _fixed_retune(policy, False)
+    drives = [e for e in _events(ref) if e["kind"] == "drive"]
+    assert [e["start_cycles"] for e in drives] == [32, 48, 56, 72, 80, 96, 104]
+    # The tone is free at entry and at the end of each preceding pair.
+    # Each frequency shift contributes from that time to the drive.
+    for event in drives:
+        start = event["start_cycles"]
+        elapsed = sum(max(0, start - at) for at in (0, 56, 80))
+        phase = math.tau * 1e5 * elapsed / (QS.clock_ghz * 1e9)
+        assert event["phase_rad"] == pytest.approx(phase, abs=1e-12)
+    with pytest.raises(pulse.CompilationError, match="period of 24 cycles.*shift_frequency"):
+        _fixed_retune(policy, True)
+
+
+@pytest.mark.parametrize("policy", ["asap", "rcp"])
+def test_stated_regular_retune_kept(policy):
+    kept = _fixed_retune(policy, True)
+    assert len(kept.timing.loops) == 1
+    assert kept.timing.loops[0].period_cycles == 24
+    assert not written_out_differs(_events(_fixed_retune(policy, False)), _events(kept))

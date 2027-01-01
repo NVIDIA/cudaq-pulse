@@ -532,6 +532,39 @@ def _feedback_system():
     )
 
 
+def test_stated_period_retune_crosses_after_two_rounds():
+    """Two answers precede the end of the drive. The other four come later."""
+
+    def lower(length, stated):
+        @pulse.kernel(unroll_threshold=0)
+        def retune(q):
+            d, r = get_drive_line(q), get_readout_line(q)
+            drive(d, square(length, 0.1))
+            for _ in range(6):
+                if stated:
+                    pulse.round_period(40)
+                m = readout(r, square(40, 0.05))
+                shift_frequency(d.tone, detuning.submit([m]).result())
+            wait(d, 50)
+            drive(d, square(32, 0.1))
+
+        return _lower(retune, (Q,), _feedback_system(), "asap")
+
+    # A shorter drive leaves the line free before any answer arrives.
+    events, regular = _timeline(lower(320, True))
+    answers = [at for kind, _, at, _ in events if kind == "answer"]
+    assert answers == [348, 388, 428, 468, 508, 548]
+    assert [at for line, at in regular if line == 0] == answers
+
+    # Without a stated period the scheduler can split at the crossing.
+    _, split = _timeline(lower(400, False))
+    assert [at for line, at in split if line == 0] == [400, 400, 428, 468, 508, 548]
+    with pytest.raises(pulse.CompilationError, match="period of 40 cycles.*shift_frequency") as exc:
+        lower(400, True)
+    assert "cannot repeat at that period" in str(exc.value)
+    assert "first round" not in str(exc.value)
+
+
 def _rounds_rows(policy):
     """Answers, waits, drives and tone changes of the kept and written-out
     rounds under `policy`."""
@@ -565,10 +598,13 @@ def test_kept_rounds_retune_where_the_rounds_written_out_do_and_after_each_answe
     assert all(start >= max(answers) for start, _ in waits), rows
 
 
-def test_kept_rounds_retune_alike_skipped_and_walked():
+@pytest.mark.parametrize("policy", POLICIES)
+def test_kept_rounds_retune_alike_skipped_and_walked(policy):
+    # One walked child per policy: all four in one took up to 27 minutes
+    # under the sanitizers, and CI can shard the policies.
     path = os.pathsep.join(p for p in sys.path if p)
     run = subprocess.run(
-        [sys.executable, __file__, json.dumps(POLICIES)],
+        [sys.executable, __file__, json.dumps([policy])],
         env=dict(os.environ, PYTHONPATH=path, CUDAQ_PULSE_TEST_WALK_LOOPS="1"),
         capture_output=True,
         text=True,
@@ -585,7 +621,6 @@ def test_kept_rounds_retune_alike_skipped_and_walked():
             _phase_rows(policy),
             _several_rows(policy),
         )
-        for policy in POLICIES
     }
     assert json.loads(json.dumps(skipped)) == walked
 

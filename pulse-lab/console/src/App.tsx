@@ -497,10 +497,10 @@ const AppShell = () => {
     event.currentTarget.focus({ preventScroll: true });
     setPaletteOpen(true);
   }} aria-haspopup="dialog"
-    aria-label="Search workspace" aria-keyshortcuts="Meta+K Control+K">
+    aria-label="Search workspace ⌘K" aria-keyshortcuts="Meta+K Control+K">
     <Icon name="search" size={15} />
     <span className="pl-search__text">Search workspace</span>
-    <span className="pl-search__keys" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd></span>
+    {' '}<span className="pl-search__keys" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd></span>
   </button>;
 
   const topbar = <header className="pl-topbar">
@@ -509,7 +509,7 @@ const AppShell = () => {
       aria-label={`${workspace.name}${starter ? " Simulated" : ""}. Switch workspace`}>
       <Icon name="folder" size={15} />
       <span className="pl-context__text"><span className="pl-context__name">{workspace.name}</span>
-        {starter && <span className="pl-badge">Simulated</span>}</span>
+        {' '}{starter && <span className="pl-badge">Simulated</span>}</span>
       <Icon name="chevronDown" size={14} />
     </button>}
     <div className="pl-topbar__actions">

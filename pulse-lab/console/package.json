@@ -14,7 +14,8 @@
     "test": "vitest",
     "test:run": "vitest run",
     "preview": "vite preview",
-    "build:pulse": "tsc && vite build --outDir ../web/console --emptyOutDir"
+    "build:pulse": "tsc && vite build --outDir ../web/console --emptyOutDir",
+    "test:e2e": "node --test e2e/allowlist.check.mjs && node e2e/run.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -39,6 +40,7 @@
     "@typescript-eslint/parser": "^7.0.0",
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.17",
+    "axe-core": "4.14.1",
     "eslint": "^8.56.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-react-hooks": "^4.6.0",

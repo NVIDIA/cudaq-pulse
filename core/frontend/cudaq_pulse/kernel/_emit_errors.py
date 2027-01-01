@@ -937,8 +937,14 @@ def call_error(
             f"cannot trace {fname}() of {describe(args[0])}: {describe(args[0])} is not a number",
             code="python_error",
         )
+    if error.__class__ is StopIteration and fn is next:
+        return CompilationError(
+            "next() of an iterator with no item left",
+            code="python_error",
+            fix="give it a default, as in next(items, None)",
+        )
     # Python's message, with an argument it prints named as above.
-    said = str(error)
+    said = str(error) or error.__class__.__name__
     for a in args:
         if pulse_value((a,)) is not None:
             said = said.replace(repr(a), quoted(a))

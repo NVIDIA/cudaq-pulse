@@ -13,12 +13,20 @@ export function registerPulseEditorTheme(monaco: Monaco) {
   monaco.editor.defineTheme(dark, {
     base: "vs-dark", inherit: true,
     rules: [{ token: "comment", foreground: "8FAC80" }],
-    colors: {},
+    colors: {
+      // Dimmed line numbers must still meet WCAG AA contrast.
+      "editorLineNumber.foreground": "#9A9A9A",
+      "editorLineNumber.dimmedForeground": "#9A9A9A",
+    },
   });
   monaco.editor.defineTheme(light, {
     base: "vs", inherit: true,
     rules: [{ token: "type", foreground: "007477" }],
-    colors: {},
+    colors: {
+      // Dimmed line numbers must still meet WCAG AA contrast.
+      "editorLineNumber.foreground": "#595959",
+      "editorLineNumber.dimmedForeground": "#595959",
+    },
   });
   themeRegistered = true;
 }

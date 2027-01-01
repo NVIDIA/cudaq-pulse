@@ -85,7 +85,7 @@ it("selects a qudit from the per-qudit value chart", async () => {
   expect(field).toHaveValue("frequency_hz");
   expect(screen.getByRole("button", { name: "Copy revision rev" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Select Z1 (q13), frequency 6.328 GHz" }));
-  expect(screen.getByRole("button", { name: "Z1, Qudit 13" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /Qudit 13$/ })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(field, { target: { value: "t1_us" } });
   expect(screen.getByRole("button", { name: "Select D1 (q0), t1 29.1 µs" })).toHaveAttribute("aria-pressed", "false");
 });

@@ -157,7 +157,14 @@ _SCALARS = (int, float, complex, str, bytes, bool, type(None))
 
 # Bad-argument failures of a Python call evaluated at trace time. Anything
 # else (CompilationError, MemoryError, KeyboardInterrupt, ...) propagates.
-_EVALUATION_ERRORS = (TypeError, ValueError, ArithmeticError, LookupError, AttributeError)
+_EVALUATION_ERRORS = (
+    TypeError,
+    ValueError,
+    ArithmeticError,
+    LookupError,
+    AttributeError,
+    StopIteration,
+)
 
 
 class _EmptyCell:
@@ -862,11 +869,6 @@ class _Unrolled:
         self.it = it
         self.count = 0
 
-    def __iter__(self) -> Any:
-        # What a generator expression returns is consumed by Python calls,
-        # such as sum(), as well as by loops that the tracer runs.
-        return self.it
-
 
 _MISSING = object()
 # What a comprehension saves for an iteration variable that was unbound.
@@ -1241,10 +1243,11 @@ class _Lines:
     # move on, where its qudits are (``_sites.Sites``), read with getattr.
     # ``differ``: whether an if of this trace left a name or a list place on
     # lines of different channels; a loop kept as one body then looks at
-    # its rounds (``_round_joins``). ``written``: None until a loop the
-    # default threshold writes out is written out as its rounds differ; then
-    # (code, index, rounds) of each such loop, which is not traced as one
-    # body again with those rounds. ``errors``: from the first kernel
+    # its rounds (``_round_joins``). ``written``: None until the first loop
+    # remembered for writing out or retrying. Only loops written out at
+    # the default threshold go in the set, keyed by (code, index, rounds).
+    # Retry names belong to the individual emitter (``_round_joins``).
+    # ``errors``: from the first kernel
     # mistake the trace goes on past (``_emit_errors.resume``) on, each such
     # mistake, raised together where the trace ends; read with getattr.
     __slots__ = (
@@ -2038,7 +2041,7 @@ class PulseIREmitter:
 
                 elif op is _for_iter:
                     loop = stack[-_iter_slots]
-                    if type(loop) is _Unrolled:
+                    if isinstance(loop, _Unrolled):
                         value = next(loop.it, _MISSING)
                         if value is _MISSING:
                             del stack[-_iter_slots:]
@@ -3224,10 +3227,13 @@ class PulseIREmitter:
         entered: Any = None,
     ) -> bool:
         lines = self._lines
-        if lines.written is not None and (prog.code, for_idx, len(loop.rng)) in lines.written:
-            # Its rounds differed before, and the default threshold writes
-            # it out (_round_joins._charge): written out again, untraced.
-            return False
+        if lines.written is not None:
+            if (prog.code, for_idx, len(loop.rng)) in lines.written:
+                # The default threshold writes it out. Do so again, untraced.
+                return False
+            from cudaq_pulse.kernel._round_joins import waveform_retry
+
+            unbound = waveform_retry(self, loop, prog, for_idx, hoisted, unbound, entered)
         if self.b._n_readouts and unbound is None:
             # A name the body may rebind can hold a result that is held
             # elsewhere too: looked at once, before the body is traced.
@@ -3995,7 +4001,7 @@ class PulseIREmitter:
                     from ._conditions import any_or_all
 
                     items = call_args[0]
-                    generated = items.__class__ is _Unrolled
+                    generated = isinstance(items, _Unrolled)
                     self.stack.append(any_or_all(callable_val is any, items, e, generated))
                     return
                 raise
