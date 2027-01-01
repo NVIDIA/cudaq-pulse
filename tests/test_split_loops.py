@@ -836,20 +836,19 @@ def test_a_tone_ties_the_lines_that_share_hardware_with_a_line_it_plays_on():
     assert walks_split(apart)
 
 
-@pytest.mark.parametrize("loop", ["walked_again", "line_2", "split"])
+@pytest.mark.parametrize("loop", ["no_line_2", "line_2", "split"])
 def test_a_check_and_an_export_choose_alike_in_either_order(loop):
-    # A loop whose tones the export's rolled walk walks again with (line 2
-    # not in the loop): the two walks are one walk, and the second takes
-    # the first's choice. With line 2 in the loop, no change of the loop is
-    # held back (each is made where its tone and line are free, as written
-    # out): neither walks again, and the check after the export takes its
-    # choice. Without a frequency change, each phase shift is made at the
-    # start of its round, line 2 moves by a period of its own, and the
-    # export splits the loop: the check's walk, which splits nothing, and
-    # the export's each keep their own choice, whichever is made first.
+    # With a frequency change, no change of the loop is held back, line 2
+    # in the loop or not: each is made where its tone and line are free in
+    # every round, as the loop written out makes it. Neither walk walks
+    # again, and the check after the export takes its choice. Without a
+    # frequency change, each phase shift is made at the start of its round,
+    # line 2 moves by a period of its own, and the export splits the loop:
+    # the check's walk, which splits nothing, and the export's each keep
+    # their own choice, whichever is made first.
     from cudaq_pulse import controller
 
-    line_2 = loop != "walked_again"
+    line_2 = loop != "no_line_2"
     retunes = loop != "split"
     source = "\n".join(
         [
@@ -925,22 +924,33 @@ def test_a_check_and_an_export_choose_alike_in_either_order(loop):
             assert walks == (
                 {"export": 1, "check": 1} if export_first else {"check": 1, "export": 2}
             )
-        elif line_2:
+        else:
             assert walks == (
                 {"export": 1, "check": 0} if export_first else {"check": 1, "export": 1}
             )
-        elif export_first:
-            # The check takes the export's choice.
-            assert walks == {"export": 2, "check": 0}
-        else:
-            # The export walks once, with the check's choice.
-            assert walks == {"check": 2, "export": 1}
     assert found[0] == found[1]
     assert walks_split(lowered) == (not retunes)
-    # The export's walk walks again where it must; the check's walk does so
-    # only where it is the export's.
-    assert bool(module.rolled_promoted(False, controller._walk_key(lowered, True))) == (not line_2)
-    assert found[0][3] == (not line_2)
+    assert not module.rolled_promoted(False, controller._walk_key(lowered, True))
+    assert not found[0][3]
+    if retunes:
+        # The phases the loop written out gives.
+        written = pulse.compile(
+            pulse.kernel(scope["k"], unroll_threshold=10**7),
+            control_system=_SYSTEM,
+            quantum_system=_TARGET,
+        ).lower(_TARGET.qudits[:3])
+
+        def drives(program):
+            return [
+                (e["line"], e["start_cycles"], e["phase_rad"])
+                for e in program.export_to_controller()["events"]
+                if e["kind"] == "drive"
+            ]
+
+        kept, out = sorted(drives(lowered)), sorted(drives(written))
+        assert [k[:2] for k in kept] == [o[:2] for o in out]
+        for k, o in zip(kept, out):
+            assert abs(math.remainder(k[2] - o[2], 2 * math.pi)) < 1e-9
 
 
 def test_a_tone_change_on_no_line_keeps_the_symbols():

@@ -1469,14 +1469,14 @@ def test_a_phase_decided_at_run_time_needs_runtime_phase_alone():
     assert "needs 'runtime_frequency'" not in str(refused.value)
 
 
-def _kept_program(kernel, clock_ghz=1.0, supports=None, values=(1e5,)):
+def _kept_program(kernel, clock_ghz=1.0, supports=None, values=(1e5,), threshold=0):
     from cudaq_pulse.compiler import DEFAULT_PASSES
 
     from tests._handles import ladder_target
 
     target = ladder_target(2, clock_ghz=clock_ghz)
     compiled = pulse.compile(
-        pulse.kernel(kernel, unroll_threshold=0),
+        pulse.kernel(kernel, unroll_threshold=threshold),
         control_system=pulse.ControlSystem(
             controllers=[
                 pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=supports)
@@ -2639,43 +2639,53 @@ def _walks_to_choose(module):
     return module.rolled_walks() - before
 
 
-def test_the_export_walks_again_once_and_keeps_what_it_chose():
+def _drives_by_place(lowered):
+    return {
+        (e["line"], e["start_cycles"]): e["phase_rad"]
+        for e in lowered.export_to_controller()["events"]
+        if e["kind"] == "drive"
+    }
+
+
+def _kept_as_written_out(kernel):
+    """Whether every drive of *kernel*, its loops kept, has the phase it has
+    with every loop written out."""
+    kept = _drives_by_place(_kept_program(kernel))
+    written = _drives_by_place(_kept_program(kernel, threshold=10**7))
+    return kept.keys() == written.keys() and all(
+        kept[k] is not None
+        and abs(math.remainder(kept[k] - written[k], 2 * math.pi)) < 1e-9
+        for k in written
+    )
+
+
+def test_a_loop_whose_changes_wait_for_their_line_is_walked_once():
+    # Each of db's phase shifts waits for db's line in every round, so the
+    # rounds of the kept loop are alike and one walk knows every tone: the
+    # phases are the ones the loop written out gives.
+    assert _kept_as_written_out(_split_once)
     lowered = _kept_program(_split_once)
     module = lowered._concrete()
-    assert _walks_to_choose(module) == 2
-    assert module.rolled_again(False)
-    # Each export from here on walks once.
+    assert _walks_to_choose(module) == 1
+    assert not module.rolled_again(False)
     for _ in range(3):
         before = module.rolled_walks()
         lowered.export_to_controller(version=2)
         assert module.rolled_walks() - before == 1
-    before = module.rolled_walks()
     assert module.unknown_tone(False) == []
-    assert module.rolled_walks() == before
-    # lower() for a controller without runtime_frequency and runtime_phase
-    # chose as the export does; the export then walks once.
-    lacking = _kept_program(_split_once, supports=_NO_TONE_CHANGES)
-    module = lacking._concrete()
-    before = module.rolled_walks()
-    assert module.rolled_again(False)
-    lacking.export_to_controller(version=2)
-    assert module.rolled_walks() - before == 1
-
-
-def test_a_walk_again_past_the_record_limit_leaves_the_first_walk():
-    lowered = _kept_program(_split_once)
-    module = lowered._concrete()
+    # No record limit makes a tone unknown: there is no walk again to drop.
     limit = module.rolled_record_limit()
     try:
         module.rolled_record_limit(0)
         assert not module.rolled_again(False)
-        assert module.unknown_tone(False) != []
-        assert _tone_unknown_anywhere(lowered)
+        assert module.unknown_tone(False) == []
+        assert not _tone_unknown_anywhere(lowered)
     finally:
         module.rolled_record_limit(limit)
-    assert module.rolled_again(False)
-    assert module.unknown_tone(False) == []
-    assert not _tone_unknown_anywhere(lowered)
+    # A controller without runtime_frequency and runtime_phase lowers it.
+    lacking = _kept_program(_split_once, supports=_NO_TONE_CHANGES)
+    assert not lacking._concrete().rolled_again(False)
+    assert not _tone_unknown_anywhere(lacking)
 
 
 def _unknown_pulses(events):
@@ -2744,12 +2754,10 @@ def _exported_after(lowered, check_first):
 
 
 def test_the_export_walks_alike_whether_or_not_a_check_walked_first(write_out_limit):
-    # A walk again that writes a loop out past the export's bound leaves the
-    # first walk, whichever of the export and the check's walk
-    # (unknown_tone) comes first: the export then exports what it would
-    # alone. At 5000 rounds the walk again writes the outer loop out.
+    # The export exports what it would alone, whichever of the export and
+    # the check's walk (unknown_tone) comes first, at a write-out limit
+    # below the rounds.
     default = write_out_limit()
-    turned_away = 0
     for seed in (1775, 3756, 5769):
         write_out_limit(default)
         lowered = _kept_program(_with_outer_rounds(seed, 5000))
@@ -2757,8 +2765,10 @@ def test_the_export_walks_alike_whether_or_not_a_check_walked_first(write_out_li
         write_out_limit(100)
         alone = _exported_after(lowered, False)
         assert _exported_after(lowered, True) == alone
-        turned_away += walked_again and not alone[1]
-    assert turned_away
+        # Its changes wait for their lines in every round: one walk knows
+        # every tone.
+        assert not walked_again
+        assert not alone[1]
 
 
 def _changed_in_a_measured_if(a, b, f: float):
@@ -2894,17 +2904,20 @@ def _two_loose_loops(read):
     return k
 
 
-def test_a_walk_again_splits_only_the_loop_that_left_the_tone_loose():
+def test_a_read_after_two_loops_leaves_the_first_as_it_was():
     # The drive on db between the loops leaves db's tone known after the
-    # first: the walk again leaves the first as it was.
+    # first; each loop's changes wait for db's line in every round, so
+    # neither is walked again and the phases are the loops' written out.
+    for read in (True, False):
+        assert _kept_as_written_out(_two_loose_loops(read))
     lowered = _kept_program(_two_loose_loops(True))
-    assert lowered._concrete().rolled_again(False)
+    assert not lowered._concrete().rolled_again(False)
     read = lowered.export_to_controller(version=2)["events"]
     unread = _kept_program(_two_loose_loops(False)).export_to_controller(version=2)["events"]
     assert _loops(read)[0] == _loops(unread)[0]
 
 
-def test_format_2_names_the_symbols_of_a_loop_split_by_a_walk_again():
+def test_format_2_names_the_symbols_of_a_loop_of_runtime_qudits_walked_once():
     def k(a: pulse.Qudit, b: pulse.Qudit, f: float):
         da = get_drive_line(a)
         db = get_drive_line(b)
@@ -2922,9 +2935,7 @@ def test_format_2_names_the_symbols_of_a_loop_split_by_a_walk_again():
 
     lowered = _kept_program(k)
     assert lowered._role is not None
-    assert lowered._concrete().rolled_again(False)
-    # The module the role compiled walks with the call's pairs.
-    assert lowered._concrete().rolled_promoted(False)
+    assert not lowered._concrete().rolled_again(False)
     program = lowered.export_to_controller(version=2)
     assert any("symbols" in e for e in _plays(program["events"], []))
     assert not _tone_unknown_anywhere(lowered)
