@@ -165,7 +165,7 @@ pulse::ControlSystemAttr pulseControlSystem(mlir::ModuleOp module,
         llvm::ArrayRef<std::pair<int64_t, int64_t>>(peers),
         row.peerLatency.has_value(), row.startUncertaintyCycles,
         row.persistentFrames, row.blocksOnCalls,
-        inputs.maxDurationCycles.value_or(0));
+        inputs.maxDurationCycles.value_or(0), row.loopExitCycles);
     if (!attr)
       diagnostics.fail("invalid control-system controller");
     controllerAttrs.push_back(attr);

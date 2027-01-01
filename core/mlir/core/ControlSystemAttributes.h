@@ -45,6 +45,8 @@ struct ControlControllerInput {
   int64_t startUncertaintyCycles = 0;
   bool persistentFrames = false;
   bool blocksOnCalls = false;
+  /// From a loop's leave point to its next operation after the loop.
+  int64_t loopExitCycles = 0;
 };
 
 struct ControlProgramLimitInput {
