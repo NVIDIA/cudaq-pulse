@@ -1590,28 +1590,8 @@ def program(a, b, c):
 }
 
 
-# Early in the tree only (the export has each change where the loop
-# written out has it): the rounds' syncs under asap and rcp.
-_ROUNDS_BEFORE_OPEN = {
-    ("merged changes, then synced rounds", "asap"),
-    ("merged changes, then synced rounds", "rcp"),
-}
-
-
-@pytest.mark.parametrize(
-    ("name", "policy"),
-    [
-        pytest.param(
-            name,
-            policy,
-            marks=pytest.mark.xfail(reason="a change early in the tree", strict=True),
-        )
-        if (name, policy) in _ROUNDS_BEFORE_OPEN
-        else (name, policy)
-        for name in ROUNDS_BEFORE
-        for policy in POLICIES
-    ],
-)
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("name", list(ROUNDS_BEFORE))
 def test_a_change_is_after_the_changes_of_the_rounds_before(name, policy, tmp_path):
     # No change before its line or its tone is free, merged or after a loop
     # with measured arms, nor after the pulse that plays with it.
