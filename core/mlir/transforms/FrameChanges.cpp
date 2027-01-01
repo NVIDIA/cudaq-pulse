@@ -5126,9 +5126,43 @@ private:
                                size_t depth, mlir::Operation *&by) {
     by = line.getDefiningOp() ? line.getDefiningOp()
                               : line.getParentBlock()->getParentOp();
-    if (std::optional<Time> at = sampledReady(change, line, depth))
-      return at;
+    // Read once for each line and depth: no change moves a line, so every
+    // change on it reads the same (a run of changes on one tone, or loops
+    // that only hand the line on).
+    mlir::Value handed = handedOn(line);
+    auto [it, inserted] =
+        readLines.try_emplace(std::make_pair(handed, depth), std::nullopt);
+    if (inserted)
+      it->second = sampledReady(change, handed, depth);
+    if (it->second)
+      return it->second;
     return lineNext(change, line, depth, by);
+  }
+
+  /// `line` where loops only hand it on (their round takes it and gives it
+  /// back untouched): the value before the first of them, free when it is.
+  static mlir::Value handedOn(mlir::Value line) {
+    for (int hops = 0; hops < (1 << 12); ++hops) {
+      mlir::scf::ForOp loop;
+      unsigned index = 0;
+      if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(line)) {
+        loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
+            argument.getOwner()->getParentOp());
+        if (!loop || argument.getArgNumber() == 0)
+          return line;
+        index = argument.getArgNumber() - 1;
+      } else if ((loop = line.getDefiningOp<mlir::scf::ForOp>())) {
+        index = mlir::cast<mlir::OpResult>(line).getResultNumber();
+      } else {
+        return line;
+      }
+      mlir::Value taken = loop.getRegionIterArgs()[index];
+      if (!taken.hasOneUse() ||
+          loop.getBody()->getTerminator()->getOperand(index) != taken)
+        return line;
+      line = loop.getInitArgs()[index];
+    }
+    return line;
   }
 
   /// The rounds sampledReady reads a loop of `trips` at: the first four
@@ -5230,6 +5264,7 @@ private:
   std::optional<Time> fitLine(mlir::Operation *change, mlir::Value line,
                               size_t depth, const std::optional<Time> &floor,
                               llvm::ArrayRef<int64_t> periods) {
+    line = handedOn(line);
     size_t own = std::min(FreeTable::loopsOf(line).size(), depth);
     if (own > 6 || depth > 4 || periods.size() != depth)
       return std::nullopt;
@@ -5241,13 +5276,23 @@ private:
         return std::nullopt;
       sampled.push_back(sampledRounds(*count));
     }
-    if (!lineTable)
-      lineTable = std::make_unique<FreeTable>();
-    lineTable->use(outcomes);
-    std::optional<int64_t> base = lineTable->most(
-        line, llvm::ArrayRef<mlir::scf::ForOp>(loops).take_front(own),
-        llvm::ArrayRef<llvm::SmallVector<int64_t, 5>>(sampled).take_front(own),
-        periods.take_front(own));
+    // Read once for each line and periods of its own loops.
+    auto [it, inserted] = fitBases.try_emplace(
+        std::make_pair(
+            line.getAsOpaquePointer(),
+            std::vector<int64_t>(periods.begin(), periods.begin() + own)),
+        std::nullopt);
+    if (inserted) {
+      if (!lineTable)
+        lineTable = std::make_unique<FreeTable>();
+      lineTable->use(outcomes);
+      it->second = lineTable->most(
+          line, llvm::ArrayRef<mlir::scf::ForOp>(loops).take_front(own),
+          llvm::ArrayRef<llvm::SmallVector<int64_t, 5>>(sampled).take_front(
+              own),
+          periods.take_front(own));
+    }
+    std::optional<int64_t> base = it->second;
     if (!base)
       return std::nullopt;
     Time time{*base,
@@ -6056,6 +6101,12 @@ private:
   /// Where each line is free in every round of the function (lineRead),
   /// made when first read: placing changes moves no line.
   std::unique_ptr<FreeTable> lineTable;
+  /// What sampledReady read, by line (handedOn) and depth.
+  llvm::DenseMap<std::pair<mlir::Value, size_t>, std::optional<Time>> readLines;
+  /// What fitLine read, by line (handedOn) and the periods of its loops.
+  std::map<std::pair<const void *, std::vector<int64_t>>,
+           std::optional<int64_t>>
+      fitBases;
   /// The rounds past the first that sampledRounds reads of every loop.
   static constexpr int64_t kNearRounds = 3;
   /// The changes whose value is not chosen placed where carriedPlace
