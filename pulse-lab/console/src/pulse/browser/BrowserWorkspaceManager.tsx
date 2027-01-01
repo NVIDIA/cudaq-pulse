@@ -40,15 +40,19 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
   entries: WorkspaceEntry[]; currentRoot?: string; currentPage?: WorkspacePage; onChanged?: () => void; disabled: boolean;
 }) {
   const constructionId = useId();
+  const filterId = useId();
   const [showConstruction, setShowConstruction] = useState(false);
   const [mode, setMode] = useState<Mode>("workspace");
   const [name, setName] = useState("");
+  const [filter, setFilter] = useState("");
   const [source, setSource] = useState<Source>();
   const [busy, setBusy] = useState(false);
   const [importError, setImportError] = useState("");
   const [managementError, setManagementError] = useState("");
   const [management, setManagement] = useState<Management>();
   const projects = entries.filter(entry => !entry.starter);
+  const query = filter.trim().toLowerCase();
+  const visibleProjects = query ? projects.filter(project => project.name.toLowerCase().includes(query)) : projects;
   const blocked = disabled || busy;
 
   function selectMode(next: Mode) {
@@ -168,41 +172,53 @@ export default function BrowserWorkspaceManager({ entries, currentRoot, currentP
 
     <Panel title="Saved in this browser">
       {projects.length === 0 ? <p className="text-xs text-[var(--muted)]">No saved workspaces yet.</p> :
-        <ul className="space-y-2">
-          {projects.map(project => <li key={project.id} className="min-w-0 space-y-2 rounded-md border border-[var(--border)] px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {project.root === currentRoot ? <div aria-current="true" className="break-words text-sm font-semibold">
-                {project.name} <span className="text-xs font-normal text-[var(--accent)]">Open here</span>
-              </div> : <a href={workspaceUrl(project, currentPage)} className="break-words text-sm font-semibold hover:text-[var(--accent)]"
-                aria-disabled={blocked || undefined} onClick={event => { if (blocked) event.preventDefault(); }}>{project.name}</a>}
-              <div className="flex flex-wrap gap-2">
-                <WorkspaceDownload project={project} className={action} disabled={blocked} />
-                <button type="button" className={action} aria-label={`Rename ${project.name}`} disabled={blocked}
-                  onClick={() => { setManagement({ id: project.id, kind: "rename", name: project.name }); setManagementError(""); }}>Rename</button>
-                <button type="button" className={action} aria-label={`Delete ${project.name}`} disabled={blocked}
-                  onClick={() => { setManagement({ id: project.id, kind: "delete" }); setManagementError(""); }}>Delete</button>
-              </div>
+        <>
+          <div className="mb-3 grid gap-1 text-xs">
+            <label htmlFor={filterId}>Filter saved workspaces</label>
+            <div className="flex min-w-0 items-center gap-2">
+              <input id={filterId} type="search" className={`${field} min-w-0 flex-1`} value={filter}
+                placeholder="Filter by name" disabled={blocked} onChange={event => setFilter(event.target.value)} />
+              <button type="button" className={action} disabled={blocked || !filter} onClick={() => setFilter("")}>Clear</button>
             </div>
-            {management?.id === project.id && <form aria-label={`${management.kind === "rename" ? "Rename" : "Delete"} browser project`}
-              className="space-y-2 border-t border-[var(--border)] pt-2 text-xs" onSubmit={event => void saveManagement(event, project)}>
-              {management.kind === "rename" ? <label className="grid gap-1">New project name
-                <input className={field} value={management.name} required disabled={blocked}
-                  onChange={event => setManagement({ ...management, name: event.target.value })} />
-              </label> : <p className="break-words">Delete <strong>{project.name}</strong> and its files, runs, and calibrations from this browser?</p>}
-              {managementError && <p role="alert" className="break-words text-[var(--danger)]">{managementError}</p>}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={action} onClick={() => setManagement(undefined)} disabled={blocked}>Cancel</button>
-                <button type="submit" disabled={blocked || (management.kind === "rename" && !management.name.trim())}
-                  className={management.kind === "rename" ? primary : `${action} text-[var(--danger)]`}>
-                  {management.kind === "rename" ? "Save name" : "Confirm delete"}
-                </button>
+          </div>
+          {visibleProjects.length === 0 ? <p role="status" className="break-words text-xs text-[var(--muted)]">
+            No saved workspaces match "{filter.trim()}".
+          </p> : <ul className="space-y-2">
+            {visibleProjects.map(project => <li key={project.id} className="min-w-0 space-y-2 rounded-md border border-[var(--border)] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {project.root === currentRoot ? <div aria-current="true" className="break-words text-sm font-semibold">
+                  {project.name} <span className="text-xs font-normal text-[var(--accent)]">Open here</span>
+                </div> : <a href={workspaceUrl(project, currentPage)} className="break-words text-sm font-semibold hover:text-[var(--accent)]"
+                  aria-disabled={blocked || undefined} onClick={event => { if (blocked) event.preventDefault(); }}>{project.name}</a>}
+                <div className="flex flex-wrap gap-2">
+                  <WorkspaceDownload project={project} className={action} disabled={blocked} />
+                  <button type="button" className={action} aria-label={`Rename ${project.name}`} disabled={blocked}
+                    onClick={() => { setManagement({ id: project.id, kind: "rename", name: project.name }); setManagementError(""); }}>Rename</button>
+                  <button type="button" className={action} aria-label={`Delete ${project.name}`} disabled={blocked}
+                    onClick={() => { setManagement({ id: project.id, kind: "delete" }); setManagementError(""); }}>Delete</button>
+                </div>
               </div>
-            </form>}
-          </li>)}
-        </ul>}
-      {projects.length > 0 && <p className="mt-3 text-xs text-[var(--muted)]">
-        Open a downloaded workspace in the local Lab to use your installed toolchain or a hardware adapter.
-      </p>}
+              {management?.id === project.id && <form aria-label={`${management.kind === "rename" ? "Rename" : "Delete"} browser project`}
+                className="space-y-2 border-t border-[var(--border)] pt-2 text-xs" onSubmit={event => void saveManagement(event, project)}>
+                {management.kind === "rename" ? <label className="grid gap-1">New project name
+                  <input className={field} value={management.name} required disabled={blocked}
+                    onChange={event => setManagement({ ...management, name: event.target.value })} />
+                </label> : <p className="break-words">Delete <strong>{project.name}</strong> and its files, runs, and calibrations from this browser?</p>}
+                {managementError && <p role="alert" className="break-words text-[var(--danger)]">{managementError}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={action} onClick={() => setManagement(undefined)} disabled={blocked}>Cancel</button>
+                  <button type="submit" disabled={blocked || (management.kind === "rename" && !management.name.trim())}
+                    className={management.kind === "rename" ? primary : `${action} text-[var(--danger)]`}>
+                    {management.kind === "rename" ? "Save name" : "Confirm delete"}
+                  </button>
+                </div>
+              </form>}
+            </li>)}
+          </ul>}
+          {visibleProjects.length > 0 && <p className="mt-3 text-xs text-[var(--muted)]">
+            Open a downloaded workspace in the local Lab to use your installed toolchain or a hardware adapter.
+          </p>}
+        </>}
     </Panel>
   </div>;
 }
