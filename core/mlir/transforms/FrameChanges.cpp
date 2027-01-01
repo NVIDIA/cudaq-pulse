@@ -3178,6 +3178,19 @@ private:
     return *anyRetune;
   }
 
+  /// Whether spacing for an update bus holds `change` back
+  /// (`pulse.hold_cycles`): it is made later than its tone is free, so the
+  /// changes after it are not made where the tone is free before it.
+  bool heldBack(mlir::Operation *change) {
+    if (!holdName) [[unlikely]] {
+      mlir::MLIRContext *context = change->getContext();
+      const auto *names = pulse::PulseDialect::namesIn(context);
+      holdName = names ? names->holdCycles
+                       : mlir::StringAttr::get(context, "pulse.hold_cycles");
+    }
+    return static_cast<bool>(change->getDiscardableAttr(holdName));
+  }
+
   /// Whether the function of `change` changes the frequency of its tone
   /// (or of a tone it cannot trace): only then does the time a phase is set
   /// at change the phase its tone plays with (retimes).
@@ -4063,7 +4076,7 @@ private:
         tone = loop.getInitArgs()[index];
       } else {
         mlir::Operation *def = tone.getDefiningOp();
-        if (!isFrameChange(def) || valueChosen(def))
+        if (!isFrameChange(def) || valueChosen(def) || heldBack(def))
           break;
         tone = def->getOperand(0);
       }
@@ -4138,7 +4151,8 @@ private:
         tone = loop.getInitArgs()[index];
         continue;
       }
-      if (!isFrameChange(def) || valueChosen(def) || !pulse::hasStart(def))
+      if (!isFrameChange(def) || valueChosen(def) || !pulse::hasStart(def) ||
+          heldBack(def))
         return false;
       // In the loops around both at `change`'s period, in the rest at the
       // first round of `change`'s. Moved only where that is earlier in some
@@ -5847,6 +5861,8 @@ private:
   std::optional<bool> anyChosen;
   /// retunesIn's answer, found once.
   std::optional<bool> anyRetune;
+  /// pulse.hold_cycles, interned once (heldBack).
+  mlir::StringAttr holdName;
   /// detunesIn's tones whose frequency changes, by acquisition, found
   /// once; and whether a change's tone traces to none.
   llvm::SmallPtrSet<mlir::Operation *, 4> detuned;
