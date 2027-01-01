@@ -565,7 +565,9 @@ class _Line(tuple[Any, ...]):
         return (type(self), tuple(self))
 
     def _undelayed(self) -> Self:
-        """A shared line without its delay."""
+        """This line without its delay."""
+        if len(self) == 2:
+            return tuple.__new__(type(self), (self[0], 0.0))
         return type(self)(self[0], max_concurrent_tones=self[1])
 
     def _data(self) -> int | dict[str, Any]:
@@ -732,18 +734,21 @@ class UpdateBus:
                     f"UpdateBus.{name} is a sequence of carrier indices, got {given!r}"
                 )
             qudits = tuple(given)
-            if any(isinstance(q, bool) or not isinstance(q, int) or q < 0 for q in qudits):
-                raise InvalidValueError(
-                    f"UpdateBus.{name} holds carrier indices (ints >= 0), got {list(qudits)}"
-                )
+            for q in qudits:
+                wrong_type = isinstance(q, bool) or not isinstance(q, int)
+                if wrong_type or q < 0:
+                    raise (InvalidTypeError if wrong_type else InvalidValueError)(
+                        f"UpdateBus.{name} holds carrier indices (ints >= 0), got {list(qudits)}"
+                    )
             if len(set(qudits)) != len(qudits):
                 raise InvalidValueError(f"UpdateBus.{name} lists a carrier twice: {list(qudits)}")
             object.__setattr__(self, name, qudits)
         if not self.drive_lines and not self.readout_lines:
             raise InvalidValueError("UpdateBus lists no lines")
         cycles = self.cycles_per_update
-        if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles < 1:
-            raise InvalidValueError(
+        wrong_type = isinstance(cycles, bool) or not isinstance(cycles, int)
+        if wrong_type or cycles < 1:
+            raise (InvalidTypeError if wrong_type else InvalidValueError)(
                 f"UpdateBus.cycles_per_update must be an int of at least 1, got {cycles!r}"
             )
 
@@ -794,6 +799,8 @@ def _update_buses(value: Any) -> tuple[UpdateBus, ...]:
         if isinstance(item, Mapping):
             try:
                 item = UpdateBus(**item)
+            except InvalidTypeError as error:
+                raise InvalidTypeError(f"Controller.update_buses[{index}]: {error}") from None
             except TypeError as error:
                 raise InvalidValueError(f"Controller.update_buses[{index}]: {error}") from None
         elif not isinstance(item, UpdateBus):
@@ -854,7 +861,9 @@ def _delay_ns(given: Any, where: str) -> float:
     from ._units import as_nanoseconds
 
     ns = as_nanoseconds(given)
-    if isinstance(ns, bool) or not isinstance(ns, (int, float)) or not math.isfinite(ns):
+    if isinstance(ns, bool) or not isinstance(ns, (int, float)):
+        raise InvalidTypeError(f"{where} must be a number of ns or a time, got {given!r}")
+    if not math.isfinite(ns):
         raise InvalidValueError(f"{where} must be a number of ns or a time, got {given!r}")
     if ns < 0:
         raise InvalidValueError(
@@ -2708,10 +2717,10 @@ class ControlSystem:
                         "clock_skew_cycles of either"
                     )
 
-    def _links_attribute(
+    def _link_facts(
         self, machine: _MachineModel, used: Sequence[int], program_ghz: float
-    ) -> str:
-        """``machine.links_attribute(used)`` on this system: each link that
+    ) -> list[tuple[int, Link, float, str | None]]:
+        """Facts for the used classical links. Each link that
         joins controllers carries the start uncertainty between the two of
         them known least well, in ns, which the budget of a call whose sender
         and taker the scheduler cannot tell adds. A per-controller link joins
@@ -2723,7 +2732,7 @@ class ControlSystem:
         for link_id in sorted(set(used)):
             link = machine.link(link_id)
             if link.per_controller:
-                entry = link.attribute(0.0, machine.link_name(link_id))
+                entries.append((link_id, link, 0.0, machine.link_name(link_id)))
             else:
                 reached = link.controllers
                 indices = (
@@ -2735,9 +2744,17 @@ class ControlSystem:
                 uncertainty = 0.0
                 if len(worst) > 1 and worst[0] + worst[1]:
                     uncertainty = float((worst[0] + worst[1]) / Fraction(program_ghz))
-                entry = link.attribute(uncertainty)
-            entries.append(f'"{link_id}" = {entry}')
-        return f"{{classical.links = {{{', '.join(entries)}}}}}"
+                entries.append((link_id, link, uncertainty, None))
+        return entries
+
+    def _links_attribute(
+        self, machine: _MachineModel, used: Sequence[int], program_ghz: float
+    ) -> str:
+        entries = ", ".join(
+            f'"{index}" = {link.attribute(uncertainty, name)}'
+            for index, link, uncertainty, name in self._link_facts(machine, used, program_ghz)
+        )
+        return f"{{classical.links = {{{entries}}}}}"
 
     def _forwarding(
         self,
@@ -2919,11 +2936,20 @@ class ControlSystem:
 
                 controllers = undelayed(self.controllers)
             else:
+
+                def _plain_undelayed(lines: Sequence[Any]) -> list[Any]:
+                    return [
+                        each[0]
+                        if len(each) == 2 and type(each) in (DriveLine, ReadoutLine)
+                        else each._undelayed()
+                        for each in lines
+                    ]
+
                 controllers = [
                     dataclasses.replace(
                         c,
-                        drive_lines=list(map(_QUDIT, c.drive_lines)),
-                        readout_lines=list(map(_QUDIT, c.readout_lines)),
+                        drive_lines=_plain_undelayed(c.drive_lines),
+                        readout_lines=_plain_undelayed(c.readout_lines),
                     )
                     for c in self.controllers
                 ]

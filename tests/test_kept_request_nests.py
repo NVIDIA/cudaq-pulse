@@ -231,9 +231,15 @@ def test_a_kept_nest_of_requests_is_scheduled_alike_skipped_and_walked():
 
 
 @pytest.mark.level3
-def test_a_kept_nest_of_requests_is_scheduled_alike_skipped_and_walked_at_every_seed():
-    skipped = json.loads(json.dumps(_all_rows(range(200), 0)))
-    walked = _walked(range(200))
+@pytest.mark.parametrize(
+    "first_seed",
+    [pytest.param(seed, id=f"{seed}-{seed + 9}") for seed in range(0, 200, 10)],
+)
+def test_a_kept_nest_of_requests_is_scheduled_alike_skipped_and_walked_at_every_seed(first_seed):
+    # Each walked child gets a separate timeout, and CI can shard the batches.
+    seeds = range(first_seed, first_seed + 10)
+    skipped = json.loads(json.dumps(_all_rows(seeds, 0)))
+    walked = _walked(seeds)
     differ = [name for name in skipped if skipped[name] != walked[name]]
     assert not differ, differ
 

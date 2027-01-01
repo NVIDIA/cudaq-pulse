@@ -712,6 +712,15 @@ def test_an_answer_shows_its_value_in_its_repr():
     assert repr(pair.submit(1.5)) == "<Answer (3.0, 1)>"
 
 
+def test_external_without_parentheses_names_the_function_and_the_fix():
+    hint = 'write @pulse.classical.external(max_latency_ns=500, link="feedback") above decode'
+    with pytest.raises(pulse.InvalidTypeError, match=re.escape(hint)):
+
+        @pulse.classical.external
+        def decode(syndrome: pulse.Bits) -> int:
+            return int()
+
+
 def test_external_function_has_no_body():
     @classical.external(max_latency_ns=5, link="feedback")
     def remote(syndrome: pulse.Length[pulse.Bits, 4], gain: float) -> pulse.Length[pulse.Bits, 2]:

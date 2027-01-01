@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "name": "Cat Qubits",
+  "default_recipe": "experiments/storage-displacement-python.lab.json",
+  "environment": {}
+}

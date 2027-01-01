@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Surface-17 Rabi sweep · D1",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/surface17-rabi.pulse.json",
+    "entry": "surface17_rabi",
+    "options": {
+      "language": "mlir",
+      "clock_ghz": 2,
+      "modes": [0],
+      "level_counts": [3],
+      "population_level": 1,
+      "qudit_frequency_hz": [3885000000],
+      "drive_frequencies_hz": [3885000000],
+      "anharmonicity_hz": [-184000000],
+      "t1_ns": [29100],
+      "t2_ns": [35000],
+      "thermal_populations": [0.021],
+      "sample_rate_ghz": 2,
+      "dt_ns": 0.025,
+      "target_profile": "devices/surface17-d1-target.json",
+      "device_profile": "devices/surface17-system.json"
+    }
+  },
+  "axes": [
+    { "name": "amplitude", "label": "Amplitude", "start": 0, "stop": 0.32, "count": 9 }
+  ]
+}

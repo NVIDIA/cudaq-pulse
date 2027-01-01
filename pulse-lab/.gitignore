@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+__pycache__/
+*.pyc
+.pulse-lab/
+target/
+console/node_modules
+console/dist/
+web/console/

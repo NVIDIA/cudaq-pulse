@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "parts": [
+    { "id": "optics-reference", "kind": "Reference", "fields": { "ghz": 0.01 } },
+    { "id": "aom-sequencer", "kind": "Sequencer", "fields": { "clock_ghz": 1, "reference": "optics-reference" } },
+    { "id": "imaging-sequencer", "kind": "Sequencer", "fields": { "clock_ghz": 1, "reference": "optics-reference" } },
+    { "id": "pair-aom-DAC", "kind": "DAC", "fields": { "rate_ghz": 2, "grid_samples": 2, "min_samples": 16 } },
+    { "id": "site-address-DAC", "kind": "DAC", "fields": { "rate_ghz": 2, "grid_samples": 2 } },
+    { "id": "illumination-DAC", "kind": "DAC", "fields": { "rate_ghz": 2, "grid_samples": 2 } },
+    { "id": "fluorescence-ADC", "kind": "ADC", "fields": { "rate_ghz": 2, "pipeline_ns": 22 } },
+    { "id": "aom-tone-bank", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "local-address-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "imaging-channel-bank", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "laser-envelope-memory", "kind": "Memory", "fields": { "samples": 131072 } },
+    { "id": "address-envelope-memory", "kind": "Memory", "fields": { "samples": 131072 } },
+    { "id": "imaging-envelope-memory", "kind": "Memory", "fields": { "samples": 32768 } },
+    { "id": "bright-dark-threshold", "kind": "Discriminator", "fields": { "latency_ns": 80 } },
+    { "id": "imaging-trigger-link", "kind": "DigitalLink", "fields": { "latency_ns": 8 } },
+    { "id": "pair-aom-out", "kind": "Output", "fields": { "sequencer": "aom-sequencer", "dacs": ["pair-aom-DAC"], "tones": "aom-tone-bank", "memory": "laser-envelope-memory" } },
+    { "id": "local-address-out", "kind": "Output", "fields": { "sequencer": "aom-sequencer", "dacs": ["site-address-DAC"], "tones": "local-address-tones", "memory": "address-envelope-memory" } },
+    { "id": "imaging-laser-out", "kind": "Output", "fields": { "sequencer": "imaging-sequencer", "dacs": ["illumination-DAC"], "tones": "imaging-channel-bank", "memory": "imaging-envelope-memory" } },
+    { "id": "fluorescence-in", "kind": "Input", "fields": { "sequencer": "imaging-sequencer", "adc": "fluorescence-ADC", "discriminator": "bright-dark-threshold", "tones": "imaging-channel-bank" } },
+    { "id": "aom-driver", "kind": "Stage", "fields": { "delay_ns": 2, "gain_db": 8 } },
+    { "id": "pair-optical-path", "kind": "Cable", "fields": { "delay_ns": 5, "loss_db": 1 } },
+    { "id": "local-optical-path", "kind": "Cable", "fields": { "delay_ns": 7, "loss_db": 1.5 } },
+    { "id": "illumination-path", "kind": "Cable", "fields": { "delay_ns": 10, "loss_db": 2 } },
+    { "id": "A0-collection-path", "kind": "Cable", "fields": { "delay_ns": 14, "loss_db": 2 } },
+    { "id": "A1-collection-path", "kind": "Cable", "fields": { "delay_ns": 16, "loss_db": 2.5 } },
+    { "id": "photoreceiver", "kind": "Amplifier", "fields": { "delay_ns": 4, "gain_db": 16 } }
+  ],
+  "lines": [
+    { "id": "A0-rydberg-drive", "kind": "drive", "carrier": 0, "terminal": "pair-aom-out", "stages": ["aom-driver", "pair-optical-path"] },
+    { "id": "A1-rydberg-drive", "kind": "drive", "carrier": 1, "terminal": "pair-aom-out", "stages": ["aom-driver", "pair-optical-path"] },
+    { "id": "A8-site-drive", "kind": "drive", "carrier": 8, "terminal": "local-address-out", "stages": ["aom-driver", "local-optical-path"] },
+    { "id": "A0-imaging-probe", "kind": "probe", "carrier": 0, "terminal": "imaging-laser-out", "stages": ["illumination-path"] },
+    { "id": "A1-imaging-probe", "kind": "probe", "carrier": 1, "terminal": "imaging-laser-out", "stages": ["illumination-path"] },
+    { "id": "A0-fluorescence", "kind": "return", "carrier": 0, "terminal": "fluorescence-in", "stages": ["A0-collection-path", "photoreceiver"] },
+    { "id": "A1-fluorescence", "kind": "return", "carrier": 1, "terminal": "fluorescence-in", "stages": ["A1-collection-path", "photoreceiver"] }
+  ],
+  "wires": [
+    { "id": "imaging-to-aom", "source": "fluorescence-in", "target": "aom-sequencer", "via": "imaging-trigger-link" }
+  ],
+  "measurements": [
+    { "kind": "probe", "carrier": 0, "ns": 12 },
+    { "kind": "probe", "carrier": 1, "ns": 12 },
+    { "kind": "round_trip", "carrier": 0, "ns": 32 },
+    { "kind": "round_trip", "carrier": 1, "ns": 35 },
+    { "kind": "wire", "wire": "imaging-to-aom", "ns": 145 }
+  ]
+}

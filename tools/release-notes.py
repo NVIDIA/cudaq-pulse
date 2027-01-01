@@ -5,6 +5,7 @@
 
 Usage:
     python tools/release-notes.py VERSION    # e.g. 0.1.0, 0.1.0rc1, 0.1.0.post1
+    python tools/release-notes.py --github VERSION
     python tools/release-notes.py draft [--since TAG] [--repo OWNER/NAME]
 
 A final or post release takes the section ``## [VERSION] - YYYY-MM-DD``,
@@ -12,6 +13,11 @@ which must be dated. A pre-release (``X.Y.Z{a,b,rc}N``) takes the section of
 the release it precedes, ``## [X.Y.Z]``, dated or ``- Unreleased``. The
 section must not be empty. Exits 1 with a message otherwise, so a release is
 never published with empty notes.
+
+``--github`` prints the body of the version's GitHub release: the same notes,
+or, when they are longer than GitHub accepts, how many entries each of their
+headings has and a link to the whole section in CHANGELOG.md at the tag
+``vVERSION``.
 
 Pull requests do not edit CHANGELOG.md: the release owner writes a version's
 section once, at release time. ``draft`` helps: it lists the pull requests
@@ -37,6 +43,8 @@ _CHANGELOG = _ROOT / "CHANGELOG.md"
 _REPO = "NVIDIA/cudaq-pulse"
 _HEADING = re.compile(r"^## \[(?P<version>[^\]]+)\](?:\s+-\s+(?P<date>.+?))?\s*$")
 _LINK_REFERENCE = re.compile(r"^\[[^\]]+\]:\s")
+# The most characters GitHub accepts in a release's body; one more is HTTP 422.
+_GITHUB_BODY_LIMIT = 125_000
 _RELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:\.post(\d+))?")
 
 # The draft's groups, in order: (heading, labels that put a pull request in it,
@@ -76,6 +84,41 @@ def release_notes(version: str, changelog: str) -> str:
     if not notes:
         raise ValueError(f"the CHANGELOG.md section for {base} is empty")
     return notes + "\n"
+
+
+def github_body(version: str, changelog: str, repo: str = _REPO) -> str:
+    """The body of the GitHub release of *version*: its notes, or, past
+    ``_GITHUB_BODY_LIMIT``, a summary that links to them at the release's tag."""
+    notes = release_notes(version, changelog)
+    if len(notes) <= _GITHUB_BODY_LIMIT:
+        return notes
+    base = re.sub(r"(a|b|rc)\d+$", "", version)
+    # The last heading of the version, as release_notes() reads it. The link
+    # names its line: GitHub does not render a file this long, so the
+    # heading has no anchor.
+    line = max(
+        number
+        for number, text in enumerate(changelog.splitlines(), 1)
+        if (heading := _HEADING.match(text)) and heading.group("version") == base
+    )
+    url = f"https://github.com/{repo}/blob/v{version}/CHANGELOG.md?plain=1#L{line}"
+    counts: dict[str, int] = {}
+    title = None
+    for text in notes.splitlines():
+        if text.startswith("### "):
+            title = text.removeprefix("### ").strip()
+        elif title is not None and text.startswith("- "):
+            counts[title] = counts.get(title, 0) + 1
+    out = [
+        "The notes of this release are too long for a GitHub release. "
+        f"Read them in full in [CHANGELOG.md]({url}).",
+        "",
+    ]
+    out += [
+        f"- {name}: {count} {'entry' if count == 1 else 'entries'}"
+        for name, count in counts.items()
+    ]
+    return "\n".join(out).strip() + "\n"
 
 
 def is_bot(pull: dict) -> bool:
@@ -216,6 +259,10 @@ def main() -> int:
         return 0
     if args[:1] == ["draft"]:
         return _draft_main(args[1:])
+    notes_for = release_notes
+    if args[:1] == ["--github"]:
+        notes_for = github_body
+        args = args[1:]
     for arg in args:
         if arg.startswith("-"):
             print(f"error: unrecognized option {arg!r}", file=sys.stderr)
@@ -224,7 +271,7 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        notes = release_notes(args[0], _CHANGELOG.read_text())
+        notes = notes_for(args[0], _CHANGELOG.read_text())
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

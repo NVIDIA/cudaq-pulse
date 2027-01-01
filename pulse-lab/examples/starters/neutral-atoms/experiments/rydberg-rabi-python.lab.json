@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "Rydberg Rabi sweep \u00b7 Python",
+  "target": "atom_array:16",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "routines/rydberg-rabi.py",
+    "entry": "rydberg_rabi",
+    "options": {
+      "qudits": [
+        0
+      ],
+      "simulation": {
+        "levels": 2,
+        "dt_ns": 0.1
+      },
+      "system_file": "devices/rydberg-array16-system.json",
+      "target_profile": "devices/rydberg-array16-target.json",
+      "device_profile": "devices/rydberg-array16-system.json",
+      "metric_qudit": 0,
+      "metric_level": 1
+    }
+  },
+  "axes": [
+    {
+      "name": "amplitude",
+      "label": "Laser amplitude",
+      "unit": "",
+      "start": 0.0,
+      "stop": 1.0,
+      "count": 3
+    },
+    {
+      "name": "detuning_hz",
+      "label": "Laser detuning",
+      "unit": "MHz",
+      "start": -3.0,
+      "stop": 3.0,
+      "count": 3
+    }
+  ]
+}

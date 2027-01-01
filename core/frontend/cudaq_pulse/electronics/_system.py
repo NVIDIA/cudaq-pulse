@@ -68,6 +68,35 @@ def _fraction_text(value: Fraction) -> str:
     return str(value.numerator) if value.denominator == 1 else f"{value}"
 
 
+def _check_measured_mapping(measured: Any) -> Mapping[Wire | Port, float]:
+    if not isinstance(measured, Mapping):
+        raise InvalidTypeError(
+            "System.measured maps a Wire or a readout Port to its measured latency in ns, "
+            f"got {type(measured).__name__} {measured!r}"
+        )
+    return measured
+
+
+def _objects(name: str, value: Any, kind: type) -> tuple[Any, ...]:
+    """*value* as a tuple of *kind* objects, from the list or tuple given.
+
+    A single object without the list around it, or ``None``, is refused
+    here, naming the argument: left to ``tuple(value)`` it would fail as
+    Python's bare "object is not iterable", which says neither which
+    argument was wrong nor what to give instead.
+    """
+    if isinstance(value, (list, tuple)):
+        return tuple(value)
+    if isinstance(value, kind):
+        raise InvalidTypeError(
+            f"System.{name} holds {kind.__name__} objects in a list, got a "
+            f"single {kind.__name__}: give {name}=[{name[:-1]}]"
+        )
+    raise InvalidTypeError(
+        f"System.{name} holds {kind.__name__} objects in a list, got {short(value)}"
+    )
+
+
 class System:
     """Control hardware composed of parts, and the control system it derives.
 
@@ -165,7 +194,7 @@ class System:
         self._parts = MappingProxyType(
             {name: tuple(p) if isinstance(p, list) else p for name, p in parts.items()}
         )
-        self._lines = tuple(lines)
+        self._lines = _objects("lines", lines, Line)
         if not self._lines:
             raise InvalidValueError(
                 "a System needs lines, got none: give a Line from an output of its parts to "
@@ -179,13 +208,15 @@ class System:
         for name, part in walk(dict(self._parts)):
             self._names[id(part)] = name
             everything.append(part)
-        given = tuple(wires)
+        given = _objects("wires", wires, Wire)
         for wire in given:
             if not isinstance(wire, Wire):
                 raise InvalidTypeError(f"System.wires holds Wire objects, got {short(wire)}")
         inside = [p for p in everything if isinstance(p, Wire)]
         self._wires = tuple(dict.fromkeys([*given, *inside]))
-        self._measured = MappingProxyType(dict(measured or {}))
+        self._measured = MappingProxyType(
+            {} if measured is None else dict(_check_measured_mapping(measured))
+        )
         self._explained: list[str] = []
         self._check_clocks(everything)
         self._control_system = self._derive(everything)
@@ -226,7 +257,7 @@ class System:
             parts=self._parts,
             lines=self._lines,
             wires=self._wires,
-            measured={**self._measured, **measured},
+            measured={**self._measured, **_check_measured_mapping(measured)},
         )
 
     def name_of(self, part: Any) -> str:
@@ -531,34 +562,38 @@ class System:
             )
 
         # Every wire's latency, measured or derived, against its bound.
-        wire_ns: dict[Wire, tuple[float, str, Input | None]] = {}
-        # The input whose bit a wire from a part carries: the input, or its
-        # discriminator; the first input where several use one.
-        reads: dict[int, Input] = {}
+        wire_ns: dict[Wire, tuple[float, str, list[Input]]] = {}
+        # The inputs whose bits a wire from a part carries: the input, or
+        # each input that uses the discriminator. Those that read a line set
+        # the wire's latency, the slowest of them.
+        reads: dict[int, list[Input]] = {}
         for i in all_inputs:
-            reads.setdefault(id(i), i)
-            reads.setdefault(id(i.discriminator), i)
+            reads.setdefault(id(i), []).append(i)
+            reads.setdefault(id(i.discriminator), []).append(i)
         for wire in self._wires:
-            reader = reads.get(id(wire.source))
-            if reader is None:
+            readers = reads.get(id(wire.source))
+            if readers is None:
                 raise InvalidValueError(
                     f"wire {self._wire_text(wire)}: its source {self._named(wire.source)} is the "
                     "discriminator of no Input among the system's parts, so no readout gives it "
                     "a bit; start the wire from the Input, or add the Input that uses it"
                 )
+            readers = [i for i in readers if id(i) in by_input] or readers
             link = wire.via.latency_ns if wire.via is not None else 0.0
             # The bound counts the return line as its stages derive it; a
             # wire not measured uses what a measured round trip leaves it.
-            bound, bound_text = local(reader, derived=True)
+            bound, bound_text = max(
+                (local(i, derived=True) for i in readers), key=lambda found: found[0]
+            )
             bound += link
             measured = self._measured_value(wire, f"latency of wire {self._wire_text(wire)}")
             if measured is None:
-                base, base_text = local(reader)
+                base, base_text = max((local(i) for i in readers), key=lambda found: found[0])
                 derived = base + link
                 wire_ns[wire] = (
                     derived,
                     f"{_ns(derived)} derived ({base_text} + link {link:g}), not measured",
-                    reader,
+                    readers,
                 )
                 continue
             derived = bound
@@ -574,7 +609,7 @@ class System:
                     measured,
                     f"measured {_ns(measured)}, {_ns(measured - derived)} above the "
                     f"{_ns(derived)} derived ({parts_text})",
-                    reader,
+                    readers,
                 )
 
         outputs = [p for p in everything if isinstance(p, Output) and id(p) in by_output]
@@ -583,9 +618,9 @@ class System:
         # The wires whose bit an input of each sequencer reads, in order.
         wires_from: dict[int, list[Wire]] = {}
         for wire in self._wires:
-            reader = wire_ns[wire][2]
-            if reader is not None and id(reader) in by_input:
-                wires_from.setdefault(id(reader.sequencer), []).append(wire)
+            read = [i for i in wire_ns[wire][2] if id(i) in by_input]
+            for sequencer in dict.fromkeys(id(i.sequencer) for i in read):
+                wires_from.setdefault(sequencer, []).append(wire)
         # Each sequencer's outputs and inputs, grouped once.
         outs_of: dict[int, list[Output]] = {}
         ins_of: dict[int, list[Input]] = {}
@@ -812,7 +847,7 @@ class System:
                 peers: dict[int, int] = {}
                 wire_lines: list[str] = []
                 for wire in wires_from.get(id(seq), ()):
-                    used, text, reader = wire_ns[wire]
+                    used, text, _readers = wire_ns[wire]
                     target = wire.target
                     if isinstance(target, Output):
                         target = target.sequencer
@@ -845,8 +880,8 @@ class System:
                     )
             controllers.append(Controller(**kw))
 
-        for wire, (_used, text, reader) in wire_ns.items():
-            if reader is None or id(reader) not in by_input:
+        for wire, (_used, text, readers) in wire_ns.items():
+            if not any(id(i) in by_input for i in readers):
                 explained.append(
                     f"wire {self._wire_text(wire)}: {text}; its source reads no line, not lowered"
                 )

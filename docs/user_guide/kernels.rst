@@ -333,6 +333,12 @@ the most rounds the loop runs.
            drive(d, flip)
            sync(d, r)
 
+Two measurement results already stored in local variables can control
+one exit. For example, ``if m0 and m1: break`` stops on the first round
+where both results are set. You can also use ``or``, negate either result
+with ``not``, or nest the second test directly inside the first. Take both
+readouts before the tests so neither depends on the other.
+
 The ``break`` may be anywhere directly in the round. The loop stays one
 loop, at any budget: a compilation with ``loop_exit=`` keeps every loop of
 the kernel one loop, as ``unroll_threshold=0`` does (any other
@@ -423,8 +429,8 @@ say which.
 
 Not supported, each with an error that names it: an arm that does more than
 ``break``; a ``return`` that skips code after the loop (one that nothing
-follows is the same as ``break``); ``for ... else``; a condition of several
-values (``and``, ``or``, an ``if`` inside an ``if``); a second ``break``; a
+follows is the same as ``break``); ``for ... else``; a second readout taken
+only inside the first test; a second ``break``; a
 loop that reads its variable or changes a Python value from round to round;
 reading the loop variable after the loop (how many rounds ran is known only
 when the program runs), or a name first assigned after the ``break``.
@@ -842,9 +848,9 @@ A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and
 :ref:`waveform-lengths`). Any other use that needs its value while tracing,
-such as ``abs``, ``min``, ``math.sin``, ``//``, a comparison, a ``range``
-bound or the length of a ``custom`` waveform, makes it static, so each new
-value compiles the kernel again. The first such use warns once per kernel and
+such as ``abs``, ``min``, ``math.sin``, ``//``, ``%``, ``**``, a comparison, a
+``range`` bound or the length of a ``custom`` waveform, makes it static, so each
+new value compiles the kernel again. The first such use warns once per kernel and
 argument with a ``cudaq_pulse.PulseWarning`` (also a ``RuntimeWarning``)
 that names the argument, the operation and the kernel line, and suggests
 computing the value on the host, annotating the argument as ``int``, or

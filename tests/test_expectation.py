@@ -317,6 +317,67 @@ def test_a_program_schedules_as_without_its_expectations(steps, places, policy):
     assert _events(taken) == _events(plain)
 
 
+# ── In loops ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("threshold", [0, 10**6])
+def test_z_per_round_follows_a_rabi_oscillation(threshold):
+    rate = math.pi / 40.0
+    step = _cycles(10.0)
+
+    @pulse.kernel(unroll_threshold=threshold)
+    def rabi(q):
+        d = get_drive_line(q)
+        taken = []
+        for _ in range(4):
+            drive(d, square(step, rate))
+            taken.append(expectation(q, z))
+        return taken
+
+    got = pulse.simulate(rabi, QUBIT.qudits[0], levels=2).returned
+    want = [math.cos(rate * 10.0 * n) for n in range(1, 5)]
+    assert got == pytest.approx(want, abs=2e-3)
+
+
+def test_a_loop_whose_rounds_are_an_argument_takes_one_each_round():
+    @pulse.kernel
+    def last(q, rounds: int):
+        d = get_drive_line(q)
+        taken = 0.0
+        for _ in range(rounds):
+            drive(d, square(16, 0.1))
+            taken = expectation(q, z)
+        return taken
+
+    result = pulse.simulate(last, QUBIT.qudits[0], 3, levels=2)
+    (branch,) = result.branches
+    assert len(branch.values) == 3
+    assert result.returned == pytest.approx(branch.values[-1])
+
+
+@pytest.mark.parametrize("before_the_exit", [True, False])
+def test_a_loop_left_on_a_measurement_refuses_an_expectation(before_the_exit):
+    q = QUBIT.qudits[0]
+
+    @pulse.kernel(loop_exit="run_out")
+    def until_zero(q, tries: int):
+        d, r = get_drive_line(q), get_readout_line(q)
+        for _ in range(tries):
+            drive(d, square(16, 0.1))
+            sync(d, r)
+            if before_the_exit:
+                expectation(q, z)
+            m = readout(r, square(32, 0.05))
+            sync(d, r)
+            if not m:
+                break
+            if not before_the_exit:
+                expectation(q, z)
+
+    with pytest.raises(pulse.CompilationError, match="expectation in .*not built yet"):
+        pulse.simulate(until_zero, q, 3, levels=2)
+
+
 # ── Refused by name, until built ─────────────────────────────────────
 
 
@@ -326,28 +387,8 @@ def _refused(kernel, *args, match, error=pulse.CompilationError):
 
 
 @pytest.mark.level0
-def test_an_expectation_in_a_loop_or_an_if_is_refused():
+def test_an_expectation_in_an_arm_of_an_if_is_refused():
     q = QUBIT.qudits[0]
-
-    @pulse.kernel
-    def written_out(q):
-        d = get_drive_line(q)
-        for _ in range(2):
-            drive(d, square(16, 0.1))
-            n = expectation(q, z)
-        return n
-
-    _refused(written_out, q, match="expectation in a loop")
-
-    @pulse.kernel(unroll_threshold=0)
-    def kept(q):
-        d = get_drive_line(q)
-        for _ in range(3):
-            drive(d, square(16, 0.1))
-            n = expectation(q, z)
-        return n
-
-    _refused(kept, q, match="not built yet")
 
     @pulse.kernel
     def in_an_arm(q):
@@ -1626,11 +1667,13 @@ def _coupled_system():
     )
 
 
-_REFUSED_BY_NAME = "holds a coupling line is not simulated yet"
-
-
-def test_a_program_with_a_coupling_line_compiles_and_its_simulation_is_refused_by_name():
+def test_a_program_with_a_coupling_line_simulates_with_its_expectation():
     from cudaq_pulse.ops import get_coupling_line
+
+    @pulse.kernel
+    def plain(q):
+        drive(get_coupling_line(q), square(_cycles(20.0), 0.01))
+        drive(get_drive_line(q), square(_cycles(20.0), 0.05))
 
     @pulse.kernel
     def coupled(q):
@@ -1642,8 +1685,11 @@ def test_a_program_with_a_coupling_line_compiles_and_its_simulation_is_refused_b
     q = system.qudits[0]
     # It compiles without a control system, statement and coupling line both.
     pulse.compile(coupled, quantum_system=system).lower(q)
-    with pytest.raises(pulse.UnsupportedError, match=_REFUSED_BY_NAME):
-        pulse.simulate(coupled, q, levels=2)
+    ground, excited = pulse.simulate(plain, q, levels=2).level_populations(q)
+    assert excited > 1e-3
+    result = pulse.simulate(coupled, q, levels=2)
+    assert result.returned == pytest.approx(ground - excited, abs=1e-9)
+    assert result.errors == 0.0
 
 
 def test_a_qudit_driven_only_on_its_coupling_line_is_one_the_program_uses():
@@ -1657,8 +1703,19 @@ def test_a_qudit_driven_only_on_its_coupling_line_is_one_the_program_uses():
     system = _coupled_system()
     q = system.qudits[0]
     pulse.compile(flux_only, quantum_system=system).lower(q)
-    with pytest.raises(pulse.UnsupportedError, match=_REFUSED_BY_NAME):
-        pulse.simulate(flux_only, q, levels=2)
+    assert pulse.simulate(flux_only, q, levels=2).returned == pytest.approx(1.0, abs=1e-9)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_a_step_too_long_says_that_the_integrator_diverged():
+    @pulse.kernel
+    def long(q):
+        drive(get_drive_line(q), square(400, 0.9))
+        return expectation(q, z)
+
+    q = pulse.quantum_system("transmon_surface17").qudits[0]
+    with pytest.raises(pulse.ExecutionError, match="the integrator diverged"):
+        pulse.simulate(long, q, dt_ns=20.0)
 
 
 def test_a_refusal_in_a_program_with_a_coupling_line_is_a_compilation_error():

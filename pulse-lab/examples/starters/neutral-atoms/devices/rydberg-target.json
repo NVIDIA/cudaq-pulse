@@ -1,0 +1,220 @@
+{
+  "format": "cudaq-pulse.target/1",
+  "written_by": "cudaq-pulse target/1",
+  "system_format": "cudaq-pulse.system/1",
+  "simulation_model": "neutral_atom",
+  "clock_ghz": 1.0,
+  "clock_ratio": [
+    1,
+    1
+  ],
+  "layout": [
+    0
+  ],
+  "sites": [
+    [
+      0.0,
+      0.0
+    ]
+  ],
+  "zones": {},
+  "carrier_count": 1,
+  "carrier_ids": [
+    0
+  ],
+  "qudit_frequencies_hz": [
+    0.0
+  ],
+  "readout_frequencies_hz": [
+    0.0
+  ],
+  "line_tones": [
+    {
+      "qudit": 0,
+      "is_readout": false,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 0.0
+        }
+      ]
+    },
+    {
+      "qudit": 0,
+      "is_readout": true,
+      "default_transition": [
+        0,
+        1
+      ],
+      "tones": [
+        {
+          "transition": [
+            0,
+            1
+          ],
+          "frequency_hz": 0.0
+        }
+      ]
+    }
+  ],
+  "own_carrier": true,
+  "derived_numeric": {
+    "qudit_frequencies_hz": [],
+    "readout_frequencies_hz": [],
+    "line_tones": []
+  },
+  "line_grids": [
+    {
+      "role": "drive",
+      "qudit": 0,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "readout",
+      "qudit": 0,
+      "grid_cycles": 1,
+      "sample_rate": [
+        1,
+        1
+      ]
+    }
+  ],
+  "control_system": {
+    "drive_lanes": 4,
+    "readout_lanes": 2,
+    "max_concurrent_drives": null,
+    "max_concurrent_readouts": null,
+    "readout_latency_cycles": 0,
+    "line_switch_penalty_cycles": 0,
+    "reference_clock_ghz": null,
+    "controllers": [],
+    "line_owners": [],
+    "links": []
+  },
+  "calibration_definitions": {},
+  "gate_calibrations": [
+    {
+      "qudit": 0,
+      "gate": "s",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 1.5707963267948966
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "t",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 0.7853981633974483
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "x",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 300.0,
+        "sigma_ns": 150.0,
+        "amplitude": 0.9739476120946945,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "x90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 150.0,
+        "sigma_ns": 75.0,
+        "amplitude": 0.9739476120946945,
+        "beta_ns": 0.0,
+        "phase_rad": 0.0,
+        "phase_rotation": null
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "y",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 300.0,
+        "sigma_ns": 150.0,
+        "amplitude": 0.9739476120946945,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "y90",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "drag",
+        "duration_ns": 150.0,
+        "sigma_ns": 75.0,
+        "amplitude": 0.9739476120946945,
+        "beta_ns": 0.0,
+        "phase_rad": 1.5707963267948966,
+        "phase_rotation": [
+          6.123233995736766e-17,
+          1.0
+        ]
+      }
+    },
+    {
+      "qudit": 0,
+      "gate": "z",
+      "transition": [
+        0,
+        1
+      ],
+      "pulse": {
+        "shape": "virtual_z",
+        "phase_rad": 3.141592653589793
+      }
+    }
+  ],
+  "coupling_lines": [],
+  "move_lines": []
+}

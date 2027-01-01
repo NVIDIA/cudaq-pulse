@@ -1,0 +1,96 @@
+{
+  "title": "Neutral Atom Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Sequence orchestration",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 12000, "avgLatencyUs": 110, "packetSizeBytes": 2048, "lastCall": "4ms ago" }
+    },
+    {
+      "id": "timing",
+      "name": "Timing FPGA",
+      "type": "fpga",
+      "description": "Deterministic TTL timing",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 510000, "avgLatencyUs": 0.9, "packetSizeBytes": 256, "lastCall": "120μs ago" }
+    },
+    {
+      "id": "laser",
+      "name": "Laser Rack",
+      "type": "laser",
+      "description": "Cooling + Rydberg lasers",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 220000, "avgLatencyUs": 1.8, "packetSizeBytes": 512, "lastCall": "200μs ago" }
+    },
+    {
+      "id": "aom",
+      "name": "AOM/EOM Bank",
+      "type": "aom",
+      "description": "Frequency + amplitude control",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 220000, "avgLatencyUs": 0.6, "packetSizeBytes": 128, "lastCall": "200μs ago" }
+    },
+    {
+      "id": "tweezer",
+      "name": "Tweezer Array",
+      "type": "tweezer",
+      "description": "AOD/SLM beam steering",
+      "status": "online",
+      "row": 3,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (optical)" }
+    },
+    {
+      "id": "vacuum",
+      "name": "UHV Chamber",
+      "type": "vacuum",
+      "description": "MOT + tweezer chamber",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 8, "avgLatencyUs": 4200, "packetSizeBytes": 64, "lastCall": "3s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Neutral Atom Array",
+      "type": "qpu",
+      "description": "Tweezer trapped atoms",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    },
+    {
+      "id": "camera",
+      "name": "Imaging Camera",
+      "type": "camera",
+      "description": "Fluorescence imaging",
+      "status": "online",
+      "row": 3,
+      "col": 2,
+      "metrics": { "calls": 180000, "avgLatencyUs": 4.8, "packetSizeBytes": 4096, "lastCall": "180μs ago" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "timing", "direction": "bidirectional", "protocol": "PCIe", "active": true },
+    { "from": "timing", "to": "laser", "direction": "down", "protocol": "TTL", "active": true },
+    { "from": "timing", "to": "aom", "direction": "down", "protocol": "TTL", "active": true },
+    { "from": "laser", "to": "tweezer", "direction": "down", "protocol": "Optical", "active": true },
+    { "from": "aom", "to": "tweezer", "direction": "down", "protocol": "Optical", "active": true },
+    { "from": "tweezer", "to": "vacuum", "direction": "down", "protocol": "Beam path", "active": true },
+    { "from": "vacuum", "to": "qpu", "direction": "bidirectional", "protocol": "Trap region", "active": true },
+    { "from": "vacuum", "to": "camera", "direction": "up", "protocol": "Imaging", "active": true },
+    { "from": "camera", "to": "host", "direction": "up", "protocol": "10GbE", "active": true }
+  ]
+}

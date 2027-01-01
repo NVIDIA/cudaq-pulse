@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "name": "Neutral Atoms",
+  "default_recipe": "experiments/rydberg-rabi-python.lab.json",
+  "environment": {}
+}

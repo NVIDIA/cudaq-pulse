@@ -36,8 +36,10 @@ jobs:
   # Which jobs the change needs, from the paths it touches
   # (tools/ci-changes.py): "native" runs every job, "python" every job but
   # old-compilers, "docs" only test-docs beside lint, and a change of none of
-  # them lint alone. A path the tool does not name is native. Only a pull
-  # request is classed: a push and a manual run are native. The ci-ok job
+  # them lint alone. A path the tool does not name is native. "console"
+  # stands apart and runs the console job alone beside lint. Only a pull
+  # request is classed: a push and a manual run are native, and a push is
+  # console when it changes the console or its workflow. The ci-ok job
   # holds the run to these answers (tools/ci-ok.py): a job's condition here
   # and its line in that tool's plan say the same.
   changes:
@@ -49,6 +51,7 @@ jobs:
       native: ${{ steps.kind.outputs.native }}
       python: ${{ steps.kind.outputs.python }}
       docs: ${{ steps.kind.outputs.docs }}
+      console: ${{ steps.kind.outputs.console }}
     steps:
       # actions/checkout sometimes takes 7 to 9 minutes for what is
       # otherwise 1 to 20 seconds. The first attempt stops after 3 minutes
@@ -102,6 +105,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
 
+  # Pulse Lab's browser console (pulse-lab/console): its type check, its
+  # Vitest suite and its production build, in one small job
+  # (pulse-lab-console.yml). It runs for a change of the console or of that
+  # workflow, never otherwise; a change of the console alone runs it and
+  # lint, and none of the native jobs.
+  console:
+    name: pulse-lab console
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.console == 'true' }}
+    needs: changes
+    uses: ./.github/workflows/pulse-lab-console.yml
+
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
   # the runtime host tests run on the fresh tree. On a pull request a leg is
@@ -112,7 +126,15 @@ jobs:
   # belongs to by PART: "build" (this job on a push to main or a manual
   # run), "all" (this job on a pull request), "checks" (part 0 of the test
   # job) and "tests" (its parts 1 to SHARDS).
+  # The Lab SDK review shares the four hosted native lanes with staging.
   build:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-2'
+        || format('ci-build-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (${{ matrix.platform }}, py${{ matrix.python }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
@@ -165,6 +187,7 @@ jobs:
       - name: Configure
         if: env.PART == 'build' || env.PART == 'all'
         run: uv run --no-sync cmake --preset dev
+          -DCUDAQ_PULSE_BUILD_CAPI=${{ matrix.platform == 'linux-x86_64' && matrix.python == '3.12' && 'ON' || 'OFF' }}
 
       - name: Build
         if: env.PART == 'build' || env.PART == 'all'
@@ -175,6 +198,9 @@ jobs:
       - name: check-pulse (lit and runtime host tests)
         if: env.PART == 'build' || env.PART == 'all'
         run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir check-pulse-runtime
+      - name: Check the installed C API surface
+        if: (env.PART == 'build' || env.PART == 'all') && matrix.platform == 'linux-x86_64' && matrix.python == '3.12'
+        run: uv run --no-sync cmake --build build/dev --target check-pulse-capi
       - if: env.PART == 'build' || env.PART == 'all'
         uses: ./.github/actions/ccache
         with:
@@ -501,6 +527,13 @@ jobs:
   # Every change that can move it runs it: the compiler, the runtime and the
   # Python package (needs.changes.outputs.python covers all three).
   perf-gate:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-3'
+        || format('ci-perf-gate-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: perf gate (instructions and sizes, linux-x86_64)
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && needs.changes.outputs.python == 'true' }}
     needs: changes
@@ -665,6 +698,13 @@ jobs:
   # this one does not stand for a base measured there. The same image,
   # setup and base commit as the perf-gate job.
   perf-gate-base:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-3'
+        || format('ci-perf-gate-base-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: perf gate base (the change's base, linux-x86_64)
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
@@ -794,6 +834,13 @@ jobs:
   # the build job builds the test job's legs, and on a pull request tested
   # here too.
   build-free-threaded:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-2'
+        || format('ci-build-free-threaded-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (linux-x86_64, py3.14t)
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
@@ -954,6 +1001,13 @@ jobs:
   # capture a structured binding in a lambda; GCC 11 misparses a member
   # template called through one in a class template). Build and lit only.
   old-compilers:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-1'
+        || format('ci-old-compilers-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: build and lit (linux-x86_64, ${{ matrix.compiler }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.native == 'true' }}
     needs: changes
@@ -1011,6 +1065,13 @@ jobs:
   # runs them in every test job, at the levels that job runs.
   # tests/test_ci_changes.py holds this list against the tests.
   test-docs:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-4'
+        || format('ci-test-docs-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: test (the pages' tests, linux-x86_64, py3.12)
     if: >-
       ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline &&
@@ -1090,7 +1151,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
+    needs: [changes, lint, console, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1113,6 +1174,13 @@ jobs:
         run: python3 tools/ci-ok.py summary
 
   export-v2-equivalence-build:
+    concurrency:
+      group: >-
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        && 'pulse-rust-staging-native-1'
+        || format('ci-export-v2-equivalence-build-{0}-{1}-{2}',
+          github.run_id, github.run_attempt, strategy.job-index || 0) }}
+      queue: max
     name: build for export-v2-equivalence
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
     needs: changes

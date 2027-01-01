@@ -9,9 +9,13 @@ which the kernel returns and does not compute with. The handle holds the
 statement's number and its operator, so what a kernel returns holds the
 operators a simulation needs (``runtime._expectations``).
 
-Not built yet, and refused by name: a statement in a loop, in an arm of an
-if, in a kernel called with a schedule of its own, or in a program whose idle
-windows are replaced. Refused: a qudit named twice. A qudit none of whose
+A loop that holds a statement is written out, whatever ``unroll_threshold``
+says, so each round's statement has its own number.
+
+Not built yet, and refused by name: a statement in an arm of an if or in a
+loop that cannot be written out, in a kernel called with a schedule of its
+own, or in a program whose idle windows are replaced. Refused: a qudit named
+twice. A qudit none of whose
 lines is fetched yet is named by index (``simulation.qudits``); the lines
 fetched after the statement place it.
 """
@@ -36,9 +40,11 @@ __all__: list[str] = []
 # [lines n, (in, out, line type) per line, number, the operator's name: its
 # length in bytes, then the bytes eight to a word; where a qudit it names has
 # no line yet, the count and indices of the qudits it names]
+# BEGIN GENERATED packed-schema
 _EXPECTATION = 49
 
 _LINE_TYPE_CODES = {"drive_line": 0, "readout_line": 1}
+# END
 _WORD = struct.Struct("=q")
 
 _ONLY_SIMULATED = (
@@ -81,7 +87,7 @@ class Expected:
 def _not_yet(what: str) -> CompilationError:
     return CompilationError(
         f"expectation {what} is not built yet; take it at the top level of the kernel, "
-        "outside loops and ifs",
+        "outside ifs and loops that cannot be written out",
         code="unsupported_construct",
     )
 
@@ -130,7 +136,7 @@ def traced(emitter: Any, call_args: list[Any]) -> Expected:
         )
     builder = emitter.b
     if getattr(builder, "_regions", None):
-        raise _not_yet("in a loop kept as a loop or in an arm of an if")
+        raise _not_yet("in an arm of an if or in a loop kept as a loop")
     if getattr(builder, "_block_marks", None):
         raise _not_yet("in a kernel called with a schedule of its own")
     if "_sites" in vars(builder):
@@ -138,10 +144,6 @@ def traced(emitter: Any, call_args: list[Any]) -> Expected:
         # other wrappers of the builder's emit, such as the check of a
         # system whose qudits give no frequency, change nothing here.
         raise _not_yet("in a program whose idle windows are replaced (replace_idle)")
-    from ._unrolled_loops import unrolled_loops
-
-    if unrolled_loops():
-        raise _not_yet("in a loop")
     lines = emitter._lines
     values: list[IRValue] = []
     lineless = False
@@ -293,6 +295,9 @@ def _expectation(qudit: Any, operator: Callable[..., Any]) -> float:
     and the value is taken at the latest of the times the qudit's lines have
     reached, so a pulse written after it on a line that is behind may play
     before that time (``sync`` the lines first when one moment is meant).
+    The qudit's lines are its drive and readout lines: a pulse on a coupling
+    line changes the qudit but does not move the statement, so ``sync`` the
+    coupling line with them before it, and after it when pulses follow.
     Return what it gives from the kernel; ``pulse.simulate(...).returned``
     holds its value, a float (a complex number where the operator is not
     Hermitian at the simulated levels), ``.errors`` its stated error and

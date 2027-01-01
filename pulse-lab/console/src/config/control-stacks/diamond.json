@@ -1,0 +1,96 @@
+{
+  "title": "Diamond Processor Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Compact Linux controller for diamond module",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 14200, "avgLatencyUs": 85, "packetSizeBytes": 2048, "lastCall": "3ms ago" }
+    },
+    {
+      "id": "fpga",
+      "name": "FPGA Controller",
+      "type": "fpga",
+      "description": "Integrated FPGA for multi-NV control",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 710400, "avgLatencyUs": 0.5, "packetSizeBytes": 512, "lastCall": "12μs ago" }
+    },
+    {
+      "id": "multi-awg",
+      "name": "Multi-Ch AWG",
+      "type": "dac",
+      "description": "Multi-channel AWG for per-NV MW addresses",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 710400, "avgLatencyUs": 0.4, "packetSizeBytes": 768, "lastCall": "12μs ago" }
+    },
+    {
+      "id": "mw-amp",
+      "name": "MW Amplifier",
+      "type": "amplifier",
+      "description": "Broadband MW amplifier for NV drive",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 710400, "avgLatencyUs": 0.1, "packetSizeBytes": 128, "lastCall": "12μs ago" }
+    },
+    {
+      "id": "laser",
+      "name": "Green Laser (532 nm)",
+      "type": "laser",
+      "description": "Global 532 nm excitation laser for initialization",
+      "status": "online",
+      "row": 3,
+      "col": 0,
+      "metrics": { "calls": 355200, "avgLatencyUs": 0.2, "packetSizeBytes": 64, "lastCall": "24μs ago" }
+    },
+    {
+      "id": "optics",
+      "name": "Integrated Optics",
+      "type": "optics",
+      "description": "On-chip collection optics and fiber array",
+      "status": "online",
+      "row": 3,
+      "col": 2,
+      "metrics": { "calls": 355200, "avgLatencyUs": 0.3, "packetSizeBytes": 4096, "lastCall": "24μs ago" }
+    },
+    {
+      "id": "detector-array",
+      "name": "Detector Array",
+      "type": "detector",
+      "description": "Multi-channel photon detectors for per-NV readout",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 355200, "avgLatencyUs": 0.02, "packetSizeBytes": 256, "lastCall": "24μs ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Diamond Module",
+      "type": "qpu",
+      "description": "Engineered diamond chip with 8 NV centers",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "fpga", "direction": "bidirectional", "protocol": "PCIe 3.0", "active": true },
+    { "from": "fpga", "to": "multi-awg", "direction": "down", "protocol": "JESD204B", "active": true },
+    { "from": "fpga", "to": "laser", "direction": "down", "protocol": "TTL Trigger", "active": true },
+    { "from": "multi-awg", "to": "mw-amp", "direction": "down", "protocol": "Analog (IQ)", "active": true },
+    { "from": "mw-amp", "to": "qpu", "direction": "down", "protocol": "MW Stripline", "active": true },
+    { "from": "laser", "to": "qpu", "direction": "down", "protocol": "Free-space (532 nm)", "active": true },
+    { "from": "qpu", "to": "optics", "direction": "up", "protocol": "PL (637–800 nm)", "active": true },
+    { "from": "optics", "to": "detector-array", "direction": "down", "protocol": "Fiber Bundle", "active": true },
+    { "from": "detector-array", "to": "fpga", "direction": "up", "protocol": "Photon Count (LVDS)", "active": true }
+  ]
+}

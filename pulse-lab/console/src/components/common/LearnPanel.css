@@ -1,0 +1,120 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pl-learn {
+  height: 100dvh;
+  width: 31rem;
+  max-width: min(100vw, 31rem);
+}
+
+.pl-learn__body {
+  font-size: var(--pl-text-base);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.pl-learn__search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--pl-space-2);
+  margin: var(--pl-space-3) var(--pl-space-4) 0;
+  padding-inline: var(--pl-space-3);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-2);
+  color: var(--pl-fg-muted);
+}
+
+.pl-learn__search:focus-within { box-shadow: var(--pl-focus); }
+.pl-learn__search > svg { flex: none; }
+
+.pl-learn__search input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--pl-control-height);
+  border: 0;
+  background: inherit;
+  color: var(--pl-fg);
+  font-size: var(--pl-text-base);
+}
+
+.pl-learn__search input:focus-visible { box-shadow: none; }
+.pl-learn__search input::placeholder, .pl-learn__search-status { color: var(--pl-fg-muted); }
+
+.pl-learn__body h3 {
+  padding-bottom: var(--pl-space-2);
+  margin-bottom: var(--pl-space-2);
+  border-bottom: 1px solid var(--pl-line);
+  font-weight: var(--pl-weight-semibold);
+}
+
+.pl-learn__definition {
+  color: var(--pl-accent-fg);
+  font-weight: var(--pl-weight-semibold);
+}
+
+.pl-learn .pl-learn__back, .pl-learn .pl-learn__topic {
+  height: auto;
+  min-height: var(--pl-control-height);
+  text-align: start;
+  white-space: normal;
+}
+
+.pl-learn__back { justify-self: start; }
+
+.pl-learn__topics { display: grid; gap: var(--pl-space-2); }
+
+.pl-learn .pl-learn__topic {
+  display: grid;
+  justify-content: stretch;
+  gap: var(--pl-space-1);
+  width: 100%;
+  padding: var(--pl-space-2) var(--pl-space-3);
+  font-weight: var(--pl-weight-semibold);
+}
+
+.pl-learn__topic-description {
+  color: var(--pl-fg-muted);
+  font-weight: normal;
+}
+
+.pl-learn__copy > * + *, .pl-learn__copy li + li, .pl-learn__references li + li {
+  margin-top: var(--pl-space-2);
+}
+
+.pl-learn__copy ol, .pl-learn__copy ul {
+  padding-inline-start: 1.35em;
+}
+
+.pl-learn__copy ol { list-style: decimal; }
+.pl-learn__copy ul { list-style: disc; }
+
+.pl-learn__body a {
+  color: var(--pl-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.pl-learn__equations {
+  overflow-x: auto;
+  padding-inline: var(--pl-space-3);
+  border: 1px solid var(--pl-line);
+  border-radius: var(--pl-radius-md);
+  background: var(--pl-surface-0);
+}
+
+@media (pointer: coarse) {
+  .pl-learn__search input {
+    min-height: var(--pl-touch-target);
+    font-size: max(16px, var(--pl-text-base));
+  }
+
+  .pl-learn__references a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--pl-touch-target);
+  }
+}

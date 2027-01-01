@@ -1,0 +1,84 @@
+{
+  "title": "Topological Qubit Control Stack",
+  "devices": [
+    {
+      "id": "host",
+      "name": "Control Host",
+      "type": "host",
+      "description": "Real-time Linux host with braiding sequencer",
+      "status": "online",
+      "row": 0,
+      "col": 1,
+      "metrics": { "calls": 11600, "avgLatencyUs": 100, "packetSizeBytes": 2048, "lastCall": "4ms ago" }
+    },
+    {
+      "id": "fpga",
+      "name": "FPGA Sequencer",
+      "type": "fpga",
+      "description": "Xilinx FPGA for gate-voltage braiding protocols",
+      "status": "online",
+      "row": 1,
+      "col": 1,
+      "metrics": { "calls": 580800, "avgLatencyUs": 0.6, "packetSizeBytes": 512, "lastCall": "18μs ago" }
+    },
+    {
+      "id": "dc-dac",
+      "name": "DC DAC Array",
+      "type": "dac",
+      "description": "32-channel, 20-bit DAC for electrostatic gates",
+      "status": "online",
+      "row": 2,
+      "col": 0,
+      "metrics": { "calls": 580800, "avgLatencyUs": 0.05, "packetSizeBytes": 256, "lastCall": "18μs ago" }
+    },
+    {
+      "id": "rf-parity",
+      "name": "RF Parity Readout",
+      "type": "rf",
+      "description": "RF reflectometry for Majorana parity detection",
+      "status": "online",
+      "row": 2,
+      "col": 2,
+      "metrics": { "calls": 290400, "avgLatencyUs": 0.4, "packetSizeBytes": 4096, "lastCall": "36μs ago" }
+    },
+    {
+      "id": "filters",
+      "name": "Cryogenic Filters",
+      "type": "attenuator",
+      "description": "Multi-stage RC + copper-powder filters",
+      "status": "online",
+      "row": 3,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (passive)" }
+    },
+    {
+      "id": "fridge",
+      "name": "Dilution Fridge",
+      "type": "fridge",
+      "description": "20 mK base temperature for topological gap",
+      "status": "online",
+      "row": 4,
+      "col": 1,
+      "metrics": { "calls": 20, "avgLatencyUs": 6000, "packetSizeBytes": 64, "lastCall": "2s ago" }
+    },
+    {
+      "id": "qpu",
+      "name": "Nanowire Device",
+      "type": "qpu",
+      "description": "InAs/Al nanowire T-junction array with Majorana modes",
+      "status": "online",
+      "row": 5,
+      "col": 1,
+      "metrics": { "calls": 0, "avgLatencyUs": 0, "packetSizeBytes": 0, "lastCall": "N/A (quantum)" }
+    }
+  ],
+  "connections": [
+    { "from": "host", "to": "fpga", "direction": "bidirectional", "protocol": "PCIe 4.0", "active": true },
+    { "from": "fpga", "to": "dc-dac", "direction": "down", "protocol": "SPI Bus", "active": true },
+    { "from": "fpga", "to": "rf-parity", "direction": "bidirectional", "protocol": "Digitizer + LO", "active": true },
+    { "from": "dc-dac", "to": "filters", "direction": "down", "protocol": "Filtered DC Lines", "active": true },
+    { "from": "rf-parity", "to": "filters", "direction": "down", "protocol": "RF (~200 MHz)", "active": true },
+    { "from": "filters", "to": "fridge", "direction": "down", "protocol": "Coax + DC Looms", "active": true },
+    { "from": "fridge", "to": "qpu", "direction": "bidirectional", "protocol": "Bond Wires", "active": true }
+  ]
+}

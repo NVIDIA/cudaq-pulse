@@ -23,6 +23,7 @@ import dataclasses
 import functools
 import itertools
 import math
+import numbers
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -125,7 +126,7 @@ def program_clock_ghz(
     work; it never picks one.
     """
     if declared is not None:
-        if isinstance(declared, bool) or not isinstance(declared, (int, float)):
+        if isinstance(declared, bool) or not isinstance(declared, numbers.Real):
             raise _definition_error(
                 f"the quantum system's clock_ghz must be a number, got {declared!r}"
             )

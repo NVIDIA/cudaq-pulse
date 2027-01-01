@@ -84,26 +84,9 @@ def simulate_coupled(
     description: *target*) after the lowering *refused* it for holding a
     coupling line; any other refusal is raised again. *diverged* makes the
     error of an integrator that diverged."""
-    if not str(refused).startswith(_REFUSAL):
-        raise refused
-    from ..quantum_systems.models import TransmonModel
-    from ._trajectories import _TrajectoryOscillatorModel, simulate_trajectories
+    traced = _checked(refused, lowered, target, options["backend"])
+    from ._trajectories import simulate_trajectories
 
-    simulates = getattr(type(target.model), "_simulate", None)
-    # The trajectory model, and its subclasses (CatModel), choose their stepper.
-    traced = isinstance(target.model, _TrajectoryOscillatorModel)
-    if simulates is not TransmonModel._simulate and not traced:
-        raise refused
-    if options["backend"] != "cpu":
-        raise UnsupportedError(
-            "a program with a coupling line is simulated by the CPU backend "
-            '(backend="cpu"); the GPU backend does not simulate one yet'
-        ) from None
-    if getattr(lowered, "carriers", None):
-        raise UnsupportedError(
-            "a program with a coupling line and a qudit that a call binds (a parameter "
-            "annotated Qudit) is not simulated yet; pass the qudit as a static argument"
-        ) from None
     if getattr(target.model, "_buffer", None) == "eliminated":
         from ..quantum_systems._cat_eliminated import simulate_eliminated
 
@@ -128,6 +111,34 @@ def simulate_coupled(
         return _compiled(system, lowered)(lowered, target, **options)
     except _simulate._DivergedError as error:
         raise diverged(error) from None
+
+
+def _checked(refused: UnsupportedError, lowered: Any, target: Any, backend: str) -> bool:
+    """Whether *target*'s model may simulate *lowered* by trajectories, once
+    the lowering *refused* it for holding a coupling line. Any other refusal,
+    and a model that simulates in a way of its own, raise *refused*; what a
+    program with a coupling line does not take yet is refused by name."""
+    if not str(refused).startswith(_REFUSAL):
+        raise refused
+    from ..quantum_systems.models import TransmonModel
+    from ._trajectories import _TrajectoryOscillatorModel
+
+    simulates = getattr(type(target.model), "_simulate", None)
+    # The trajectory model, and its subclasses (CatModel), choose their stepper.
+    traced = isinstance(target.model, _TrajectoryOscillatorModel)
+    if simulates is not TransmonModel._simulate and not traced:
+        raise refused
+    if backend != "cpu":
+        raise UnsupportedError(
+            "a program with a coupling line is simulated by the CPU backend "
+            '(backend="cpu"); the GPU backend does not simulate one yet'
+        ) from None
+    if getattr(lowered, "carriers", None):
+        raise UnsupportedError(
+            "a program with a coupling line and a qudit that a call binds (a parameter "
+            "annotated Qudit) is not simulated yet; pass the qudit as a static argument"
+        ) from None
+    return traced
 
 
 def _compiled(system: Any, lowered: Any) -> Any:

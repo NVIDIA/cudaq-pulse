@@ -1553,6 +1553,43 @@ def test_the_figures_of_a_round_with_detectors_feedback_and_tones_are_those_coun
     assert row["exact"] is True
 
 
+@pulse.kernel(unroll_threshold=0)
+def probed_rounds(a, n: int):
+    da, ra = get_drive_line(a), get_readout_line(a)
+    for _ in range(n):
+        drive(da, square(20, 0.1))
+        sync(da, ra)
+        p = probe(ra, square(100, 0.05))
+        acquire(p, 10, square(60, 1.0))
+        sync(da, ra)
+    readout(ra, square(40, 0.05))
+
+
+def test_a_probe_is_a_pulse_of_its_readout_line():
+    row = summary(pulse.compile(probed_rounds, quantum_system=QS).lower(Q[0], 3))
+    lines = {entry["role"]: entry for entry in row["lines"]}
+    assert row["duration_cycles"] == 3 * 120 + 40
+    assert row["pulses"] == 3 + 4
+    assert (lines["readout"]["pulses"], lines["readout"]["busy_cycles"]) == (4, 3 * 100 + 40)
+    assert lines["readout"]["idle_cycles"] == 3 * 20
+    (loop,) = row["loops"]
+    assert (loop["trips"], loop["start_cycles"], loop["period_cycles"]) == (3, 0, 120)
+    assert loop["line_period_cycles"] == (120, 120)
+    assert loop["line_busy_cycles"] == (20, 100)
+    assert loop["line_ends_round"] == (False, True)
+
+
+def test_a_probe_is_no_readout_of_its_detector():
+    # The detector is held by the probe's acquisition windows, not the probe.
+    system = pulse.ControlSystem(
+        controllers=[pulse.Controller(detectors={Q[0].index: 0}, detector_recovery_cycles=5)]
+    )
+    compiled = pulse.compile(probed_rounds, quantum_system=QS, control_system=system)
+    (detector,) = summary(compiled.lower(Q[0], 3))["detectors"]
+    assert (detector["readouts"], detector["busy_cycles"]) == (1, 40)
+    assert detector["held_cycles"] == 40 + 5
+
+
 def _drifting(trips):
     # Loops of periods 100 and 101 cycles, and a long pulse on a third line
     # from cycle 9800: past the copies the lanes count one by one, they count

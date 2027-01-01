@@ -64,6 +64,19 @@ def test_a_time_prints_its_exact_value(time, text):
     assert repr(t) == str(t) == f"{t}" == text
 
 
+def test_formatting_a_time_keeps_its_unit_without_a_numeric_spec():
+    t, u = 20 * ns, 1.5 * us
+    # Width/alignment-only specs and the s type format the text, unit
+    # included, as !s does; numeric specs format the nanoseconds.
+    assert f"[{t}] [{u}]" == "[20 ns] [1.5 us]"
+    assert f"[{t:>10}] [{u:>10}]" == "[     20 ns] [    1.5 us]"
+    assert f"[{t:<10}] [{u:^10}]" == "[20 ns     ] [  1.5 us  ]"
+    assert f"[{t:*^12}] [{u:s}]" == "[***20 ns****] [1.5 us]"
+    assert f"[{t!s:>10}] [{u!s:>10}]" == "[     20 ns] [    1.5 us]"
+    assert f"[{t:.1f}] [{u:.1f}]" == "[20.0] [1500.0]"
+    assert f"[{t:10.2f}] [{u:e}]" == "[     20.00] [1.500000e+03]"
+
+
 def test_times_that_differ_print_differently():
     pairs = [
         (1234567 * ns, 1234568 * ns),
@@ -97,6 +110,29 @@ def test_arithmetic_keeps_the_unit_where_it_means_a_time():
     assert t // (3 * ns) == 6 and (t % (3 * ns)).exact_ns == 2
     assert 4 * ns < t <= 20 * ns and t > 0 * ns and t == 20 * ns and t != 4 * ns
     assert float(t) == 20.0 and float(2 * us) == 2000.0
+
+
+@pytest.mark.parametrize(
+    ("operation", "message"),
+    [
+        (lambda t: t * 1j, r"20 ns \* 1j is not a time"),
+        (lambda t: t / 1j, r"20 ns / 1j is not a time"),
+        (lambda t: t + 1j, r"20 ns \+ 1j is not a time"),
+        (lambda t: t - 1j, r"20 ns - 1j is not a time"),
+    ],
+    ids=["mul", "div", "add", "sub"],
+)
+def test_a_time_and_a_complex_number_refuse_to_drop_the_unit(operation, message):
+    with pytest.raises(TypeError, match=message) as error:
+        operation(20 * ns)
+    assert error.type.__name__ == "UnitError"
+
+
+def test_a_bool_is_refused_without_an_imaginary_part():
+    # bool is a numbers.Complex, but it has no imaginary part to name.
+    with pytest.raises(TypeError) as error:
+        (20 * ns) * True
+    assert "imaginary" not in str(error.value)
 
 
 @pytest.mark.parametrize(

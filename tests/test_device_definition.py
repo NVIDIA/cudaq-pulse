@@ -551,6 +551,47 @@ def test_replace_refuses_empty_or_non_string_name_and_non_string_attribution():
         qs.replace(attribution=3)
 
 
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"qudits": 5},
+            r"^qudits= maps each index to a PhysicalQudit, "
+            r"as in \{0: PhysicalQudit\(0, \.\.\.\)\}; got int$",
+        ),
+        (
+            {"qudits": "x"},
+            r"^qudits= maps each index to a PhysicalQudit, "
+            r"as in \{0: PhysicalQudit\(0, \.\.\.\)\}; got str$",
+        ),
+        (
+            {"couplings": None},
+            r"^QuantumSystem\.replace\(\)'s couplings must be "
+            r"an iterable of couplings, got NoneType$",
+        ),
+        (
+            {"couplings": ""},
+            r"^QuantumSystem\.replace\(\)'s couplings must be "
+            r"an iterable of couplings, got str$",
+        ),
+        (
+            {"residual_zz": 5},
+            r"^QuantumSystem\.replace\(\)'s residual_zz must be "
+            r"an iterable of residual ZZ entries, got int$",
+        ),
+        (
+            {"residual_zz": ""},
+            r"^QuantumSystem\.replace\(\)'s residual_zz must be "
+            r"an iterable of residual ZZ entries, got str$",
+        ),
+    ],
+)
+def test_replace_refuses_invalid_qudits_couplings_and_residual_zz(changes, message):
+    qs = pulse.quantum_system(TRANSMON_SURFACE17)
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        qs.replace(**changes)
+
+
 def test_a_variant_is_the_quantum_system_its_keywords_build():
     qs = pulse.quantum_system(TRANSMON_SURFACE17)
     q4 = qs.physical_qudits[4].replace(frequency_hz=5.0e9)

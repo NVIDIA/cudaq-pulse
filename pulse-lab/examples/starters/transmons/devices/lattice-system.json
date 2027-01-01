@@ -1,0 +1,49 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.0.0+unknown",
+  "name": "transmon_lattice:1",
+  "model": {
+    "kind": "transmon"
+  },
+  "attribution": "",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -330000000.0,
+      "t1_us": 25.0,
+      "t2_star_us": 15.0,
+      "label": "Q0",
+      "drive": null,
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 3.141592653589793
+        },
+        {
+          "gate": "x90",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0,
+          "area_rad": 1.5707963267948966
+        }
+      ]
+    }
+  ],
+  "couplings": [],
+  "residual_zz": [],
+  "layout": [
+    0
+  ],
+  "clock_ghz": 2.0
+}

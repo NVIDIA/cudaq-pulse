@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "name": "Storage two-photon population · Python",
+  "target": "cat_chain:5",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "examples/storage-two-photon-population.py",
+    "entry": "storage_two_photon_population",
+    "options": {
+      "qudits": [
+        0
+      ],
+      "simulation": {
+        "levels": 20,
+        "dt_ns": 0.025
+      },
+      "metric_level": 2,
+      "system_file": "devices/cat-chain5-system.json",
+      "target_profile": "devices/cat-chain5-target.json",
+      "device_profile": "devices/cat-chain5-system.json",
+      "metric_qudit": 0
+    }
+  },
+  "axes": [
+    {
+      "name": "drive_amplitude",
+      "label": "Drive amplitude",
+      "start": 0,
+      "stop": 0.9,
+      "count": 9
+    }
+  ]
+}

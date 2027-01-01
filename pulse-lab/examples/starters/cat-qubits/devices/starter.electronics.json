@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "parts": [
+    { "id": "cavity-reference", "kind": "Reference", "fields": { "ghz": 0.01 } },
+    { "id": "storage-sequencer", "kind": "Sequencer", "fields": { "clock_ghz": 1, "reference": "cavity-reference" } },
+    { "id": "ancilla-sequencer", "kind": "Sequencer", "fields": { "clock_ghz": 1, "reference": "cavity-reference" } },
+    { "id": "displacement-I", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 4 } },
+    { "id": "displacement-Q", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 4 } },
+    { "id": "buffer-pump-DAC", "kind": "DAC", "fields": { "rate_ghz": 4, "grid_samples": 4, "min_samples": 32 } },
+    { "id": "parity-probe-DAC", "kind": "DAC", "fields": { "rate_ghz": 2, "grid_samples": 2 } },
+    { "id": "parity-ADC", "kind": "ADC", "fields": { "rate_ghz": 2, "pipeline_ns": 10 } },
+    { "id": "storage-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "buffer-pump-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "ancilla-readout-tones", "kind": "Tones", "fields": { "count": 2 } },
+    { "id": "storage-memory", "kind": "Memory", "fields": { "samples": 131072 } },
+    { "id": "pump-memory", "kind": "Memory", "fields": { "samples": 262144 } },
+    { "id": "ancilla-memory", "kind": "Memory", "fields": { "samples": 65536 } },
+    { "id": "parity-threshold", "kind": "Discriminator", "fields": { "latency_ns": 14 } },
+    { "id": "parity-feedback-link", "kind": "DigitalLink", "fields": { "latency_ns": 5 } },
+    { "id": "displacement-IQ-out", "kind": "Output", "fields": { "sequencer": "storage-sequencer", "dacs": ["displacement-I", "displacement-Q"], "tones": "storage-tones", "memory": "storage-memory" } },
+    { "id": "buffer-pump-out", "kind": "Output", "fields": { "sequencer": "storage-sequencer", "dacs": ["buffer-pump-DAC"], "tones": "buffer-pump-tones", "memory": "pump-memory" } },
+    { "id": "ancilla-probe-out", "kind": "Output", "fields": { "sequencer": "ancilla-sequencer", "dacs": ["parity-probe-DAC"], "tones": "ancilla-readout-tones", "memory": "ancilla-memory" } },
+    { "id": "ancilla-return-in", "kind": "Input", "fields": { "sequencer": "ancilla-sequencer", "adc": "parity-ADC", "discriminator": "parity-threshold", "tones": "ancilla-readout-tones" } },
+    { "id": "storage-feedline", "kind": "Cable", "fields": { "delay_ns": 6, "loss_db": 2 } },
+    { "id": "storage-attenuator", "kind": "Attenuator", "fields": { "db": 18, "band_hz": [3500000000, 5000000000] } },
+    { "id": "pump-coax", "kind": "Cable", "fields": { "delay_ns": 4, "loss_db": 1 } },
+    { "id": "pump-filter", "kind": "Stage", "fields": { "delay_ns": 1, "gain_db": -2, "band_hz": [6800000000, 7600000000] } },
+    { "id": "parity-probe-coax", "kind": "Cable", "fields": { "delay_ns": 7, "loss_db": 2 } },
+    { "id": "A01-return-coax", "kind": "Cable", "fields": { "delay_ns": 10, "loss_db": 2 } },
+    { "id": "A12-return-coax", "kind": "Cable", "fields": { "delay_ns": 12, "loss_db": 2.5 } },
+    { "id": "parity-readout-amp", "kind": "Amplifier", "fields": { "delay_ns": 1, "gain_db": 22, "band_hz": [7900000000, 8250000000] } }
+  ],
+  "lines": [
+    { "id": "C0-displacement", "kind": "drive", "carrier": 0, "terminal": "displacement-IQ-out", "stages": ["storage-feedline", "storage-attenuator"] },
+    { "id": "C1-displacement", "kind": "drive", "carrier": 2, "terminal": "displacement-IQ-out", "stages": ["storage-feedline", "storage-attenuator"] },
+    { "id": "B0-pump", "kind": "drive", "carrier": 1, "terminal": "buffer-pump-out", "stages": ["pump-coax", "pump-filter"] },
+    { "id": "B1-pump", "kind": "drive", "carrier": 3, "terminal": "buffer-pump-out", "stages": ["pump-coax", "pump-filter"] },
+    { "id": "A01-parity-probe", "kind": "probe", "carrier": 10, "terminal": "ancilla-probe-out", "stages": ["parity-probe-coax"] },
+    { "id": "A12-parity-probe", "kind": "probe", "carrier": 11, "terminal": "ancilla-probe-out", "stages": ["parity-probe-coax"] },
+    { "id": "A01-parity-return", "kind": "return", "carrier": 10, "terminal": "ancilla-return-in", "stages": ["A01-return-coax", "parity-readout-amp"] },
+    { "id": "A12-parity-return", "kind": "return", "carrier": 11, "terminal": "ancilla-return-in", "stages": ["A12-return-coax", "parity-readout-amp"] }
+  ],
+  "wires": [
+    { "id": "ancilla-to-storage", "source": "ancilla-return-in", "target": "storage-sequencer", "via": "parity-feedback-link" }
+  ],
+  "measurements": [
+    { "kind": "probe", "carrier": 10, "ns": 8 },
+    { "kind": "probe", "carrier": 11, "ns": 8 },
+    { "kind": "round_trip", "carrier": 10, "ns": 21 },
+    { "kind": "round_trip", "carrier": 11, "ns": 24 },
+    { "kind": "wire", "wire": "ancilla-to-storage", "ns": 58 }
+  ]
+}

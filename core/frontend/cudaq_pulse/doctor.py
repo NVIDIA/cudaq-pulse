@@ -548,23 +548,27 @@ def _unreadable(error: OSError, file: str) -> Problem:
 def _check_system(spec: str, as_json: bool, write: Callable[[str], None]) -> int:
     """Check a registered quantum system or system file and its controller backends."""
     from ._device import QuantumSystem, quantum_system
-    from .quantum_systems._registry import names_system_file
+    from .quantum_systems._registry import names_system_file, system_directory_error
 
     problems: tuple[Problem, ...] = ()
     summary: dict[str, Any] | None = None
-    try:
-        dev = QuantumSystem.load(spec) if names_system_file(spec) else quantum_system(spec)
-    except PulseError as error:
-        problems = error.problems or (Problem(str(error), file=spec),)
-        # QuantumSystem.load raises NotFoundError from the OSError of a missing file or a directory.
-        if isinstance(error.__cause__, OSError):
-            problems = (_unreadable(error.__cause__, spec),)
-    except OSError as error:
-        problems = (_unreadable(error, spec),)
+    dir_error = system_directory_error(spec)
+    if dir_error is not None:
+        problems = (Problem(dir_error, file=spec),)
     else:
-        summary = {"name": dev.name, "qudits": len(dev.layout), "layout": list(dev.layout)}
-        if dev.control_system is not None:
-            summary["control_system"], problems = _control_summary(dev.control_system, spec)
+        try:
+            dev = QuantumSystem.load(spec) if names_system_file(spec) else quantum_system(spec)
+        except PulseError as error:
+            problems = error.problems or (Problem(str(error), file=spec),)
+            # QuantumSystem.load raises NotFoundError from the OSError of a missing file.
+            if isinstance(error.__cause__, OSError):
+                problems = (_unreadable(error.__cause__, spec),)
+        except OSError as error:
+            problems = (_unreadable(error, spec),)
+        else:
+            summary = {"name": dev.name, "qudits": len(dev.layout), "layout": list(dev.layout)}
+            if dev.control_system is not None:
+                summary["control_system"], problems = _control_summary(dev.control_system, spec)
     if as_json:
         import json
 
@@ -712,6 +716,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         parser.error("--yes and --project apply to --setup-editor")
     if args.json and args.setup_editor:
         parser.error("--json does not apply to --setup-editor")
+    if args.project is not None and not args.project.is_dir():
+        parser.error(f"--project {args.project} is not a directory")
     if args.system is not None:
         return _check_system(args.system, args.json, lambda line: print(line, file=stream))
     if args.setup_editor:

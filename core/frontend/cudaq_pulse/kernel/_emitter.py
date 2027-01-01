@@ -154,7 +154,7 @@ _SCALARS = (int, float, complex, str, bytes, bool, type(None))
 
 # Bad-argument failures of a Python call evaluated at trace time. Anything
 # else (CompilationError, MemoryError, KeyboardInterrupt, ...) propagates.
-_EVALUATION_ERRORS = (TypeError, ValueError, ArithmeticError, LookupError)
+_EVALUATION_ERRORS = (TypeError, ValueError, ArithmeticError, LookupError, AttributeError)
 
 
 class _EmptyCell:

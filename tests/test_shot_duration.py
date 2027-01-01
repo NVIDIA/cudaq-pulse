@@ -14,6 +14,7 @@ import time
 from fractions import Fraction
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 from cudaq_pulse import Controller, ControlSystem
 from cudaq_pulse.controller import Shot
@@ -180,6 +181,12 @@ def test_relax_refuses_a_qudit_that_states_no_t1_by_name():
         low.shot_duration(reset="relax", residual=1e-3)
     # A reset given as a time needs no T1.
     assert low.shot_duration(reset=5 * pulse.us) == low.duration + 5 * pulse.us
+
+
+def test_a_numpy_integer_reset_matches_an_int_reset():
+    qs = _system([Controller()])
+    low = pulse.compile(measured_reset, quantum_system=qs).lower(qs.qudits[0])
+    assert low.shot_duration(reset=np.int64(1000)) == low.shot_duration(reset=1000)
 
 
 def test_a_wait_known_only_when_it_runs_counts_at_its_highest():
@@ -465,3 +472,15 @@ def test_the_shot_is_the_sum_written_out_for_random_controllers(seed):
     if period is not None:
         total = math.ceil(total / Fraction(period)) * Fraction(period)
     assert low.shot_duration(reset=reset) == pulse.Time(total)
+
+
+def test_shot_duration_accepts_numpy_integers_and_refuses_bool():
+    import numpy as np
+
+    qs = _system([Controller()])
+    low = pulse.compile(rounds, quantum_system=qs).lower(qs.qudits[0], 1)
+    expected = low.shot_duration(reset=1000)
+    assert low.shot_duration(reset=np.int64(1000)) == expected
+    assert low.shot_duration(reset=np.int32(1000)) == expected
+    with pytest.raises(pulse.InvalidTypeError):
+        low.shot_duration(reset=np.bool_(True))

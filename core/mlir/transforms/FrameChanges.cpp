@@ -138,6 +138,14 @@
 #include <array>
 #include <optional>
 
+namespace pulse {
+/// See ScheduleAlap.cpp.
+/// A loop, the rounds to take off its front and back (both none: written
+/// out; front negative: refused), and the change it is for.
+using AnswerCrossing =
+    std::tuple<mlir::Operation *, int64_t, int64_t, mlir::Operation *>;
+} // namespace pulse
+
 #if PULSE_COUPLED == 0
 namespace pulse {
 namespace coupled {
@@ -147,6 +155,9 @@ namespace coupled {
 /// its place, an outcome usable `latency` cycles after its readout ends;
 /// either way the marks are set again from the code.
 bool placeToneChanges(mlir::ModuleOp module, bool place, int64_t latency);
+/// pulse::loopsAnswersCross for a module that holds a coupling line.
+llvm::SmallVector<AnswerCrossing> loopsAnswersCross(mlir::Operation *op,
+                                                    int64_t latency);
 /// Refuses a followed change made strictly inside a pump that follows it
 /// (the refusal `simulate` makes), so that a compiled program is never one
 /// that `simulate` refuses for it. Failure, with the error emitted on the
@@ -157,11 +168,6 @@ mlir::LogicalResult refuseFollowedInsidePump(mlir::ModuleOp module);
 #endif
 
 namespace pulse {
-/// See ScheduleAlap.cpp.
-/// A loop, the rounds to take off its front and back (both none: written
-/// out; front negative: refused), and the change it is for.
-using AnswerCrossing =
-    std::tuple<mlir::Operation *, int64_t, int64_t, mlir::Operation *>;
 llvm::SmallVector<AnswerCrossing> loopsAnswersCross(mlir::Operation *function,
                                                     int64_t latency);
 /// Whether a pulse.call has been verified in this process
@@ -386,6 +392,10 @@ public:
     return openers.lookup(change);
   }
 
+  /// Whether the walk met an op that opens a segment: the function's timing
+  /// can move while it runs.
+  bool opensSegments() const { return openedAny; }
+
   /// Whether a loop around `change` opens a segment: its rounds past the
   /// first make the change in another segment than the first.
   bool inOpeningLoop(mlir::Operation *change) const {
@@ -423,6 +433,8 @@ private:
   llvm::DenseMap<mlir::Operation *, mlir::Operation *> openers;
   /// The loops that hold an op that opens a segment.
   llvm::SmallPtrSet<mlir::Operation *, 4> opening;
+  /// Whether any op opens a segment (opensSegments).
+  bool openedAny = false;
   /// What `opened` held where a branch starts, once a segment was opened.
   llvm::DenseMap<mlir::Operation *,
                  llvm::SmallDenseMap<int64_t, mlir::Operation *, 2>>
@@ -480,6 +492,7 @@ private:
       // before a branch could be in another segment than a change.
       if (segments) {
         if (opens(&op)) {
+          openedAny = true;
           opened[timelineOf(&op)] = &op;
           for (mlir::Operation *loop = op.getParentOfType<mlir::scf::ForOp>();
                loop; loop = loop->getParentOfType<mlir::scf::ForOp>())
@@ -1022,6 +1035,18 @@ public:
             }
           }
         }
+      } else if (mlir::isa<pulse::ShiftPhaseOp>(change) && !retunesIn(change) &&
+                 !(linesAt && linesAt->opensSegments()) &&
+                 (time = nextPulse(change->getResult(0), depth))) {
+        // A phase shift in a function that changes no frequency does the
+        // same whenever it is made, so with no value to wait for it is made
+        // at the next drive or readout in a loop inside, in its first round,
+        // as where that round is peeled off. The start of a round can be
+        // another line's (a line of the loop that keeps its own period). A
+        // change that retimes stays where its tone and line are free, and
+        // where the timing can move while the program runs, the pulse may be
+        // in a later segment than the change.
+        source = change;
       } else if (std::optional<Time> reached = lineLater(change, line, depth)) {
         // One that retimes, whose line a loop carries and is free later
         // than its round starts: made there, as the rounds written out
@@ -3467,9 +3492,7 @@ private:
       if (tainted.contains(value))
         free.erase(value);
     tainted.clear();
-    // Without the schedule passes taking a first round off (a module with
-    // a coupling line), the first round would differ.
-    if (!at || (pulse::kCoupled && !peeled.empty()))
+    if (!at)
       return std::nullopt;
     // Compared over the rounds the loops make: a pulse after a loop inside
     // comes after each of its rounds.
@@ -5185,8 +5208,8 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
   }
   // The schedule passes are asked to run again, taking those first rounds
   // off: whoever runs them reads and removes the ask (the bindings run the
-  // passes again once). A module with a coupling line is not reshaped.
-  if (firstRounds && !pulse::kCoupled) [[unlikely]]
+  // passes again once).
+  if (firstRounds) [[unlikely]]
     module->setAttr(kFirstRoundsWantedAttr, mark);
   return changed;
 }
@@ -5345,26 +5368,14 @@ struct PulseFrameChangesPass
 };
 #endif
 
-} // namespace
-
-#if PULSE_COUPLED == 0
-std::unique_ptr<mlir::Pass> pulse::createPulseFrameChangesPass() {
-  return std::make_unique<PulseFrameChangesPass>();
-}
-
-std::unique_ptr<mlir::Pass>
-pulse::createPulseFrameChangesPass(int64_t readoutLatency) {
-  return std::make_unique<PulseFrameChangesPass>(readoutLatency);
-}
-
 llvm::SmallVector<pulse::AnswerCrossing>
-pulse::loopsAnswersCross(mlir::Operation *op, int64_t latency) {
+findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   llvm::SmallVector<pulse::AnswerCrossing> loops;
   auto function = mlir::dyn_cast<mlir::func::FuncOp>(op);
   if (!function)
     return loops;
   auto module = function->getParentOfType<mlir::ModuleOp>();
-  if (!module || pulse::saysCouplingLines(module))
+  if (!module)
     return loops;
   // Only a loop that holds a tone change made once its value is in, or one
   // that retimes (FramePlacement::carriedPlace), is reshaped
@@ -5385,6 +5396,16 @@ pulse::loopsAnswersCross(mlir::Operation *op, int64_t latency) {
   LinesAtChanges lines(function, classical::declaresClassicalCalls(module),
                        &FramePlacement::hasChosenValue);
   FramePlacement placement(context, names, outcomes);
+#if PULSE_COUPLED
+  if (pulse::kCoupled)
+    function.walk([&](pulse::DriveOp drive) {
+      if (mlir::isa<pulse::CouplingLineType>(drive.getLine().getType())) {
+        placement.pumped = true;
+        return mlir::WalkResult::interrupt();
+      }
+      return mlir::WalkResult::advance();
+    });
+#endif
   placement.noteCrossings(&loops);
   placement.knowChosen(lines.anyChosen);
   placement.knowLines(&lines);
@@ -5402,6 +5423,27 @@ pulse::loopsAnswersCross(mlir::Operation *op, int64_t latency) {
   for (auto &[op, attributes] : held)
     op->setAttrs(attributes);
   return loops;
+}
+
+} // namespace
+
+#if PULSE_COUPLED == 0
+std::unique_ptr<mlir::Pass> pulse::createPulseFrameChangesPass() {
+  return std::make_unique<PulseFrameChangesPass>();
+}
+
+std::unique_ptr<mlir::Pass>
+pulse::createPulseFrameChangesPass(int64_t readoutLatency) {
+  return std::make_unique<PulseFrameChangesPass>(readoutLatency);
+}
+
+llvm::SmallVector<pulse::AnswerCrossing>
+pulse::loopsAnswersCross(mlir::Operation *op, int64_t latency) {
+  if (auto function = mlir::dyn_cast<mlir::func::FuncOp>(op))
+    if (auto module = function->getParentOfType<mlir::ModuleOp>())
+      if (pulse::saysCouplingLines(module)) [[unlikely]]
+        return pulse::coupled::loopsAnswersCross(op, latency);
+  return findAnswerCrossings(op, latency);
 }
 
 bool pulse::markFrameUpdates(mlir::ModuleOp module) {
@@ -5430,6 +5472,11 @@ inline namespace coupled {
 bool placeToneChanges(mlir::ModuleOp module, bool place, int64_t latency) {
   return place ? ::placeAndMark<true>(module, latency)
                : ::placeAndMark<false>(module, latency);
+}
+
+llvm::SmallVector<AnswerCrossing> loopsAnswersCross(mlir::Operation *op,
+                                                    int64_t latency) {
+  return ::findAnswerCrossings(op, latency);
 }
 
 mlir::LogicalResult refuseFollowedInsidePump(mlir::ModuleOp module) {

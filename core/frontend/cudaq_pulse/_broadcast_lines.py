@@ -371,14 +371,21 @@ def armed_like(found: Any, builder: Any) -> None:
 
 
 def _clocked_module(
-    self: Any, module: Any, target: Any, clocks: Any, max_duration_cycles: int | None
+    self: Any,
+    module: Any,
+    target: Any,
+    clocks: Any,
+    max_duration_cycles: int | None,
+    used_links: Sequence[int] = (),
 ) -> Any:
     """``_MachineModel._clocked_module``, and each broadcast line *module*
     acquired (from its lowest qudit) given all its qudits and its tone's
     frequency (the ``pulse-broadcast-lines`` pass)."""
     from .compiler import _MachineModel
 
-    fine_delays = _MachineModel._clocked_module(self, module, target, clocks, max_duration_cycles)
+    fine_delays = _MachineModel._clocked_module(
+        self, module, target, clocks, max_duration_cycles, used_links
+    )
     entries = []
     for found in dict.fromkeys(_lines(self._system).values()):
         hz = _tone_hz(found, target)[0]

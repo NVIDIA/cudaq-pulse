@@ -56,6 +56,8 @@ from cudaq_pulse.ops import (
     square,
 )
 
+from tests._tools import under_sanitizers
+
 # The library reads CUDAQ_PULSE_TEST_WALK_LOOPS once, as it loads: set as
 # this process started, both sides would walk. Only the child of `walked`
 # sets it.
@@ -1054,8 +1056,13 @@ def test_the_rounds_written_out_count_whatever_loops_are_around_them(name):
             start = time.perf_counter()
             found.append(events(name, "asap", threshold))
             seconds = time.perf_counter() - start
-            if threshold is not None and threshold < 10**6 and isinstance(found[-1], str):
-                # Refused at the cost of a short loop.
+            if (
+                threshold is not None
+                and threshold < 10**6
+                and isinstance(found[-1], str)
+                and not under_sanitizers()
+            ):
+                # Refused at the cost of a short loop on uninstrumented builds.
                 assert seconds < 1, (threshold, seconds)
     finally:
         del SHAPES[name]

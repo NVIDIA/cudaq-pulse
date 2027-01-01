@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "name": "visual_chevron",
+  "label": "Rabi chevron",
+  "channels": [{"id": "drive_q0", "kind": "drive", "carrier": 0}],
+  "parameters": [
+    {"name": "amplitude", "type": "float", "unit": "", "default": 0.16},
+    {"name": "detuning_hz", "type": "float", "unit": "Hz", "default": 0}
+  ],
+  "operations": [
+    {"id": "frequency_offset", "kind": "frequency", "channel": "drive_q0", "hz": "detuning_hz"},
+    {"id": "drive_envelope", "kind": "gaussian", "channel": "drive_q0", "amplitude": "amplitude", "duration_ns": 32, "sigma_ns": 8}
+  ]
+}

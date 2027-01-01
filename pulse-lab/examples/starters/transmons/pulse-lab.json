@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "name": "Transmons",
+  "default_recipe": "experiments/lattice-rabi-python.lab.json",
+  "environment": {}
+}

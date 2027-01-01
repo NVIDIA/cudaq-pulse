@@ -533,15 +533,14 @@ one parsed from text is lowered to qop and cudm; a pass, a parse and the
 verification of a loaded module fail with their errors; and a child interpreter imports the package,
 compiles, lowers and exits.
 
-The Python suite runs under address and undefined behavior in a job of its
-own, `sanitizers (python sweep, advisory)`, on a push to `main` and on a
-manual run of the workflow (`gh workflow run sanitizers.yml --ref <branch>`),
-not on a pull request. It and the thread build are informational until the
-MLIR toolchain is built with the sanitizers too: a failure there fails
-neither the workflow's run nor a required check. The sweep leaves out the
-tests marked `slow` and stops after 40 minutes, as a failure. A test of a
-raw time or memory limit skips itself under a sanitizer runtime, which
-multiplies both (`skip_raw_limit` and `under_sanitizers` in
+The Python sweep under address and undefined behavior shares one instrumented
+build across eight advisory shards on a push to `main` or a manual run
+(`gh workflow run sanitizers.yml --ref <branch>`). The sweep and the thread
+build are informational until the MLIR toolchain is built with the sanitizers
+too. Each shard uses `--shard` to select its share of the tests outside the
+`gpu` and `slow` markers, runs them with two workers and fails after 90
+minutes. A test of a raw time or memory limit skips itself under a sanitizer
+runtime, which multiplies both (`skip_raw_limit` and `under_sanitizers` in
 `tests/_tools.py`; the child limits of `tests/_child.py` and the timings of
 `tests/_work.py` call it); the unsanitized jobs check those limits. For the
 Python suite, preload the runtimes into the uninstrumented interpreter;
@@ -1017,8 +1016,12 @@ after its release. [zizmor](https://docs.zizmor.sh/) audits the workflows
   progress, so only the newest commit of `main` builds wheels; a tag's run
   and a manual run are never cancelled by another run.
 - `gpu-tests.yml`: the GPU tests, called by `ci.yml` and `wheels.yml`.
-- `docs.yml`: Sphinx with warnings as errors; deploys `main` to GitHub Pages
-  once Pages takes its source from GitHub Actions, and warns until then.
+- `docs.yml`: builds Sphinx with warnings as errors and tests the browser Lab.
+  The combined site deploys from `main` on the first merge of Pulse Lab, at
+  08:37 UTC nightly, and on manual dispatch. Maintainers can select **Actions →
+  docs → Run workflow** and choose `main` to publish on demand. A dispatch on a
+  topic branch uploads a preview artifact. Pages must use GitHub Actions as
+  its source for deployment.
 - `property-nightly.yml`: the property tests (every test file that imports
   hypothesis) with random examples, the slow physics checks (`nightly`),
   the perf guard, and check-pulse at every test level on the platforms and
@@ -1037,23 +1040,32 @@ after its release. [zizmor](https://docs.zizmor.sh/) audits the workflows
 
 ### Which jobs a change runs
 
-`ci.yml`, `docs.yml` and `sanitizers.yml` each start with a `changes` job
+`ci.yml` and `sanitizers.yml` each start with a `changes` job
 that classes the change by the paths it touches (`tools/ci-changes.py`):
 
 | The change touches | Class | What runs |
 | --- | --- | --- |
 | `core/mlir`, `core/runtime`, `cmake/`, `packaging/`, `test/`, `.github/workflows` or `.github/actions`; an input of the native build in any directory (a C or C++ source or header, a CMake file, `tools/mlir-toolchain.lock.json`, `tools/fetch-mlir-toolchain.py`, `tests/runtime/fake_cudensitymat/`, `pyproject.toml`, `uv.lock`); or a path the tool does not name | native | every job |
 | anything else in `core/frontend`, `tests/`, `examples/`, `challenges/`, `benchmarks/`, `tools/`; `pyrightconfig.json`, `.pre-commit-config.yaml` | python | every job but `old-compilers` |
-| `docs/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint, the docs build and `test-docs`, one job with the tests that read these files |
+| `docs/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint and `test-docs`, one job with the tests that read these files |
 | only files no test reads (`CITATION.cff`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, issue templates) | none | lint |
+| `pulse-lab/console/` (Pulse Lab's browser console, its lockfile and its configuration) | console | lint and `console`, one job that runs `npm ci`, `tsc`, the Vitest suite and the production build on Node 24 |
 
-A change takes the widest class of its paths. A path the tool does not name
+A change takes the widest class of its paths. The console class stands
+apart from the others: a change of the console alone runs lint and the
+`console` job and none of the native jobs, and a change that also touches
+another class runs that class's jobs as well. The `console` job also runs
+for a change of its own workflow, `pulse-lab-console.yml`, which stays
+native, and for no other path: a change elsewhere in `pulse-lab/`, even of
+a file the console imports, does not run it. It does not run ESLint,
+as `npm run lint` does not pass yet. A path the tool does not name
 runs every job, so a new directory is tested in full until it is placed in
 the tool. `pyproject.toml` holds the build's configuration and `uv.lock` the
 versions of CMake, Ninja, lit and nanobind that the build jobs install, so
 a change of either, a dependency update included, also builds with the old
 compilers. Only a pull request is classed: a push to `main`, a manual run
-and a run whose base cannot be compared run every job. The perf gate runs
+and a run whose base cannot be compared run every job, except that a push
+runs the `console` job only when it changes the console or that workflow. The perf gate runs
 for the native and python classes, which is every change that can move it.
 `tests/test_ci_changes.py` holds the classes, the condition on each job, the
 tests that `test-docs` runs and the summary.
@@ -1070,11 +1082,10 @@ a job the change does not need ran, and when the classifier did not succeed
 or its answers are not each `true` or `false`. A job's `if:` in `ci.yml` and
 its line in the tool's plan say the same condition, and
 `tests/test_ci_changes.py` fails when they differ: a new job, or a changed
-condition, is written in both. Require `ci-ok` on `main`, with `docs (build)`
-and `sanitizers (address+undefined)`, whose skipped runs count as passed:
-unless its run is cancelled, each is skipped only when the classifier
-succeeded and answered that the change cannot reach it, and otherwise runs,
-with a first step that fails unless the classifier succeeded and answered.
+condition, is written in both. Require `ci-ok` on `main`. The
+`sanitizers (address+undefined)` job is skipped when the classifier succeeds
+and shows the change cannot reach it. Otherwise its first check after
+checkout requires a successful classifier answer.
 
 ### GPU CI
 
@@ -1290,7 +1301,10 @@ Release notes come from `CHANGELOG.md`, not from the commit history:
 pre-release uses the section of the release it precedes. The section is
 written once per release (step 1 above), not by each pull request; the top
 section, `## [X.Y.Z] - Unreleased`, is the only undated one, so everything in
-it reaches the release notes.
+it reaches the release notes. GitHub refuses a release body over 125,000
+characters: `wheels.yml` passes `--github`, which prints a longer section as
+the number of entries under each heading and a link to the section at the
+release's tag.
 
 Before anything is released, the `release-meta` job checks the tag with
 `tools/release-meta.py`: it must name a version `X.Y.Z`, `X.Y.Z.postN` or

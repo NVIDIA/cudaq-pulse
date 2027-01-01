@@ -14,7 +14,7 @@ import os
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from .._errors import InvalidTypeError, InvalidValueError, _hide
+from .._errors import InvalidTypeError, InvalidValueError, NotFoundError, _hide
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -115,6 +115,8 @@ def _plot_schedule(
     *,
     interactive: bool,
 ) -> Figure:
+    from ..compiler import ScheduledEvent, ScheduledKernel
+
     program = None
     per_controller = set()
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
@@ -122,8 +124,6 @@ def _plot_schedule(
         names = {}
         line_labels: dict[int, str] = {}
     else:
-        from ..compiler import ScheduledKernel
-
         if not isinstance(schedule, ScheduledKernel):
             raise InvalidTypeError(
                 "plot_schedule() takes a scheduled kernel or its events, "
@@ -136,6 +136,8 @@ def _plot_schedule(
         events = schedule.schedule
         names = dict(schedule.options.machine.link_names)
         line_labels = _line_labels(schedule)
+    if title is not None and not isinstance(title, str):
+        raise InvalidTypeError(f"title must be a string or None, got {type(title).__name__}")
     if not _is_figsize(figsize):
         raise InvalidValueError(
             f"figsize is (width, height) in inches, two numbers greater than 0; got {figsize!r}"
@@ -143,7 +145,12 @@ def _plot_schedule(
     link_label = {v: k for k, v in names.items()}
     # Rows are lines, then the links of classical calls.
     spans: list[tuple[str, _Row, int, int]] = []
-    for ev in events:
+    for index, ev in enumerate(events):
+        if not isinstance(ev, ScheduledEvent):
+            raise InvalidTypeError(
+                "plot_schedule() takes a scheduled kernel or its events; "
+                f"item {index} is {type(ev).__name__}"
+            )
         if ev.start_cycles is None or ev.duration_cycles is None:
             raise InvalidValueError(
                 "the module is not scheduled; lower the kernel with its float arguments"
@@ -274,7 +281,8 @@ def save_schedule(
     The extension of *path* picks the format (``.png``, ``.svg``, ``.pdf``
     and the others matplotlib writes). The file is written at 150 dpi
     without opening a window. A path without an extension, including
-    one ending in a period, uses matplotlib's default format.
+    one ending in a period, uses matplotlib's default format. The parent
+    folder must already exist.
 
     Args:
         schedule: A compiled kernel call (``kernel.lower(...)``) or its ``schedule``.
@@ -307,6 +315,14 @@ def save_schedule(
                 f"save_schedule(): {path_text!r} has the extension {extension}, "
                 f"which is no format matplotlib writes; use one of {formats}"
             )
+
+    folder = os.path.dirname(path_text)
+    if folder and not os.path.isdir(folder):
+        raise NotFoundError(
+            f"save_schedule(): folder {folder!r} does not exist; "
+            "save_schedule() does not create folders; "
+            "create it first, for example with os.makedirs()"
+        )
 
     fig = _plot_schedule(schedule, figsize, title, interactive=False)
     fig.savefig(path, dpi=150, bbox_inches="tight")

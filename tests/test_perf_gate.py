@@ -18,6 +18,8 @@ from pathlib import Path
 import cudaq_pulse
 import pytest
 
+from tests._tools import under_sanitizers
+
 _ROOT = Path(__file__).resolve().parents[1]
 
 # The wheels' tests run on a copy of tests/ without the tools.
@@ -2787,6 +2789,8 @@ def test_settling_the_heap_merges_the_free_chunks_and_empties_the_cache():
     if getattr(libc, "malloc_trim", None) is None or getattr(libc, "mallinfo2", None) is None:
         assert cases._settle_heap()() is None
         pytest.skip("glibc's allocator only")
+    if under_sanitizers():
+        pytest.skip("the preloaded sanitizer can replace glibc's malloc and free")
     libc.mallinfo2.restype = _Mallinfo2
     libc.malloc.restype = ctypes.c_void_p
     libc.malloc.argtypes = [ctypes.c_size_t]

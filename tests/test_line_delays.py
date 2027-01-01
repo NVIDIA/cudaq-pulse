@@ -185,6 +185,8 @@ def test_a_fine_delay_comes_in_whole_steps_of_the_controllers_fine_delay_step():
         (lambda: DriveLine(0, delay_ns=-1.0), pulse.InvalidValueError, "cannot be negative"),
         (lambda: DriveLine(0, delay_ns=-1 * pulse.ns), pulse.InvalidValueError, "-1.0 ns"),
         (lambda: DriveLine(0, delay_ns=float("nan")), pulse.InvalidValueError, "a number of ns"),
+        (lambda: DriveLine(0, delay_ns=True), pulse.InvalidTypeError, "a number of ns"),
+        (lambda: DriveLine(0, delay_ns="4 ns"), pulse.InvalidTypeError, "a number of ns"),
         (lambda: ReadoutLine(-1), pulse.InvalidValueError, "negative carrier index"),
         (lambda: DriveLine("d0"), pulse.InvalidTypeError, "a qudit or a list of qudits"),
         (
