@@ -1046,8 +1046,15 @@ private:
   }
 
   /// The period of `loop` (at depth `level`): its first scheduled op's
-  /// (none, 0).
-  static int64_t periodOf(mlir::scf::ForOp loop, size_t level) {
+  /// (none, 0). Found once a loop: every loop inside asks for it.
+  int64_t periodOf(mlir::scf::ForOp loop, size_t level) {
+    auto [it, inserted] = periods.try_emplace(loop.getOperation(), 0);
+    if (inserted)
+      it->second = firstPeriod(loop, level);
+    return it->second;
+  }
+
+  static int64_t firstPeriod(mlir::scf::ForOp loop, size_t level) {
     int64_t period = 0;
     std::optional<int64_t> first;
     loop.getBody()->walk([&](mlir::Operation *op) {
@@ -1374,6 +1381,8 @@ private:
   Outcomes *outcomes = nullptr;
   std::deque<Body> kept;
   llvm::DenseMap<mlir::Operation *, Body *> bodies;
+  /// periodOf's answer by loop.
+  llvm::DenseMap<mlir::Operation *, int64_t> periods;
 };
 
 class FramePlacement {
