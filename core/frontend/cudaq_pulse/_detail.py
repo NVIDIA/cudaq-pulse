@@ -663,7 +663,11 @@ def _ran_on(
         for at, (detuned, how, kind, loop, _) in enumerate(places):
             if turning[at] and row[at]:
                 found = tones[at]
-                if detuned is None or found is None or how & _FOLLOWS_MIXED:
+                if (
+                    detuned is None
+                    or found is None
+                    or (how & _FOLLOWS_MIXED and (found[0] or how & _MIXED_PHASE))
+                ):
                     radians = None
                 else:
                     loops, values = found
@@ -734,8 +738,9 @@ _MOST_WAYS = 4096
 # several loops, before it prunes them to those the tone depends on.
 _MOST_BUILT = 1 << 20
 _FOLLOWS_FREQUENCY, _FOLLOWS_PHASE, _FOLLOWS_MIXED = 1, 2, 4
-# With _FOLLOWS_MIXED: the frequency follows on some arm of a branch only.
-_MIXED_FREQUENCY = 8
+# With _FOLLOWS_MIXED: the frequency, or the phase, follows on some arm of a
+# branch only.
+_MIXED_FREQUENCY, _MIXED_PHASE = 8, 16
 # The places a tone's phase is counted over (the walk's ``turns``).
 _SET_PHASE, _SET_PHASE_IN_ARM, _LEFT = 1, 2, 3
 # A tone this close to the frequency its phase is counted from is at it: less is
@@ -1007,7 +1012,9 @@ class _Ways:
             # The arms of a branch can leave the phase apart and the
             # frequency alike.
             frequency = None if df is None or how & _MIXED_FREQUENCY else frequency + df
-        if df is None or how & _FOLLOWS_MIXED:
+        if df is None or (how & _FOLLOWS_MIXED and (df or how & _MIXED_PHASE)):
+            # Where the loop leaves the frequency alike and the phase
+            # follows on every arm or on none, the arms agree.
             return frequency, None
         if phase is not None:
             if how & _FOLLOWS_PHASE:

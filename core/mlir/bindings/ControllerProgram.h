@@ -227,7 +227,8 @@ struct ControllerWalk : ControllerExpressions {
     /// (kFrequencyFollows) and its phase (kPhaseFollows) are still those the
     /// latest such loop left it at, moved on by what came after, and
     /// kMixedFollows where arms of a branch leave that apart (with
-    /// kMixedFrequency where the frequency follows on some arm only). `since`:
+    /// kMixedFrequency where the frequency follows on some arm only, and
+    /// kMixedPhase where the phase does). `since`:
     /// while the frequency follows, the cycle from which it runs into the phase
     /// (the leave point, or a later set_phase); after a set_frequency, the
     /// cycles it ran.
@@ -449,7 +450,8 @@ struct ControllerWalk : ControllerExpressions {
   /// the process has made a pulse.leave_if (exitStep, afterLeft).
   bool exits = false;
   static constexpr uint8_t kFrequencyFollows = 1, kPhaseFollows = 2,
-                           kMixedFollows = 4, kMixedFrequency = 8;
+                           kMixedFollows = 4, kMixedFrequency = 8,
+                           kMixedPhase = 16;
 #endif
   /// Whether any event can have something known only at run time: a tracked
   /// tone, a classical call, or a measurement used other than as a branch
@@ -913,10 +915,13 @@ struct ControllerWalk : ControllerExpressions {
         // Mixed keeps what either arm follows, so that a later set clears
         // only what it sets on every path (follow).
         if (ours.follows != other.follows || ours.since != other.since)
-          ours.follows |= other.follows | kMixedFollows |
-                          ((ours.follows ^ other.follows) & kFrequencyFollows
-                               ? kMixedFrequency
-                               : 0);
+          ours.follows |=
+              other.follows | kMixedFollows |
+              ((ours.follows ^ other.follows) & kFrequencyFollows
+                   ? kMixedFrequency
+                   : 0) |
+              ((ours.follows ^ other.follows) & kPhaseFollows ? kMixedPhase
+                                                              : 0);
 #endif
       }
       if (!has)
@@ -1801,7 +1806,8 @@ struct ControllerWalk : ControllerExpressions {
       r.leftLoop = leftLoops - 1;
       r.laterBy = turn->later;
       r.turns = static_cast<int64_t>(pulseTurns.size());
-      pulseTurns.push_back(turnsOf.lookup(toneRoots(op->getOperand(2))));
+      pulseTurns.push_back(
+          inArms(turnsOf.lookup(toneRoots(op->getOperand(2))), op));
       pulseTurns.back().push_back(std::move(*turn));
     } else if (leftLoops) [[unlikely]] {
       r.laterBy = laterTerms(op);
@@ -1833,6 +1839,8 @@ struct ControllerWalk : ControllerExpressions {
     int64_t loop;
     pulse::LaterCycles by;
     std::vector<int64_t> later;
+    /// A SetPhaseInArm's arm.
+    mlir::Block *arm = nullptr;
   };
   /// Each tone's places so far, by its root; where the loop walked is left
   /// in its first round (as leftFirst); and each pulse's
@@ -1897,6 +1905,27 @@ struct ControllerWalk : ControllerExpressions {
             laterTerms(op)};
   }
 
+  /// `all` as the pulse `op` sees it: a set_phase in an arm `op` is in
+  /// starts the phase anew there, and one in another arm of the same
+  /// branch is not on its way at all.
+  [[gnu::cold, gnu::noinline]] static std::vector<ToneTurn>
+  inArms(std::vector<ToneTurn> all, mlir::Operation *op) {
+    std::vector<ToneTurn> out;
+    out.reserve(all.size());
+    for (ToneTurn &place : all) {
+      if (place.kind == ToneTurn::SetPhaseInArm && place.arm) {
+        mlir::Operation *branch = place.arm->getParentOp();
+        if (place.arm->findAncestorOpInBlock(*op)) {
+          place.kind = ToneTurn::SetPhase;
+        } else if (branch && branch->isProperAncestor(op)) {
+          continue;
+        }
+      }
+      out.push_back(std::move(place));
+    }
+    return out;
+  }
+
   /// Notes a change `op` of the tone `root`, `tone` until then. Places that
   /// move alike count as one: a tone changed again and again there keeps
   /// the first.
@@ -1915,6 +1944,8 @@ struct ControllerWalk : ControllerExpressions {
                          : ifDepth == 0 ? ToneTurn::SetPhase
                                         : ToneTurn::SetPhaseInArm,
                          op));
+    if (all.back().kind == ToneTurn::SetPhaseInArm)
+      all.back().arm = op->getBlock();
   }
 #endif
 
@@ -2266,7 +2297,7 @@ struct ControllerWalk : ControllerExpressions {
   [[gnu::cold, gnu::noinline]] void follow(Frame &tone, bool phase) {
     bool runs = tone.follows & kFrequencyFollows;
     if (phase) {
-      tone.follows &= ~kPhaseFollows;
+      tone.follows &= ~(kPhaseFollows | kMixedPhase);
       tone.since = runs ? tone.reach : 0;
       if (!runs)
         tone.follows &= ~kMixedFollows;
