@@ -1543,6 +1543,7 @@ public:
         // or readout that plays with it, at that pulse. Where neither
         // holds, nothing found places it in each round.
         if (!notBefore(*time, *reached)) {
+          const Time toneFree = *time;
           Time bound =
               notBefore(*reached, *time) ? *reached : *latestOf(time, reached);
           std::optional<Time> next = nextPulse(change->getResult(0), depth);
@@ -1577,6 +1578,11 @@ public:
           } else {
             unanchored = true;
           }
+          // Where that is not where the loop written out makes it in some
+          // round, the schedule passes write the loop out or take its
+          // first round off (only while they look for such loops).
+          if (crossings && !unanchored && depth)
+            matchWrittenOut(change, line, depth, toneFree, *time);
         }
       } else if (reached && isLater(*reached, time)) {
         std::optional<Time> next = nextPulse(change->getResult(0), depth);
@@ -5316,6 +5322,75 @@ private:
     };
     each(0);
     return time;
+  }
+
+  /// Notes a loop around `change`, placed at `placed`, to be reshaped where
+  /// some round read from the line table makes it elsewhere than the loop
+  /// written out: at the later of `toneFree` and where `line` is free. Its
+  /// first round taken off where only the first round of the line's
+  /// innermost loop differs; else the innermost of the line's loops that
+  /// can be written out.
+  void matchWrittenOut(mlir::Operation *change, mlir::Value line, size_t depth,
+                       const Time &toneFree, const Time &placed) {
+    line = handedOn(line);
+    size_t own = std::min(FreeTable::loopsOf(line).size(), depth);
+    if (!own || own > 3 || !lineTable)
+      return;
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    llvm::SmallVector<llvm::SmallVector<int64_t, 5>, 3> sampled;
+    llvm::SmallVector<int64_t, 3> trips;
+    for (size_t l = 0; l < own; ++l) {
+      std::optional<int64_t> count = tripsOf(loops[l]);
+      if (!count || *count <= 0)
+        return;
+      trips.push_back(*count);
+      sampled.push_back(sampledRounds(*count));
+    }
+    llvm::ArrayRef<mlir::scf::ForOp> around =
+        llvm::ArrayRef<mlir::scf::ForOp>(loops).take_front(own);
+    auto value = [](const Time &time, llvm::ArrayRef<int64_t> at) {
+      int64_t v = time.base;
+      for (size_t l = 0; l < at.size() && l < time.periods.size(); ++l)
+        v += time.periods[l] * at[l];
+      return v;
+    };
+    bool differs = false, laterToo = false, unread = false;
+    llvm::SmallVector<int64_t, 3> at(own, 0);
+    std::function<void(size_t)> each = [&](size_t l) {
+      if (unread || laterToo)
+        return;
+      if (l == own) {
+        std::optional<int64_t> free = lineTable->at(line, around, at);
+        if (!free) {
+          unread = true;
+          return;
+        }
+        if (value(placed, at) != std::max(value(toneFree, at), *free)) {
+          differs = true;
+          laterToo = at[own - 1] != 0;
+        }
+        return;
+      }
+      for (int64_t round : sampled[l]) {
+        at[l] = round;
+        each(l + 1);
+      }
+    };
+    each(0);
+    if (unread || !differs)
+      return;
+    if (!laterToo) {
+      crossed(change, loops[own - 1], /*front=*/1);
+      return;
+    }
+    for (size_t l = own; l-- > 0;) {
+      int64_t rounds = trips[l];
+      for (size_t o = 0; o < l && rounds <= kMostRoundsWrittenOut; ++o)
+        if (trips[o] > 1)
+          rounds *= 2;
+      if (rounds <= kMostRoundsWrittenOut)
+        return note(loops[l], 0, 0, change);
+    }
   }
 
   /// Whether `periods`, a pattern over the loops around `change`, repeats
