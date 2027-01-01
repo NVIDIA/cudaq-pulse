@@ -5446,6 +5446,12 @@ private:
         std::optional<Time> time = freeAt(line);
         if (!time)
           return std::nullopt;
+        // Each line on its own timeline, as at a sync; lines of other
+        // periods are left to the pulse after the change.
+        time->periods.resize(depth, 0);
+        time->base -= outcomes.delayOf(line);
+        if (latest && latest->periods != time->periods)
+          return std::nullopt;
         if (!latest || time->base > latest->base)
           latest = std::move(time);
       }
