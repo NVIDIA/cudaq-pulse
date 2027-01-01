@@ -194,6 +194,9 @@ class System:
                 raise InvalidTypeError(f"System.parts is keyed by name, got {name!r}")
             if not name:
                 raise InvalidValueError("System.parts name must not be empty")
+            # Preserve support for empty part collections.
+            if isinstance(part, list | tuple) and not part:
+                continue
             if not _holds_parts(part):
                 raise InvalidTypeError(
                     f"System.parts[{name!r}] is a part or a list of parts, got {part!r}"

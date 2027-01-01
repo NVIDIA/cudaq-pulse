@@ -387,6 +387,16 @@ def test_system_parts_validation():
         System(parts={"out": out, 1: Tones(2)}, lines=lines)
 
 
+@pytest.mark.parametrize("spare", [[], ()])
+def test_system_accepts_empty_part_collections(spare):
+    out = Output(Sequencer(1.0), DAC(2.0), Tones(2), Memory(1024))
+    lines = [Line(out, QuantumElement(0).drive)]
+
+    system = System(parts={"out": out, "spare": spare}, lines=lines)
+    assert system.parts["spare"] == ()
+    assert system.lines == tuple(lines)
+
+
 def test_a_line_from_hardware_outside_the_parts_is_refused():
     core = AWGCore()
     with pytest.raises(
