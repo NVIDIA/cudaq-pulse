@@ -180,6 +180,8 @@ mlir::FailureOr<bool> standInForCalls(mlir::ModuleOp standing);
 } // namespace pulse
 
 namespace {
+/// The period a loop states, in cycles (StatedPeriods.cpp checks it).
+constexpr llvm::StringLiteral kStatedPeriodAttr = "pulse.period_cycles";
 /// The module's ask that the schedule passes run again and take off the
 /// first rounds of the loops whose changes placed here wanted them off
 /// (placeAndMark); read by ScheduleAlap.cpp and the bindings, which run
@@ -1554,10 +1556,12 @@ public:
                         : std::nullopt) {
             time = std::move(fit);
             source = change;
-          } else if (!after || notBefore(*after, bound)) {
+          } else if ((!after || notBefore(*after, bound)) &&
+                     keepsStatedPeriods(change, bound.periods)) {
             time = std::move(bound);
             source = by;
-          } else if (notBefore(*after, *time)) {
+          } else if (after && notBefore(*after, *time) &&
+                     keepsStatedPeriods(change, after->periods)) {
             // At the drive or readout that plays with it.
             time = std::move(after);
             source = change;
@@ -5260,6 +5264,21 @@ private:
     return time;
   }
 
+  /// Whether `periods`, a pattern over the loops around `change`, repeats
+  /// at each period a loop of more than one round states.
+  bool keepsStatedPeriods(mlir::Operation *change,
+                          llvm::ArrayRef<int64_t> periods) {
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    for (size_t l = 0; l < loops.size() && l < periods.size(); ++l) {
+      auto stated =
+          loops[l]->getAttrOfType<mlir::IntegerAttr>(kStatedPeriodAttr);
+      if (stated && tripsOf(loops[l]).value_or(0) > 1 &&
+          periods[l] != stated.getInt())
+        return false;
+    }
+    return true;
+  }
+
   /// Of the patterns whose periods are `candidates`, the one fitLine gives
   /// that keeps each round's change after the round before's, is not past
   /// `next` (the drive or readout that plays with the change) in any
@@ -5281,7 +5300,8 @@ private:
     int64_t bestLast = 0;
     for (const llvm::SmallVector<int64_t, 2> &periods : candidates) {
       std::optional<Time> fit = fitLine(change, line, depth, floor, periods);
-      if (!fit || !ordered(*fit, trips))
+      if (!fit || !ordered(*fit, trips) ||
+          !keepsStatedPeriods(change, fit->periods))
         continue;
       // Not past `next` in any round: what the two differ by is least at a
       // corner of the rounds.
