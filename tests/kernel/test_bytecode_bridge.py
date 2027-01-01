@@ -406,15 +406,15 @@ class TestForLoop:
             f"        {read}\n"
             "        drive(d0, square(10, 0.1 * n))\n"
         )
-        played: list[float] = []
+        driven: list[float] = []
         plain = {
             "get_drive_line": lambda q: None,
             "square": lambda duration, amplitude: amplitude,
-            "drive": lambda line, amplitude: played.append(amplitude),
+            "drive": lambda line, amplitude: driven.append(amplitude),
         }
         exec(source, plain)
         plain["loop_test"](None)
-        drives = "".join(f"    drive(d0, square(10, {amp!r}))\n" for amp in played)
+        drives = "".join(f"    drive(d0, square(10, {amp!r}))\n" for amp in driven)
         written_out = f"def loop_test(q0):\n    d0 = get_drive_line(q0)\n{drives}"
         traced = []
         for text in (source, written_out):
