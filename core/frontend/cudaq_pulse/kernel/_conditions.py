@@ -28,6 +28,7 @@ from ._emitter import (
     _ChosenOperandError,
     _describe,
     _find_choice,
+    _iterate,
     _NotMeasurement,
 )
 from .ir_builder import (
@@ -1002,14 +1003,21 @@ def add_built(stack: list[Any], containers: list[tuple[Any, Any]]) -> None:
             containers.append((value, value.copy()))
 
 
-def hashed_operand(emitter: PulseIREmitter, left: Any, right: Any) -> Any:
-    """What ``left in right`` tests for a set or dict *right*: its items
-    compared one by one when *left* is known only at run time, as such a
-    value has no hash to look up."""
+# The containers `in` looks a value up in by its hash.
+_HASHED = frozenset({dict, set, frozenset, type({}.keys())})
+
+
+def searched_operand(emitter: PulseIREmitter, left: Any, right: Any) -> Any:
+    """What ``left in right`` tests for a *right* other than a sequence. For
+    a set or dict, its items compared one by one when *left* is known only at
+    run time, as such a value has no hash to look up. An iterator is read."""
     if right.__class__ is dict and emitter._dict_items is not None:
         emitter.b.dict_whole.add(id(right))
-    if runtime_value(left):
-        return tuple(right)
+    if right.__class__ in _HASHED:
+        if runtime_value(left):
+            return tuple(right)
+    elif hasattr(right.__class__, "__next__"):
+        return _iterate(right, emitter)
     return right
 
 

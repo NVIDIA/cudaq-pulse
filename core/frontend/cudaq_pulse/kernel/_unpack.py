@@ -12,17 +12,19 @@ from itertools import islice
 from typing import Any
 
 from .._errors import _hide
-from ._emitter import _LINE_TYPES, _describe
+from ._emitter import _LINE_TYPES, PulseIREmitter, _describe, _iterate
 from .ir_builder import CompilationError, IRValue, is_symbolic
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
 
 
-def unpack_iterable(value: Any, count: int) -> list[Any]:
+def unpack_iterable(value: Any, count: int, emitter: PulseIREmitter) -> list[Any]:
     """Take one extra item to detect too many, even from an endless iterator."""
     if isinstance(value, IRValue) or is_symbolic(value):
         raise CompilationError(_unpack_error(value, count), code="python_error")
+    if hasattr(value.__class__, "__next__"):
+        _iterate(value, emitter)
     try:
         items = list(islice(value, count + 1))
     except TypeError:

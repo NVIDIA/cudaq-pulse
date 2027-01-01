@@ -859,7 +859,11 @@ _FIRST_COMPILE = {
     # for a pulse op's name it does not find (one compare more on each bare
     # op name) and gives any other name to kernel/_undefined.py (loaded
     # there), which refuses its use as Python's NameError (#1286).
-    "cudaq_pulse.kernel._emitter": 30_878,
+    # And 50 nodes (30,878 -> 30,928; the tracer had 30,840): in a rolled
+    # body or an arm, the tracer's own reads of an iterator (for, *, in,
+    # unpacking, +=) ask kernel/_host_state.check_read, loaded there, whether
+    # the body made it. Elsewhere an iterator costs two compares more.
+    "cudaq_pulse.kernel._emitter": 30_928,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if
