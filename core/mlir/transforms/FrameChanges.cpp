@@ -1553,8 +1553,8 @@ public:
               next || !depth ? next : pulseAfter(change, depth);
           // Where the line table reads it, of the line's pattern, the later
           // of the two, the rounds' starts and the pulse's: the one whose
-          // last round is earliest, each round's change after the round
-          // before's and none past that pulse.
+          // first and last rounds are earliest together, each round's change
+          // after the round before's and none past that pulse.
           llvm::SmallVector<llvm::SmallVector<int64_t, 2>, 4> candidates{
               reached->periods, bound.periods};
           if (std::optional<Time> starts = roundStarts(change, depth))
@@ -5421,7 +5421,8 @@ private:
   /// Of the patterns whose periods are `candidates`, the one fitLine gives
   /// that keeps each round's change after the round before's, is not past
   /// `next` (the drive or readout that plays with the change) in any
-  /// round, and makes the last round's change earliest. None if none does.
+  /// round, and makes the first and last rounds' changes earliest together.
+  /// None if none does.
   std::optional<Time>
   bestFit(mlir::Operation *change, mlir::Value line, size_t depth,
           const std::optional<Time> &floor,
@@ -5452,7 +5453,10 @@ private:
         if (least < 0)
           continue;
       }
-      int64_t last = fit->base;
+      // The first round's and the last round's places, together: a
+      // pattern that holds every round at the last round's place would
+      // make the early rounds' changes late.
+      int64_t last = 2 * fit->base;
       for (size_t l = 0; l < depth; ++l)
         last += fit->periods[l] * (trips[l] - 1);
       if (!best || last < bestLast) {
