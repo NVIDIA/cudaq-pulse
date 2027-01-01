@@ -283,6 +283,23 @@ def test_part_values_are_checked_where_they_are_made():
         Output(Sequencer(1.0), (DAC(1.0),), Memory(4), Memory(4))  # type: ignore[arg-type]
 
 
+def test_output_dacs_validation():
+    sequencer = Sequencer(1.0)
+    tones = Tones(2)
+    memory = Memory(1024)
+    i = DAC(2.0)
+    q = DAC(2.0)
+
+    assert Output(sequencer, (i,), tones, memory).dacs == (i,)
+    assert Output(sequencer, (i, q), tones, memory).dacs == (i, q)
+
+    with pytest.raises(pulse.InvalidValueError, match="one or two DACs"):
+        Output(sequencer, (i, q, DAC(2.0)), tones, memory)
+
+    with pytest.raises(pulse.InvalidValueError, match="separate DACs"):
+        Output(sequencer, (i, i), tones, memory)
+
+
 def test_parts_take_numpy_numbers_and_store_plain_ones():
     n: Any = np.int64(4)
     x: Any = np.float32(2.5)
