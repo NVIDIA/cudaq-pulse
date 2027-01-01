@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "Rabi chevron · Pulse Builder",
+  "target": "Browser transmon",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/visual_chevron.pulse.json",
+    "entry": "visual_chevron",
+    "options": {
+      "language": "mlir",
+      "target_profile": "devices/transmon-system.json",
+      "level_counts": [2],
+      "drive_scale_rad_per_ns": [1],
+      "seed": 7
+    }
+  },
+  "axes": [
+    {
+      "name": "amplitude",
+      "label": "Amplitude",
+      "unit": "",
+      "spacing": "linear",
+      "start": 0,
+      "stop": 0.32,
+      "count": 17
+    },
+    {
+      "name": "detuning",
+      "label": "Detuning",
+      "unit": "MHz",
+      "spacing": "linear",
+      "start": -20,
+      "stop": 20,
+      "count": 9
+    }
+  ]
+}

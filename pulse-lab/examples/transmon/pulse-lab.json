@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "name": "Surface-17 Transmon Lab",
+  "default_recipe": "experiments/rabi.lab.json",
+  "environment": {}
+}

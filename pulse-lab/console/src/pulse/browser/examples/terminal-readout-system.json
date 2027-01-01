@@ -1,0 +1,23 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "Independent transmon and resonator",
+  "clock_ghz": 2,
+  "model": { "kind": "transmon" },
+  "layout": [0],
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000,
+      "t1_us": 0,
+      "t2_star_us": 0,
+      "drive": { "kind": "drive", "amplitude_scale_rad_per_ns": 1 },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6710000000,
+        "dispersive_shift_hz": -1800000,
+        "linewidth_hz": 6200000,
+        "depletion_ns": 0
+      }
+    }
+  ]
+}

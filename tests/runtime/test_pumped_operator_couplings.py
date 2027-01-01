@@ -23,7 +23,9 @@ import math
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
+from cudaq_pulse.ops import expectation
 from cudaq_pulse.quantum_systems import Coupling, OscillatorModel, PhysicalQudit
+from cudaq_pulse.quantum_systems.cat import CatModel
 from cudaq_pulse.runtime._trajectories import _TrajectoryOscillatorModel, _TrajectoryResult
 
 _DS, _DB = 6, 3
@@ -447,3 +449,177 @@ def test_trajectories_of_a_pump_on_a_lossy_buffer_agree_with_the_density_matrix(
         for p, m, e in zip(dense.level_populations(q), means, errors, strict=True):
             # A level no trajectory reaches holds rounding alone.
             assert abs(m - p) <= e + 1e-12, (q, p, m, e)
+
+
+# ``expectation()`` in a program that holds a coupling line.
+
+
+def _photons(a):
+    return a.conj().T @ a
+
+
+@pulse.kernel
+def watched(s, b, amplitude: float):
+    # The syncs hold each statement between the pumps, under every policy.
+    ds, db, p = get_drive_line(s), get_drive_line(b), get_coupling_line(s, b)
+    sync(ds, db, p)
+    before = expectation(s, _photons)
+    sync(ds, db, p)
+    drive(p, square(200, amplitude), tone=p.tone)
+    sync(ds, db, p)
+    halfway = expectation(s, _photons)
+    converting = expectation((s, b), two_photon)
+    sync(ds, db, p)
+    drive(p, square(200, amplitude), tone=p.tone)
+    sync(ds, db, p)
+    return before, halfway, converting, expectation(b, _photons)
+
+
+@pulse.kernel
+def unwatched(s, b, amplitude: float):
+    ds, db, p = get_drive_line(s), get_drive_line(b), get_coupling_line(s, b)
+    sync(ds, db, p)
+    drive(p, square(400, amplitude), tone=p.tone)
+
+
+@pytest.mark.parametrize("policy", ["asap", "alap"])
+@pytest.mark.parametrize("dense_up_to, shots", [(10**6, None), (0, 4)])
+def test_expectations_of_a_closed_pump_are_the_reference(dense_up_to, shots, policy):
+    qs = _traced_system(dense_up_to)
+    s, b = qs.qudits[0], qs.qudits[1]
+    compiled = pulse.compile(watched, quantum_system=qs, schedule=policy)
+    # The amplitude is a value given to the call, and the pump's own.
+    lowered = compiled.lower(s, b, 0.4)
+    result = pulse.simulate(lowered, initial_state=_MIXED, shots_count=shots, seed=1)
+    assert (type(result) is _TrajectoryResult) is (dense_up_to == 0)
+
+    n_s = np.tile(np.arange(_DS), _DB)
+    n_b = np.repeat(np.arange(_DB), _DS)
+    a, lowers_b = np.kron(np.eye(_DB), _ladder(_DS)), np.kron(_ladder(_DB), np.eye(_DS))
+    halfway = _reference([(0.8e6, 100.0)], 0.0, _MIXED)
+    end = _reference([(0.8e6, 200.0)], 0.0, _MIXED)
+    expected = (
+        n_s @ np.abs(_MIXED) ** 2,
+        n_s @ np.abs(halfway) ** 2,
+        halfway.conj() @ two_photon(a, lowers_b) @ halfway,
+        n_b @ np.abs(end) ** 2,
+    )
+    assert expected[0] - expected[1] > 0.1 and abs(expected[2]) > 0.1 and expected[3] > 0.1
+    assert np.abs(np.array(result.returned) - np.array(expected)).max() < 1e-8
+
+
+def test_expectations_of_a_lossy_pump_are_those_of_the_state():
+    # The buffer decays: the density matrix gives the value its populations
+    # give, and the trajectories give it within their stated error.
+    qs = _traced_system(10**6, t1_us=0.1)
+    s, b = qs.qudits[0], qs.qudits[1]
+    end = pulse.simulate(unwatched, s, b, 1.0, initial_state=_fock(2, 0))
+    dense = pulse.simulate(watched, s, b, 1.0, initial_state=_fock(2, 0))
+    populations = end.level_populations(b)
+    assert dense.returned[3] == pytest.approx(populations @ np.arange(_DB), abs=1e-8)
+    assert np.abs(np.asarray(dense.density_matrix) - np.asarray(end.density_matrix)).max() < 1e-8
+
+    qs = _traced_system(0, t1_us=0.1)
+    s, b = qs.qudits[0], qs.qudits[1]
+    traced = pulse.simulate(watched, s, b, 1.0, initial_state=_fock(2, 0), shots_count=2000, seed=3)
+    for exact, mean, error in zip(dense.returned, traced.returned, traced.errors, strict=True):
+        # The error of a complex mean bounds each of its parts.
+        off, bound = complex(mean - exact), complex(error)
+        assert abs(off.real) <= bound.real + 1e-8
+        assert abs(off.imag) <= bound.imag + 1e-8
+
+
+def test_a_measurement_after_a_pump_splits_its_expectation_by_branch():
+    @pulse.kernel
+    def read(s, b):
+        ds, rb, p = get_drive_line(s), get_readout_line(b), get_coupling_line(s, b)
+        sync(ds, rb, p)
+        drive(p, square(200, 1.0), tone=p.tone)
+        sync(ds, rb, p)
+        level = readout(rb, square(20, 0.1))
+        sync(ds, rb, p)
+        return level, expectation(s, _photons)
+
+    qs = _system()
+    result = pulse.simulate(read, qs.qudits[0], qs.qudits[1], initial_state=_fock(2, 0))
+    # Two storage photons made each photon the buffer is read to hold.
+    values = {branch.levels[0]: branch.values[0] for branch in result.branches}
+    assert values == pytest.approx({0: 2.0, 1: 0.0}, abs=1e-8)
+
+
+def test_an_expectation_beside_a_coupling_line_refuses_an_eliminated_buffer_by_name():
+    qs = pulse.quantum_system("cat_chain:2")
+    left_out = qs.replace(model=CatModel(cats={0: 1, 2: 3}, photons=4.0, buffer="eliminated"))
+    with pytest.raises(pulse.UnsupportedError, match='with CatModel\\(buffer="eliminated"\\) yet'):
+        pulse.simulate(watched, left_out.qudit("C0"), left_out.qudit("B0"), 1.0)
+
+
+@pytest.mark.gpu
+def test_a_stated_coupling_operator_on_the_gpu_matches_the_cpu():
+    from cudaq_pulse.ops import drive, get_drive_line, square, sync
+
+    system = pulse.quantum_system("cat_chain:2")
+
+    @pulse.kernel
+    def buffer_driven(s, b):
+        d = get_drive_line(b)
+        sync(get_drive_line(s), d)
+        drive(d, square(200, 0.5))
+
+    qudits = system.qudit("C0"), system.qudit("B0")
+    cpu = pulse.simulate(buffer_driven, *qudits)
+    gpu = pulse.simulate(buffer_driven, *qudits, backend="gpu")
+    assert gpu.dims == cpu.dims
+    np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-6)
+
+
+@pytest.mark.gpu
+def test_a_pump_on_a_coupling_line_on_the_gpu_matches_the_cpu():
+    from cudaq_pulse.ops import drive, get_coupling_line, get_drive_line, square, sync
+
+    system = pulse.quantum_system("cat_chain:2")
+
+    def program(pump):
+        @pulse.kernel
+        def filled_then_pumped(s, b):
+            p, d = get_coupling_line(s, b), get_drive_line(b)
+            sync(get_drive_line(s), d, p)
+            # The exchange does nothing to vacuum: fill the buffer first.
+            drive(d, square(200, 0.5))
+            sync(d, p)
+            if pump:
+                drive(p, square(200, 1.0), tone=p.tone)
+
+        return filled_then_pumped
+
+    qudits = system.qudit("C0"), system.qudit("B0")
+    cpu = pulse.simulate(program(True), *qudits)
+    without = pulse.simulate(program(False), *qudits)
+    gpu = pulse.simulate(program(True), *qudits, backend="gpu")
+    assert np.abs(cpu.density_matrix - without.density_matrix).max() > 0.1
+    np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-5)
+
+
+@pytest.mark.gpu
+def test_a_float_argument_sets_the_pumps_amplitude_on_the_gpu():
+    from cudaq_pulse.ops import drive, get_coupling_line, get_drive_line, square, sync
+
+    system = pulse.quantum_system("cat_chain:2")
+
+    @pulse.kernel
+    def pumped_at(s, b, amplitude: float):
+        p, d = get_coupling_line(s, b), get_drive_line(b)
+        sync(get_drive_line(s), d, p)
+        drive(d, square(200, 0.5))
+        sync(d, p)
+        drive(p, square(200, amplitude), tone=p.tone)
+
+    qudits = system.qudit("C0"), system.qudit("B0")
+    states = []
+    # One program at two values: the second must not reuse the first's samples.
+    for amplitude in (0.3, 0.9):
+        cpu = pulse.simulate(pumped_at, *qudits, amplitude)
+        gpu = pulse.simulate(pumped_at, *qudits, amplitude, backend="gpu")
+        np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-5)
+        states.append(cpu.density_matrix)
+    assert np.abs(states[0] - states[1]).max() > 0.01

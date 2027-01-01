@@ -76,6 +76,41 @@ def test_measurement_runs_and_provenance(cal):
 
 
 @pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (
+            lambda: Calibration.load(None),  # type: ignore[arg-type]
+            "Calibration.load takes a shipped calibration's name or the path of a calibration "
+            "file, got NoneType",
+        ),
+        (
+            lambda: Calibration.load(5),  # type: ignore[arg-type]
+            "Calibration.load takes a shipped calibration's name or the path of a calibration "
+            "file, got int",
+        ),
+        (
+            lambda: Calibration.load(b"transmon_surface17"),  # type: ignore[arg-type]
+            "Calibration.load takes a shipped calibration's name or the path of a calibration "
+            "file, got bytes",
+        ),
+        (
+            lambda: Calibration.load(measurement_run=["2022-main"]),  # type: ignore[arg-type]
+            "measurement_run must be a str or None, got list",
+        ),
+        (
+            lambda: Calibration.load(measurement_run=5),  # type: ignore[arg-type]
+            "measurement_run must be a str or None, got int",
+        ),
+    ],
+    ids=["source-none", "source-int", "source-bytes", "run-list", "run-int"],
+)
+def test_calibration_load_refuses_invalid_argument_types(call, message):
+    with pytest.raises(pulse.InvalidTypeError, match=f"^{re.escape(message)}$"):
+        call()
+    assert Calibration.load(_SHIPPED_SURFACE17).measurement_run == "2022-main"
+
+
+@pytest.mark.parametrize(
     ("read", "path", "message"),
     [
         ("entry", ("qudits", "D44", "ec"), "qudits/D44/ec: there is no 'D44' under qudits"),
@@ -95,14 +130,79 @@ def test_a_path_the_calibration_does_not_have_names_its_missing_part(cal, read, 
     assert isinstance(info.value, KeyError)
 
 
-def test_a_missing_key_that_is_not_a_string_is_named_and_is_still_a_key_error(cal):
-    with pytest.raises(KeyError) as info:
-        cal.value("qudits", 4, "ec")  # type: ignore[arg-type]
-    assert str(info.value) == (
-        "calibration 'transmon_surface17' has no qudits/4/ec: there is no 4 under qudits"
-    )
+def test_idle_flux_names_the_missing_qudit(cal):
+    with pytest.raises(pulse.NotFoundError, match="transmon_surface17.*D40"):
+        cal.idle_flux("D40")
+
+
+@pytest.mark.parametrize("lookup", ["pair", "exchange_hz", "idle_zz_hz"])
+def test_a_missing_pair_is_reported_by_its_full_label(cal, lookup):
+    with pytest.raises(pulse.NotFoundError, match="transmon_surface17.*X2D4"):
+        getattr(cal, lookup)("X2D4")
+
+
+def test_a_path_through_a_leaf_value_reports_not_a_group(cal):
     with pytest.raises(pulse.NotFoundError, match="qudits/D4/ec/value is a value, not a group$"):
-        cal.entry("qudits", "D4", "ec", "value", 0)  # type: ignore[arg-type]
+        cal.entry("qudits", "D4", "ec", "value", "extra")
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "expected"),
+    [
+        (
+            "value",
+            ("qudits", ["D4"]),
+            "a calibration key is a str, got list ['D4']; "
+            "give each key as its own argument: value('qudits', 'D4', 'ec')",
+        ),
+        (
+            "value",
+            ("qudits", 4, "ec"),
+            "a calibration key is a str, got int 4; "
+            "give each key as its own argument: value('qudits', 'D4', 'ec')",
+        ),
+        (
+            "entry",
+            (["qudits"],),
+            "a calibration key is a str, got list ['qudits']; "
+            "give each key as its own argument: value('qudits', 'D4', 'ec')",
+        ),
+        (
+            "idle_flux",
+            (["D1"],),
+            "a qudit label is a str, such as 'D1', got list ['D1']",
+        ),
+        (
+            "circuit",
+            (["D1"],),
+            "a qudit label is a str, such as 'D1', got list ['D1']",
+        ),
+        (
+            "charge_coupling_hz",
+            ({"Z1": "D1"},),
+            "a pair is a str, such as 'Z1-D1', got dict {'Z1': 'D1'}",
+        ),
+        (
+            "pair",
+            (["Z1-D1"],),
+            "a pair is a str, such as 'Z1-D1', got list ['Z1-D1']",
+        ),
+        (
+            "exchange_hz",
+            (["Z1-D1"],),
+            "a pair is a str, such as 'Z1-D1', got list ['Z1-D1']",
+        ),
+        (
+            "idle_zz_hz",
+            (["Z1-D1"],),
+            "a pair is a str, such as 'Z1-D1', got list ['Z1-D1']",
+        ),
+    ],
+)
+def test_a_non_string_calibration_key_is_refused(cal, method, args, expected):
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        getattr(cal, method)(*args)
+    assert str(info.value) == expected
 
 
 def test_a_path_that_stops_above_a_value_is_reported_as_before(cal):
@@ -204,6 +304,53 @@ def test_flux_quanta_and_detuning_convert_both_ways(cal):
         assert cal.flux_for_detuning(qudit, detuning) == pytest.approx(flux, abs=1e-8)
     # A data qubit idles at its lower sweet spot, so flux tunes it up.
     assert cal.detuning_for_flux("D4", 0.3) > 0
+
+
+@pytest.mark.parametrize(
+    ("call", "name", "value"),
+    [
+        ("detuning_for_flux", "flux", "0.1"),
+        ("detuning_for_flux", "flux", True),
+        ("flux_for_detuning", "detuning_hz", "1e6"),
+        ("flux_for_detuning", "detuning_hz", False),
+        ("exchange_hz", "auxiliary_hz", "5e9"),
+        ("exchange_hz", "data_hz", True),
+    ],
+)
+def test_the_flux_and_detuning_helpers_refuse_a_value_that_is_not_a_real_number(
+    cal, call, name, value
+):
+    if call == "exchange_hz":
+        args, kwargs = ("Z1-D1",), {name: value}
+    else:
+        args, kwargs = ("D1", value), {}
+    with pytest.raises(pulse.InvalidTypeError, match=rf"{call}\(\): the value of '{name}'"):
+        getattr(cal, call)(*args, **kwargs)
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize(
+    ("call", "name"),
+    [
+        ("detuning_for_flux", "flux"),
+        ("flux_for_detuning", "detuning_hz"),
+        ("exchange_hz", "auxiliary_hz"),
+        ("exchange_hz", "data_hz"),
+    ],
+)
+def test_the_flux_and_detuning_helpers_refuse_a_value_that_is_not_finite(cal, call, name, value):
+    if call == "exchange_hz":
+        args, kwargs = ("Z1-D1",), {name: value}
+    else:
+        args, kwargs = ("D1", value), {}
+    with pytest.raises(pulse.InvalidValueError, match=r"a value is a finite number"):
+        getattr(cal, call)(*args, **kwargs)
+
+
+def test_the_flux_and_detuning_helpers_keep_their_answers_for_numbers(cal):
+    assert cal.detuning_for_flux("D1", 0.1) == pytest.approx(1696556506.4808474, rel=1e-9)
+    assert cal.detuning_for_flux("D1", np.float64(0.1)) == cal.detuning_for_flux("D1", 0.1)
+    assert cal.detuning_for_flux("D1", 0) == cal.detuning_for_flux("D1", 0.0)
 
 
 def test_the_17_qudit_device_carries_the_shipped_calibration(cal):

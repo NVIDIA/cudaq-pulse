@@ -19,6 +19,101 @@ from tests._handles import Q
 NOT_CALLABLE = object()
 
 
+def test_coupling_rejects_the_same_qudit_twice():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidValueError) as info:
+        qs.coupling(qs.qudits[0], qs.qudits[0])
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two different qudits, got qudit 0 twice; "
+        "qudit 0 couples to 10, 13"
+    )
+
+
+def test_coupling_suggests_handles_for_labels():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling("D1", "Z1")
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got 'D1'; "
+        "for a label, use qs.coupling(qs.qudit('D1'), qs.qudit('Z1'))"
+    )
+
+
+def test_coupling_label_suggestion_preserves_an_existing_handle():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling(qs.qudits[0], "Z1")
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got 'Z1'; "
+        "for a label, use qs.coupling(qs.qudits[0], qs.qudit('Z1'))"
+    )
+
+
+def test_coupling_label_suggestion_converts_a_handle_argument():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling("D1", qs.qudits[13])
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got 'D1'; "
+        "for a label, use qs.coupling(qs.qudit('D1'), qs.qudits[13])"
+    )
+
+
+def test_coupling_label_suggestion_converts_an_index_argument():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling("D1", 13)
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got 'D1'; "
+        "for a label, use qs.coupling(qs.qudit('D1'), qs.qudits[13])"
+    )
+
+
+def test_coupling_omits_label_suggestion_for_an_unsupported_argument():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling("D1", object())
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got 'D1'"
+    )
+
+
+def test_coupling_suggests_handles_for_indexes():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling(0, 13)
+
+    assert str(info.value) == (
+        "QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got 0; "
+        "for an index, use qs.qudits[0]"
+    )
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_coupling_does_not_suggest_indexes_for_booleans(value):
+    qs = pulse.quantum_system("transmon_surface17")
+
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        qs.coupling(value, qs.qudits[0])
+
+    assert str(info.value) == (
+        f"QuantumSystem.coupling takes two qudit handles, as qs.qudits[i]; got {value!r}"
+    )
+
+
 @pytest.mark.each_value
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
 @pytest.mark.parametrize(
@@ -349,6 +444,13 @@ def test_a_qudit_index_past_a_register_says_how_many_qudits_it_has():
     [
         ([1], "a Register holds Qudit handles; item 0 is int"),
         ([Q[0], "q1"], "a Register holds Qudit handles; item 1 is str"),
+        (
+            Q[0],
+            "a Register takes a sequence of Qudit handles, not one Qudit; "
+            "pass [q] or take a slice like qs.qudits[i:j]",
+        ),
+        (5, "a Register takes a sequence of Qudit handles, got int"),
+        (None, "a Register takes a sequence of Qudit handles, got NoneType"),
     ],
 )
 def test_a_register_of_what_is_not_a_qudit_handle_is_refused(items, message):
@@ -358,16 +460,25 @@ def test_a_register_of_what_is_not_a_qudit_handle_is_refused(items, message):
 
 
 @pytest.mark.parametrize(
-    ("index", "kind"), [("a", "str"), (1.0, "float"), (None, "NoneType"), ([0, "a"], "str")]
+    ("index", "kind"),
+    [
+        ("a", "str"),
+        (1.0, "float"),
+        (None, "NoneType"),
+        ([0, "a"], "str"),
+        (True, "bool"),
+        ([True, 0], "bool"),
+    ],
 )
 def test_a_register_indexed_by_what_is_not_an_index_says_what_it_takes(index, kind):
     handles = pulse.quantum_system("transmon_surface17").qudits
     for indexed in (pulse.Register([handles[0], handles[1]]), handles):
         with pytest.raises(pulse.InvalidTypeError) as info:
             indexed[index]
-        assert str(info.value) == (
-            f"a register is indexed by an int, a slice or a list of ints, got {kind}"
-        )
+        expected = f"a register is indexed by an int, a slice or a list of ints, got {kind}"
+        if kind == "str":
+            expected += "; to find a qudit by its label, use qs.qudit('a')"
+        assert str(info.value) == expected
 
 
 def test_registers_of_a_systems_qudits_index_as_before():

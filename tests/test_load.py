@@ -1065,6 +1065,36 @@ def test_a_function_with_a_timeout_is_read_with_it(system):
     assert _calls(loaded) == _calls(native)
 
 
+def test_a_loaded_random_source_retains_its_uniform_domain(system):
+    from cudaq_pulse.classical import emulation, random_index
+
+    source = random_index(4, link="host")
+
+    @pulse.kernel
+    def choose(q: pulse.Qudit):
+        if source.submit().result() == 1:
+            drive(get_drive_line(q), square(16, 0.1))
+
+    machine = _links()
+    qudit = system.qudits[0]
+    compiled = pulse.compile(choose, quantum_system=system, control_system=machine)
+    text = compiled.lower(qudit).generic.mlir()
+    restored = pulse.load(
+        text,
+        entry="main",
+        qudits=[qudit],
+        control_system=machine,
+        classical=[source],
+        links={0: "host"},
+    )
+    (entry,) = emulation.manifest(restored)["functions"]
+    assert entry["random"] == 4
+    result = pulse.simulate(restored, levels=2)
+    assert [
+        (branch.calls[0].answer, round(branch.probability, 10)) for branch in result.branches
+    ] == [(index, 0.25) for index in range(4)]
+
+
 def test_a_given_classical_function_is_checked_and_its_latency_used(system):
     machine = _links()
     _, text = _as_written(system, machine)

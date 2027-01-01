@@ -23,6 +23,7 @@ import dataclasses
 import functools
 import itertools
 import math
+import numbers
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -84,6 +85,13 @@ def clock_period_fs(clock_ghz: float) -> str:
 _PERIODS: dict[float, str] = {}
 
 
+def cycle_ns(clock_ghz: float) -> tuple[int, int]:
+    """A cycle of a *clock_ghz* program clock in ns, exactly the period of
+    ``clock_period_fs``, as a numerator and a positive denominator."""
+    numerator, _, denominator = clock_period_fs(clock_ghz).partition("/")
+    return int(numerator), 1_000_000 * int(denominator or 1)
+
+
 def clock_ratio(clock_ghz: float, program_ghz: float) -> Fraction:
     """``clock_ghz / program_ghz`` as a fraction; an error if it is not one."""
     # Imported here: a quantum system whose clock is only declared needs no fraction.
@@ -125,7 +133,7 @@ def program_clock_ghz(
     work; it never picks one.
     """
     if declared is not None:
-        if isinstance(declared, bool) or not isinstance(declared, (int, float)):
+        if isinstance(declared, bool) or not isinstance(declared, numbers.Real):
             raise _definition_error(
                 f"the quantum system's clock_ghz must be a number, got {declared!r}"
             )

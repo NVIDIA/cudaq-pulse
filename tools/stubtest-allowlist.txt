@@ -35,3 +35,4 @@ cudaq_pulse(\.quantum_systems(\.base)?)?\.(PhysicalQudit|Coupling)\.__init__
 # Controller's signature: a placeholder until the class is made, then a
 # descriptor (_system.Controller._when_made); checkers read __init__.
 cudaq_pulse\._system\.Controller\.__signature__
+cudaq_pulse\._native\._cudaq_pulse_native\.classical_cost_metrics

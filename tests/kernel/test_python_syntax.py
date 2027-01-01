@@ -24,6 +24,15 @@ def _compiles(kernel, *args) -> None:
     pulse.compile(kernel).lower(*args)
 
 
+def test_f_string_converts_the_value_before_formatting_it():
+    def label(q):
+        x = 3.14159
+        name = "π"
+        return f"{x!s:.3} {name!r:>8} {name!a:^9}"
+
+    assert pulse.kernel(label)(Q[0]) == label(Q[0])
+
+
 # ── Star-argument and ** calls ───────────────────────────────────────
 
 
@@ -154,6 +163,25 @@ def test_helpers_take_star_args_keyword_only_and_double_star_parameters():
     waits = [op for op in ops if op.kind == "pulse.wait"]
     assert waits[1].operands[0] is sync_op.results[1]
     _compiles(k, Q[0], Q[1])
+
+
+def test_a_traced_helper_with_defaults_can_be_collected():
+    import gc
+    import weakref
+
+    @pulse.kernel
+    def k(q, helper):
+        helper(get_drive_line(q))
+
+    def gate(line, width=16):
+        drive(line, square(width, 0.1))
+
+    ref = weakref.ref(gate)
+    k.lower(Q[0], gate)
+    del gate
+    k.cache_clear()
+    gc.collect()
+    assert ref() is None
 
 
 def test_helper_binding_errors_name_the_helper():
@@ -590,6 +618,7 @@ def test_generator_expressions_emit_pulses_in_order_and_collect_readouts():
         "g = ((n := i) for i in (1, 2)); n = 5; t = n; sum(g); return 4 * t + n",
         "i = 7; sum((n := i) for i in (1, 2)); return i",
         "i = 7; sum(sum((n := i) for j in (1, 2)) for i in (1, 2)); return i + n",
+        "g = ((n := i) for i in (1, 2, 5)); t = next(g) + next(g); return 10 * t + n",
     ],
 )
 def test_a_walrus_in_a_generator_expression_assigns_the_kernels_name(body, inlined):
@@ -604,6 +633,49 @@ def test_a_walrus_in_a_generator_expression_assigns_the_kernels_name(body, inlin
     kernel = pulse.kernel(namespace["inlines" if inlined else "k"])
     (played,) = kernel.lower(Q[0]).schedule
     assert played.duration_cycles == namespace["width"](None)
+
+
+@pytest.mark.parametrize(
+    "width",
+    [
+        "next(w for w in widths if w > 8)",
+        "next((w for w in widths if w > 99), 40)",
+        "next(g) + 10 * next(g) + sum(g)",
+        "g.__next__() + len(list(zip(g, widths)))",
+    ],
+)
+def test_next_reads_a_generator_expression(width):
+    source = f"widths = (8, 16, 24)\n    g = (w for w in widths)\n    width = {width}\n"
+    namespace: dict = {}
+    exec(
+        f"def k(q):\n    {source}    drive(get_drive_line(q), square(width, 0.1))\n"
+        f"def python():\n    {source}    return width\n",
+        namespace,
+    )
+    (driven,) = pulse.kernel(namespace["k"]).lower(Q[0]).schedule
+    assert driven.duration_cycles == namespace["python"]()
+
+
+def test_each_round_of_a_loop_reads_the_next_item_of_a_generator_expression():
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        widths = (8 * n for n in range(1, 100))
+        for _ in range(20):
+            drive(d, square(next(widths), 0.1))
+            wait(d, 8)
+
+    driven = k.lower(Q[0]).schedule
+    widths = [p.duration_cycles for p in driven if p.kind == "drive"]
+    assert widths == [8 * n for n in range(1, 21)]
+
+
+@pytest.mark.parametrize("items", ["iter([])", "(w for w in (8, 16) if w > 99)"])
+def test_next_of_an_iterator_without_items_is_an_error_at_its_line(items):
+    k = _kernel(f"width = next({items})")
+    with pytest.raises(CompilationError, match=r"next\(\) of an iterator with no item left") as e:
+        k.lower(Q[0])
+    assert e.value.fix == "give it a default, as in next(items, None)"
 
 
 def test_a_loop_kept_rolled_carries_what_a_generator_expression_assigns():

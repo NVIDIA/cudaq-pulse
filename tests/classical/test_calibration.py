@@ -244,3 +244,24 @@ def test_nelder_mead_handles_rosenbrock():
         steps += 1
     assert done
     assert point == pytest.approx((1.0, 1.0), abs=1e-3)
+
+
+@pytest.mark.parametrize("dim", [1, 2, 3])
+def test_nelder_mead_keeps_its_answer_once_converged(dim):
+    """A kernel calls the step on every round, and the rounds after the
+    search has converged run without the probe: their cost says nothing."""
+    target = (0.4, -0.2, 0.1)[:dim]
+
+    def cost(p):
+        return sum((x - t) ** 2 for x, t in zip(p, target, strict=True))
+
+    state = cal.NelderMead.start([0.0] * dim, step=0.3, tolerance=1e-3)
+    point, done = state.next_point(), False
+    while not done:
+        state, point, done = cal.nelder_mead_step(state, cost(point))
+    assert point == pytest.approx(target, abs=2e-3)
+    for later in (cost(point), 0.0, 1.0, -1.0, math.nan):
+        assert cal.nelder_mead_step(state, later) == (state, point, True)
+        packed = cal.NelderMead.from_floats(state.as_floats(), dim)
+        # The trial's cost is NaN, which equals nothing: compare the answers.
+        assert cal.nelder_mead_step(packed, later)[1:] == (point, True)

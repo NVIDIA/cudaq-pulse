@@ -14,6 +14,9 @@
 // walk order), over the window [qop.t_start, qop.t_end]: the window must
 // end by the first measurement on the path that has no outcome, and the
 // caller projects the state at each measurement between windows.
+// Alternatively, pulse.path_dense = [length, index, outcome] describes the
+// first readout in loop iterations [0, length): every outcome is 0 except
+// at index (none when -1). A value of [-1] selects pulse.path again.
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -249,33 +252,43 @@ leafCallback(Operation *waveform, const DriveTiming &timing, double clockGHz,
 }
 
 /// The complex envelope of `waveform` at `time` ns after it starts, before
-/// the carrier and the drive scale are applied. Sampled waveforms take
-/// constant parameters only.
+/// the carrier and the drive scale are applied; with `derivative`, its time
+/// derivative per cycle (pulse.derivative). Sampled waveforms take constant
+/// parameters only.
 static std::optional<std::complex<double>>
-envelopeAt(Value waveform, double time, double durationNs, double clockGHz) {
+envelopeAt(Value waveform, double time, double durationNs, double clockGHz,
+           bool derivative = false) {
   Operation *op = waveform.getDefiningOp();
   if (!op)
     return std::nullopt;
   auto binary = [&](Value lhs, Value rhs,
                     auto combine) -> std::optional<std::complex<double>> {
-    auto left = envelopeAt(lhs, time, durationNs, clockGHz);
-    auto right = envelopeAt(rhs, time, durationNs, clockGHz);
+    auto left = envelopeAt(lhs, time, durationNs, clockGHz, derivative);
+    auto right = envelopeAt(rhs, time, durationNs, clockGHz, derivative);
     if (!left || !right)
       return std::nullopt;
     return combine(*left, *right);
   };
+  // The derivative of a sum, difference, multiple or negation is that of
+  // its parts, as collectTerms takes it.
   if (auto add = dyn_cast<pulse::PulseAddOp>(op))
     return binary(add.getLhs(), add.getRhs(), std::plus<>());
   if (auto sub = dyn_cast<pulse::PulseSubOp>(op))
     return binary(sub.getLhs(), sub.getRhs(), std::minus<>());
-  if (auto mul = dyn_cast<pulse::PulseMulOp>(op))
+  if (auto mul = dyn_cast<pulse::PulseMulOp>(op)) {
+    // A product's derivative is not exact.
+    if (derivative)
+      return std::nullopt;
     return binary(mul.getLhs(), mul.getRhs(), std::multiplies<>());
+  }
   if (auto neg = dyn_cast<pulse::PulseNegOp>(op)) {
-    auto value = envelopeAt(neg.getPulse(), time, durationNs, clockGHz);
+    auto value =
+        envelopeAt(neg.getPulse(), time, durationNs, clockGHz, derivative);
     return value ? std::optional(-*value) : std::nullopt;
   }
   if (auto scaled = dyn_cast<pulse::PulseScaleOp>(op)) {
-    auto value = envelopeAt(scaled.getPulse(), time, durationNs, clockGHz);
+    auto value =
+        envelopeAt(scaled.getPulse(), time, durationNs, clockGHz, derivative);
     if (!value)
       return std::nullopt;
     if (auto parts = pulse::affineComplex(scaled.getScale())) {
@@ -290,17 +303,16 @@ envelopeAt(Value waveform, double time, double durationNs, double clockGHz) {
       return std::nullopt;
     return *factor * *value;
   }
+  if (auto taken = dyn_cast<pulse::PulseDerivativeOp>(op)) {
+    if (derivative)
+      return std::nullopt;
+    return envelopeAt(taken.getPulse(), time, durationNs, clockGHz, true);
+  }
+  // The derivative of a constant is 0.
+  if (derivative && isa<pulse::SquarePulseOp>(op))
+    return std::complex<double>(0.0, 0.0);
   // With no carrier, the X and Y callbacks are half the envelope's real and
   // imaginary parts. A derivative is read from its waveform's callback.
-  bool derivative = false;
-  if (auto taken = dyn_cast<pulse::PulseDerivativeOp>(op)) {
-    op = taken.getPulse().getDefiningOp();
-    if (!op || isa<pulse::PulseDerivativeOp>(op))
-      return std::nullopt;
-    if (isa<pulse::SquarePulseOp>(op))
-      return std::complex<double>(0.0, 0.0);
-    derivative = true;
-  }
   const DriveTiming local{0.0, durationNs, 0.0, 0.0};
   double parts[2];
   for (int32_t quadrature : {0, 1}) {
@@ -1318,6 +1330,11 @@ struct PulseToQOpPass
 
   void runOnOperation() override {
     auto module = getOperation();
+    // A module already in operators stays as it is: with no pulse operation
+    // left to read, lowering it again would keep only the static terms. The
+    // GPU backend compiles such a module, its coupling-line pulses mapped.
+    if (isLowered(module))
+      return;
     // Asked once of the module (Variant.h). What a pulse on a coupling
     // line does is the quantum system's to say (its tunings and controls),
     // which this pass does not hold: it writes the pulse's samples as a
@@ -1335,6 +1352,17 @@ struct PulseToQOpPass
         return lower<true>(module);
       }
     lower<false>(module);
+  }
+
+  /// Whether `module` holds an evolution and no pulse operation.
+  static bool isLowered(ModuleOp module) {
+    bool evolves = false;
+    bool pulses = false;
+    module.walk([&](Operation *op) {
+      evolves |= isa<qop::EvolveOp>(op);
+      pulses |= isa_and_nonnull<pulse::PulseDialect>(op->getDialect());
+    });
+    return evolves && !pulses;
   }
 
   /// The lowering of `module`. `Coupled` is the lowering of a module that
@@ -1420,15 +1448,18 @@ struct PulseToQOpPass
           << " is not supported by the simulator yet; only iq is";
       return signalPassFailure();
     }
+    const bool boundedClassical =
+        module->hasAttr("pulse.bounded_classical_window");
     Operation *unanswered = nullptr;
-    module.walk([&](Operation *op) {
-      if (op->getName().getStringRef() == "classical.wait" &&
-          !op->hasAttr("classical.answers")) {
-        unanswered = op;
-        return WalkResult::interrupt();
-      }
-      return WalkResult::advance();
-    });
+    if (!boundedClassical)
+      module.walk([&](Operation *op) {
+        if (op->getName().getStringRef() == "classical.wait" &&
+            !op->hasAttr("classical.answers")) {
+          unanswered = op;
+          return WalkResult::interrupt();
+        }
+        return WalkResult::advance();
+      });
     if (unanswered) {
       unanswered->emitError(
           "a program with classical calls evolves in intervals between their "
@@ -1459,14 +1490,30 @@ struct PulseToQOpPass
     }
     pulse::Path path;
     auto pathAttr = module->getAttrOfType<ArrayAttr>("pulse.path");
-    if (!readouts.empty() && !pathAttr) {
+    auto denseAttr =
+        module->getAttrOfType<DenseI64ArrayAttr>("pulse.path_dense");
+    if (!readouts.empty() && !pathAttr && !denseAttr) {
       readouts.front()->emitError(
           "a program that measures evolves in intervals between measurements; "
           "lower it along a measurement-outcome path (pulse.path), as "
           "pulse.simulate() does");
       return signalPassFailure();
     }
-    if (pathAttr)
+    if (denseAttr && denseAttr.size() == 3) {
+      // [length, index, outcome]: iterations [0, length) of the one readout
+      // are outcome 0, except `index` (none if -1) which is `outcome`.
+      auto values = denseAttr.asArrayRef();
+      if (values.size() != 3 || readouts.empty() || values[0] < 0) {
+        module.emitError("pulse.path_dense is [length, index, outcome] for the "
+                         "first readout of a program");
+        return signalPassFailure();
+      }
+      path.denseReadout = readouts.front();
+      path.denseLength = values[0];
+      if (values[1] >= 0)
+        path[{readouts.front(), std::vector<int64_t>{values[1]}}] = values[2];
+    }
+    if (pathAttr && !(denseAttr && denseAttr.size() == 3))
       for (Attribute entry : pathAttr) {
         auto values = dyn_cast<DenseI64ArrayAttr>(entry);
         if (!values || values.size() < 2 || values[0] < 0 ||
@@ -1497,6 +1544,7 @@ struct PulseToQOpPass
     std::conditional_t<Coupled, SmallVector<pulse::Occurrence>, std::monostate>
         pumped;
     pulse::ExecutionWalker walker(clockGHz, path);
+    walker.jumpKind = pulse::ExecutionWalker::JumpKind::lowering;
     walker.onTimed = [&](const pulse::Occurrence &occurrence) {
       endCycles = std::max(endCycles,
                            occurrence.startCycles + occurrence.durationCycles);
@@ -1519,6 +1567,15 @@ struct PulseToQOpPass
         driveOrder.push_back(occurrence.op);
       list.push_back(occurrence);
     };
+    if (boundedClassical)
+      walker.onSubmit = [&](const pulse::Occurrence &occurrence) {
+        if (!occurrence.op->hasAttr("classical.bound") &&
+            (!windowEnd || occurrence.startCycles / clockGHz < *windowEnd)) {
+          unanswered = occurrence.op;
+          return true;
+        }
+        return false;
+      };
     walker.onReadout = [&](const pulse::Occurrence &occurrence,
                            const pulse::MeasurementKey &key) {
       measurementEndNs[key] =
@@ -1533,6 +1590,14 @@ struct PulseToQOpPass
       module->setAttr(
           pulse::kWalkFailureAttr,
           b.getStringAttr(pulse::walkFailure(walker.error, walker.errorOp)));
+      return signalPassFailure();
+    }
+    if (unanswered) {
+      unanswered->emitError("a classical call inside the CPU window needs "
+                            "its answer bound");
+      module->setAttr(pulse::kInvalidValueAttr,
+                      b.getStringAttr("a classical call inside the CPU window "
+                                      "needs its answer bound"));
       return signalPassFailure();
     }
     // The pulses on coupling lines of this path, from the walk that reports
@@ -1583,6 +1648,10 @@ struct PulseToQOpPass
       pulse::coupled::Path taken;
       for (const auto &[key, outcome] : path)
         taken[{key.readout, key.iteration}] = outcome;
+      if (path.denseReadout) {
+        taken.denseReadout = path.denseReadout;
+        taken.denseLength = path.denseLength;
+      }
       pulse::coupled::ExecutionWalker second(clockGHz, taken);
       second.onTimed = [&](const pulse::coupled::Occurrence &occurrence) {
         endCycles = std::max(endCycles, occurrence.startCycles +
@@ -1716,10 +1785,6 @@ struct PulseToQOpPass
           continue;
         append(first, second, strength * 2.0 * M_PI * 1.0e-9);
       }
-      // Couplings that state their own operator, beside the exchange.
-      if (auto terms =
-              module->getAttrOfType<DenseF64ArrayAttr>("pulse.operator_terms"))
-        return appendOperatorTerms(module, terms, ops, allProducts);
       return success();
     };
     // An exchange coupling g (a^dagger b + a b^dagger) between qudits whose
@@ -1762,6 +1827,12 @@ struct PulseToQOpPass
     if (failed(appendInteractions("pulse.coupling_pairs",
                                   "pulse.coupling_strength_hz", exchange)))
       return signalPassFailure();
+
+    // Custom coupling operators are independent of the model's exchange.
+    if (auto terms =
+            module->getAttrOfType<DenseF64ArrayAttr>("pulse.operator_terms"))
+      if (failed(appendOperatorTerms(module, terms, ops, allProducts)))
+        return signalPassFailure();
 
     // The static terms of the quantum system, each between simulated
     // qudits. A zz term of rate zeta, E11 - E10 - E01 + E00 = zeta, is

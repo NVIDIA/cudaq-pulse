@@ -518,6 +518,10 @@ _INPLACE = frozenset(
 _ADD, _SUB, _MULT = _op.add, _op.sub, _op.mul
 _CMP = frozenset((_op.lt, _op.le, _op.eq, _op.ne, _op.gt, _op.ge))
 _MUTATORS = {"append": 1, "insert": 1, "pop": -1, "remove": -1}
+# The methods of a list that change its length.
+_CHANGES = frozenset(
+    (*_MUTATORS, "extend", "clear", "__delitem__", "__iadd__", "__imul__", "__setitem__")
+)
 
 # ── Canonical opcodes ───────────────────────────────────────────────────────
 
@@ -575,6 +579,8 @@ def _cp(v: Any, memo: dict[int, Any]) -> Any:
         return r
     if c is Tup:
         return Tup([_cp(x, memo) for x in v.items])
+    if c is Attr:
+        return Attr(_cp(v.recv, memo), v.name, v.dec, v.i)
     return v
 
 
@@ -603,6 +609,8 @@ def _sig(v: Any) -> Any:
         return ("o",) if v is not _UNBOUND else ("ub",)
     if c is It:
         return ("i", _lkey(v.n) if v.n is not None else None)
+    if c is Attr:
+        return ("a", v.name)
     return ("x", id(v))
 
 
@@ -642,6 +650,8 @@ def _boxes(v: Any, out: list[Seq] | None = None) -> list[Seq]:
     elif v.__class__ is Tup:
         for x in v.items:
             _boxes(x, out)
+    elif v.__class__ is Attr:
+        _boxes(v.recv, out)
     return out
 
 
@@ -800,6 +810,8 @@ class _Run:
         return None
 
     def lose_all(self, v: Any, why: Any) -> None:
+        if v.__class__ is Attr and v.name not in _CHANGES:
+            return
         for box in _boxes(v):
             if box.frozen is not None:
                 self.changed.add(box.frozen)
@@ -1414,6 +1426,13 @@ class _Run:
                 return x
             n = self.join_n(x.n, y.n, fork)
             return It(n, x.why or y.why or self.fork_reason("length", name, "?", fork, dec, comp))
+        if cx is Attr and cy is Attr:
+            recv = self.join(x.recv, y.recv, None, fork, dec, comp, memo)
+            if x.name == y.name:
+                return Attr(recv, x.name, x.dec, x.i)
+            if recv.__class__ is Seq:
+                recv.lose(self.fork_reason("length", None, "?", fork, dec, comp))
+            return SCALAR
         if cx is cy and cx in (Obj, Fn, Map) and (getattr(x, "obj", x) is getattr(y, "obj", y)):
             return x
         if cx in (Obj, Fn, Attr) and cy in (Obj, Fn, Attr):
@@ -2075,6 +2094,9 @@ class _Run:
             if kind is None and o.__class__ is types.GenericAlias:
                 kind = _KNOWN.get(o.__origin__)  # list[float]()
             if kind is not None and names >= 0:
+                for k, a in enumerate(args):
+                    if a.__class__ is Attr:
+                        self.lose_all(a, self.passed(dec, i, k))
                 return self.builtin(kind, o, args[: len(args) - names], dec, i)
             if o is math:
                 return SCALAR
@@ -2098,16 +2120,7 @@ class _Run:
         # A call the analysis can't see into: any list it can reach may change.
         line = _line(dec, i)
         for k, a in enumerate(args):
-            self.lose_all(
-                a,
-                _why(
-                    line,
-                    "`{}` is passed to `{}()` at line {}, which could change its length",
-                    ("arg", dec, i, k) if names >= 0 else ("x", dec, i),
-                    ("fn", dec, i),
-                    line,
-                ),
-            )
+            self.lose_all(a, self.passed(dec, i, k if names >= 0 else None))
         self.lose_escaped(st, _why(line, "`{}()` at line {} could change it", ("fn", dec, i), line))
         if recursive:
             return Opq(
@@ -2115,6 +2128,17 @@ class _Run:
             )
         return Opq(
             _why(line, "`{}` returns something whose length the compiler can't see", ("x", dec, i))
+        )
+
+    def passed(self, dec: Any, i: int, k: int | None) -> Any:
+        """Why a list passed as argument *k* of the call at *i* has no length."""
+        line = _line(dec, i)
+        return _why(
+            line,
+            "`{}` is passed to `{}()` at line {}, which could change its length",
+            ("x", dec, i) if k is None else ("arg", dec, i, k),
+            ("fn", dec, i),
+            line,
         )
 
     def helper(

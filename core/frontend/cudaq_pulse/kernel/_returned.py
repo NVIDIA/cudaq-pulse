@@ -37,6 +37,7 @@ from .ir_builder import (
     _UndecidableComparisons,
     contains_answer,
     is_symbolic,
+    parameter_names,
 )
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -70,10 +71,45 @@ def chosen(items: Any) -> Any:
     return then if test else other
 
 
+def differ(items: Any) -> Any:
+    """Whether two measurements differ (``a ^ b``, ``a != b``), as an if
+    tests it: one read 0 and the other did not. Two levels give a bool, and
+    two arrays of levels an array of them."""
+    a, b = items
+    return (a != 0) != (b != 0)
+
+
+def agree(items: Any) -> Any:
+    """Whether two measurements agree (``a == b``): not ``differ``."""
+    a, b = items
+    return (a != 0) == (b != 0)
+
+
+# The kinds of a ``_Sequence`` that give one number per shot.
+NUMBER_KINDS = (chosen, differ, agree)
+
+
 def _inside(name: str, what: str) -> CompilationError:
     return CompilationError(
         f"{name}() returns {what} made inside a loop or branch; "
         "only measurements made at the top level of the kernel can be returned",
+        code="runtime_value",
+    )
+
+
+def _answer_error(name: str) -> CompilationError:
+    return CompilationError(
+        f"{name}() returns the answer of a classical call, which only the "
+        "running program has; called from Python, a kernel returns "
+        "measurements or values known at compile time",
+        code="runtime_value",
+    )
+
+
+def _parameter_error(name: str) -> CompilationError:
+    return CompilationError(
+        f"{name}() returns a value computed from a float parameter, which is "
+        "only known when the kernel runs",
         code="runtime_value",
     )
 
@@ -94,19 +130,10 @@ def described(value: Any, readouts: dict[int, int], name: str) -> Any:
         )
     if is_symbolic(value):
         if contains_answer(value):
-            return CompilationError(
-                f"{name}() returns the answer of a classical call, which only the "
-                "running program has; called from Python, a kernel returns "
-                "measurements or values known at compile time",
-                code="runtime_value",
-            )
+            return _answer_error(name)
         if isinstance(value, Selection):
             return _selected(value, readouts, name)
-        raise CompilationError(
-            f"{name}() returns a value computed from a float parameter, which is "
-            "only known when the kernel runs",
-            code="runtime_value",
-        )
+        raise _parameter_error(name)
     kind = type(value)
     if kind in (tuple, list) or isinstance(value, tuple) and hasattr(kind, "_make"):
         items = tuple(described(v, readouts, name) for v in value)
@@ -136,10 +163,14 @@ def described(value: Any, readouts: dict[int, int], name: str) -> Any:
         if isinstance(value, _NotMeasurement):
             test = value.value
             if test.vtype != "measurement" and value.operand is not None:
-                # ``not`` of a condition on answers: what it was taken of.
-                return described(value.operand, readouts, name)
+                # ``not`` of a condition: what it was taken of.
+                test = value.operand
+            test = described(test, readouts, name)
+            if isinstance(test, CompilationError):
+                return test
             # ``not m``: True where the measurement read 0.
-            return _Sequence(chosen, (described(test, readouts, name), False, True))  # type: ignore[arg-type]
+            return _Sequence(chosen, (test, False, True))  # type: ignore[arg-type]
+        return _compared(value, readouts, name)
     elif _holding(value):
         raise CompilationError(
             f"{name}() returns a {kind.__name__} that holds measurements or values only known "
@@ -147,6 +178,21 @@ def described(value: Any, readouts: dict[int, int], name: str) -> Any:
             code="unsupported_construct",
         )
     return value
+
+
+def _compared(value: Any, readouts: dict[int, int], name: str) -> Any:
+    """The description of a returned comparison: of two measurements, a bool
+    of their levels; any other is refused as the values it compares are."""
+    from ._conditions import is_result, measured
+
+    if value.op in ("==", "!=") and is_result(value.lhs) and is_result(value.rhs):
+        items = tuple(described(v, readouts, name) for v in (value.lhs, value.rhs))
+        return _Sequence(agree if value.op == "==" else differ, items)  # type: ignore[arg-type]
+    if contains_answer(value):
+        return _answer_error(name)
+    if not measured(value) and parameter_names(value):
+        raise _parameter_error(name)
+    return bool(value)  # raises the error of an if on it
 
 
 def _holding(value: Any, depth: int = 0) -> bool:
@@ -189,12 +235,7 @@ def _selected(value: Selection, readouts: dict[int, int], name: str) -> Any:
         if isinstance(arm, Selection):
             arm = _selected(arm, readouts, name)
         elif isinstance(arm, AnswerValue) or contains_answer(arm):
-            return CompilationError(
-                f"{name}() returns the answer of a classical call, which only the "
-                "running program has; called from Python, a kernel returns "
-                "measurements or values known at compile time",
-                code="runtime_value",
-            )
+            return _answer_error(name)
         elif is_symbolic(arm) or isinstance(arm, IRValue):
             raise CompilationError(
                 f"{name}() returns a value measurements chose among values that are "

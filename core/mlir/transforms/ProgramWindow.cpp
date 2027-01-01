@@ -814,7 +814,8 @@ bool tonesAt(mlir::ModuleOp whole, int64_t start, double clockGHz,
     error = why;
     return false;
   }
-  ExecutionWalker walker(clockGHz, Path{});
+  const Path emptyPath;
+  ExecutionWalker walker(clockGHz, emptyPath);
   if (!walker.run(first)) {
     error = "the tones' state at the cut: " + walker.error;
     return false;

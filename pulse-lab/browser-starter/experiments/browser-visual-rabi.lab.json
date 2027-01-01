@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "name": "Rabi pulse · Pulse Builder",
+  "target": "browser-transmon",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/visual_rabi.pulse.json",
+    "entry": "visual_rabi",
+    "options": {
+      "clock_ghz": 2,
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        2
+      ],
+      "drive_frequencies_hz": [
+        5000000000
+      ],
+      "drive_scale_rad_per_ns": [
+        1
+      ],
+      "target_profile": "devices/transmon-system.json",
+      "language": "mlir"
+    }
+  },
+  "axes": [],
+  "shots": 1
+}

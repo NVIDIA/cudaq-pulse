@@ -401,6 +401,20 @@ def shape_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
     exactly one, parameters that are not a mapping), raises
     ``InvalidValueError`` for a missing field and ``InvalidTypeError`` for
     one of the wrong type, naming the node.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = one_drive.lower(qs.qudits[0]).export_to_controller()
+        node = next(e["waveform"] for e in program["events"] if e["kind"] == "drive")
+        controller.shape_key(node)[0]  # 'gaussian'
     """
     if node is None:
         return None
@@ -467,6 +481,20 @@ def shape_known(node: Mapping[str, Any] | None) -> bool:
     The answer, and the error for a waveform that is not well formed, are
     those of ``shape_key``; a list of samples that are all floats is not
     read one by one.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = one_drive.lower(qs.qudits[0]).export_to_controller()
+        node = next(e["waveform"] for e in program["events"] if e["kind"] == "drive")
+        controller.shape_known(node)  # True
     """
     if node is None:
         return False
@@ -557,6 +585,35 @@ def evaluate_expression(
     or leaf not of ``ExpressionTerm``'s form (a term with the wrong number of
     operands, say), and ``InvalidTypeError`` for a value that is neither an
     expression nor a number.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.classical(max_latency_ns=200)
+        def idle_steps(bits: pulse.Bits) -> int:
+            return 3 + 2 * bits[0]
+
+        @pulse.kernel
+        def wait_for_answer(q):
+            d = get_drive_line(q)
+            m = readout(get_readout_line(q), square(400 * pulse.ns, 0.05))
+            n = idle_steps.submit([m]).result()
+            wait(d, n * 4)
+            drive(d, gaussian(32 * pulse.ns, 0.1, 8 * pulse.ns))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        events = wait_for_answer.lower(qs.qudits[0]).export_to_controller()["events"]
+        answer = next(e["index"] for e in events if e["kind"] == "answer")
+        length = next(e["length"] for e in events if "length" in e)
+        for steps in (3, 5):
+            print(controller.evaluate_expression(length, answers={answer: [steps]}))
+
+    prints::
+
+        12
+        20
     """
     value: float | int | bool = _evaluate(expression, readouts or {}, answers or {})
     return value
@@ -843,13 +900,19 @@ def sample_waveform(
     offset = float(at)
     if not 0.0 <= offset < 1.0:
         raise InvalidValueError(f"at must be at least 0 and less than 1, got {at!r}")
-    # The rate as the decimal it is written as, so that rates such as 2.4
-    # samples per cycle divide exactly; made once for each rate.
+    # The rate as the decimal it is written as, or as the ratio it is the
+    # float of, so that rates such as 2.4 samples per cycle and 2.4 / 1.8 (a
+    # sample rate over a clock) divide exactly; made once for each rate.
     fraction = _RATE_FRACTIONS.get(rate)
     if fraction is None:
+        from ._clocks import _MAX_DENOMINATOR
+
         if len(_RATE_FRACTIONS) >= 64:
             _RATE_FRACTIONS.clear()
-        fraction = _RATE_FRACTIONS[rate] = Fraction(repr(rate))
+        fraction = Fraction(rate).limit_denominator(_MAX_DENOMINATOR)
+        if abs(float(fraction) - rate) > rate * 2.0**-50:
+            fraction = Fraction(repr(rate))
+        _RATE_FRACTIONS[rate] = fraction
     try:
         return _sample(node, cycles, fraction, np.empty, offset)
     except (TypeError, LookupError, AttributeError):
@@ -1545,6 +1608,19 @@ def export(
     its own tone (``_native_frequencies``). A program that measures with
     ``pulse.probe`` and ``pulse.acquire`` is an ``UnsupportedError``: a
     backend reads it through the walk.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lower = one_drive.lower(qs.qudits[0])
+        controller.export(lower)["format"]
     """
     if lowered.__class__ not in _SCHEDULED:
         _check_scheduled(lowered)
@@ -1642,10 +1718,17 @@ def _export(
     system = machine._system
     role = lowered._role
     # An int needs no call; a bool or another type is refused.
-    if version.__class__ is not int and (isinstance(version, bool) or not isinstance(version, int)):
+    if isinstance(version, bool):
         raise InvalidTypeError(
             f"version= is 1 or 2 (an int), got {type(version).__name__} {version!r}"
         )
+    if version.__class__ is not int:
+        try:
+            version = operator.index(version)
+        except TypeError:
+            raise InvalidTypeError(
+                f"version= is 1 or 2 (an int), got {type(version).__name__} {version!r}"
+            ) from None
     if version != 1:
         if version != 2:
             raise InvalidValueError(f"version must be 1 or 2, got {version!r}")
@@ -2153,6 +2236,30 @@ def unroll(program: Mapping[str, Any]) -> dict[str, Any]:
     the ends of the range the two can list pi and the double nearest -pi
     for one phase); branches are
     numbered in the order they first appear.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel(unroll_threshold=0)
+        def three_rounds(q):
+            d = get_drive_line(q)
+            for _ in range(3):
+                drive(d, gaussian(32 * pulse.ns, 0.1, 8 * pulse.ns))
+                wait(d, 16 * pulse.ns)
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = three_rounds.lower(qs.qudits[0]).export_to_controller(version=2)
+        (loop,) = program["events"]
+        flat = controller.unroll(program)
+        print(loop["kind"], loop["trips"])
+        print(len(flat["events"]) == 3 * len(loop["body"]))
+
+    prints::
+
+        loop 3
+        True
     """
     what = 'unroll() takes an exported program (a mapping with a "format")'
     if not isinstance(program, Mapping):
@@ -2612,16 +2719,22 @@ def _add_samples(
 
 def _controller_index(controller: Any, count: int) -> int:
     """*controller*, checked as the index of one of *count* controllers."""
-    if isinstance(controller, bool) or not isinstance(controller, int):
+    if isinstance(controller, bool):
         raise InvalidTypeError(
             f"controller= is the index of a controller of the control system, got {controller!r}"
         )
-    if not 0 <= controller < count:
+    try:
+        index = operator.index(controller)
+    except TypeError:
+        raise InvalidTypeError(
+            f"controller= is the index of a controller of the control system, got {controller!r}"
+        ) from None
+    if not 0 <= index < count:
         raise InvalidValueError(
-            f"controller={controller}, and the program's control system has "
+            f"controller={index}, and the program's control system has "
             + ("one controller (0)" if count == 1 else f"{count} controllers (0 to {count - 1})")
         )
-    return controller
+    return index
 
 
 def _part(
@@ -3312,14 +3425,13 @@ def _native_check(
     only some values exceed is appended to *unresolved*."""
     num, den = _samples_per_own_cycle(limits, lowered.quantum_system.clock_ghz)
     module = lowered._concrete()
-    found: list[str]
     late: dict[int, int] = {}
     if limits.detectors and _returns_on(limits):
         from ._acquire_offsets import lease_cycles
 
         late = lease_cycles(limits, None, lowered.quantum_system.clock_ghz, lowered) or {}
     with lowered._lock:
-        found, maybe = module.controller_check(
+        violations, maybe = module.controller_check(
             limits.instruction_cycles,
             limits.instruction_cycles + limits.min_idle_cycles,
             num,
@@ -3335,6 +3447,7 @@ def _native_check(
             unresolved is not None,
             **({"detector_late": late} if late else {}),
         )
+    found: list[str] = violations
     if maybe and unresolved is not None:
         # Each under its own label: "tone frequencies or waveform memory",
         # "acquisition windows".
@@ -4369,6 +4482,27 @@ def check(lowered: ScheduledKernel, limits: Controller | None = None) -> Sequenc
     A program split into programs its controller runs one after another
     (``ScheduledKernel.programs``) is each of them checked, each violation
     naming its program.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def two_drives(q):
+            d = get_drive_line(q)
+            drive(d, gaussian(32 * pulse.ns, 0.1, 8 * pulse.ns))
+            drive(d, gaussian(32 * pulse.ns, 0.2, 8 * pulse.ns))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lowered = two_drives.lower(qs.qudits[0])
+        print(controller.check(lowered))
+        print(controller.check(lowered, pulse.Controller(max_pulses=1)))
+
+    prints::
+
+        []
+        ["2 drives and readouts, a rolled loop's body counted once; the controller holds at most 1"]
     """
     try:
         machine = lowered.options.machine

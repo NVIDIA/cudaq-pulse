@@ -7,7 +7,7 @@ from __future__ import annotations
 import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse._native._cudaq_pulse_native import MLIRPipeline
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from tests._handles import Q, ladder_target
@@ -165,6 +165,13 @@ def _timeline(text, policy, drives, latency, penalty):
 
 
 @pytest.mark.parametrize("policy", ["asap", "alap", "rcp", "alap_rcp"])
+@example(
+    # Under lanes and a switch penalty, the nested loop's two drives on
+    # line 2 move by 64 and 65 cycles into its last round.
+    case=(3, [], 4, [("loop", 3, [("drive", 0, 60), ("drive", 2, 40), ("drive", 2, 20)])], []),
+    drives=2,
+    penalty=3,
+)
 @given(case=_case(), drives=st.integers(1, 3), penalty=st.integers(0, 5))
 @settings(max_examples=examples(60))
 def test_retained_loop_schedules_like_its_unrolling(policy, case, drives, penalty):

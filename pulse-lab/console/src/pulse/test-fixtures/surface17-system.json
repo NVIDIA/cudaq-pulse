@@ -1,0 +1,183 @@
+{
+  "format": "cudaq-pulse.system/2",
+  "written_by": "cudaq-pulse 0.0.0+unknown",
+  "name": "Surface-17 D1 and X1",
+  "model": {
+    "kind": "transmon"
+  },
+  "attribution": "S. Krinner, N. Lacroix et al., 'Realizing repeated quantum error correction in a distance-three surface code', Nature 605, 669 (2022). arXiv:2112.03708",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 3885000000.0,
+      "anharmonicity_hz": -184000000.0,
+      "t1_us": 29.1,
+      "t2_star_us": 35.0,
+      "label": "D1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6769000000.0,
+        "dispersive_shift_hz": -2000000.0,
+        "linewidth_hz": 6300000.0,
+        "confusion": [
+          [
+            0.9987181571945519,
+            0.0012818428054480258
+          ],
+          [
+            0.0012818428054480258,
+            0.9987181571945519
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": 46.2,
+      "thermal_population": 0.021,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.5138649945351855,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        },
+        {
+          "gate": "x",
+          "transition": [
+            1,
+            2
+          ],
+          "duration_ns": 20.0,
+          "sigma_ns": 5.0,
+          "amplitude": 0.18697835716516453,
+          "beta_ns": 0.2526983293208297,
+          "phase_rad": 0.0
+        }
+      ]
+    },
+    {
+      "index": 13,
+      "frequency_hz": 6328000000.0,
+      "anharmonicity_hz": -163000000.0,
+      "t1_us": 17.0,
+      "t2_star_us": 29.3,
+      "label": "Z1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7316000000.0,
+        "dispersive_shift_hz": -4700000.0,
+        "linewidth_hz": 11200000.0,
+        "confusion": [
+          [
+            0.9934104780961444,
+            0.006589521903855614
+          ],
+          [
+            0.006589521903855614,
+            0.9934104780961444
+          ]
+        ],
+        "depletion_ns": null
+      },
+      "t2_echo_us": 31.5,
+      "thermal_population": 0.006,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.5800757576965903,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        },
+        {
+          "gate": "x",
+          "transition": [
+            1,
+            2
+          ],
+          "duration_ns": 20.0,
+          "sigma_ns": 5.0,
+          "amplitude": 0.18734611322729713,
+          "beta_ns": 0.284809426517084,
+          "phase_rad": 0.0
+        }
+      ]
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        13,
+        0
+      ],
+      "strength_hz": 6067407.570041297,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4885000000.0
+        }
+      ]
+    }
+  ],
+  "residual_zz": [],
+  "layout": [
+    0,
+    13
+  ],
+  "clock_ghz": 2.0,
+  "calibrations": {
+    "format": "cudaq-pulse.calibrations/1",
+    "definitions": {
+      "x": [
+        "module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = [\"amplitude\"]} {",
+        "  func.func @x(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {",
+        "    %cst = arith.constant 0.000000e+00 : f64",
+        "    %c40_i64 = arith.constant 40 : i64",
+        "    %line, %tone = pulse.get_drive_line %arg1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)",
+        "    %0 = pulse.square %c40_i64, %arg0, %cst : i64, f64, f64 -> !pulse.waveform",
+        "    %updated_line, %updated_tone = pulse.drive %line, %0, %tone <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone",
+        "    return",
+        "  }",
+        "}"
+      ],
+      "x_q13": [
+        "module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.param_names = [\"amplitude\"]} {",
+        "  func.func @x_q13(%arg0: f64, %arg1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {",
+        "    %cst = arith.constant 0.000000e+00 : f64",
+        "    %c56_i64 = arith.constant 56 : i64",
+        "    %line, %tone = pulse.get_drive_line %arg1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)",
+        "    %0 = pulse.square %c56_i64, %arg0, %cst : i64, f64, f64 -> !pulse.waveform",
+        "    %updated_line, %updated_tone = pulse.drive %line, %0, %tone <{duration_cycles = 56 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone",
+        "    return",
+        "  }",
+        "}"
+      ]
+    }
+  }
+}

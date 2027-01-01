@@ -725,3 +725,52 @@ def test_a_loop_of_10_9_or_10_15_iterations_lowers_and_checks_in_bounded_time_an
         (d100, v100), (d101, v101) = small[key, 100], small[key, 101]
         assert Fraction(duration) == d100 + (many - 100) * (d101 - d100), key
         assert violations == v100 + (many - 100) * (v101 - v100), key
+
+
+@pulse.kernel(schedule="alap")
+def _echo(line):
+    drive(line, square(8, 0.4))
+    wait(line, 4)
+
+
+def _random_block_loop(seed: int, trips: int) -> Any:
+    """A kept loop of random ops on lines that nothing holds together, with a
+    schedule block among them."""
+    rng = random.Random(seed)
+    ops = [
+        "drive(da, square(16, 0.2))",
+        "drive(db, square(40, 0.2))",
+        "readout(rb, square(150, 0.05))",
+        "wait(da, 12)",
+        "_echo(da)",
+        "_echo(db)",
+    ]
+    body = [*rng.choices(ops, k=rng.randrange(1, 5)), rng.choice(["_echo(da)", "_echo(db)"])]
+    rng.shuffle(body)
+    lines = [
+        "def k(a, b):",
+        "    da, db, rb = get_drive_line(a), get_drive_line(b), get_readout_line(b)",
+        f"    for _ in range({trips}):",
+        *[f"        {op}" for op in body],
+    ]
+    namespace = dict(globals())
+    exec(compile("\n".join(lines) + "\n", f"<blocks {seed}>", "exec"), namespace)  # noqa: S102 - generated kernels
+    return pulse.kernel(namespace["k"])
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_random_loops_with_a_block_place_every_event_as_unrolled(schedule):
+    def events(kernel, unroll_threshold):
+        compiled = pulse.compile(
+            kernel, schedule=schedule, unroll_threshold=unroll_threshold, passes=()
+        )
+        lowered = compiled.lower(Q[0], Q[1])
+        return sorted((e.kind, e.line, e.start_cycles, e.duration_cycles) for e in lowered.schedule)
+
+    differ = [
+        (seed, trips)
+        for seed in range(60)
+        for trips in (97, 250)
+        if events(kernel := _random_block_loop(seed, trips), 0) != events(kernel, 10**6)
+    ]
+    assert differ == []

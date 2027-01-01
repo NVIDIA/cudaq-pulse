@@ -10,6 +10,7 @@ import inspect
 import warnings
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 
 from tests._handles import Q
@@ -62,10 +63,20 @@ def test_each_time_without_units_and_each_tiny_frequency_is_warned_at_its_line()
     assert messages[4].startswith("gaussian_square(): width 20 has no units")
     assert messages[5] == (
         "shift_frequency(): 5 is a shift of 5 Hz, far below the quantum system's carriers "
-        "(the lowest is 5 GHz), so it is probably not in Hz; frequencies are in Hz, as 5e6 "
+        "(the lowest is 5 GHz), so it is probably not in Hz; frequencies are in Hz, as 5 * 1e6 "
         "for 5 MHz"
     )
     assert messages[6].startswith("set_frequency(): 5000.1 is a frequency of 5.0001 kHz")
+
+
+@pytest.mark.parametrize("offset", [np.float64(2.0), 1e-5])
+def test_frequency_hint_gives_a_python_expression_in_hz(offset):
+    @pulse.kernel
+    def tune(q, shift):
+        shift_frequency(get_drive_line(q).tone, shift)
+
+    _, (warning,) = _warned(tune, Q[0], offset, unit_warnings=True)
+    assert f"as {offset} * 1e6 for {offset} MHz" in str(warning.message)
 
 
 def test_nothing_is_checked_by_default():

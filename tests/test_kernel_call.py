@@ -1129,6 +1129,30 @@ def test_the_launcher_passes_a_modules_arguments_through(tmp_path: Path):
     assert "quantum system transmon_lattice:3" in attached.stderr
 
 
+def test_the_launcher_passes_options_after_an_attached_module_name(tmp_path: Path):
+    run = _launch_module(
+        tmp_path,
+        "--quantum-system",
+        "transmon_lattice:3",
+        "-mlauncher_probe",
+        "--sort-keys",
+        "--quiet",
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "transmon_lattice:3 ['--sort-keys', '--quiet']"
+    assert "quantum system transmon_lattice:3" in run.stderr
+
+
+def test_the_launcher_leaves_a_script_module_argument_alone(tmp_path: Path):
+    script = tmp_path / "run.py"
+    script.write_text("import sys\nprint(sys.argv[1:])\n")
+    run = _launch_module(
+        tmp_path, "--quantum-system", "transmon_lattice:3", str(script), "-mod", "--quiet"
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "['-mod', '--quiet']"
+
+
 def test_the_launcher_quiet_option_drops_the_quantum_system_banner(tmp_path: Path):
     run = _launch_module(
         tmp_path, "--quantum-system", "transmon_lattice:3", "--quiet", "-m", "launcher_probe", "-x"
@@ -1215,6 +1239,21 @@ def test_the_launcher_reports_a_system_file_it_cannot_load(tmp_path: Path):
     assert run.returncode == 2 and "Traceback" not in run.stderr
     assert str(caught.value) in run.stderr
     assert "no registered quantum system" not in missing.stderr + run.stderr
+
+
+def test_the_launcher_reports_a_directory_as_quantum_system(tmp_path: Path):
+    folder = tmp_path / "lab_systems"
+    folder.mkdir()
+    spec = f"{folder}{os.sep}"
+    names = ", ".join(sorted(_builtin_factories()))
+    expected = (
+        f"{spec} is a directory, not a system file; give the path of a system file, "
+        f"such as {os.path.join(spec, 'lab.json')}, or a registered name: {names}"
+    )
+    run = _launch_module(tmp_path, "--quantum-system", spec, "-m", "launcher_probe")
+    assert run.returncode == 2 and "Traceback" not in run.stderr
+    assert expected in run.stderr
+    assert "no registered quantum system" not in run.stderr
 
 
 def test_the_environment_variable_takes_a_system_file(tmp_path: Path, monkeypatch):
@@ -1770,3 +1809,57 @@ def test_a_value_first_made_in_a_branch_is_made_again_after_it():
     lowered = pulse.compile(_same_value_inside_and_after_a_branch).lower(q, 0.3)
     drives = [e for e in lowered.schedule if e.kind == "drive"]
     assert len(drives) == 2
+
+
+def test_qudit_in_float_parameter_and_non_handle_without_device():
+    qs = _device()
+    q = qs.qudits[0]
+
+    @pulse.kernel
+    def rabi_amp(qudit, amplitude: float):
+        drive(get_drive_line(qudit), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    for call in (
+        lambda: pulse.simulate(rabi_amp, 0.1, q),
+        lambda: rabi_amp.lower(0.1, q),
+        lambda: rabi_amp(0.1, q),
+    ):
+        with pytest.raises(pulse.InvalidTypeError, match=r"'amplitude'.*Qudit 0") as exc:
+            call()
+        assert "rabi_amp(qudit, amplitude)" in str(exc.value)
+
+    for call in (
+        lambda: pulse.simulate(rabi_amp, 0, 0.1),
+        lambda: rabi_amp.lower(0, 0.1),
+        lambda: rabi_amp(0, 0.1),
+    ):
+        with pytest.raises(pulse.NoQuantumSystemError, match="without qudit handles") as exc:
+            call()
+        msg = str(exc.value)
+        assert "argument 'qudit' got 0 (int)" in msg
+        assert "qs.qudits[0]" in msg
+
+    with pytest.raises(pulse.NoQuantumSystemError, match="argument 'qudit' got 'q0' \\(str\\)"):
+        rabi_amp.lower("q0", 0.1)
+
+    # Static (promoted) float parameter also reports a qudit passed in its slot.
+    @pulse.kernel
+    def rabi_dur(qudit, duration: float):
+        drive(get_drive_line(qudit), gaussian(duration * pulse.ns, 0.1, 8 * pulse.ns))
+
+    rabi_dur.lower(q, 32.0)  # promotes duration to static
+    with pytest.raises(pulse.InvalidTypeError, match=r"'duration'.*Qudit 0"):
+        rabi_dur.lower(32.0, q)
+    with pytest.raises(pulse.InvalidTypeError, match=r"'duration'.*Qudit 0"):
+        rabi_dur.lower(q, q)
+
+    # A kernel that reads its handles from a global still compiles when called with floats only.
+    global_q = q
+
+    @pulse.kernel
+    def rabi_global(amplitude: float):
+        drive(get_drive_line(global_q), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    lowered = rabi_global.lower(0.1)
+    assert len(lowered.schedule) == 1
+    assert rabi_global(0.1) is None

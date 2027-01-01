@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "Storage displacement interference · C0",
+  "target": "cat_chain:5",
+  "backend": "simulator",
+  "routine": {
+    "kind": "mlir",
+    "source": "routines/cat-displacement-interference.mlir",
+    "entry": "displacement_interference",
+    "options": {
+      "clock_ghz": 1,
+      "carriers": [0],
+      "modes": [0],
+      "level_counts": [20],
+      "population_level": 0,
+      "dt_ns": 0.1,
+      "drive_frequencies_hz": [4000000000],
+      "drive_scale_rad_per_ns": [0.12566370614359174],
+      "t1_ns": [100000],
+      "t2_ns": [150000],
+      "anharmonicity_hz": [-10000],
+      "qudit_frequency_hz": [4000000000],
+      "thermal_populations": [0],
+      "target_profile": "devices/system.json",
+      "device_profile": "devices/cat-chain5-system.json"
+    }
+  },
+  "axes": [
+    { "name": "amplitude", "label": "Second pulse amplitude", "start": 0, "stop": 0.35, "count": 9 },
+    { "name": "phase_rad", "label": "Relative phase", "unit": "rad", "start": -3.141592653589793, "stop": 3.141592653589793, "count": 13 }
+  ]
+}

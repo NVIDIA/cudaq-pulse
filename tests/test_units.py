@@ -64,6 +64,19 @@ def test_a_time_prints_its_exact_value(time, text):
     assert repr(t) == str(t) == f"{t}" == text
 
 
+def test_formatting_a_time_keeps_its_unit_without_a_numeric_spec():
+    t, u = 20 * ns, 1.5 * us
+    # Width/alignment-only specs and the s type format the text, unit
+    # included, as !s does; numeric specs format the nanoseconds.
+    assert f"[{t}] [{u}]" == "[20 ns] [1.5 us]"
+    assert f"[{t:>10}] [{u:>10}]" == "[     20 ns] [    1.5 us]"
+    assert f"[{t:<10}] [{u:^10}]" == "[20 ns     ] [  1.5 us  ]"
+    assert f"[{t:*^12}] [{u:s}]" == "[***20 ns****] [1.5 us]"
+    assert f"[{t!s:>10}] [{u!s:>10}]" == "[     20 ns] [    1.5 us]"
+    assert f"[{t:.1f}] [{u:.1f}]" == "[20.0] [1500.0]"
+    assert f"[{t:10.2f}] [{u:e}]" == "[     20.00] [1.500000e+03]"
+
+
 def test_times_that_differ_print_differently():
     pairs = [
         (1234567 * ns, 1234568 * ns),
@@ -97,6 +110,29 @@ def test_arithmetic_keeps_the_unit_where_it_means_a_time():
     assert t // (3 * ns) == 6 and (t % (3 * ns)).exact_ns == 2
     assert 4 * ns < t <= 20 * ns and t > 0 * ns and t == 20 * ns and t != 4 * ns
     assert float(t) == 20.0 and float(2 * us) == 2000.0
+
+
+@pytest.mark.parametrize(
+    ("operation", "message"),
+    [
+        (lambda t: t * 1j, r"20 ns \* 1j is not a time"),
+        (lambda t: t / 1j, r"20 ns / 1j is not a time"),
+        (lambda t: t + 1j, r"20 ns \+ 1j is not a time"),
+        (lambda t: t - 1j, r"20 ns - 1j is not a time"),
+    ],
+    ids=["mul", "div", "add", "sub"],
+)
+def test_a_time_and_a_complex_number_refuse_to_drop_the_unit(operation, message):
+    with pytest.raises(TypeError, match=message) as error:
+        operation(20 * ns)
+    assert error.type.__name__ == "UnitError"
+
+
+def test_a_bool_is_refused_without_an_imaginary_part():
+    # bool is a numbers.Complex, but it has no imaginary part to name.
+    with pytest.raises(TypeError) as error:
+        (20 * ns) * True
+    assert "imaginary" not in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -274,6 +310,7 @@ def test_a_time_that_is_not_a_finite_float_is_an_error(expression, message):
         (np.float64(4), 4),
         (np.int64(4), 4),
         (20 * ns, 20),
+        (ns / 3, Fraction(1, 3)),
     ],
 )
 def test_time_takes_a_number_of_nanoseconds(nanoseconds, exact):
@@ -497,6 +534,32 @@ def test_a_time_that_is_not_whole_cycles_is_an_error():
         "wait(): duration 0.3 ns is 0.6 cycles of the 2 GHz program clock, and durations "
         "are whole cycles; round it with pulse.round_duration(line, 0.3 * pulse.ns)"
     )
+
+
+@pytest.mark.parametrize("clock_ghz", [1 / 3, 1.1, 1.2, 1 / 0.45, 2.4, 3.6])
+def test_whole_cycles_of_any_clock_are_a_duration(clock_ghz):
+    @pulse.kernel
+    def first(q):
+        drive(get_drive_line(q), square(240, 0.1))
+
+    @pulse.kernel
+    def second(q, t):
+        d = get_drive_line(q)
+        wait(d, t)
+        drive(d, square(8, 0.1))
+
+    qs = pulse.quantum_system("transmon_surface17", clock_ghz=clock_ghz)
+    # No float holds these clocks, and no decimal most of these times.
+    times = {
+        240: first.lower(qs.qudits[0]).duration,
+        1: 1 / clock_ghz * ns,
+        20: 20 / clock_ghz * ns,
+        1201: 1201 / clock_ghz * ns,
+    }
+    for cycles, time in times.items():
+        assert _events(second.lower(qs.qudits[0], time))[0] == ("wait", 0, cycles)
+    with pytest.raises(pulse.CompilationError, match="durations are whole cycles"):
+        second.lower(qs.qudits[0], 20.000001 / clock_ghz * ns)
 
 
 def test_round_duration_rounds_a_time_onto_the_grid():

@@ -287,7 +287,14 @@ def _supports(value: Any) -> Any:
 
 
 def _backend(value: Any) -> Any:
-    if value is not None and not isinstance(value, str):
+    if isinstance(value, str):
+        if not value.strip():
+            raise InvalidValueError(
+                f"Controller.backend names an installed backend, or is None for none, got {value!r}"
+            )
+        # Backend lookup distinguishes names from objects by exact type.
+        return str.__str__(value)
+    if value is not None:
         _backend_checked(value)
     return value
 

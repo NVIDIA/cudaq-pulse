@@ -3,61 +3,57 @@
 
 name: docs
 
-# Builds the Sphinx site with warnings as errors on every pull request, and
-# deploys it to GitHub Pages from main, on a push or a manual run, once the
-# repository is public and Pages deploys from GitHub Actions.
+# Builds and publishes the docs and Pulse Lab from main after the first
+# Pulse Lab merge, on the nightly schedule, and on manual dispatch.
 
 on:
   push:
     branches: [main]
-  pull_request:
+  schedule:
+    - cron: "37 8 * * *"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
 
 jobs:
-  # Which jobs the change needs (tools/ci-changes.py): the pages are built
-  # for every change but one of the repository's own files (the license, the
-  # contributing guide and their like), which no page reads.
-  changes:
-    name: changes
+  publish-plan:
+    name: Plan Pages build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      docs: ${{ steps.kind.outputs.docs }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
-      # actions/checkout sometimes takes 7 to 9 minutes for what is
-      # otherwise 1 to 20 seconds. The first attempt stops after 3 minutes
-      # and a second one starts afresh: checkout cleans what the first left,
-      # or deletes it when git cannot clean it.
-      - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - if: steps.checkout.outcome != 'success'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: kind
-        uses: ./.github/actions/changes
+      - id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          publish=true
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # The first merge adds the Lab's reusable build workflow to main.
+            # Inspect the previous tree directly, including for large merges.
+            publish=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$BEFORE" \
+              --jq 'all(.[]; .name != "pulse-lab-preview.yml")')
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
-  # Skipped only when the classifier succeeded and answered that the change
-  # cannot reach the pages. When it failed or did not answer, the job runs
-  # and its first step fails (tools/ci-ok.py), so that a skipped run of this
-  # check means the pages were not needed, unless the run was cancelled.
+  lab:
+    name: Pulse Lab browser build
+    needs: publish-plan
+    if: needs.publish-plan.outputs.publish == 'true'
+    uses: ./.github/workflows/pulse-lab-preview.yml
+    with:
+      browser_only: true
+
   build:
     name: docs (build)
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false') }}
-    needs: changes
+    needs: lab
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -73,10 +69,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The classifier succeeded and answered
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: python3 tools/ci-ok.py classifier docs
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
@@ -112,13 +104,24 @@ jobs:
           tests/test_docs_ir_examples.py
           -q -p no:cacheprovider
 
+      - name: Download the tested browser Lab
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pulse-lab-preview
+          path: ${{ runner.temp }}/pulse-lab-pages
+      - name: Include Pulse Lab in the docs site
+        run: |
+          site="$RUNNER_TEMP/pulse-lab-pages/cudaq-pulse/pulse-lab"
+          test -s "$site/index.html"
+          test ! -e build/docs/docs/html/pulse-lab
+          mv -- "$site" build/docs/docs/html/pulse-lab
+
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: build/docs/docs/html
 
   deploy:
     if: >-
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/main' &&
       github.event.repository.visibility == 'public'
     needs: build

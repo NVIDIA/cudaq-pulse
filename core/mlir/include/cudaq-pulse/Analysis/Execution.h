@@ -75,7 +75,53 @@ struct MeasurementKey {
 };
 
 /// The outcome chosen for each measurement on one path.
-using Path = std::map<MeasurementKey, int64_t>;
+/// A path of outcomes. Besides the outcomes it lists, it can say that every
+/// execution of one readout in loop iterations [0, denseLength) is on the
+/// path with outcome 0 unless listed: a long loop of measurements whose
+/// outcomes were retired to 0 is then described in constant space, and
+/// looking an outcome up stays logarithmic.
+struct Path {
+  using Map = std::map<MeasurementKey, int64_t>;
+  using value_type = Map::value_type;
+  using const_iterator = Map::const_iterator;
+  Map listed;
+  mlir::Operation *denseReadout = nullptr;
+  int64_t denseLength = 0;
+
+  Path() = default;
+  Path(std::initializer_list<value_type> init) : listed(init) {}
+
+  const_iterator begin() const { return listed.begin(); }
+  const_iterator end() const { return listed.end(); }
+  size_t size() const { return listed.size(); }
+  int64_t &operator[](const MeasurementKey &key) { return listed[key]; }
+  std::pair<Map::iterator, bool> insert(const value_type &v) {
+    return listed.insert(v);
+  }
+  template <typename... Args>
+  std::pair<Map::iterator, bool> try_emplace(const MeasurementKey &key,
+                                             Args &&...args) {
+    return listed.try_emplace(key, std::forward<Args>(args)...);
+  }
+
+  bool denseHas(const MeasurementKey &key) const {
+    return denseReadout && key.readout == denseReadout &&
+           key.iteration.size() == 1 && key.iteration[0] >= 0 &&
+           key.iteration[0] < denseLength;
+  }
+  bool count(const MeasurementKey &key) const {
+    return listed.count(key) || denseHas(key);
+  }
+  /// The outcome of `key`, or none if the path gives it none.
+  std::optional<int64_t> outcome(const MeasurementKey &key) const {
+    auto found = listed.find(key);
+    if (found != listed.end())
+      return found->second;
+    if (denseHas(key))
+      return 0;
+    return std::nullopt;
+  }
+};
 
 /// One execution of a drive, readout or wait.
 struct Occurrence {
@@ -315,6 +361,11 @@ public:
     bool opaque = false;
   };
   OutcomeReads *reads = nullptr;
+
+  /// Which question this walk answers, so a long loop can jump over rounds
+  /// that no longer change the answer.
+  enum class JumpKind { none, nextMeasurement, outcomeReads, lowering };
+  JumpKind jumpKind = JumpKind::none;
 
   /// Measurements without an outcome on the path that a branch tested. The
   /// walk skips such a branch: its arms run after the measurement completes.
@@ -710,6 +761,472 @@ private:
     });
   }
 
+  /// Whether `value` is a plain finite constant, not an expression that
+  /// depends on a loop variable or holds a NaN or infinity.
+  static bool constantAffine(const Affine &value) {
+    return value.isConstant() && std::isfinite(value.constant);
+  }
+
+  static bool closeEnough(double a, double b) {
+    return std::abs(a - b) <= 1e-9 * (1.0 + std::abs(a) + std::abs(b));
+  }
+
+  /// Measurements the body can execute in the current iteration, both arms
+  /// of every branch and every round of a nested loop.
+  bool collectMeasurements(mlir::Block &body,
+                           std::vector<MeasurementKey> &out) {
+    for (mlir::Operation &op : body.without_terminator()) {
+      if (mlir::isa<ReadoutOp>(&op) || isOneOf<AcquireOp>(&op) ||
+          op.getName().getStringRef() == "pulse.iq_acquire") {
+        out.push_back(MeasurementKey{&op, iteration});
+        continue;
+      }
+      if (auto nested = mlir::dyn_cast<mlir::scf::ForOp>(&op)) {
+        auto trips = constantTripCount(nested);
+        if (!trips)
+          return false;
+        iteration.push_back(0);
+        for (int64_t k = 0; k < *trips; ++k) {
+          iteration.back() = k;
+          if (!collectMeasurements(*nested.getBody(), out)) {
+            iteration.pop_back();
+            return false;
+          }
+        }
+        iteration.pop_back();
+        continue;
+      }
+      if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(&op)) {
+        if (!collectMeasurements(*branch.thenBlock(), out))
+          return false;
+        if (!branch.getElseRegion().empty() &&
+            !collectMeasurements(*branch.elseBlock(), out))
+          return false;
+      }
+    }
+    return true;
+  }
+
+  /// Latest end (cycles) of a scheduled op in this iteration, or nullopt if
+  /// one has no known end.
+  std::optional<int64_t> iterationEnd(mlir::Block &body) {
+    int64_t end = std::numeric_limits<int64_t>::min();
+    bool any = false;
+    for (mlir::Operation &op : body.without_terminator()) {
+      if (auto nested = mlir::dyn_cast<mlir::scf::ForOp>(&op)) {
+        auto trips = constantTripCount(nested);
+        if (!trips)
+          return std::nullopt;
+        iteration.push_back(0);
+        for (int64_t k = 0; k < *trips; ++k) {
+          iteration.back() = k;
+          auto inner = iterationEnd(*nested.getBody());
+          if (!inner) {
+            iteration.pop_back();
+            return std::nullopt;
+          }
+          end = std::max(end, *inner);
+          any = true;
+        }
+        iteration.pop_back();
+        continue;
+      }
+      if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(&op)) {
+        auto thenEnd = iterationEnd(*branch.thenBlock());
+        if (!thenEnd)
+          return std::nullopt;
+        if (*thenEnd != std::numeric_limits<int64_t>::min()) {
+          end = std::max(end, *thenEnd);
+          any = true;
+        }
+        if (!branch.getElseRegion().empty()) {
+          auto elseEnd = iterationEnd(*branch.elseBlock());
+          if (!elseEnd)
+            return std::nullopt;
+          if (*elseEnd != std::numeric_limits<int64_t>::min()) {
+            end = std::max(end, *elseEnd);
+            any = true;
+          }
+        }
+        continue;
+      }
+      if (mlir::isa<DriveOp, ReadoutOp, WaitOp>(&op) || isOneOf<ProbeOp>(&op) ||
+          isOneOf<AcquireOp>(&op) ||
+          op.getName().getStringRef() == "classical.submit"
+#if PULSE_COUPLED
+          || mlir::isa<DriveBasebandOp>(&op)
+#endif
+      ) {
+        auto start = scheduledStart(&op, iteration);
+        auto duration = scheduledDuration(&op);
+        if (!start || !duration)
+          return std::nullopt;
+        end = std::max(end, *start + *duration);
+        any = true;
+        continue;
+      }
+      llvm::StringRef name = op.getName().getStringRef();
+      if (name == "pulse.shift_phase" || name == "pulse.set_phase" ||
+          name == "pulse.shift_frequency" || name == "pulse.set_frequency") {
+        if (auto start = scheduledStart(&op, iteration)) {
+          end = std::max(end, *start);
+          any = true;
+        }
+      }
+    }
+    if (!any)
+      return int64_t{0};
+    return end;
+  }
+
+  bool iterationComplete(const std::vector<MeasurementKey> &keys) {
+    for (const auto &key : keys)
+      if (!path.count(key))
+        return false;
+    return true;
+  }
+
+  std::vector<int64_t>
+  outcomeSignature(const std::vector<MeasurementKey> &keys) {
+    std::vector<int64_t> signature;
+    signature.reserve(keys.size());
+    for (const auto &key : keys) {
+      auto found = path.outcome(key);
+      signature.push_back(found ? *found : -1);
+    }
+    return signature;
+  }
+
+  bool inductionUsed(mlir::scf::ForOp loop) {
+    return !loop.getInductionVar().use_empty();
+  }
+
+  /// First iteration that must still be walked one by one. Iterations before
+  /// it are complete on the path and cannot change this walk's answer.
+  std::optional<int64_t> skipUntil(mlir::scf::ForOp loop, int64_t trips) {
+    if (jumpKind == JumpKind::none || stopBefore || trips < 4) {
+      return std::nullopt;
+    }
+#if PULSE_COUPLED
+    if (onCouplingDrive || onToneChange)
+      return std::nullopt;
+#endif
+    if (inductionUsed(loop)) {
+      return std::nullopt;
+    }
+    if (iteration.size() != 1 || loop->getParentOfType<mlir::scf::ForOp>())
+      return std::nullopt;
+
+    std::optional<double> windowStartNs;
+    if (jumpKind == JumpKind::lowering) {
+      auto module = loop->getParentOfType<mlir::ModuleOp>();
+      if (!module)
+        return std::nullopt;
+      auto attr = module->getAttrOfType<mlir::FloatAttr>("qop.t_start");
+      if (!attr)
+        return std::nullopt;
+      windowStartNs = attr.getValueAsDouble();
+    }
+
+    std::optional<double> liveStartNs;
+    if (jumpKind == JumpKind::outcomeReads) {
+      bool anyLive = false;
+      double earliest = std::numeric_limits<double>::infinity();
+      for (const auto &[key, outcome] : path.listed) {
+        if (outcome == 0)
+          continue;
+        auto start = scheduledStart(key.readout, key.iteration);
+        if (!start)
+          return std::nullopt;
+        earliest = std::min(earliest, static_cast<double>(*start) / clockGHz);
+        anyLive = true;
+      }
+      if (!anyLive)
+        return std::nullopt;
+      liveStartNs = earliest;
+    }
+
+    int64_t limit = trips - 1; // never jump over the last round
+    // A dense path lists every round before `denseLength`: the first round
+    // not complete on it is `denseLength`, found without walking rounds.
+    if (path.denseReadout &&
+        path.denseReadout->getParentOp() == loop.getOperation()) {
+      bool onlyDense = true;
+      int64_t savedIt = iteration.back();
+      iteration.back() = 0;
+      std::vector<MeasurementKey> keys0;
+      if (!collectMeasurements(*loop.getBody(), keys0) || keys0.empty())
+        onlyDense = false;
+      for (const auto &key : keys0)
+        if (key.readout != path.denseReadout || key.iteration.size() != 1)
+          onlyDense = false;
+      auto periods = periodCycles(path.denseReadout);
+      if (periods.size() != 1 || periods[0] <= 0)
+        onlyDense = false;
+      if (onlyDense) {
+        int64_t first = std::min<int64_t>(path.denseLength, limit);
+        if (windowStartNs || liveStartNs) {
+          iteration.back() = 0;
+          auto end0 = iterationEnd(*loop.getBody());
+          if (!end0) {
+            iteration.back() = savedIt;
+            return std::nullopt;
+          }
+          int64_t period = periods[0];
+          // Rounds end `period` apart: the first round past the window
+          // start, or reaching the earliest live outcome, by arithmetic.
+          double per = static_cast<double>(period) / clockGHz;
+          double base = static_cast<double>(*end0) / clockGHz;
+          if (windowStartNs) {
+            double k = std::floor((*windowStartNs + 1e-9 - base) / per) + 1.0;
+            if (k < static_cast<double>(first))
+              first = k < 0 ? 0 : static_cast<int64_t>(k);
+          }
+          if (liveStartNs) {
+            double k = std::ceil((*liveStartNs - 1e-9 - base) / per);
+            if (k < static_cast<double>(first))
+              first = k < 0 ? 0 : static_cast<int64_t>(k);
+          }
+          // Correct any rounding by checking neighbours.
+          auto endNs = [&](int64_t k) {
+            return static_cast<double>(*end0 + k * period) / clockGHz;
+          };
+          auto stops = [&](int64_t k) {
+            if (k < 0)
+              return true;
+            return (windowStartNs && endNs(k) > *windowStartNs + 1e-9) ||
+                   (liveStartNs && endNs(k) >= *liveStartNs - 1e-9);
+          };
+          while (first > 0 && stops(first - 1))
+            --first;
+          while (first < limit && !stops(first) && first < path.denseLength)
+            ++first;
+        }
+        iteration.back() = savedIt;
+        return first;
+      }
+      iteration.back() = savedIt;
+    }
+    int64_t saved = iteration.empty() ? 0 : iteration.back();
+    for (int64_t k = 0; k < limit; ++k) {
+      iteration.back() = k;
+      std::vector<MeasurementKey> keys;
+      if (!collectMeasurements(*loop.getBody(), keys) ||
+          !iterationComplete(keys)) {
+        iteration.back() = saved;
+        return k;
+      }
+      auto end = iterationEnd(*loop.getBody());
+      if (!end) {
+        iteration.back() = saved;
+        return k;
+      }
+      double endNs = static_cast<double>(*end) / clockGHz;
+      if (windowStartNs && endNs > *windowStartNs + 1e-9) {
+        iteration.back() = saved;
+        return k;
+      }
+      if (liveStartNs && endNs >= *liveStartNs - 1e-9) {
+        iteration.back() = saved;
+        return k;
+      }
+    }
+    iteration.back() = saved;
+    return limit;
+  }
+
+  bool sameToneShape(const llvm::DenseMap<mlir::Operation *, ToneState> &a,
+                     const llvm::DenseMap<mlir::Operation *, ToneState> &b) {
+    if (a.size() != b.size())
+      return false;
+    for (const auto &entry : a) {
+      auto found = b.find(entry.first);
+      if (found == b.end())
+        return false;
+      if (!constantAffine(entry.second.phase) ||
+          !constantAffine(found->second.phase) ||
+          !constantAffine(entry.second.frequencyHz) ||
+          !constantAffine(found->second.frequencyHz) ||
+          !constantAffine(entry.second.frameFrequencyHz) ||
+          !constantAffine(found->second.frameFrequencyHz))
+        return false;
+      if (!(entry.second.frequencyHz == found->second.frequencyHz) ||
+          !(entry.second.frameFrequencyHz == found->second.frameFrequencyHz))
+        return false;
+    }
+    return true;
+  }
+
+  /// Advance tones from the end of round 0 to the end of round `target`,
+  /// if rounds 0, 1 and 2 changed every tone the same way.
+  bool
+  extrapolateTones(const llvm::DenseMap<mlir::Operation *, ToneState> &after0,
+                   const llvm::DenseMap<mlir::Operation *, ToneState> &after1,
+                   const llvm::DenseMap<mlir::Operation *, ToneState> &after2,
+                   int64_t target) {
+    if (!sameToneShape(after0, after1) || !sameToneShape(after1, after2))
+      return false;
+    llvm::DenseMap<mlir::Operation *, ToneState> next = tones;
+    for (const auto &entry : after0) {
+      const ToneState &a = entry.second;
+      const ToneState &b = after1.find(entry.first)->second;
+      const ToneState &c = after2.find(entry.first)->second;
+      double dPhase = b.phase.constant - a.phase.constant;
+      double dTime = b.timeNs - a.timeNs;
+      bool additive = closeEnough(c.phase.constant, b.phase.constant + dPhase);
+      bool constant = closeEnough(c.phase.constant, b.phase.constant) &&
+                      closeEnough(b.phase.constant, a.phase.constant);
+      if (!additive && !constant)
+        return false;
+      if (!closeEnough(c.timeNs, b.timeNs + dTime))
+        return false;
+      ToneState state = a;
+      if (additive)
+        state.phase =
+            Affine(a.phase.constant + static_cast<double>(target) * dPhase);
+      else
+        state.phase = a.phase;
+      state.timeNs = a.timeNs + static_cast<double>(target) * dTime;
+      next[entry.first] = state;
+    }
+    tones = std::move(next);
+    return true;
+  }
+
+  /// Whether every branch in the loop body tests only measurements made in
+  /// its own round, and no round reads a measurement or bit an earlier round
+  /// carried: then a later round cannot read an earlier round's outcome.
+  bool roundsReadOnlyTheirOwn(mlir::scf::ForOp loop) {
+    mlir::Block &body = *loop.getBody();
+    mlir::Operation *yield = body.getTerminator();
+    auto carried = [&](mlir::Value v) {
+      auto arg = mlir::dyn_cast<mlir::BlockArgument>(v);
+      return arg && arg.getOwner() == &body && arg.getArgNumber() != 0;
+    };
+    for (mlir::BlockArgument arg : loop.getRegionIterArgs()) {
+      if (!mlir::isa<MeasurementType>(arg.getType()) &&
+          !arg.getType().isInteger(1))
+        continue;
+      for (mlir::OpOperand &use : arg.getUses())
+        if (use.getOwner() != yield) {
+          return false;
+        }
+    }
+    bool ok = true;
+    loop->walk([&](mlir::Operation *op) {
+      if (!ok)
+        return;
+      if (mlir::isa<mlir::scf::ForOp>(op) && op != loop.getOperation())
+        ok = false;
+      if (op->getNumRegions() != 0 &&
+          !mlir::isa<mlir::scf::IfOp, mlir::scf::ForOp>(op))
+        ok = false;
+      auto branch = mlir::dyn_cast<mlir::scf::IfOp>(op);
+      if (!branch)
+        return;
+      llvm::SmallVector<mlir::Value, 8> work{branch.getCondition()};
+      llvm::SmallDenseSet<mlir::Value, 8> seen;
+      while (!work.empty() && ok) {
+        mlir::Value v = work.pop_back_val();
+        if (!seen.insert(v).second)
+          continue;
+        if (carried(v) && (mlir::isa<MeasurementType>(v.getType()) ||
+                           v.getType().isInteger(1))) {
+          ok = false;
+        } else if (!mlir::isa<MeasurementType>(v.getType()) &&
+                   !v.getType().isInteger(1)) {
+          // A line, tone or number a condition is computed alongside holds
+          // no outcome.
+        } else if (mlir::Operation *def = v.getDefiningOp()) {
+          if (def->getNumRegions() != 0 && !mlir::isa<mlir::scf::IfOp>(def))
+            ok = false;
+          work.append(def->getOperands().begin(), def->getOperands().end());
+        }
+      }
+    });
+    return ok;
+  }
+
+  /// Whether round `k` of the loop holds a measurement the path has no
+  /// outcome for.
+  bool roundHasOpenMeasurement(mlir::Block &body, int64_t k) {
+    int64_t saved = iteration.back();
+    iteration.back() = k;
+    std::vector<MeasurementKey> keys;
+    bool open = true;
+    if (collectMeasurements(body, keys)) {
+      open = false;
+      for (const auto &key : keys)
+        if (!path.count(key))
+          open = true;
+    }
+    iteration.back() = saved;
+    return open;
+  }
+
+  /// Whether any measurement of rounds after `k` (before the last) is on
+  /// the path.
+  bool laterRoundOnPath(mlir::Block &body, int64_t k, int64_t trips) {
+    int64_t saved = iteration.back();
+    bool found = false;
+    for (int64_t j = k + 1; j < trips - 1 && !found; ++j) {
+      iteration.back() = j;
+      std::vector<MeasurementKey> keys;
+      if (!collectMeasurements(body, keys)) {
+        found = true;
+        break;
+      }
+      for (const auto &key : keys)
+        if (path.count(key))
+          found = true;
+    }
+    iteration.back() = saved;
+    return found;
+  }
+
+  /// Tones `ahead` rounds after the end of the current round, if the last
+  /// two rounds changed every tone the same way.
+  bool
+  extrapolateFrom(const llvm::DenseMap<mlir::Operation *, ToneState> &prev2,
+                  const llvm::DenseMap<mlir::Operation *, ToneState> &prev,
+                  const llvm::DenseMap<mlir::Operation *, ToneState> &cur,
+                  int64_t ahead) {
+    if (prev.size() != cur.size() || prev2.size() != cur.size() || ahead <= 0)
+      return false;
+    llvm::DenseMap<mlir::Operation *, ToneState> next = cur;
+    for (const auto &entry : cur) {
+      auto found = prev.find(entry.first);
+      if (found == prev.end())
+        return false;
+      const ToneState &a = found->second;
+      const ToneState &b = entry.second;
+      if (!constantAffine(a.phase) || !constantAffine(b.phase) ||
+          !constantAffine(a.frequencyHz) || !constantAffine(b.frequencyHz) ||
+          !constantAffine(a.frameFrequencyHz) ||
+          !constantAffine(b.frameFrequencyHz))
+        return false;
+      if (!(a.frequencyHz == b.frequencyHz) ||
+          !(a.frameFrequencyHz == b.frameFrequencyHz))
+        return false;
+      auto earlier = prev2.find(entry.first);
+      if (earlier == prev2.end())
+        return false;
+      double dPhase = b.phase.constant - a.phase.constant;
+      double dTime = b.timeNs - a.timeNs;
+      if (!closeEnough(dPhase,
+                       a.phase.constant - earlier->second.phase.constant) ||
+          !closeEnough(dTime, a.timeNs - earlier->second.timeNs))
+        return false;
+      ToneState state = b;
+      state.phase =
+          Affine(b.phase.constant + static_cast<double>(ahead) * dPhase);
+      state.timeNs = b.timeNs + static_cast<double>(ahead) * dTime;
+      next[entry.first] = state;
+    }
+    tones = std::move(next);
+    return true;
+  }
+
   bool forLoop(mlir::scf::ForOp loop) {
     auto trips = constantTripCount(loop);
     if (!trips)
@@ -719,18 +1236,149 @@ private:
     if (!shifts.empty()) [[unlikely]]
       carryShifts(loop.getInitArgs(), loop.getRegionIterArgs());
     iteration.push_back(0);
+    std::optional<int64_t> jumpTo;
+    bool suffixOk = false;
+    std::optional<double> windowEndNs;
+    if (jumpKind != JumpKind::none && !stopBefore && *trips >= 6 &&
+        iteration.size() == 1 && !loop->getParentOfType<mlir::scf::ForOp>() &&
+        !inductionUsed(loop) && roundsReadOnlyTheirOwn(loop)) {
+      suffixOk = true;
+#if PULSE_COUPLED
+      if (onCouplingDrive || onToneChange)
+        suffixOk = false;
+#endif
+      if (jumpKind == JumpKind::lowering) {
+        auto module = loop->getParentOfType<mlir::ModuleOp>();
+        auto attr = module ? module->getAttrOfType<mlir::FloatAttr>("qop.t_end")
+                           : mlir::FloatAttr();
+        if (!attr)
+          suffixOk = false;
+        else
+          windowEndNs = attr.getValueAsDouble();
+      }
+    }
+    std::optional<llvm::DenseMap<mlir::Operation *, ToneState>> endPrev2,
+        endPrev, endCur;
+    bool seenOpen = false;
+    int64_t lastOnPath = -1;
+    if (suffixOk && jumpKind == JumpKind::outcomeReads)
+      for (const auto &[key, outcome] : path.listed)
+        if (!key.iteration.empty())
+          lastOnPath = std::max(lastOnPath, key.iteration.front());
+    if (path.denseReadout)
+      lastOnPath = std::max(lastOnPath, path.denseLength - 1);
+    if (iteration.size() == 1)
+      jumpTo = skipUntil(loop, *trips);
+    std::optional<llvm::DenseMap<mlir::Operation *, ToneState>> after0, after1,
+        after2;
+    std::vector<int64_t> sampleSignature;
+    bool sampleSet = false;
     for (int64_t k = 0; k < *trips && !stopped; ++k) {
       iteration.back() = k;
+      if (jumpTo && *jumpTo >= 4 && k == 3) {
+        // Rounds 0..2 have run. Jump to the round before the first one that
+        // must be walked, and run that round so carried values are its own.
+        int64_t land = *jumpTo - 1;
+        if (land > 3 && after0 && after1 && after2) {
+          bool same = true;
+          int64_t saved = iteration.back();
+          if (path.denseReadout &&
+              path.denseReadout->getParentOp() == loop.getOperation() &&
+              land <= path.denseLength &&
+              llvm::all_of(sampleSignature, [](int64_t v) { return v == 0; })) {
+            // Rounds before `denseLength` are all outcome 0 on a dense path,
+            // except a listed one: the signatures agree if none is listed.
+            for (const auto &[key, outcome] : path.listed)
+              if (key.readout == path.denseReadout &&
+                  key.iteration.size() == 1 && key.iteration[0] >= 0 &&
+                  key.iteration[0] < land && outcome != 0)
+                same = false;
+          } else
+            for (int64_t j = 3; j < land && same; ++j) {
+              iteration.back() = j;
+              std::vector<MeasurementKey> keys;
+              if (!collectMeasurements(*loop.getBody(), keys) ||
+                  outcomeSignature(keys) != sampleSignature)
+                same = false;
+            }
+          iteration.back() = saved;
+          bool extrapolated =
+              same && extrapolateTones(*after0, *after1, *after2, land - 1);
+          if (extrapolated) {
+            k = land;
+            iteration.back() = k;
+            // The rounds after the landing are consecutive again: start the
+            // tone history over so a suffix jump compares single rounds.
+            endPrev2.reset();
+            endPrev.reset();
+            endCur.reset();
+          }
+        }
+        jumpTo.reset();
+      }
       if (!block(*loop.getBody()))
         return false;
       if (leaving) [[unlikely]]
         return leftLoop(loop);
+      if (jumpTo && *jumpTo >= 4 && k <= 2) {
+        std::vector<MeasurementKey> keys;
+        if (!collectMeasurements(*loop.getBody(), keys)) {
+          jumpTo.reset();
+        } else {
+          auto signature = outcomeSignature(keys);
+          if (!sampleSet) {
+            sampleSignature = signature;
+            sampleSet = true;
+          } else if (signature != sampleSignature) {
+            jumpTo.reset();
+          }
+        }
+        if (k == 0)
+          after0 = tones;
+        else if (k == 1)
+          after1 = tones;
+        else
+          after2 = tones;
+      }
       // The last round's values are the loop's results: a carried name it
       // yields is still what that round read.
       if (k + 1 < *trips) {
         carry(yield, loop.getRegionIterArgs());
         if (!shifts.empty()) [[unlikely]]
           carryShifts(yield, loop.getRegionIterArgs());
+      }
+      // Include the round just walked: the suffix jump extrapolates from the
+      // end of this round to the end of the round before the last.
+      if (suffixOk) {
+        endPrev2 = endPrev;
+        endPrev = endCur;
+        endCur = tones;
+      }
+      if (suffixOk && k >= 2 && k + 2 < *trips && !stopped) {
+        bool skip = false;
+        if (jumpKind == JumpKind::nextMeasurement) {
+          if (!seenOpen)
+            seenOpen = roundHasOpenMeasurement(*loop.getBody(), k);
+          skip = seenOpen;
+        } else if (jumpKind == JumpKind::outcomeReads) {
+          skip = lastOnPath <= k;
+        } else if (jumpKind == JumpKind::lowering && windowEndNs) {
+          auto end = iterationEnd(*loop.getBody());
+          skip = end &&
+                 static_cast<double>(*end) / clockGHz >= *windowEndNs - 1e-9;
+        }
+        if (skip && !(endPrev2 && endPrev && endCur)) {
+          // Not enough rounds seen yet to know how the tones drift.
+        } else if (skip) {
+          int64_t target =
+              *trips - 2; // tones at the end of the round before last
+          bool ok = extrapolateFrom(*endPrev2, *endPrev, *endCur, target - k);
+          if (ok)
+            k = target;
+          suffixOk = false;
+        } else if (skip) {
+          suffixOk = false;
+        }
       }
     }
     iteration.pop_back();
@@ -852,12 +1500,12 @@ private:
       auto key = measurementOf.find(measurement);
       if (key == measurementOf.end())
         return std::nullopt;
-      auto chosen = path.find(key->second);
-      if (chosen == path.end()) {
+      auto chosen = path.outcome(key->second);
+      if (!chosen) {
         undecided.push_back(key->second);
         return std::nullopt;
       }
-      return chosen->second;
+      return *chosen;
     };
     auto leaf = [&](mlir::Value v) -> std::optional<double> {
       if (carriesBits) [[unlikely]]

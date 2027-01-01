@@ -1,0 +1,91 @@
+{
+  "version": 2,
+  "name": "visual_adaptive_delay",
+  "channels": [
+    {
+      "id": "q0",
+      "kind": "drive",
+      "carrier": 0
+    },
+    {
+      "id": "feed",
+      "kind": "link",
+      "index": 0,
+      "line": "gpu"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "delay_command",
+      "type": "float",
+      "unit": "",
+      "default": 16.0
+    }
+  ],
+  "operations": [
+    {
+      "id": "send_float",
+      "kind": "classical_submit",
+      "channel": "feed",
+      "function": "provide_delay",
+      "arguments": [
+        {
+          "type": "float",
+          "value": "delay_command"
+        }
+      ],
+      "result": "pending",
+      "reply": "float",
+      "min_latency_ns": 8,
+      "nominal_latency_ns": 120,
+      "max_latency_ns": 120,
+      "simulator_handler": "identity"
+    },
+    {
+      "id": "get_float",
+      "kind": "classical_wait",
+      "call": "pending",
+      "result": "duration"
+    },
+    {
+      "id": "delay",
+      "kind": "variable_wait",
+      "channel": "q0",
+      "duration": "duration",
+      "unit": "ns",
+      "min_cycles": 8,
+      "max_cycles": 128
+    },
+    {
+      "id": "decision",
+      "kind": "classical_compare",
+      "left": "duration",
+      "operator": ">=",
+      "right": 8.0,
+      "result": "apply_pulse"
+    },
+    {
+      "id": "respond",
+      "kind": "conditional",
+      "condition": "apply_pulse",
+      "body": [
+        {
+          "id": "response_pulse",
+          "kind": "square",
+          "channel": "q0",
+          "duration_ns": 32,
+          "amplitude": 0.12
+        }
+      ],
+      "else_body": [
+        {
+          "id": "other_path",
+          "kind": "wait",
+          "channel": "q0",
+          "duration_ns": 16
+        }
+      ]
+    }
+  ],
+  "label": "Adaptive delay from a classical reply"
+}

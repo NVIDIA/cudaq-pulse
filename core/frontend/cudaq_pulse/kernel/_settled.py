@@ -638,7 +638,7 @@ def left_by_both(
         # hold.
         return apart(emitter, name, where, entered)
     for value in entered.values():
-        if value.__class__ is _Unrolled:
+        if isinstance(value, _Unrolled):
             raise  # noqa: PLE0704
     try:
         if _one(a, b):
@@ -662,7 +662,7 @@ def apart(emitter: Any, name: str, where: tuple[Any, ...], entered: dict[str, An
         # function returns.
         raise  # noqa: PLE0704
     for value in entered.values():
-        if value.__class__ is _Unrolled:
+        if isinstance(value, _Unrolled):
             raise  # noqa: PLE0704
     # A loop kept as one body looks at the names it leaves (_round_joins).
     emitter._lines.differ = True

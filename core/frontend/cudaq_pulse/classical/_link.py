@@ -72,7 +72,13 @@ class Link:
         if self.controllers is not None:
             from .._system import Controller
 
-            reached = tuple(self.controllers)
+            try:
+                reached = tuple(self.controllers)
+            except TypeError:
+                raise InvalidTypeError(
+                    "Link.controllers must be a sequence of pulse.Controller objects, "
+                    f"got {type(self.controllers).__name__}"
+                ) from None
             for controller in reached:
                 if not isinstance(controller, Controller):
                     raise InvalidTypeError(

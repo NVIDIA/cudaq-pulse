@@ -221,7 +221,9 @@ them from a calibration the kernel closes over.
 
 - A time that is not a whole number of cycles is an error that names its
   cycles; ``pulse.round_duration(line, 10.3 * pulse.ns)`` rounds it to whole
-  :ref:`timesteps <timestep>` of the line instead.
+  :ref:`timesteps <timestep>` of the line instead. The rounding of a float
+  does not count: a program's ``duration``, or ``7 / clock_ghz * pulse.ns``,
+  is whole cycles at every clock.
 - A time times a number, a time plus a time, a time over a number and minus
   a time are times. A time plus a number of cycles, and a time times a
   time, are errors. ``0.1 * pulse.us`` is exactly 100 ns: a time holds its
@@ -333,6 +335,12 @@ the most rounds the loop runs.
            drive(d, flip)
            sync(d, r)
 
+Two measurement results already stored in local variables can control
+one exit. For example, ``if m0 and m1: break`` stops on the first round
+where both results are set. You can also use ``or``, negate either result
+with ``not``, or nest the second test directly inside the first. Take both
+readouts before the tests so neither depends on the other.
+
 The ``break`` may be anywhere directly in the round. On a control system
 whose controllers support ``"loop_exit"`` (a controller that states no
 ``supports`` does), the loop is left there while the program runs, and no
@@ -432,8 +440,8 @@ say which.
 
 Not supported, each with an error that names it: an arm that does more than
 ``break``; a ``return`` that skips code after the loop (one that nothing
-follows is the same as ``break``); ``for ... else``; a condition of several
-values (``and``, ``or``, an ``if`` inside an ``if``); a second ``break``; a
+follows is the same as ``break``); ``for ... else``; a second readout taken
+only inside the first test; a second ``break``; a
 loop that reads its variable or changes a Python value from round to round;
 reading the loop variable after the loop (how many rounds ran is known only
 when the program runs), or a name first assigned after the ``break``.
@@ -825,7 +833,8 @@ Besides the control flow above, a kernel body may use:
   tracing like the ``for`` loop it stands for, so
   ``[get_drive_line(q) for q in qubits]`` builds a list of lines and
   ``[readout(r, wf) for _ in range(12)]`` a list of results.
-- generator expressions, such as ``sum(a for a in amps)`` or
+- generator expressions, such as ``sum(a for a in amps)``,
+  ``next(a for a in amps if a > 0.1)`` or
   ``sync(*(lines[i] for i in active))``. A generator expression runs to
   the end where it is written, as a list comprehension would, so pulses
   it emits are emitted there, in order, even if what consumes it stops
@@ -851,9 +860,9 @@ A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and
 :ref:`waveform-lengths`). Any other use that needs its value while tracing,
-such as ``abs``, ``min``, ``math.sin``, ``//``, a comparison, a ``range``
-bound or the length of a ``custom`` waveform, makes it static, so each new
-value compiles the kernel again. The first such use warns once per kernel and
+such as ``abs``, ``min``, ``math.sin``, ``//``, ``%``, ``**``, a comparison, a
+``range`` bound or the length of a ``custom`` waveform, makes it static, so each
+new value compiles the kernel again. The first such use warns once per kernel and
 argument with a ``cudaq_pulse.PulseWarning`` (also a ``RuntimeWarning``)
 that names the argument, the operation and the kernel line, and suggests
 computing the value on the host, annotating the argument as ``int``, or
@@ -982,9 +991,9 @@ program again, as a wait's does:
   two edges are equal. A call's length is computed in floats, so a length
   within 1e-9 of a cycle of a whole number of cycles (and, past a million
   cycles, within the float's own rounding) is that number, where a compile
-  with the length written in converts it exactly. A call that breaks one
-  raises ``InvalidValueError`` naming the kernel, the waveform and the
-  value, before anything runs.
+  with the length written in allows only the float's rounding. A call that
+  breaks one raises ``InvalidValueError`` naming the kernel, the waveform
+  and the value, before anything runs.
 - A length that needs more than arithmetic (``length // 2``,
   ``int(length)``) still makes the parameter static, with the warning; so
   does the length of ``custom``, whose samples are made while tracing.

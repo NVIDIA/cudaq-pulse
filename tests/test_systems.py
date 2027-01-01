@@ -34,6 +34,21 @@ def test_each_function_gives_the_system_its_name_gives():
     assert {spec.partition(":")[0] for *_, spec in forms} == SHIPPED
 
 
+@pytest.mark.parametrize(
+    ("spec", "suggestion"),
+    [
+        ("transmon_latice:4:ring", "transmon_lattice:4:ring"),
+        ("Transmon_Lattice:4", "transmon_lattice:4"),
+        ("atom_aray:16:grid", "atom_array:16:grid"),
+        ("cat_chian:3", "cat_chain:3"),
+    ],
+)
+def test_a_mistyped_name_keeps_its_argument_in_the_suggestion(spec, suggestion):
+    with pytest.raises(pulse.systems.UnknownQuantumSystemError) as info:
+        pulse.quantum_system(spec)
+    assert f"did you mean {suggestion!r}?" in str(info.value)
+
+
 def test_the_shipped_systems_are_in_systems_and_not_in_quantum_systems():
     assert set(pulse.systems.__all__) == SHIPPED | REGISTRY
     assert dir(pulse.systems) == sorted(SHIPPED | REGISTRY)
@@ -77,6 +92,23 @@ def test_an_unknown_lattice_topology_names_the_forms_and_a_close_name(topology, 
     assert str(caught.value) == (
         "quantum system 'transmon_lattice' is a line, a ring or a grid ('transmon_lattice:4', "
         f"'transmon_lattice:4:ring' or 'transmon_lattice:4:grid'); got {topology!r}{hint}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("topology", "hint"),
+    [
+        ("Grid", "; did you mean 'grid'?"),
+        ("gird", "; did you mean 'grid'?"),  # codespell:ignore gird
+        ("ring", ""),
+    ],
+)
+def test_an_unknown_atom_array_topology_names_the_forms_and_a_close_name(topology, hint):
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        pulse.quantum_system(f"atom_array:16:{topology}")
+    assert str(caught.value) == (
+        "quantum system 'atom_array' is a row or a grid ('atom_array:16' or "
+        f"'atom_array:16:grid'); got {topology!r}{hint}"
     )
 
 

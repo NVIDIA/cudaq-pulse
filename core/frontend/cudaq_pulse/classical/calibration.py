@@ -629,6 +629,9 @@ def nelder_mead_step(state: NelderMead, cost: float) -> tuple[NelderMead, tuple[
     Standard coefficients: reflection 1, expansion 2, contraction 1/2,
     shrink 1/2.
 
+    Once converged, a step ignores *cost* and returns the same state and
+    point, as ``golden_section_step`` does.
+
     Example::
 
         from cudaq_pulse.classical import calibration as cal
@@ -641,6 +644,8 @@ def nelder_mead_step(state: NelderMead, cost: float) -> tuple[NelderMead, tuple[
             state, point, done = cal.nelder_mead_step(state, cost)
         print(point, done)  # (1.0, -1.0) True
     """
+    if state.converged():
+        return state, state.best(), True
     if state.stage in (_INIT, _SHRINK):
         costs = list(state.costs)
         costs[state.index] = cost

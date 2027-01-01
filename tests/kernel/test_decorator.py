@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
+from functools import wraps
+
 import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse.kernel.ir_builder import CompilationError
@@ -18,6 +20,31 @@ def test_kernel_basic_decoration():
 
     assert isinstance(my_kernel, pulse.Kernel)
     assert my_kernel.__wrapped__.__name__ == "my_kernel"
+
+
+def test_kernel_binds_the_parameters_of_the_wrapper_it_traces():
+    def gate(q):
+        wait(get_drive_line(q), 8)
+
+    @pulse.kernel
+    @wraps(gate)
+    def wrapped(qubit):
+        gate(qubit)
+
+    assert wrapped.static_parameters == ("qubit",)
+    assert wrapped.lower(qubit=Q[0]).schedule[0].duration_cycles == 8
+
+
+def test_kernel_rejects_kwargs_on_a_wrapper():
+    def gate(q):
+        pass
+
+    @wraps(gate)
+    def wrapped(*args, **kwargs):
+        return gate(*args, **kwargs)
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"cannot take \*\*kwargs"):
+        pulse.kernel(wrapped)
 
 
 def test_kernel_caching():

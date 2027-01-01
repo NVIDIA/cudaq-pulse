@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Surface-17 D1 Ramsey · Python",
+  "target": "transmon_surface17",
+  "backend": "simulator",
+  "routine": {
+    "kind": "python",
+    "source": "routines/transmon-ramsey.py",
+    "entry": "transmon_ramsey",
+    "options": {
+      "qudits": [
+        0
+      ],
+      "metric_qudit": 0,
+      "simulation": {
+        "levels": 3,
+        "dt_ns": 0.025
+      },
+      "system_file": "devices/surface17-d1-system.json",
+      "sample_rate_ghz": 2.0,
+      "target_profile": "devices/surface17-d1-target.json",
+      "device_profile": "devices/surface17-system.json"
+    }
+  },
+  "axes": [
+    {
+      "name": "phase_rad",
+      "label": "Relative phase",
+      "unit": "rad",
+      "start": 0,
+      "stop": 6.283185307179586,
+      "count": 9
+    }
+  ]
+}

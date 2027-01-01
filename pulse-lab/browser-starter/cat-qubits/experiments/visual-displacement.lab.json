@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "Storage-mode displacement · Pulse Builder",
+  "target": "cat_chain:1",
+  "backend": "simulator",
+  "routine": {
+    "kind": "visual",
+    "source": "routines/visual_displacement.pulse.json",
+    "entry": "visual_displacement",
+    "options": {
+      "clock_ghz": 1,
+      "modes": [
+        0
+      ],
+      "level_counts": [
+        20
+      ],
+      "population_level": 0,
+      "dt_ns": 0.025,
+      "target_profile": "devices/system.json",
+      "drive_frequencies_hz": [
+        4000000000
+      ],
+      "drive_scale_rad_per_ns": [
+        0.12566370614359174
+      ],
+      "t1_ns": [
+        100000
+      ],
+      "t2_ns": [
+        150000
+      ],
+      "anharmonicity_hz": [
+        -10000
+      ],
+      "qudit_frequency_hz": [
+        4000000000
+      ],
+      "thermal_populations": [
+        0
+      ],
+      "language": "mlir"
+    }
+  },
+  "axes": [],
+  "shots": 1
+}

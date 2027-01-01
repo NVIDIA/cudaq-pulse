@@ -1,0 +1,33 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pl-history { display: grid; gap: 0.6rem; }
+.pl-history__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.pl-history__count { margin-left: 0.2rem; color: var(--pl-fg-subtle); font-variant-numeric: tabular-nums; }
+.pl-history__search { flex: 1; min-width: 9rem; height: 1.875rem; padding: 0 0.6rem; border: 1px solid var(--pl-line); font-size: var(--pl-text-xs); }
+.pl-history__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 20rem; overflow-y: auto; }
+.pl-history__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name aside" "meta aside";
+  gap: 0.1rem 0.75rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: var(--pl-radius-md);
+  text-align: left;
+  font-weight: var(--pl-weight-regular);
+}
+.pl-history__row:not(:disabled):hover { background: var(--pl-surface-2); border-color: var(--pl-line); }
+.pl-history__row[aria-pressed="true"] { background: var(--pl-accent-soft); border-color: var(--pl-accent-line); }
+.pl-history__row:disabled { opacity: 0.6; }
+.pl-history__name { grid-area: name; font-size: var(--pl-text-sm); font-weight: var(--pl-weight-medium); color: var(--pl-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-history__meta { grid-area: meta; font-size: var(--pl-text-2xs); color: var(--pl-fg-subtle); }
+.pl-history__aside { grid-area: aside; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 0.2rem; }
+.pl-history__time { font-size: var(--pl-text-2xs); color: var(--pl-fg-subtle); white-space: nowrap; }
+.pl-history__progress { position: absolute; left: 0.6rem; right: 0.6rem; bottom: 0.2rem; height: 2px; border-radius: 2px; background: var(--pl-surface-3); overflow: hidden; }
+.pl-history__progress > span { display: block; height: 100%; background: var(--pl-accent); transition: width var(--pl-dur-slow) var(--pl-ease-standard); }
+.pl-history__none { padding: 0.75rem; font-size: var(--pl-text-xs); color: var(--pl-fg-muted); }

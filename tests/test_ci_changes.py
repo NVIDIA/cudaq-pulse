@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -60,8 +61,10 @@ def test_classifier_rejects_unknown_options_without_reading_stdin(args, monkeypa
 @pytest.mark.parametrize(
     "args, expected",
     [
-        ([], "native=false\npython=false\ndocs=true\n"),
-        (["--all"], "native=true\npython=true\ndocs=true\n"),
+        ([], "native=false\npython=false\ndocs=true\nconsole=false\n"),
+        (["--all"], "native=true\npython=true\ndocs=true\nconsole=true\n"),
+        # A push runs every job but the console's, which follows its paths.
+        (["--push"], "native=true\npython=true\ndocs=true\nconsole=false\n"),
     ],
 )
 def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, capsys):
@@ -72,15 +75,28 @@ def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, ca
     monkeypatch.setattr(sys, "stdin", paths)
     assert tool.main(args) == 0
     assert capsys.readouterr() == (expected, "")
-    assert (paths.tell() == 0) == bool(args)
+    assert (paths.tell() == 0) == ("--all" in args)
+
+
+def test_a_push_of_the_console_runs_the_console_job(monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location("ci_changes", _TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("pulse-lab/console/src/App.tsx\n"))
+    assert tool.main(["--push"]) == 0
+    assert capsys.readouterr().out == "native=true\npython=true\ndocs=true\nconsole=true\n"
 
 
 META, DOCS, PYTHON, NATIVE = (
-    {"native": False, "python": False, "docs": False},
-    {"native": False, "python": False, "docs": True},
-    {"native": False, "python": True, "docs": True},
-    {"native": True, "python": True, "docs": True},
+    {"native": False, "python": False, "docs": False, "console": False},
+    {"native": False, "python": False, "docs": True, "console": False},
+    {"native": False, "python": True, "docs": True, "console": False},
+    {"native": True, "python": True, "docs": True, "console": False},
 )
+# The console stands apart from the three nested classes.
+CONSOLE = {**META, "console": True}
+NATIVE_CONSOLE = {**NATIVE, "console": True}
+EVERY = NATIVE_CONSOLE
 
 
 @pytest.mark.parametrize(
@@ -129,12 +145,32 @@ META, DOCS, PYTHON, NATIVE = (
         ([".github/workflows/ci.yml"], NATIVE),
         ([".github/actions/changes/action.yml"], NATIVE),
         (["README.md", "core/mlir/bindings/bindings.cpp"], NATIVE),
+        # Pulse Lab's browser console, its lockfile and its configuration:
+        # the console job alone, beside lint.
+        (["pulse-lab/console/src/App.tsx"], CONSOLE),
+        (["pulse-lab/console/package-lock.json", "pulse-lab/console/package.json"], CONSOLE),
+        (["pulse-lab/console/vite.config.ts", "pulse-lab/console/tsconfig.json"], CONSOLE),
+        (["pulse-lab/console/src/App.tsx", "README.md"], {**DOCS, "console": True}),
+        (["pulse-lab/console/src/App.tsx", "tests/test_units.py"], {**PYTHON, "console": True}),
+        (["pulse-lab/console/src/App.tsx", "core/mlir/Pass.cpp"], NATIVE_CONSOLE),
+        # The console job's own workflow runs it, and stays native.
+        ([".github/workflows/pulse-lab-console.yml"], NATIVE_CONSOLE),
+        # The rest of Pulse Lab is native and does not run the console job,
+        # even the files the console imports.
+        (["pulse-lab/web/visual.js"], NATIVE),
+        (["pulse-lab/browser-starter/devices/transmons.json"], NATIVE),
+        (["pulse-lab/examples/starters/transmons/lab.json"], NATIVE),
+        (["pulse-lab/pulselab/electronics.py"], NATIVE),
+        (["pulse-lab/pulselab/python_provenance.py"], NATIVE),
+        (["pulse-lab/pulselab/server.py"], NATIVE),
+        (["pulse-lab/native/src/engine.cpp"], NATIVE),
+        (["pulse-lab/console-notes.txt"], NATIVE),
         # What the tool cannot place runs everything; so does no list at all.
         (["a_new_directory/file.txt"], NATIVE),
         (["docs.txt"], NATIVE),
         (["README.md.orig"], NATIVE),
-        ([], NATIVE),
-        (["", "  "], NATIVE),
+        ([], EVERY),
+        (["", "  "], EVERY),
     ],
 )
 def test_a_change_is_classed_by_the_widest_thing_it_touches(paths, expected):
@@ -149,10 +185,21 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     }
     assert {name for name, c in classes.items() if c == NATIVE} == {
         *(".clang-format", ".github", "CMakeLists.txt", "CMakePresets.json", "cmake", "core"),
-        *("packaging", "pyproject.toml", "test", "uv.lock"),
+        *("packaging", "pulse-lab", "pyproject.toml", "test", "uv.lock"),
     }
     assert _classify(["core/frontend/cudaq_pulse/compiler.py"]) == PYTHON
     assert _classify([".github/ISSUE_TEMPLATE/bug.yml"]) == META
+    assert _classify(["pulse-lab/console/src/main.tsx"]) == CONSOLE
+
+
+def test_the_console_job_runs_for_the_console_and_its_own_workflow_alone():
+    """Beside the console, only the job's workflow runs the console job, and
+    it stays native."""
+    module = _module()
+    assert module.CONSOLE == ("pulse-lab/console/",)
+    assert module.CONSOLE_INPUTS == (".github/workflows/pulse-lab-console.yml",)
+    assert (_ROOT / module.CONSOLE_INPUTS[0]).exists()
+    assert _classify(list(module.CONSOLE_INPUTS)) == NATIVE_CONSOLE
 
 
 def test_every_compiled_source_and_cmake_file_is_native():
@@ -214,6 +261,7 @@ _CI = {
     "test-docs": "docs == 'true'",
     "export-v2-equivalence-build": "docs == 'true'",
     "export-v2-equivalence": "docs == 'true'",
+    "console": "console == 'true'",
 }
 
 
@@ -449,8 +497,8 @@ def test_a_pull_request_runs_no_macos_job():
     plan = _ok().plan
     for job in macos:
         assert "github.event_name != 'pull_request'" in jobs[job][1], job
-        assert not plan(native=True, python=True, docs=True, pull_request=True)[job]
-        assert plan(native=True, python=True, docs=True, pull_request=False)[job]
+        assert not plan(native=True, python=True, docs=True, console=True, pull_request=True)[job]
+        assert plan(native=True, python=True, docs=True, console=True, pull_request=False)[job]
     nightly = (_WORKFLOWS / "property-nightly.yml").read_text(encoding="utf-8")
     assert "  schedule:\n" in nightly
     assert '{ platform: macos-aarch64, runner: macos-15, python: "3.12" }' in nightly
@@ -569,18 +617,23 @@ def _summary(results, answers=None, **env):
     return _run_ok("summary", needs=_needs(results, answers), **env)
 
 
-def _answers(widest):
-    """The classifier's outputs for a change of the class *widest*."""
+def _answers(widest, console=False):
+    """The classifier's outputs for a change of the class *widest*, and of
+    the console or not."""
     order = ("none", "docs", "python", "native")
     return {
-        name: "true" if order.index(widest) >= order.index(name) else "false"
-        for name in ("native", "python", "docs")
+        **{
+            name: "true" if order.index(widest) >= order.index(name) else "false"
+            for name in ("native", "python", "docs")
+        },
+        "console": "true" if console else "false",
     }
 
 
 _ALL = (
     "changes",
     "lint",
+    "console",
     "build",
     "build-macos",
     "test",
@@ -660,6 +713,36 @@ def test_the_summary_passes_when_every_job_the_change_needs_succeeded(widest, re
 
 
 @pytest.mark.parametrize(
+    ("widest", "results", "passes"),
+    [
+        # The console alone: lint and the console job, and none of the
+        # native jobs.
+        ("none", _results(("changes", "lint", "console")), True),
+        ("none", _results(("changes", "lint")), False),
+        ("none", _results(("changes", "lint"), console="failure"), False),
+        ("none", _results(("changes", "lint"), console="cancelled"), False),
+        ("none", _results((*_NATIVE_JOBS, "console")), False),
+        # Beside a wider class, the console job joins that class's jobs.
+        ("native", _results((*_NATIVE_JOBS, "console")), True),
+        ("native", _results(_NATIVE_JOBS), False),
+        ("docs", _results((*_DOCS_JOBS, "console")), True),
+    ],
+)
+def test_the_summary_holds_a_console_change_to_the_console_job(widest, results, passes):
+    done = _summary(results, _answers(widest, console=True))
+    assert (done.returncode == 0) == passes, done.stdout + done.stderr
+
+
+def test_the_console_job_runs_for_no_other_change():
+    for widest in ("none", "docs", "python", "native"):
+        ran = {"none": ("changes", "lint"), "docs": _DOCS_JOBS}.get(widest)
+        ran = ran or (_NATIVE_JOBS if widest == "native" else _PYTHON_JOBS)
+        assert _summary(_results(ran), _answers(widest)).returncode == 0, widest
+        done = _summary(_results((*ran, "console")), _answers(widest))
+        assert done.returncode == 1 and "console" in done.stderr, widest
+
+
+@pytest.mark.parametrize(
     ("result", "answers"),
     [
         # The classifier did not succeed, whatever it answered.
@@ -669,14 +752,16 @@ def test_the_summary_passes_when_every_job_the_change_needs_succeeded(widest, re
         ("failure", {}),
         # It succeeded without an answer, or with one that is no answer.
         ("success", {}),
-        ("success", {"native": "", "python": "", "docs": ""}),
-        ("success", {"native": "true", "python": "true"}),
-        ("success", {"native": "false", "python": "false", "docs": "True"}),
-        ("success", {"native": "false", "python": "yes", "docs": "true"}),
-        ("success", {"native": "false", "python": True, "docs": "true"}),
-        # Each class includes the ones after it.
-        ("success", {"native": "true", "python": "false", "docs": "true"}),
-        ("success", {"native": "false", "python": "true", "docs": "false"}),
+        ("success", {"native": "", "python": "", "docs": "", "console": ""}),
+        ("success", {"native": "true", "python": "true", "console": "false"}),
+        ("success", {"native": "false", "python": "false", "docs": "True", "console": "false"}),
+        ("success", {"native": "false", "python": "yes", "docs": "true", "console": "false"}),
+        ("success", {"native": "false", "python": True, "docs": "true", "console": "false"}),
+        ("success", {"native": "false", "python": "false", "docs": "false"}),
+        ("success", {"native": "false", "python": "false", "docs": "false", "console": "1"}),
+        # Each nested class includes the ones after it.
+        ("success", {"native": "true", "python": "false", "docs": "true", "console": "false"}),
+        ("success", {"native": "false", "python": "true", "docs": "false", "console": "true"}),
     ],
 )
 def test_the_summary_fails_without_a_classifier_that_succeeded_and_answered(result, answers):
@@ -762,10 +847,14 @@ def test_the_plan_is_the_condition_of_each_job():
     conditions = {job: _condition(condition) for job, (_, condition) in jobs.items() if job in _ALL}
     assert set(conditions) == set(_ALL)
     plan = _ok().plan
-    for gpu_only, perf_baseline, pull_request, widest in itertools.product(
-        (False, True), (False, True), (False, True), ("none", "docs", "python", "native")
+    for gpu_only, perf_baseline, pull_request, widest, console in itertools.product(
+        (False, True),
+        (False, True),
+        (False, True),
+        ("none", "docs", "python", "native"),
+        (False, True),
     ):
-        answers = {name: value == "true" for name, value in _answers(widest).items()}
+        answers = {name: value == "true" for name, value in _answers(widest, console).items()}
         context = {
             "gpu_only": gpu_only,
             "perf_baseline": perf_baseline,
@@ -788,32 +877,116 @@ def test_the_summary_runs_the_tool_with_the_whole_context():
     assert "actions/checkout@" in job and "persist-credentials: false" in job
 
 
-@pytest.mark.parametrize(
-    ("workflow", "job", "wanted"),
-    [
-        ("docs.yml", "build", "docs"),
-        ("sanitizers.yml", "sanitizers", "python"),
-    ],
-)
-def test_the_other_workflows_skip_their_job_only_on_the_classifiers_word(workflow, job, wanted):
+def test_the_console_job_is_one_small_job_on_node_24():
+    """ci.yml's console job calls pulse-lab-console.yml, which runs within
+    ci.yml's run (its concurrency, its token): one Linux job on Node 24
+    with a tight limit, the lockfile's install, the type check, the Vitest
+    suite and the build, and nothing else: no lint, no matrix, no artifact,
+    no secret."""
+    job = _job_text("ci.yml", "console")
+    assert "    uses: ./.github/workflows/pulse-lab-console.yml\n" in job
+    assert "secrets" not in job
+    text = (_WORKFLOWS / "pulse-lab-console.yml").read_text(encoding="utf-8")
+    triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.findall(r"(?m)^  (\w+):$", triggers) == ["workflow_call"]
+    assert "\npermissions:\n  contents: read\n\njobs:\n" in text
+    assert list(_jobs("pulse-lab-console.yml")) == ["check"]
+    assert "    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n" in text
+    for word in ("strategy:", "matrix", "concurrency:", "upload-artifact", "secrets."):
+        assert word not in text, word
+    assert text.count("persist-credentials: false\n") == text.count("actions/checkout@") == 2
+    assert 'node-version: "24.24.0"\n' in text
+    assert (
+        "cache: npm\n          cache-dependency-path: pulse-lab/console/package-lock.json\n" in text
+    )
+    assert "working-directory: pulse-lab/console\n" in text
+    runs = re.findall(r"(?m)^ +(?:- )?run: (.*)$", text)
+    assert runs == [
+        "npm ci --no-audit --no-fund",
+        "npx tsc --noEmit",
+        "npm run test:run",
+        "npm run build",
+    ]
+
+
+def test_sanitizers_skip_only_on_the_classifiers_word():
     """The job is a required check whose skipped run counts as passed: it is
     skipped when the classifier succeeded and said ``false``, and otherwise
     runs, its first step after the checkout (and the checkout again, when
     the first stopped) failing unless the classifier succeeded and answered."""
-    needs, condition = _jobs(workflow)[job]
+    needs, condition = _jobs("sanitizers.yml")["sanitizers"]
     assert "changes" in needs
     assert condition == (
         "${{ !cancelled() && (needs.changes.result != 'success' || "
-        f"needs.changes.outputs.{wanted} != 'false') }}}}"
+        "needs.changes.outputs.python != 'false') }}"
     )
-    text = (_WORKFLOWS / workflow).read_text(encoding="utf-8")
-    steps = text[text.index(f"\n  {job}:\n") :]
+    text = (_WORKFLOWS / "sanitizers.yml").read_text(encoding="utf-8")
+    steps = text[text.index("\n  sanitizers:\n") :]
     steps = re.findall(
         r"(?m)^      - (?:name|uses|run|id|if): (.*)$", steps[steps.index("    steps:") :]
     )
     assert steps[:2] == ["checkout", "steps.checkout.outcome != 'success'"]
     assert steps[2] == "The classifier succeeded and answered"
-    assert f"run: python3 tools/ci-ok.py classifier {wanted}\n" in text
+    assert "run: python3 tools/ci-ok.py classifier python\n" in text
+
+
+def test_pages_builds_follow_the_publication_plan_and_deploy_only_from_main():
+    workflow = (_WORKFLOWS / "docs.yml").read_text(encoding="utf-8")
+    triggers = workflow.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0]
+    assert re.findall(r"(?m)^  (\w+):$", triggers) == ["push", "schedule", "workflow_dispatch"]
+    assert "    branches: [main]\n" in triggers
+    preview = (_WORKFLOWS / "pulse-lab-preview.yml").read_text(encoding="utf-8")
+    preview_triggers = preview.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.findall(r"(?m)^  (\w+):$", preview_triggers) == ["workflow_dispatch", "workflow_call"]
+    jobs = _jobs("docs.yml")
+    assert jobs["lab"] == ("publish-plan", "needs.publish-plan.outputs.publish == 'true'")
+    assert jobs["build"][0] == "lab"
+    assert jobs["deploy"][0] == "build"
+    assert "github.ref == 'refs/heads/main'" in jobs["deploy"][1]
+
+
+@pytest.mark.parametrize(
+    ("event", "response", "expected"),
+    [
+        ("push", "true", "publish=true\n"),
+        ("push", "false", "publish=false\n"),
+        ("push", "error", None),
+        ("schedule", "error", "publish=true\n"),
+        ("workflow_dispatch", "error", "publish=true\n"),
+    ],
+)
+def test_pages_plan_builds_on_first_merge_nightly_or_manual_dispatch(
+    tmp_path, event, response, expected
+):
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("needs bash to run the workflow step")
+    plan = textwrap.dedent(_job_text("docs.yml", "publish-plan").split("        run: |\n", 1)[1])
+    output = tmp_path / "output"
+    completed = subprocess.run(
+        [
+            bash,
+            "-ec",
+            'gh() { [[ "$RESPONSE" != error ]] || return 1; printf \'%s\\n\' "$RESPONSE"; }\n'
+            + plan,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "BEFORE": "a" * 40,
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY": "example/pulse",
+            "RESPONSE": response,
+        },
+    )
+    if expected is None:
+        assert completed.returncode != 0 and not output.exists()
+    else:
+        assert completed.returncode == 0, completed.stderr
+        assert output.read_text() == expected
 
 
 @pytest.mark.parametrize(
@@ -840,10 +1013,11 @@ def test_the_classifier_step_fails_unless_it_succeeded_and_answered(result, outp
     assert _run_ok("classifier", "pages", needs={}).returncode == 2
 
 
-def _changes_action(tmp_path, before, after, *, event="pull_request", base=None):
+def _changes_action(tmp_path, before, after, *, event="pull_request", base=None, pushed_over=""):
     """The ``changes`` action's own script, run in a repository whose base
     commit holds the files *before* and whose head holds *after*; what it
-    printed and what it wrote to the step's outputs."""
+    printed and what it wrote to the step's outputs. *pushed_over* is the
+    push event's ``before``; ``"base"`` names the base commit."""
     if not all(shutil.which(tool) for tool in ("git", "bash", "python3")):
         pytest.skip("needs git, bash and python3")
     action = (_ROOT / ".github/actions/changes/action.yml").read_text(encoding="utf-8")
@@ -884,6 +1058,7 @@ def _changes_action(tmp_path, before, after, *, event="pull_request", base=None)
             "PATH": os.environ["PATH"],
             "EVENT": event,
             "BASE": first if base is None else base,
+            "BEFORE": first if pushed_over == "base" else pushed_over,
             "GITHUB_SHA": head,
             "GITHUB_OUTPUT": str(outputs),
         },
@@ -930,8 +1105,15 @@ _LONG = "".join(
         # A file that it edits; the widest class of several.
         ({"SUPPORT.md": "a"}, {"SUPPORT.md": "b"}, META, ["SUPPORT.md"]),
         ({"uv.lock": "a", "docs/a.rst": "a"}, {"uv.lock": "b", "docs/a.rst": "b"}, NATIVE, None),
+        # The console alone.
+        (
+            {"README.md": "a", "pulse-lab/console/src/App.tsx": "a"},
+            {"README.md": "a", "pulse-lab/console/src/App.tsx": "b"},
+            CONSOLE,
+            ["pulse-lab/console/src/App.tsx"],
+        ),
         # A change of nothing has no path, and runs every job.
-        ({"README.md": "a"}, {"README.md": "a"}, NATIVE, None),
+        ({"README.md": "a"}, {"README.md": "a"}, EVERY, None),
     ],
 )
 def test_the_action_classes_what_a_pull_request_adds_removes_and_moves(
@@ -958,7 +1140,30 @@ def test_the_action_classes_what_a_pull_request_adds_removes_and_moves(
 def test_the_action_asks_for_every_job_when_it_cannot_compare(tmp_path, event, base):
     before, after = {"SUPPORT.md": "a"}, {"SUPPORT.md": "b"}
     answers, _ = _changes_action(tmp_path, before, after, event=event, base=base)
-    assert answers == NATIVE
+    assert answers == EVERY
+
+
+@pytest.mark.parametrize(
+    ("after", "pushed_over", "expected"),
+    [
+        # A push runs every job; the console's only when it changes the
+        # console or that job's workflow.
+        ({"SUPPORT.md": "b"}, "base", NATIVE),
+        ({"SUPPORT.md": "a", "core/mlir/New.cpp": "b"}, "base", NATIVE),
+        ({"SUPPORT.md": "a", "pulse-lab/console/src/App.tsx": "b"}, "base", EVERY),
+        ({"SUPPORT.md": "a", ".github/workflows/pulse-lab-console.yml": "b"}, "base", EVERY),
+        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", NATIVE),
+        # A tip it cannot compare with (a new branch, a force push): every job.
+        ({"SUPPORT.md": "b"}, "0" * 40, EVERY),
+        ({"SUPPORT.md": "b"}, "", EVERY),
+    ],
+)
+def test_a_push_runs_the_console_job_only_for_a_change_it_checks(
+    tmp_path, after, pushed_over, expected
+):
+    before = {"SUPPORT.md": "a"}
+    answers, _ = _changes_action(tmp_path, before, after, event="push", pushed_over=pushed_over)
+    assert answers == expected
 
 
 def _job_text(workflow, job):
@@ -1007,15 +1212,26 @@ def test_the_python_sweep_under_the_sanitizers_is_advisory():
     """It cannot fail the run or the required job, says so in its name, and
     leaves pull requests alone."""
     jobs = _jobs("sanitizers.yml")
-    assert set(jobs) == {"changes", "sanitizers", "python-sweep"}
+    assert set(jobs) == {"changes", "sanitizers", "python-sweep-build", "python-sweep"}
     assert jobs["sanitizers"][0] == "changes"
-    needs, condition = jobs["python-sweep"]
+    needs, condition = jobs["python-sweep-build"]
     assert needs == "changes"
     assert "github.event_name != 'pull_request'" in condition
+    build = _job_text("sanitizers.yml", "python-sweep-build")
+    assert "    name: sanitizers (python sweep build, advisory)\n" in build
+    assert "\n    continue-on-error: true\n" in build
+    assert "steps.upload.outputs.artifact-id" in build
+
+    needs, condition = jobs["python-sweep"]
+    assert needs == "python-sweep-build"
+    assert "needs.python-sweep-build.outputs.artifact != ''" in condition
     sweep = _job_text("sanitizers.yml", "python-sweep")
-    assert "    name: sanitizers (python sweep, advisory)\n" in sweep
+    assert "    name: sanitizers (python sweep ${{ matrix.shard }}, advisory)\n" in sweep
     assert "\n    continue-on-error: true\n" in sweep
+    assert "shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]" in sweep
+    assert '--shard="$SHARD"' in sweep
     assert '-m "not gpu and not slow"' in sweep
+    assert 'PATH="$PWD/.venv/bin:$PWD/build/san/bin:$PATH"' in sweep
 
 
 def test_the_nightly_hash_seeds_are_drawn_each_run_logged_and_counted():

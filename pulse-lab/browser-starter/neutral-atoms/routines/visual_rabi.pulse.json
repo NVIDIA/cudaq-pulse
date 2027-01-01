@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "name": "visual_rabi",
+  "label": "Rydberg Rabi pulse",
+  "channels": [
+    {
+      "id": "drive_q0",
+      "kind": "drive",
+      "carrier": 0
+    }
+  ],
+  "parameters": [],
+  "operations": [
+    {
+      "id": "detuning",
+      "kind": "frequency",
+      "channel": "drive_q0",
+      "hz": 0
+    },
+    {
+      "id": "pulse",
+      "kind": "square",
+      "channel": "drive_q0",
+      "amplitude": 0.5,
+      "duration_ns": 250
+    }
+  ]
+}

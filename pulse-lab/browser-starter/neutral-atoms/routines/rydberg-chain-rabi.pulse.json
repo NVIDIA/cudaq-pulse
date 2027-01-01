@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "name": "rydberg_chain_rabi",
+  "label": "Rydberg chain Rabi sweep · A0",
+  "channels": [
+    { "id": "drive_q0", "kind": "drive", "carrier": 0 }
+  ],
+  "parameters": [
+    { "name": "amplitude", "type": "float", "unit": "", "default": 0.5 }
+  ],
+  "operations": [
+    { "id": "pulse", "kind": "square", "channel": "drive_q0", "amplitude": "amplitude", "duration_ns": 250 }
+  ]
+}

@@ -1007,27 +1007,7 @@ def compare(spec: list) -> None:
     assert not differ, f"{len(differ)} of {len(names)} differ skipped and walked: {differ[:10]}"
 
 
-# Walked, these unroll or peel a loop, and the tone-change pass then places a
-# tone change of the copies before the tone's previous operation: the walked
-# side is the wrong one, and the fix is that pass's.
-_TONE_CHANGE_PLACEMENT = {"s1312"}
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            name,
-            marks=pytest.mark.xfail(
-                reason="a walked copy's tone change is placed before the tone is free",
-                strict=True,
-            ),
-        )
-        if name in _TONE_CHANGE_PLACEMENT
-        else name
-        for name in sorted(_DIFFERED)
-    ],
-)
+@pytest.mark.parametrize("name", sorted(_DIFFERED))
 def test_programs_that_differed_schedule_alike_skipped_and_walked(name):
     compare([["file", name]])
 
@@ -1406,8 +1386,14 @@ def test_a_refused_inner_stated_loop_names_the_least_period_found_before(seed, s
 
 
 @pytest.mark.level2
-def test_more_stated_period_nests_schedule_alike_skipped_and_walked():
-    compare([["seed", seed] for seed in [*range(320), *range(360, 400)]])
+@pytest.mark.parametrize(
+    "first_seed",
+    [pytest.param(seed, id=f"{seed}-{seed + 39}") for seed in range(0, 400, 40) if seed != 320],
+)
+def test_more_stated_period_nests_schedule_alike_skipped_and_walked(first_seed):
+    # The level-one test above covers 320–359. Each remaining batch can run
+    # in a separate CI shard and has its own walked subprocess timeout.
+    compare([["seed", seed] for seed in range(first_seed, first_seed + 40)])
 
 
 if __name__ == "__main__":

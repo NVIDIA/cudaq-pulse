@@ -104,6 +104,14 @@ def test_a_recalibrated_device_changes_the_step_and_the_warning(steps):
     assert steps[-1] == _STEP_5[-400.0e6]
 
 
+@pytest.mark.parametrize("invalid", [True, 1 + 0j])
+def test_a_cached_step_does_not_skip_the_dt_ns_type_check(invalid):
+    lowered = on(_target(), _flip, Q[0])
+    pulse.simulate(lowered, levels=2, dt_ns=1.0)
+    with pytest.raises(pulse.InvalidTypeError, match="dt_ns"):
+        pulse.simulate(lowered, levels=2, dt_ns=invalid)
+
+
 def test_a_device_s_clock_set_in_place_changes_the_step(steps):
     lowered = on(_target(), _flip, Q[0])
     pulse.simulate(lowered, levels=5)

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "name": "surface17_rabi",
+  "label": "Surface-17 Rabi sweep · D1",
+  "channels": [
+    { "id": "drive_q0", "kind": "drive", "carrier": 0 }
+  ],
+  "parameters": [
+    { "name": "amplitude", "type": "float", "unit": "", "default": 0.16 }
+  ],
+  "operations": [
+    { "id": "pulse", "kind": "gaussian", "channel": "drive_q0", "amplitude": "amplitude", "duration_ns": 32, "sigma_ns": 8 }
+  ]
+}
