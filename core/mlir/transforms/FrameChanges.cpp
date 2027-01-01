@@ -4580,12 +4580,10 @@ private:
 
   /// A line of a sync that a round of the loop around it is given as the
   /// round before left it, driven after the sync (not syncedOnly): its
-  /// index among the loop's iteration args, and where it is free before the
-  /// loop, less its delay.
+  /// index among the loop's iteration args.
   struct Carried {
     mlir::Value line;
     unsigned index;
-    Time before;
   };
 
   /// Whether `sync` meets at `meet`, where its other lines are free, in
@@ -4603,15 +4601,49 @@ private:
     size_t depth = meet.periods.size();
     if (depth == 0)
       return false;
-    Time first = meet;
-    first.periods.back() = 0;
-    for (const Carried &line : carried)
-      if (!notBefore(first, line.before))
-        return false;
     auto loop = mlir::cast<mlir::scf::ForOp>(sync->getParentOp());
+    bool nested = false;
+    for (const Carried &line : carried) {
+      Time first = meet;
+      size_t level = depth - 1;
+      first.periods[level] = 0;
+      auto inner = loop;
+      unsigned index = line.index;
+      auto before = freeAt(inner.getInitArgs()[index]);
+      // Follow a directly forwarded line through enclosing loops only
+      // when the next outer round continues the inner sync's period.
+      // Then the same induction covers the last-to-first transition.
+      while (!before) {
+        auto arg =
+            mlir::dyn_cast<mlir::BlockArgument>(inner.getInitArgs()[index]);
+        auto outer =
+            mlir::dyn_cast_or_null<mlir::scf::ForOp>(inner->getParentOp());
+        auto count = tripsOf(inner);
+        if (!level || !outer || !arg || arg.getOwner() != outer.getBody() ||
+            !arg.getArgNumber() || !count || *count <= 0 ||
+            // A stated period can prevent peeling a distinct first round.
+            inner->hasAttr("pulse.period_cycles") ||
+            outer->hasAttr("pulse.period_cycles") ||
+            static_cast<__int128>(*count) * meet.periods[level] !=
+                meet.periods[level - 1])
+          return false;
+        unsigned slot = arg.getArgNumber() - 1;
+        if (outer.getBody()->getTerminator()->getOperand(slot) !=
+            inner.getResult(index))
+          return false;
+        nested = true;
+        first.periods[--level] = 0;
+        inner = outer;
+        index = slot;
+        before = freeAt(inner.getInitArgs()[index]);
+      }
+      before->periods.resize(depth, 0);
+      before->base -= outcomes.delayOf(line.line);
+      if (!notBefore(first, *before))
+        return false;
+    }
     std::optional<int64_t> trips = tripsOf(loop);
-    // A loop that runs once has no round past its first.
-    if (trips && *trips <= 1)
+    if (!nested && trips && *trips <= 1)
       return true;
     llvm::SmallVector<mlir::Value, 16> found;
     llvm::SmallVectorImpl<mlir::Value> *outer = journal;
@@ -4632,7 +4664,8 @@ private:
     llvm::SmallVector<std::optional<int64_t>, 2> rounds;
     for (mlir::scf::ForOp around : pulse::enclosingLoops(sync))
       rounds.push_back(tripsOf(around));
-    if (!rounds.empty() && rounds.back())
+    // Include the last inner round when it carries into another loop.
+    if (!nested && !rounds.empty() && rounds.back())
       rounds.back() = *rounds.back() - 1;
     Time next = meet;
     next.base += meet.periods.back();
@@ -4928,12 +4961,7 @@ private:
                 def->getParentOp() != loop.getOperation())
               return std::nullopt;
             unsigned index = argument.getArgNumber() - 1;
-            std::optional<Time> before = freeAt(loop.getInitArgs()[index]);
-            if (!before)
-              return std::nullopt;
-            before->periods.resize(depth, 0);
-            before->base -= outcomes.delayOf(line);
-            carried.push_back({line, index, std::move(*before)});
+            carried.push_back({line, index});
             continue;
           }
           std::optional<Time> before =
