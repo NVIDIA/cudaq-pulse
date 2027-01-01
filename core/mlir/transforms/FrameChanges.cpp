@@ -202,7 +202,8 @@ bool followedChange(mlir::Operation *change) {
 }
 #endif
 
-bool isFrameChange(mlir::Operation *op) {
+// Kept inline: the placement walks ask it of every op they pass.
+LLVM_ATTRIBUTE_ALWAYS_INLINE bool isFrameChange(mlir::Operation *op) {
   return mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
                    pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op);
 }
@@ -4276,15 +4277,8 @@ private:
               entries.push_back(loop);
         at.reset();
       }
-      if (!at) {
-        peeled.clear();
-        wanted.reset();
-        at = placeInRounds(change, line, depth, peeled, fronts);
-        if (!at && wanted)
-          split(change, wanted->first, wanted->second);
-        else if (!at)
-          askFirstRounds(change, entries, fronts);
-      }
+      if (!at) [[unlikely]]
+        at = inRoundsOrAsk(change, line, depth, peeled, fronts, entries);
     }
     fresh = nullptr;
     placing = nullptr;
@@ -4325,6 +4319,25 @@ private:
     return at;
   }
 
+  /// carriedPlace's rare path, kept out of line: where neither time is
+  /// later in every round, `change` is placed round by round
+  /// (placeInRounds), split where the rounds cross, or has the first rounds
+  /// of `entries` taken off.
+  LLVM_ATTRIBUTE_NOINLINE std::optional<Time>
+  inRoundsOrAsk(mlir::Operation *change, mlir::Value line, size_t depth,
+                llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled,
+                llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts,
+                llvm::ArrayRef<mlir::scf::ForOp> entries) {
+    peeled.clear();
+    wanted.reset();
+    std::optional<Time> at = placeInRounds(change, line, depth, peeled, fronts);
+    if (!at && wanted)
+      split(change, wanted->first, wanted->second);
+    else if (!at)
+      askFirstRounds(change, entries, fronts);
+    return at;
+  }
+
   /// Whether `next`, the pulse after `change`, is at or after `at` in every
   /// round of the loops around it that are not taken off (`peeled`, as many
   /// first rounds as `fronts` says, else one): those are placed on their
@@ -4336,6 +4349,14 @@ private:
             llvm::ArrayRef<std::optional<int64_t>> trips) {
     if (peeled.empty()) [[likely]]
       return notBeforeIn(next, at, trips);
+    return nextAfterPeeled(change, next, at, peeled, fronts);
+  }
+
+  /// nextAfter where some loops are taken off, kept out of line.
+  LLVM_ATTRIBUTE_NOINLINE bool nextAfterPeeled(
+      mlir::Operation *change, const Time &next, const Time &at,
+      llvm::ArrayRef<mlir::scf::ForOp> peeled,
+      const llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts) {
     llvm::SmallVector<mlir::scf::ForOp, 2> loops =
         pulse::enclosingLoops(change);
     Rounds from(loops.size(), 0);
