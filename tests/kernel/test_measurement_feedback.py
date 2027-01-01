@@ -1462,7 +1462,7 @@ _WRITES = {
     "ufunc.at": "np.add.at(amps, [0], 0.5)",
     "copyto": "np.copyto(amps, 0.6)",
     "function": "_scales(amps)",
-    "kernel helper": "_scales_and_plays(d, amps)",
+    "kernel helper": "_scales_and_drives(d, amps)",
     "in an object": "held.amps[0] = 0.6",
     "in an object, by a function": "_scales(held.amps)",
     "in a dict": "table['x'][0] = 0.6",
@@ -1471,8 +1471,8 @@ _WRITES = {
 }
 
 
-_SCALES_AND_PLAYS = """\
-def _scales_and_plays(line, amps):
+_SCALES_AND_DRIVES = """\
+def _scales_and_drives(line, amps):
     amps *= 6.0
     drive(line, square(16, float(amps[0])))
 
@@ -1481,7 +1481,7 @@ def _scales_and_plays(line, amps):
 
 def _array_kernel(body, **options):
     scope = vars(pulse) | {"np": np, "_scales": _scales, "_AMPS": np.array([0.1, 0.2])}
-    source = _SCALES_AND_PLAYS + "def k(q, amps, held, table):\n" + body
+    source = _SCALES_AND_DRIVES + "def k(q, amps, held, table):\n" + body
     exec(compile(source, "<array>", "exec"), scope)
     return pulse.kernel(**options)(scope["k"]), scope["_AMPS"]
 
@@ -1526,8 +1526,8 @@ def test_an_arm_that_changes_a_numpy_array_made_before_it_is_rejected(write, arm
     ],
 )
 def test_an_arm_may_change_an_array_of_its_own(own, amplitude):
-    play = "drive(d, square(16, float({})))".format
-    arms = (f"{own}; {play('own[0]')}", play(amplitude))
+    drives = "drive(d, square(16, float({})))".format
+    arms = (f"{own}; {drives('own[0]')}", drives(amplitude))
     kernels = (_array_kernel(_MEASURED_WRITE.format(then=arm, other="pass"))[0] for arm in arms)
     own_array, number = (pulse.compile(k).lower(Q[0], *_array_arguments()).mlir() for k in kernels)
     assert own_array == number
