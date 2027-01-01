@@ -1199,9 +1199,9 @@ def test_a_conditional_reset_on_a_native_tone_keeps_its_cut():
 @pulse.kernel(unroll_threshold=0)
 def branch_then_early_retune(a, b, c):
     """A drive in a measured branch on db (cycles 60 to 76), then a loop
-    whose changes of db's tone come after it in the program and start at
-    cycle 0: the tone's detuned phase at a later cut depends on whether the
-    branch ran."""
+    whose changes of db's tone come after it in the program: they start
+    once db is ready after either arm, so the tone's phase at a later cut
+    does not depend on whether the branch ran."""
     da, db, dc = get_drive_line(a), get_drive_line(b), get_drive_line(c)
     rb = get_readout_line(b)
     sync(db, rb)
@@ -1222,25 +1222,19 @@ def branch_then_early_retune(a, b, c):
     sync(da, db, dc, rb)
 
 
-def test_a_cut_after_a_branch_whose_arms_leave_a_tone_apart_is_refused():
+def test_a_cut_after_a_branch_before_a_retuning_loop_gives_the_whole_phases():
     lowered = pulse.compile(
         branch_then_early_retune, quantum_system=LADDER, control_system=THREE, schedule="asap"
     ).lower(Q[0], Q[1], Q[2])
     whole = pulse_phases(lowered.export_to_controller())
     places, _ = legal_cuts(lowered.export_to_controller()["events"], True)
-    refused = 0
+    assert places
     for place in places:
-        try:
-            pieces = programs_at(lowered, [place], 0.0)
-        except CompilationError as error:
-            assert "depends on the branch's outcome" in str(error) or OUT_OF_ORDER in str(error)
-            refused += "depends on the branch's outcome" in str(error)
-            continue
+        pieces = programs_at(lowered, [place], 0.0)
         stitched = []
         for piece, start in zip(pieces, [0, place], strict=True):
             stitched += pulse_phases(piece.export_to_controller(), start)
         assert_same_phases(stitched, whole, place)
-    assert refused
 
 
 @pulse.kernel(unroll_threshold=0)
@@ -1280,7 +1274,7 @@ def test_a_reset_that_is_its_tone_s_first_pulse_keeps_every_round_cut():
 @pulse.kernel(unroll_threshold=0)
 def two_arms_then_retune(a, b, c):
     """Two measured arms drive db (they end at different cycles); a loop
-    after them retunes db's tone at a cycle before they end."""
+    after them retunes db's tone once db is ready after both."""
     da, db, dc = get_drive_line(a), get_drive_line(b), get_drive_line(c)
     rb, rc = get_readout_line(b), get_readout_line(c)
     sync(db, rb, rc)
@@ -1305,7 +1299,7 @@ def two_arms_then_retune(a, b, c):
 @pulse.kernel(unroll_threshold=0)
 def reset_rounds_then_retune(a, b, c):
     """An active reset in two rounds, each ending at its own cycle; a loop
-    after them retunes db's tone at a cycle before they end."""
+    after them retunes db's tone once db is ready after both."""
     da, db, dc = get_drive_line(a), get_drive_line(b), get_drive_line(c)
     rb = get_readout_line(b)
     for _ in range(2):
@@ -1327,10 +1321,10 @@ def reset_rounds_then_retune(a, b, c):
 
 
 @pytest.mark.parametrize("kernel", [two_arms_then_retune, reset_rounds_then_retune])
-def test_no_cut_lies_where_a_tone_s_phase_depends_on_the_outcomes(kernel):
-    """The retune takes effect at the end of the last arm that ran, so the
-    tone's phase at a cut after the arms depends on every outcome: each
-    such cut is refused."""
+def test_a_cut_after_the_arms_gives_the_whole_phases(kernel):
+    """The retune starts once its line is ready after every arm, so the
+    tone's phase at a cut after the arms depends on no outcome: each such
+    cut gives the whole program's phases."""
     lowered = pulse.compile(
         kernel, quantum_system=LADDER, control_system=THREE, schedule="asap"
     ).lower(Q[0], Q[1], Q[2])
@@ -1338,6 +1332,10 @@ def test_no_cut_lies_where_a_tone_s_phase_depends_on_the_outcomes(kernel):
     arms_end = max(e["end_cycles"] for e in events if e.get("conditions"))
     after = [p for p in legal_cuts(events, True)[0] if p >= arms_end]
     assert after
+    whole = pulse_phases(lowered.export_to_controller())
     for place in after:
-        with pytest.raises(CompilationError, match="depends on the branch's outcome"):
-            programs_at(lowered, [place], 0.0)
+        pieces = programs_at(lowered, [place], 0.0)
+        stitched = []
+        for piece, start in zip(pieces, [0, place], strict=True):
+            stitched += pulse_phases(piece.export_to_controller(), start)
+        assert_same_phases(stitched, whole, place)

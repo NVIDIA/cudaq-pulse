@@ -1535,6 +1535,10 @@ public:
           Time bound =
               notBefore(*reached, *time) ? *reached : *latestOf(time, reached);
           std::optional<Time> next = nextPulse(change->getResult(0), depth);
+          // Where no pulse in its round plays with it, the next round's or
+          // the first after its loops does: no later than that.
+          std::optional<Time> after =
+              next || !depth ? next : pulseAfter(change, depth);
           // Where the line table reads it, of the line's pattern, the later
           // of the two, the rounds' starts and the pulse's: the one whose
           // last round is earliest, each round's change after the round
@@ -1543,18 +1547,19 @@ public:
               reached->periods, bound.periods};
           if (std::optional<Time> starts = roundStarts(change, depth))
             candidates.push_back(starts->periods);
-          if (next)
-            candidates.push_back(next->periods);
+          if (after)
+            candidates.push_back(after->periods);
           if (std::optional<Time> fit =
-                  depth ? bestFit(change, line, depth, time, candidates, next)
+                  depth ? bestFit(change, line, depth, time, candidates, after)
                         : std::nullopt) {
             time = std::move(fit);
             source = change;
-          } else if (!next || notBefore(*next, bound)) {
+          } else if (!after || notBefore(*after, bound)) {
             time = std::move(bound);
             source = by;
-          } else if (notBefore(*next, *time)) {
-            time = std::move(next);
+          } else if (notBefore(*after, *time)) {
+            // At the drive or readout that plays with it.
+            time = std::move(after);
             source = change;
           } else {
             unanchored = true;
@@ -5874,6 +5879,60 @@ private:
     Time time = timeOf(first, 0);
     time.periods.resize(depth, 0);
     return time;
+  }
+
+  /// Where no drive or readout after `change` in its round plays with it:
+  /// the first that does, the next round's (a round later) or the first
+  /// after the loops it leaves (in every round of those). `found`, if
+  /// given, is set to that drive or readout.
+  std::optional<Time> pulseAfter(mlir::Operation *change, size_t depth,
+                                 mlir::Operation **found = nullptr) {
+    mlir::Value tone = change->getResult(0);
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    // A pulse in loops the change is not in: at their first rounds.
+    auto inRounds = [&](mlir::Operation *first, Time time) {
+      if (found)
+        *found = first;
+      llvm::SmallVector<mlir::scf::ForOp> around = pulse::enclosingLoops(first);
+      size_t shared = 0;
+      while (shared < loops.size() && shared < around.size() &&
+             around[shared] == loops[shared])
+        ++shared;
+      time.periods.resize(std::min(shared, depth));
+      time.periods.resize(depth, 0);
+      return time;
+    };
+    for (int hops = 0; tone && hops < 16; ++hops) {
+      if (mlir::Operation *first = firstPulse(tone, true))
+        return inRounds(first, timeOf(first, 0));
+      // The end of the tone's changes, and where it is yielded.
+      while (tone.hasOneUse() && isFrameChange(*tone.getUsers().begin()))
+        tone = tone.getUsers().begin()->getResult(0);
+      if (!tone.hasOneUse())
+        return std::nullopt;
+      mlir::OpOperand &use = *tone.getUses().begin();
+      auto yield = mlir::dyn_cast<mlir::scf::YieldOp>(use.getOwner());
+      if (!yield)
+        return std::nullopt;
+      mlir::Operation *parent = yield->getParentOp();
+      unsigned index = use.getOperandNumber();
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(parent)) {
+        // Where the next round plays it before its changes: that pulse, a
+        // round later.
+        if (mlir::Operation *first =
+                firstPulse(loop.getRegionIterArg(index), true)) {
+          size_t level = pulse::enclosingLoops(loop).size();
+          Time time = timeOf(first, 0);
+          if (time.periods.size() > level)
+            time.base += time.periods[level];
+          return inRounds(first, std::move(time));
+        }
+      } else if (!mlir::isa<mlir::scf::IfOp>(parent)) {
+        return std::nullopt;
+      }
+      tone = parent->getResult(index);
+    }
+    return std::nullopt;
   }
 
   /// The drive or readout nextPulse(`tone`) times, or null. Each value's is
