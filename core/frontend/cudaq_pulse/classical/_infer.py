@@ -691,6 +691,7 @@ class _Run:
         self.iota: dict[int, str] = {}  # an item's truth symbol -> its input
         self.counts: dict[str, int] = {}  # input -> its set-items symbol
         self.escaped = 0
+        self.reached: Any = None  # why an unseen change last reached the escaped lists
         self.steps = 0
         self.placeholders: set[int] = set()
         self.active: list[Any] = [code]  # the bodies running, outermost first
@@ -822,9 +823,17 @@ class _Run:
             box.esc = True
             self.escaped += 1
 
+    def escape_items(self, *values: Any) -> None:
+        """The lists in each tuple of *values*, whose items go where the
+        analysis doesn't tell them apart."""
+        for v in values:
+            if v.__class__ is Tup:
+                self.escape(v)
+
     def lose_escaped(self, st: _State, why: Any) -> None:
         if not self.escaped:
             return
+        self.reached = why
         for v in [*st.stack, *st.env.values()]:
             for box in _boxes(v):
                 if box.esc:
@@ -1243,7 +1252,7 @@ class _Run:
                 self.capture_values(stack.pop(), dec, i)
                 stack.append(fn)
             elif op == _bc.GEN_YIELD:
-                stack.pop()
+                self.escape(stack.pop())
                 box = env.get(".yielded")
                 if box is not None and box.n is not None:
                     box.n = _add(box.n, 1)
@@ -1847,6 +1856,7 @@ class _Run:
         if c is Seq:
             return It(v.n, v.why, v.src, v.elem if v.elem != "str" else None)
         if c is Tup:
+            self.escape(v)  # an item can be one of its lists
             return It(len(v.items), None)
         if c is Map:
             return It(v.count, None)
@@ -1945,9 +1955,14 @@ class _Run:
                     return Const(n, why)
             return Opq(why)
         inplace = f in _INPLACE
+        if inplace and ca not in (Const, Seq, Tup):
+            self.lose_escaped(
+                st, _why(_line(dec, i), "`{}` could change it in place", ("x", dec, i))
+            )
         if op is _ADD and (ca in _SEQUENCES or cb in _SEQUENCES):
             if ca is Tup and cb is Tup:
                 return Tup(a.items + b.items)
+            self.escape_items(a, b)
             try:
                 n, why = self.length(a, ("left", dec, i))
                 m, why2 = self.length(b, ("right", dec, i))
@@ -1965,6 +1980,7 @@ class _Run:
             return Seq(n, why if n.__class__ not in _INT else None)
         if op is _MULT and (ca in _SEQUENCES or cb in _SEQUENCES):
             seq, k, side = (a, b, "right") if ca in _SEQUENCES else (b, a, "left")
+            self.escape_items(seq)
             try:
                 n, why = self.length(seq, ("left" if side == "right" else "right", dec, i))
                 times, why2 = self.number(k, (side, dec, i))
@@ -1987,10 +2003,6 @@ class _Run:
                         a.n, a.why = n, (why if n.__class__ not in _INT else None)
                 return a
             return Seq(n, why if n.__class__ not in _INT else None)
-        if inplace and ca not in (Const, Seq, Tup):
-            self.lose_escaped(
-                st, _why(_line(dec, i), "`{}` could change it in place", ("x", dec, i))
-            )
         return SCALAR
 
     def subscr(self, base: Any, ix: Any, dec: Any, i: int) -> Any:
@@ -2001,6 +2013,7 @@ class _Run:
                 p is NONE or (p.__class__ is Const and p.v.__class__ in _INT) for p in parts
             ):
                 return Tup(base.items[slice(*[None if p is NONE else p.v for p in parts])])
+            self.escape_items(base)
             try:
                 n, why = self.length(base, ("value", dec, i))
                 bounds: list[Any] = []
@@ -2017,6 +2030,7 @@ class _Run:
         if cb is Tup and ix.__class__ is Const and ix.v.__class__ in _INT:
             if -len(base.items) <= ix.v < len(base.items):
                 return base.items[ix.v]
+        self.escape_items(base)
         if cb is Map:
             return Seq(base.n, frozen=base.name)
         return SCALAR
@@ -2224,6 +2238,7 @@ class _Run:
                 return Const(n, why)
             except _NoLengthError as c:
                 return Opq(c.why)
+        self.escape_items(*args)
         if kind == _RANGE:
             try:
                 bounds = [self.number(a, ("arg", dec, i, k)) for k, a in enumerate(args)]
@@ -2287,6 +2302,9 @@ class _Run:
                     ("x", dec, i),
                 ),
             )
+        if kind == _FOLD and len(args) > 1:
+            for a in args:
+                self.escape(a)  # min() and max() give back one of them
         if kind == _FOLD and args and all(a.__class__ is Const for a in args):
             vals = [a.v for a in args]
             why = next((a.why for a in args if a.why is not None), None)
@@ -2378,13 +2396,16 @@ class _Run:
         env = {name: st.env[name] for name in fn.code.co_freevars if name in st.env}
         env[".0"] = iterable
         env[".yielded"] = Seq(0)
-        saved = self.gen_span
-        self.gen_span = ("comp", fn.dec, fn.i)
+        saved, before = self.gen_span, self.reached
+        self.gen_span, self.reached = ("comp", fn.dec, fn.i), None
         found: list[Any] = []
         try:
             self.sweep(dec, _State([], env, ()), 0, len(dec.instrs), -1, None, found)
         finally:
             self.gen_span = saved
+            reached, self.reached = self.reached, before
+        if reached is not None:
+            self.lose_escaped(st, reached)
         for name in _bc.genexpr_targets(fn.code):
             # How far it runs is up to what consumes it.
             why = _why(line, "`{}` is assigned in a generator expression at line {}", name, line)
