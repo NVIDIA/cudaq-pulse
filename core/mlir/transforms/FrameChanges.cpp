@@ -202,10 +202,14 @@ bool followedChange(mlir::Operation *change) {
 }
 #endif
 
-// Kept inline: the placement walks ask it of every op they pass.
+// Kept inline, as four compares of the op's type: the placement walks ask
+// it of every op they pass.
 LLVM_ATTRIBUTE_ALWAYS_INLINE bool isFrameChange(mlir::Operation *op) {
-  return mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
-                   pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op);
+  mlir::TypeID id = op->getName().getTypeID();
+  return id == mlir::TypeID::get<pulse::ShiftPhaseOp>() ||
+         id == mlir::TypeID::get<pulse::SetPhaseOp>() ||
+         id == mlir::TypeID::get<pulse::ShiftFrequencyOp>() ||
+         id == mlir::TypeID::get<pulse::SetFrequencyOp>();
 }
 
 bool isPulse(mlir::Operation *op) {
@@ -867,7 +871,7 @@ public:
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
     // So too past a kept loop, on a line it frees at no time freeAt finds.
-    if ((depth || (line && !freeAt(line))) && !opensRounds && retimes(change) &&
+    if (!opensRounds && retimes(change) && (depth || (line && !freeAt(line))) &&
         (!chosenHere(change) || inArmOnly(change))) {
       // Right after a change placed so, with the same line, and the changes
       // between made with it: made with it too, as carriedPlace would find.
