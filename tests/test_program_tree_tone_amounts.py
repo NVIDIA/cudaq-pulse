@@ -457,17 +457,6 @@ def test_the_tree_frequencies_give_the_exports_phases(seed, tmp_path):
     _check_phases(_random_kernel(seed, tmp_path), random.Random(1000 + seed).uniform(-3e6, 3e6))
 
 
-# A change written after a wait or a sync on its tone's line takes effect
-# once its line gets there, as the export and the simulator apply it; the
-# scheduler times it from its tone alone, so its start_cycles can be earlier.
-# The fix in the scheduler (a change starts no earlier than its line is
-# ready) makes these pass: then take the mark off.
-_AFTER_A_WAIT_OR_SYNC = pytest.mark.xfail(
-    strict=True,
-    reason="a tone change after a wait or a sync starts before its line is ready (scheduler)",
-)
-
-
 @pulse.kernel
 def shifted_after_waits(a, b, df: float):
     # Random program 23, written out: the shifts of d1's tone follow waits.
@@ -538,9 +527,12 @@ def test_a_change_after_a_wait_or_a_sync_gives_the_exports_phases(kernel):
     (
         0,
         # A change after a sync of a line the kept loop's rounds only sync
-        # (#1254): placed where the line is, so the mark is off.
+        # (#1254): placed where the line is.
         6,
-        pytest.param(11, marks=_AFTER_A_WAIT_OR_SYNC),
+        # A change after a wait or a sync on its line in a kept loop: no
+        # earlier than its line is ready, as the export and the simulator
+        # apply it.
+        11,
         23,
     ),
 )

@@ -293,7 +293,12 @@ loop written out: where its tone and line are free or its readouts
 complete, at one time in every iteration where the loop plays nothing on
 its tone or line (``period_cycles`` 0 for that loop). So a tone whose
 frequency such a loop shifts gains the same phase by its next drive or
-readout, the loop kept or written out. In a program that changes no
+readout, the loop kept or written out. In a kept loop whose iterations
+free the change's line at different times, the change has one start and a
+period per loop: the earliest that no iteration is before, that keeps each
+iteration's change after the one before, and that is past no drive or
+readout that plays with it. Where no start and period do, it is at that
+drive or readout, or else at the start of each iteration. In a program that changes no
 frequency and sets no phase, a phase shift in a loop whose iterations do
 not play its tone is at the start of each iteration instead, or, where it
 depends on readouts, once they complete: it does the same whenever it is
