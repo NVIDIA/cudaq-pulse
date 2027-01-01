@@ -101,9 +101,11 @@
 #include <vector>
 
 #include "mlir/Analysis/Presburger/IntegerRelation.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/IRMapping.h"
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/Pass/Pass.h"
 
@@ -5169,6 +5171,10 @@ bool follows(mlir::Operation *before, mlir::Operation *user) {
   return false;
 }
 
+#if PULSE_COUPLED == 0
+#include "WrittenOutPlacement.inc"
+#endif
+
 /// The frame changes of a function that some path does not play with, and
 /// where the export gives them (see the top of this file).
 class PendingChanges {
@@ -5477,6 +5483,17 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
         });
       }
 #endif
+#if PULSE_COUPLED == 0
+    // Each change of a kept loop that moves a later phase given the
+    // pattern of the places its rounds written out give it; the loops
+    // whose rounds follow none asked to be reshaped.
+    if constexpr (Place)
+      if (changes && !*segments && WrittenOutPlacement::applies(function)) {
+        llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
+        WrittenOutPlacement(function, latency).run(asks);
+        firstRounds = firstRounds || !asks.empty();
+      }
+#endif
     changed |= changes;
     if constexpr (Place)
       firstRounds = firstRounds || placement.wantsFirstRounds();
@@ -5728,6 +5745,16 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
     placement.place(op, lines.at(op), lines.opener(op),
                     lines.inOpeningLoop(op));
   });
+#if PULSE_COUPLED == 0
+  // The loops WrittenOutPlacement asks for, as placeAndMark finds them.
+  if (!classical::declaresClassicalCalls(module) &&
+      WrittenOutPlacement::applies(function)) {
+    llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
+    WrittenOutPlacement(function, latency).run(asks);
+    for (const WrittenOutPlacement::Ask &ask : asks)
+      noteAsk(loops, ask);
+  }
+#endif
   for (auto &[op, attributes] : held)
     op->setAttrs(attributes);
   return loops;

@@ -376,3 +376,133 @@ def test_a_change_at_the_start_of_a_round_is_made_before_the_inner_loop():
         own = [row for row in drives if row[2] != drives[0][2]]
         assert own[0][0] == 5
         assert abs(math.remainder(own[0][3] - 2 * math.pi * 2.0e7 * 5e-9, 2 * math.pi)) < 1e-9
+
+
+# Seeds of tests/test_tone_oracle's programs whose kept loops listed other
+# phases than their loops written out, before each round of a kept loop took
+# the place the written-out round gives its tone changes.
+_PLACED_APART = [6, 12, 16, 19, 37, 39, 41, 47, 58, 60, 65, 69, 70, 71, 75, 82, 84, 92, 116, 128]
+
+
+def _rows(lowered) -> list[tuple]:
+    return sorted(
+        (e["start_cycles"], e["line"], e["frequency_hz"] or 0.0, e["phase_rad"])
+        for e in lowered.export_to_controller(version=1)["events"]
+        if e["kind"] in ("drive", "readout")
+    )
+
+
+@pytest.mark.parametrize("seed", _PLACED_APART)
+def test_a_kept_loop_lists_the_phases_of_its_loops_written_out(seed):
+    from tests import test_tone_oracle as oracle
+
+    source, clock = oracle.program(seed, False)
+    for policy in oracle.POLICIES:
+        kept = _rows(oracle.lowered(source, clock, 0, policy))
+        written = _rows(oracle.lowered(source, clock, oracle.WRITTEN_OUT, policy))
+        assert [row[:3] for row in kept] == [row[:3] for row in written], (seed, policy)
+        for k, w in zip(kept, written, strict=True):
+            assert (k[3] is None) == (w[3] is None), (seed, policy, k, w)
+            if k[3] is not None:
+                assert abs(math.remainder(k[3] - w[3], 2 * math.pi)) < 1e-9, (seed, policy, k, w)
+
+
+def test_a_change_kept_before_its_tone_is_free_writes_its_loop_out():
+    # Oracle seed 847: in round 1 of the outer loop the changes of U follow
+    # a drive on U at 824..832, but its rounds written out follow no one
+    # pattern, and the kept place would be at 634: before the drive ends.
+    # A change takes effect at its start, so that loop is written out and
+    # each change is made where U is free, as written out.
+    from tests import test_tone_oracle as oracle
+
+    source, clock = oracle.program(847, False)
+    for policy in oracle.POLICIES:
+        kept = _rows(oracle.lowered(source, clock, 0, policy))
+        written = _rows(oracle.lowered(source, clock, oracle.WRITTEN_OUT, policy))
+        assert [row[:3] for row in kept] == [row[:3] for row in written], policy
+        for k, w in zip(kept, written, strict=True):
+            assert (k[3] is None) == (w[3] is None), (policy, k, w)
+            if k[3] is not None:
+                assert abs(math.remainder(k[3] - w[3], 2 * math.pi)) < 1e-9, (policy, k, w)
+    kept = _rows(oracle.lowered(source, clock, 0, "alap"))
+    [(_, _, frequency, phase)] = [row for row in kept if row[:2] == (832, 1)]
+    assert frequency == pytest.approx(4.69968e9)
+    assert phase == pytest.approx(1.4981198584838253, abs=1e-9)
+
+
+# A module with a call: the change before the if is placed as branch 1 and
+# the written-out program place it (reduced from tone-oracle seed 2824).
+_CALL_AFTER = """
+def k(a, b):
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    rb = get_readout_line(b)
+    U = da.tones[(1, 2)]
+    V = da.tones[(0, 2)]
+    W = db.tones[(1, 2)]
+    m = readout(rb, square(10, 0.05))
+    drive(db, gaussian(16, 0.058, 4.0), tone=W)
+    shift_frequency(V, 1000000.0)
+    if m:
+        for _ in range(2):
+            drive(da, gaussian(16, 0.05, 4.0), tone=V)
+    else:
+        drive(db, square(16, 0.086), tone=V)
+    sub(da, U)
+"""
+
+# A kept loop whose rounds branch twice on outcomes, a tone retuned after
+# the branches (reduced from tone-oracle seed 3486): its rounds written out
+# follow one pattern, and the kept loop takes it without writing a round
+# out.
+_BRANCHED = """
+def k(a, b):
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    rb = get_readout_line(b)
+    TA = da.tone
+    U = da.tones[(1, 2)]
+    V = da.tones[(0, 2)]
+    W = db.tones[(1, 2)]
+    drive(da, gaussian(8, 0.023, 2.0))
+    for _ in range(8):
+        m = readout(rb, square(10, 0.05))
+        sync(rb, db)
+        if m:
+            wait(da, 30)
+        else:
+            m = readout(rb, square(10, 0.05))
+            if m:
+                drive(da, square(4, 0.133), tone=U)
+                drive(da, square(8, 0.075), tone=W)
+            else:
+                drive(da, gaussian(12, 0.096, 3.0), tone=V)
+                drive(da, square(4, 0.11), tone=V)
+                drive(db, square(2, 0.08), tone=U)
+                drive(da, square(5, 0.086), tone=V)
+            drive(da, square(16, 0.076))
+            shift_phase(V, -1.9114)
+            wait(db, 7)
+        shift_frequency(U, 50000.0)
+        drive(db, square(4, complex(0.117, -0.068)), tone=TA)
+    drive(db, gaussian(12, 0.079, 3.0), tone=U)
+    drive(da, square(4, 0.1), tone=U)
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "policy"),
+    [(_CALL_AFTER, None), (_CALL_AFTER, "asap"), (_BRANCHED, None)],
+    ids=["call_after", "call_after_asap", "branched"],
+)
+def test_a_kept_program_lists_the_phases_of_its_rounds_written_out(source, policy):
+    from tests import test_tone_oracle as oracle
+
+    kept = oracle.lowered(source, 2.0, 0, policy)
+    written = oracle.lowered(source, 2.0, oracle.WRITTEN_OUT, policy)
+    a, b = _rows(kept), _rows(written)
+    assert [row[:3] for row in a] == [row[:3] for row in b]
+    for k, w in zip(a, b, strict=True):
+        assert (k[3] is None) == (w[3] is None), (k, w)
+        if k[3] is not None:
+            assert abs(math.remainder(k[3] - w[3], 2 * math.pi)) < 1e-9, (k, w)

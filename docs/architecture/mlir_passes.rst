@@ -279,6 +279,18 @@ pulse-frame-changes
    same rule, as the calls on delayed lines above say. Runs after a
    schedule.
 
+   In a function whose kept loop holds a frequency change or a phase set,
+   the time a change is made moves the phase of later drives. There the
+   pass also places the changes on a copy of the function with its loops
+   written out (a loop of more than ten rounds at its first four and last
+   three), and gives each change of the kept loops the start and period of
+   its rounds written out, so the kept loop lists the phases of the loop
+   written out. Where only the first round of the change's innermost loop
+   is apart, the schedule passes are asked to take that round off the
+   loop; where its rounds follow no one start and period, to write out the
+   outermost loop around it, if that loop has at most 64 rounds. A change
+   with more than 64 copies in the written-out copy keeps its place.
+
 Calls
 -----
 
