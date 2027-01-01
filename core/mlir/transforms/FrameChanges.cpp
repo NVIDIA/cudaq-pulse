@@ -5379,17 +5379,38 @@ private:
     each(0);
     if (unread || !differs)
       return;
+    // The rounds of loops inside `loop` that one copy of its round writes
+    // out: reshaping copies them, within the schedule passes' budget.
+    auto copied = [&](mlir::scf::ForOp loop) {
+      int64_t rounds = 0;
+      loop.getBody()->walk([&](mlir::scf::ForOp inner) {
+        int64_t each = 1;
+        for (mlir::Operation *op = inner; op != loop.getOperation();
+             op = op->getParentOp())
+          if (auto around = mlir::dyn_cast<mlir::scf::ForOp>(op))
+            each = std::min(
+                kMostRoundsWrittenOut + 1,
+                each * tripsOf(around).value_or(kMostRoundsWrittenOut + 1));
+        rounds = std::min(kMostRoundsWrittenOut + 1, rounds + each);
+      });
+      return rounds;
+    };
+    // Each round of a loop around counts them again.
+    auto outer = [&](size_t l) {
+      int64_t rounds = 1;
+      for (size_t o = 0; o < l; ++o)
+        rounds = std::min(kMostRoundsWrittenOut + 1, rounds * trips[o]);
+      return rounds;
+    };
     std::optional<size_t> written;
     if (laterToo)
-      for (size_t l = own; l-- > 0 && !written;) {
-        int64_t rounds = trips[l];
-        for (size_t o = 0; o < l && rounds <= kMostRoundsWrittenOut; ++o)
-          if (trips[o] > 1)
-            rounds *= 2;
-        if (rounds <= kMostRoundsWrittenOut)
+      for (size_t l = own; l-- > 0 && !written;)
+        if (trips[l] * (1 + copied(loops[l])) * outer(l) <=
+            kMostRoundsWrittenOut)
           written = l;
-      }
-    if (laterToo && !written)
+    if (laterToo ? !written
+                 : (1 + copied(loops[own - 1])) * outer(own - 1) >
+                       kMostRoundsWrittenOut)
       return;
     // Outside the look for such loops: ask the schedule passes to run
     // again and look (askFirstRounds).
