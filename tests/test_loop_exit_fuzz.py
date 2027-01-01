@@ -780,6 +780,13 @@ def check_shape(s: Shape, reader: Reader = read_tone, schedule: str = "asap") ->
     if s.branches and any(s.rounds):
         # With an if after a loop left at run time, alap places as asap does.
         schedule = "asap"
+    elif schedule == "alap" and s.slack and _placed_as_asap(s, system, views):
+        # Where something after the loops ends by the earlier of two things
+        # that one way out moves apart (a line of another controller that
+        # the later loop does not move), the kernel is scheduled as early as
+        # possible instead, as the scheduling guide states: compared, in
+        # full, with each way out written out and scheduled so.
+        schedule = "asap"
     unequal = schedule == "alap" and any("s1" in op for body in s.after for op in body)
     # Loops on two controllers that share no sync: a controller is not told
     # how the other's loop is left, so what it plays is the program left
@@ -842,6 +849,29 @@ def check_shape(s: Shape, reader: Reader = read_tone, schedule: str = "asap") ->
                 if fits:
                     problems.append(f"max_program_duration of {cycles} cycles is refused")
     return problems
+
+
+def _placed_as_asap(s: Shape, system: Any, views: list[tuple[int | None, set[int]]]) -> bool:
+    """Whether the kept program of `s` under alap is placed as under asap,
+    pulse for pulse, on every view."""
+    threshold = NESTED if s.nested else None
+    placed = []
+    try:
+        for policy in ("alap", "asap"):
+            lowered = _lower(kept_source(s), system, threshold, policy)
+            placed.append(
+                [
+                    [
+                        (e.start_cycles, e.qudit, e.kind)
+                        for e in _detail(lowered, controller).events
+                        if isinstance(e, Pulse)
+                    ]
+                    for controller, _ in views
+                ]
+            )
+    except pulse.PulseError:
+        return False
+    return placed[0] == placed[1]
 
 
 def _check_view(
