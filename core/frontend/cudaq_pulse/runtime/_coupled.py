@@ -37,11 +37,14 @@ from __future__ import annotations
 
 import functools
 import math
+import re
+import struct
 from typing import Any
 
 import numpy as np
 
 from .._errors import InvalidValueError, NotFoundError, UnsupportedError, _hide
+from .._native._cudaq_pulse_native import MLIRPipeline
 from . import simulate as _simulate
 from ._attributes import _level_attributes
 
@@ -128,10 +131,10 @@ def _checked(refused: UnsupportedError, lowered: Any, target: Any, backend: str)
     traced = isinstance(target.model, _TrajectoryOscillatorModel)
     if simulates is not TransmonModel._simulate and not traced:
         raise refused
-    if backend != "cpu":
+    if backend != "cpu" and getattr(target.model, "_buffer", None) == "eliminated":
         raise UnsupportedError(
-            "a program with a coupling line is simulated by the CPU backend "
-            '(backend="cpu"); the GPU backend does not simulate one yet'
+            "a program with a coupling line on a system with an eliminated buffer is "
+            'simulated by the CPU backend (backend="cpu")'
         ) from None
     if getattr(lowered, "carriers", None):
         raise UnsupportedError(
@@ -150,6 +153,7 @@ def _compiled(system: Any, lowered: Any) -> Any:
     return functools.partial(
         _simulate._simulate_compiled,
         cpu_backend=functools.partial(_MappingBackend, system, lowered),
+        gpu_backend=functools.partial(_GpuMappingBackend, system, lowered),
         values_put_in=True,
     )
 
@@ -208,6 +212,43 @@ def mapped_step(fastest: float, given: float, cycle: float, t0: float, t1: float
             f"than {_MOST_STEPS} steps of the integrator"
         )
     return step
+
+
+class _GpuMappingBackend(_simulate._GpuBackend):
+    """The GPU backend on a module whose pulses on coupling lines are
+    mapped, with the step of ``_MappingBackend``."""
+
+    # Each run of a batch could need its own step: they evolve one by one.
+    batches = False
+
+    def __init__(
+        self,
+        target: Any,
+        compiled: Any,
+        module: Any,
+        dims: tuple[int, ...],
+        dt_ns: float,
+        base: str,
+        lock: Any,
+        integrator: str,
+    ) -> None:
+        super().__init__(_GpuMapping(module, target), dims, dt_ns, base, lock, integrator)
+        self._given = dt_ns
+        self._cycle_ns = 1.0 / float(compiled.quantum_system.clock_ghz)
+
+    def evolve(self, state: Any, entries: list[list[int]], t0: float, t1: float) -> Any:
+        with self.lock:
+            self.module.set_attributes(
+                self.base, _simulate._interval_attributes(entries, t0, t1, 1)
+            )
+            self.module.operator_program()
+        self.dt_ns = mapped_step(self.module.fastest, self._given, self._cycle_ns, t0, t1)
+        return super().evolve(state, entries, t0, t1)
+
+    def evolve_together(
+        self, states: list[Any], paths: list[list[list[int]]], t0: float, t1: float
+    ) -> list[Any]:
+        return [self.evolve(s, p, t0, t1) for s, p in zip(states, paths, strict=True)]
 
 
 class _Mapping:
@@ -417,3 +458,54 @@ class _Mapping:
             return found[what] - idle[what][0]
         # A tuning that gives the frequency alone leaves the anharmonicity.
         return found - idle[0] if what == 0 else np.zeros_like(found)
+
+
+_CALLBACK = re.compile(
+    r"cudm\.callback_kind = (\d+) : i32, cudm\.callback_params = array<f64: ([^>]*)>"
+)
+
+
+def _number(text: str) -> float:
+    """A double as MLIR prints it: decimal, or its bits in hex (inf, nan)."""
+    text = text.strip()
+    if text.startswith("0x"):
+        return float(struct.unpack(">d", int(text, 16).to_bytes(8, "big"))[0])
+    return float(text)
+
+
+def _printed(value: float) -> str:
+    if math.isfinite(value):
+        return f"{value:.17e}"
+    return "0x" + struct.pack(">d", value).hex().upper()
+
+
+class _GpuMapping(_Mapping):
+    """``_Mapping`` for the GPU, which compiles the printed module rather
+    than reading its operator program: the module is printed as operators
+    (qop), with each unmapped pulse's callback replaced by its samples."""
+
+    __slots__ = ()
+
+    def operator_program(self, arguments: Any = None) -> Any:
+        return super().operator_program([] if arguments is None else arguments)
+
+    def print(self) -> str:
+        try:
+            text = self._module.print()
+        finally:
+            self._module.set_attributes("{pulse.simulate_coupling_lines = false}")
+        return _CALLBACK.sub(self._replaced, MLIRPipeline().run_pulse_to_qop(text))
+
+    def _replaced(self, found: re.Match[str]) -> str:
+        if int(found[1]) != _UNMAPPED:
+            return found[0]
+        members = self._mapped([_number(v) for v in found[2].split(",")])
+        if len(members) == 1:
+            kind, params = _SAMPLES, list(members[0])
+        else:
+            # A pump's two parts act through one operator: one callback adds them.
+            kind, params = _SUM, [float(len(members))]
+            for member in members:
+                params += [float(_SAMPLES), float(len(member)), *member]
+        values = ", ".join(_printed(v) for v in params)
+        return f"cudm.callback_kind = {kind} : i32, cudm.callback_params = array<f64: {values}>"

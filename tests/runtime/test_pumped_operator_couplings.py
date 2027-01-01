@@ -571,3 +571,55 @@ def test_a_stated_coupling_operator_on_the_gpu_matches_the_cpu():
     gpu = pulse.simulate(buffer_driven, *qudits, backend="gpu")
     assert gpu.dims == cpu.dims
     np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-6)
+
+
+@pytest.mark.gpu
+def test_a_pump_on_a_coupling_line_on_the_gpu_matches_the_cpu():
+    from cudaq_pulse.ops import drive, get_coupling_line, get_drive_line, square, sync
+
+    system = pulse.quantum_system("cat_chain:2")
+
+    def program(pump):
+        @pulse.kernel
+        def filled_then_pumped(s, b):
+            p, d = get_coupling_line(s, b), get_drive_line(b)
+            sync(get_drive_line(s), d, p)
+            # The exchange does nothing to vacuum: fill the buffer first.
+            drive(d, square(200, 0.5))
+            sync(d, p)
+            if pump:
+                drive(p, square(200, 1.0), tone=p.tone)
+
+        return filled_then_pumped
+
+    qudits = system.qudit("C0"), system.qudit("B0")
+    cpu = pulse.simulate(program(True), *qudits)
+    without = pulse.simulate(program(False), *qudits)
+    gpu = pulse.simulate(program(True), *qudits, backend="gpu")
+    assert np.abs(cpu.density_matrix - without.density_matrix).max() > 0.1
+    np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-5)
+
+
+@pytest.mark.gpu
+def test_a_float_argument_sets_the_pumps_amplitude_on_the_gpu():
+    from cudaq_pulse.ops import drive, get_coupling_line, get_drive_line, square, sync
+
+    system = pulse.quantum_system("cat_chain:2")
+
+    @pulse.kernel
+    def pumped_at(s, b, amplitude: float):
+        p, d = get_coupling_line(s, b), get_drive_line(b)
+        sync(get_drive_line(s), d, p)
+        drive(d, square(200, 0.5))
+        sync(d, p)
+        drive(p, square(200, amplitude), tone=p.tone)
+
+    qudits = system.qudit("C0"), system.qudit("B0")
+    states = []
+    # One program at two values: the second must not reuse the first's samples.
+    for amplitude in (0.3, 0.9):
+        cpu = pulse.simulate(pumped_at, *qudits, amplitude)
+        gpu = pulse.simulate(pumped_at, *qudits, amplitude, backend="gpu")
+        np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=1e-5)
+        states.append(cpu.density_matrix)
+    assert np.abs(states[0] - states[1]).max() > 0.01

@@ -3405,6 +3405,7 @@ def _simulate_compiled(
     latency_branching: bool = False,
     sampled: bool = False,
     cpu_backend: Callable[..., _Backend] = _CpuBackend,
+    gpu_backend: Callable[..., _Backend] | None = None,
     values_put_in: bool = False,
     iq: bool = False,
     accuracy: float | None = None,
@@ -3581,7 +3582,7 @@ def _simulate_compiled(
         # A program with classical calls lowers only with their answers
         # bound: the backend lowers its placeholders, as each interval does.
         probe = module.placeholders() if functions else module
-        engine = _GpuBackend(probe, dims, dt_ns, base, lock, integrator)
+        engine = (gpu_backend or _GpuBackend)(probe, dims, dt_ns, base, lock, integrator)
     state = engine.prepare(state)
 
     if tree:
