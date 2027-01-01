@@ -1504,6 +1504,15 @@ public:
       if (chosen)
         for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
           trips.push_back(tripsOf(loop));
+      // A change made once its value is in is bounded by its carried line
+      // below (carriedBound), which writes out or splits the loop where no
+      // one start and period places it: not by the line read.
+      if (chosen && readLine) {
+        reached.reset();
+        readLine = false;
+        by = nullptr;
+        unanchored = true;
+      }
       if (chosen && line && !reached)
         if ((reached = carriedBound(change, *known, line, depth, trips)))
           by = sourceOf(line);
