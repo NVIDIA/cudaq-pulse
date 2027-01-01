@@ -1481,7 +1481,7 @@ public:
       if (reached) {
         reached->periods.resize(depth, 0);
         by = sourceOf(line);
-      } else if (line && !opensRounds) {
+      } else if (line && !opensRounds && !turnsAlike(change)) {
         // Where its line is reached is no one pattern freeAt knows (a loop
         // carries the line through a sync or plays on it): read from the
         // rounds that bound it, never from its tone alone.
@@ -1705,7 +1705,7 @@ public:
         time = std::move(reached);
         source = sourceOf(line);
       } else if (std::optional<Time> starts = roundStarts(change, depth);
-                 line && !opensRounds && starts &&
+                 line && !opensRounds && !turnsAlike(change) && starts &&
                  (reached = bestFit(change, line, depth, starts,
                                     {starts->periods}, std::nullopt))) {
         // At the start of each round, as where nothing places it, and no
@@ -5422,6 +5422,13 @@ private:
     if (!laterToo)
       return crossed(change, loops[own - 1], /*front=*/1);
     note(loops[*written], 0, 0, change);
+  }
+
+  /// Whether `change` is a phase shift in a function that changes no
+  /// frequency and sets no phase: it turns its tone alike wherever it is
+  /// made, so finish makes it at the start of each round.
+  bool turnsAlike(mlir::Operation *change) {
+    return mlir::isa<pulse::ShiftPhaseOp>(change) && !retunesIn(change);
   }
 
   /// Whether `periods`, a pattern over the loops around `change`, repeats
