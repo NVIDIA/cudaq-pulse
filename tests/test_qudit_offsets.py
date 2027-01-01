@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import copy
+import fractions
 import json
 import math
 import pickle
@@ -363,6 +364,18 @@ def test_an_offset_is_a_float_that_keeps_its_kind():
     )
     assert "frequency_hz=Offset(150000000.0)" in repr(qudit)
     assert pickle.loads(pickle.dumps(qudit)) == qudit
+
+
+@pytest.mark.parametrize("wrong", ["1.5e8", True, 1j])
+def test_an_offset_requires_a_real_number_of_hz(wrong):
+    with pytest.raises(pulse.InvalidTypeError, match="real number of Hz") as found:
+        Offset(wrong)
+    assert repr(wrong) in str(found.value)
+
+
+@pytest.mark.parametrize("real", [1, 1.5, np.float64(1.5), fractions.Fraction(3, 2)])
+def test_an_offset_accepts_real_numbers(real):
+    assert Offset(real) == Offset(float(real))
 
 
 def _referenced(offsets, **more):

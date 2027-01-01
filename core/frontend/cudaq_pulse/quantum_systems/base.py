@@ -1504,6 +1504,11 @@ class Offset(float):
 
     __slots__ = ()
 
+    def __new__(cls, hz: Any) -> Self:
+        if isinstance(hz, bool) or not isinstance(hz, numbers.Real):
+            raise InvalidTypeError(f"Offset(hz) is a real number of Hz; got {hz!r}")
+        return float.__new__(cls, hz)
+
     def __eq__(self, other: object) -> bool:
         if other.__class__ is Offset:
             return float.__eq__(self, other)
