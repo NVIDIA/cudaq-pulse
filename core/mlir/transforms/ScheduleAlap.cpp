@@ -7071,8 +7071,11 @@ private:
                         yieldExtraOf(branch, 1, reader)});
     }
     int64_t arrival, slack;
-    if (__builtin_add_overflow(ready(measurement), extra, &arrival) ||
-        __builtin_sub_overflow(ready(line), arrival, &slack) || slack < 0)
+    if (__builtin_add_overflow(ready(measurement), extra, &arrival))
+      return 0;
+    if (__builtin_sub_overflow(ready(line), arrival, &slack))
+      return 0;
+    if (slack < 0)
       return 0;
     return std::min(left, slack / (readStep - driveStep));
   }
