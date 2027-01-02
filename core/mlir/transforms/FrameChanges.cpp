@@ -840,7 +840,9 @@ public:
   /// Whether a change in a loop was placed by something other than where
   /// its tone and line are free in each round: once its value is in, or
   /// (one that retimes) at the next pulse or at no place (unsure).
-  bool placedUnsure() const { return unsure; }
+  const llvm::SmallPtrSetImpl<mlir::Operation *> &placedUnsure() const {
+    return unsure;
+  }
   static bool hasChosenValue(mlir::Operation *change) {
     return valueChosen(change);
   }
@@ -1086,9 +1088,9 @@ public:
         unanchored = true;
       }
     }
-    unsure = unsure ||
-             (depth && (afterValue ||
-                        ((unanchored || source == change) && retimes(change))));
+    if (depth &&
+        (afterValue || ((unanchored || source == change) && retimes(change))))
+      unsure.insert(change);
     finish(change, std::move(*time), source, opener, depth, afterValue,
            unanchored);
   }
@@ -5075,7 +5077,7 @@ private:
   /// round off once asked (wantsFirstRounds).
   bool firstRoundsWanted = false;
   /// placedUnsure.
-  bool unsure = false;
+  llvm::SmallPtrSet<mlir::Operation *, 4> unsure;
   /// beforeChanges's value by value, and handsOnAlone's answer by loop and
   /// value; found once.
   llvm::DenseMap<mlir::Value, mlir::Value> bare;
@@ -5501,15 +5503,16 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
     // pattern of the places its rounds written out give it; the loops
     // whose rounds follow none asked to be reshaped.
     if constexpr (Place)
-      if (changes && !*segments &&
-          (placement.placedUnsure() ||
-           WrittenOutPlacement::startsInAPulse(function) ||
-           WrittenOutPlacement::startsPastItsPulse(function)) &&
-          !module->hasAttr(kCallsStoodInAttr) &&
-          WrittenOutPlacement::applies(function)) {
-        llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
-        WrittenOutPlacement(function, latency).run(asks);
-        firstRounds = firstRounds || !asks.empty();
+      if (changes && !*segments && !module->hasAttr(kCallsStoodInAttr)) {
+        llvm::SmallPtrSet<mlir::Operation *, 4> doubted(
+            placement.placedUnsure().begin(), placement.placedUnsure().end());
+        WrittenOutPlacement::startsInAPulse(function, doubted);
+        WrittenOutPlacement::startsPastItsPulse(function, doubted);
+        if (!doubted.empty() && WrittenOutPlacement::applies(function)) {
+          llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
+          WrittenOutPlacement(function, latency).run(asks, doubted);
+          firstRounds = firstRounds || !asks.empty();
+        }
       }
 #endif
     changed |= changes;
@@ -5772,14 +5775,15 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   // past the rounds the placement's own asks take off: the loop reshaped
   // is placed again, and WrittenOutPlacement gives its changes their
   // patterns then.
-  if ((placement.placedUnsure() ||
-       WrittenOutPlacement::startsInAPulse(function) ||
-       WrittenOutPlacement::startsPastItsPulse(function)) &&
-      !classical::declaresClassicalCalls(module) &&
+  llvm::SmallPtrSet<mlir::Operation *, 4> doubted(
+      placement.placedUnsure().begin(), placement.placedUnsure().end());
+  WrittenOutPlacement::startsInAPulse(function, doubted);
+  WrittenOutPlacement::startsPastItsPulse(function, doubted);
+  if (!doubted.empty() && !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
     llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
     llvm::SmallVector<pulse::AnswerCrossing> taken(loops);
-    WrittenOutPlacement(function, latency).run(asks, taken);
+    WrittenOutPlacement(function, latency).run(asks, doubted, taken);
     for (const WrittenOutPlacement::Ask &ask : asks)
       noteAsk(loops, ask);
   }

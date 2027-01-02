@@ -84,8 +84,9 @@ public:
   /// before it ends: there the kept loop's pattern holds it back where the
   /// rounds written out make it later. Rounds 0, 1 and the last of each
   /// loop around it are looked at: the two are linear in the rounds.
-  static bool startsInAPulse(mlir::func::FuncOp function) {
-    bool found = false;
+  static void
+  startsInAPulse(mlir::func::FuncOp function,
+                 llvm::SmallPtrSetImpl<mlir::Operation *> &doubted) {
     function.walk([&](mlir::Operation *op) {
       if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
           !pulse::hasStart(op))
@@ -120,11 +121,10 @@ public:
         }
         return false;
       };
-      found = corner(0);
-      return found ? mlir::WalkResult::interrupt()
-                   : mlir::WalkResult::advance();
+      if (corner(0))
+        doubted.insert(op);
+      return mlir::WalkResult::advance();
     });
-    return found;
   }
 
   /// Whether a change in a kept loop that moves the phase of later drives
@@ -133,8 +133,9 @@ public:
   /// tone next: in that round, or after the loop, through the changes,
   /// branches and loops that hand the tone on. The rounds written out make
   /// each change before the pulse that plays with it.
-  static bool startsPastItsPulse(mlir::func::FuncOp function) {
-    bool found = false;
+  static void
+  startsPastItsPulse(mlir::func::FuncOp function,
+                     llvm::SmallPtrSetImpl<mlir::Operation *> &doubted) {
     function.walk([&](mlir::Operation *op) {
       if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
           !pulse::hasStart(op))
@@ -143,6 +144,7 @@ public:
       if (loops.empty() || loops.size() > 4)
         return mlir::WalkResult::advance();
       llvm::SmallVector<int64_t, 4> at(loops.size(), 0);
+      bool found = false;
       int64_t trips = pulse::constantTripCount(loops.back()).value_or(0);
       if (trips < 1)
         return mlir::WalkResult::advance();
@@ -175,16 +177,15 @@ public:
             std::optional<int64_t> played = pulse::scheduledStart(
                 user, llvm::ArrayRef<int64_t>(at).take_front(around));
             if (played && *played < *start) {
+              doubted.insert(op);
               found = true;
               break;
             }
           }
         }
       }
-      return found ? mlir::WalkResult::interrupt()
-                   : mlir::WalkResult::advance();
+      return mlir::WalkResult::advance();
     });
-    return found;
   }
 
   WrittenOutPlacement(mlir::func::FuncOp function, int64_t latency)
@@ -196,6 +197,7 @@ public:
   /// `taken`, where known, lists the loops the placement asks the schedule
   /// passes to reshape: the rounds they take off are left out.
   bool run(llvm::SmallVectorImpl<Ask> &asks,
+           const llvm::SmallPtrSetImpl<mlir::Operation *> &doubted,
            llvm::ArrayRef<pulse::AnswerCrossing> taken = {}) {
     this->taken = taken;
     mlir::MLIRContext *context = function.getContext();
@@ -269,7 +271,8 @@ public:
     llvm::DenseSet<mlir::Value> live = liveTones(function);
     bool moved = false;
     function.walk([&](mlir::Operation *op) {
-      if (!isFrameChange(op) || !live.contains(op->getResult(0)))
+      if (!isFrameChange(op) || !doubted.contains(op) ||
+          !live.contains(op->getResult(0)))
         return;
       if (auto found = points.find(op); found != points.end())
         moved |= settle(op, found->second, asks);

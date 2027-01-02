@@ -280,16 +280,22 @@ pulse-frame-changes
    schedule.
 
    In a function whose kept loop holds a frequency change or a phase set,
-   the time a change is made moves the phase of later drives. There the
-   pass also places the changes on a copy of the function with its loops
+   the time a change is made moves the phase of later drives. Where such a
+   change has no place of its own in each round (it is made at the next
+   pulse, at the start of a round, or once a measured value is in), or
+   starts while a pulse still plays its tone, or after the pulse that
+   plays its tone next, the pass also places the changes on a copy of the
+   function with its loops
    written out (a loop of more than ten rounds at its first four and last
    three), and gives each change of the kept loops the start and period of
    its rounds written out, so the kept loop lists the phases of the loop
    written out. Where only the first round of the change's innermost loop
    is apart, the schedule passes are asked to take that round off the
    loop; where its rounds follow no one start and period, to write out the
-   outermost loop around it, if that loop has at most 64 rounds. A change
-   with more than 64 copies in the written-out copy keeps its place.
+   outermost loop around it, if that loop has at most 64 rounds. These asks
+   are taken when the schedule passes look for loops to reshape, once per
+   program. A change with more than 64 copies in the written-out copy, and
+   any change of a function with calls, keeps its place.
 
 Calls
 -----
