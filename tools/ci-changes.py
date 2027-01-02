@@ -23,11 +23,10 @@ Each of these classes includes the ones after it, so ``native=true`` comes
 with ``python=true`` and ``docs=true``. A change of none of the three (a file
 of ``META``, which no test reads) needs lint alone.
 
-* ``console``: it changes Pulse Lab's browser console (``CONSOLE``) or the
-  console job's workflow (``CONSOLE_INPUTS``). The console job runs. This
-  class stands apart from the three: a native change is not a console change,
-  and a change of ``CONSOLE`` alone is none of the three, so it runs lint and
-  the console job.
+* ``console``: it changes Pulse Lab's browser console (``CONSOLE``), a file
+  it imports or the console job's workflow. Shared imports and the workflow
+  run both the console job and the native jobs. A change of ``CONSOLE`` alone
+  runs lint and the console job.
 
 A path this file does not name is ``native``: a new directory runs every job
 until someone places it. No paths at all, which is what a failed ``git diff``
@@ -39,6 +38,7 @@ the paths' answer.
 
 from __future__ import annotations
 
+import re
 import sys
 
 # Prefixes end in "/"; anything else is a whole path.
@@ -91,10 +91,30 @@ PYTHON = (
 # Pulse Lab's browser console, a React and TypeScript app that only the
 # console job checks.
 CONSOLE = ("pulse-lab/console/",)
-# The console job's own workflow, which also stays native. The rest of
-# Pulse Lab does not run the job, though the console imports some of it;
-# the nightly Pulse Lab preview runs the console's tests with them.
-CONSOLE_INPUTS = (".github/workflows/pulse-lab-console.yml",)
+# The workflow and the files the console and its tests import from the
+# rest of Pulse Lab. These also stay native.
+CONSOLE_INPUTS = (
+    ".github/workflows/pulse-lab-console.yml",
+    "pulse-lab/browser-starter/devices/chevron-target.json",
+    "pulse-lab/browser-starter/experiments/surface17-chevron.lab.json",
+    "pulse-lab/browser-starter/routines/chevron.mlir",
+    "pulse-lab/examples/starters/transmons/devices/surface17-system.json",
+    "pulse-lab/pulselab/electronics.py",
+    "pulse-lab/pulselab/python_provenance.py",
+    "pulse-lab/tests/workspace_bundle_paths.json",
+    "pulse-lab/web/charts.js",
+    "pulse-lab/web/compiler-output.js",
+    "pulse-lab/web/mlir-locations.d.ts",
+    "pulse-lab/web/mlir-locations.js",
+    "pulse-lab/web/theme.d.ts",
+    "pulse-lab/web/theme.js",
+    "pulse-lab/web/visual.js",
+    "pulse-lab/web/waveforms.js",
+)
+# pythonStarters.ts imports */experiments/*-python.lab.json with import.meta.glob.
+CONSOLE_RECIPE = re.compile(
+    r"pulse-lab/examples/starters/[^/]+/experiments/[^/]*-python\.lab\.json"
+)
 
 
 def _in(path: str, names: tuple[str, ...]) -> bool:
@@ -114,7 +134,9 @@ def classify(paths: list[str]) -> dict[str, bool]:
     )
     python = native or any(_in(path, PYTHON) for path in paths)
     docs = python or any(_in(path, DOCS) for path in paths)
-    console = not paths or any(_in(path, CONSOLE + CONSOLE_INPUTS) for path in paths)
+    console = not paths or any(
+        _in(path, CONSOLE + CONSOLE_INPUTS) or CONSOLE_RECIPE.fullmatch(path) for path in paths
+    )
     return {"native": native, "python": python, "docs": docs, "console": console}
 
 

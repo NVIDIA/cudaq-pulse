@@ -1059,9 +1059,10 @@ A change takes the widest class of its paths. The console class stands
 apart from the others: a change of the console alone runs lint and the
 `console` job and none of the native jobs, and a change that also touches
 another class runs that class's jobs as well. The `console` job also runs
-for a change of its own workflow, `pulse-lab-console.yml`, which stays
-native, and for no other path: a change elsewhere in `pulse-lab/`, even of
-a file the console imports, does not run it. It does not run ESLint,
+for changes to its workflow, `pulse-lab-console.yml`, and the files the
+console and its tests import from the rest of Pulse Lab. These stay native.
+Keep `CONSOLE_INPUTS` and the starter recipe pattern in `tools/ci-changes.py`
+in sync with those imports. The job does not run ESLint,
 as `npm run lint` does not pass yet. A path the tool does not name
 runs every job, so a new directory is tested in full until it is placed in
 the tool. `pyproject.toml` holds the build's configuration and `uv.lock` the
@@ -1069,7 +1070,7 @@ versions of CMake, Ninja, lit and nanobind that the build jobs install, so
 a change of either, a dependency update included, also builds with the old
 compilers. Only a pull request is classed: a push to `main`, a manual run
 and a run whose base cannot be compared run every job, except that a push
-runs the `console` job only when it changes the console or that workflow. The perf gate runs
+runs the `console` job only when it changes the console, its imports or that workflow. The perf gate runs
 for the native and python classes, which is every change that can move it.
 `tests/test_ci_changes.py` holds the classes, the condition on each job, the
 tests that `test-docs` runs and the summary.
