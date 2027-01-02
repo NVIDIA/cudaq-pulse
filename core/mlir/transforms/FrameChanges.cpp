@@ -5449,6 +5449,9 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
   // Whether a change asks the schedule passes for a loop's first round
   // taken off (FramePlacement::wantsFirstRounds).
   bool firstRounds = false;
+  // Whether this is the run the schedule passes make again, as asked: asks
+  // made in it are not taken up.
+  const bool again = module->hasAttr(kFirstRoundsWantedAttr);
   for (auto function : module.getOps<mlir::func::FuncOp>()) {
     FramePlacement placement(context, names, outcomes);
 #if PULSE_COUPLED
@@ -5517,9 +5520,10 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
         WrittenOutPlacement::startsInAPulse(function, doubted);
         WrittenOutPlacement::startsPastItsPulse(function, doubted);
         // A change whose loop's first round is taken off is placed again
-        // once it is.
-        for (mlir::Operation *asked : placement.firstRoundsAsked())
-          doubted.erase(asked);
+        // once it is (not in the run made again, which takes no ask).
+        if (!again)
+          for (mlir::Operation *asked : placement.firstRoundsAsked())
+            doubted.erase(asked);
         if (!doubted.empty() && WrittenOutPlacement::applies(function)) {
           llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
           WrittenOutPlacement(function, latency).run(asks, doubted);
