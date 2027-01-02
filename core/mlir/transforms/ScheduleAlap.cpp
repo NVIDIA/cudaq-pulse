@@ -194,8 +194,9 @@ bool callsVerified();
 mlir::LogicalResult verifyStatedPeriod(mlir::Operation *op,
                                        mlir::Attribute stated);
 /// Whether the scheduled `loop` keeps the period it states, with an error
-/// at the loop where it does not (StatedPeriods.cpp).
-mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop);
+/// at the loop where it does not (StatedPeriods.cpp), its tone changes read
+/// with `changes`.
+mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop, bool changes);
 } // namespace pulse
 
 namespace {
@@ -271,8 +272,15 @@ static void noteSkip() {
 /// holds a line longer.
 [[gnu::cold, gnu::noinline]] static mlir::LogicalResult
 checkStatedPeriods(mlir::func::FuncOp function) {
+  // Its tone changes are not read. They take no time, and
+  // pulse-frame-changes places them after the schedule passes: here they
+  // are those an earlier run placed, where the passes run again for a loop's
+  // first round, the same in each round where no pulse in the loop plays
+  // with the tone. Whether a retune repeats at the stated period is the
+  // scheduler's to tell (the retune that cannot repeat); pulse-verify reads
+  // them once they are placed.
   mlir::WalkResult kept = function.walk([](mlir::scf::ForOp loop) {
-    return mlir::failed(pulse::checkStatedPeriod(loop))
+    return mlir::failed(pulse::checkStatedPeriod(loop, /*changes=*/false))
                ? mlir::WalkResult::interrupt()
                : mlir::WalkResult::advance();
   });

@@ -307,22 +307,30 @@ it("suppresses fit controls when a recorded sweep belongs to a different experim
   expect(rpc).not.toHaveBeenCalledWith("read_recipe", expect.anything());
 });
 
-it("offers Compile for a motion capture and disables Run", async () => {
+it.each([
+  ["a motion capture", "%line = pulse.get_move_line {line = 0 : i64} : !pulse.move_line",
+    "Compile this motion capture to inspect its schedule."],
+  ["a compile-only program that moves nothing", "%line = pulse.get_drive_line {line = 0 : i64} : !pulse.drive_line",
+    "This experiment is compile-only. Compile to inspect its schedule."],
+])("offers Compile for %s, disables Run and describes it", async (_, body, wording) => {
   const motion = { ...recipe, recipe: { ...recipe.recipe, routine: {
     kind: "mlir", source: "routines/motion.mlir", entry: "main", options: { compile_only: true },
   } } };
-  vi.mocked(rpc).mockImplementation(async method => {
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
     if (method === "workspace") return { default_recipe: motion.path } as never;
     if (method === "list_recipes") return [{ path: motion.path, name: motion.recipe.name }] as never;
     if (method === "list_runs") return [] as never;
     if (method === "read_recipe") return motion as never;
+    if (method === "read_file" && params?.path === "routines/motion.mlir") {
+      return { path: "routines/motion.mlir", text: `func.func @main() {\n  ${body}\n  return\n}\n` } as never;
+    }
     throw new Error(method);
   });
   open("/run", <SweepsTab mode="experiment" embedded renderInspection={() => null} />);
 
   expect(await screen.findByRole("button", { name: "Compile" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Run experiment" })).toBeDisabled();
-  expect(screen.getByText("Compile this motion capture to inspect its schedule.")).toBeInTheDocument();
+  expect(await screen.findByText(wording)).toBeInTheDocument();
 });
 
 it("keeps the hardware preview attached to its working recipe when recorded history changes", async () => {

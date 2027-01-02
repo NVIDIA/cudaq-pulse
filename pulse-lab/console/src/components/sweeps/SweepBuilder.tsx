@@ -1,9 +1,10 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import LearnButton from "../common/LearnButton";
 import Panel from "../common/Panel";
 import ScrubNumber, { formatScrub } from "../../design/ScrubNumber";
 import { recordChange } from "../../design/history";
+import { rpc } from "../../pulse/rpc";
 import AxisRuler from "./AxisRuler";
 import { activeRun, type AxisKind, type AxisValue, type Execution, type Recipe, type RecipeFile, type Spacing, type SweepAxis, type SweepRun } from "./sweepData";
 import type { SweepDraft, AxisDraft } from "./sweepDrafts";
@@ -140,6 +141,20 @@ function toAxis(draft: AxisDraft): SweepAxis {
   return axis;
 }
 
+/** Whether the Pulse MLIR at *path* moves qudits, so it can be called a motion capture. */
+function useMovesQudits(path: string | undefined) {
+  const [moves, setMoves] = useState<{ path: string; moves: boolean }>();
+  useEffect(() => {
+    if (!path) return;
+    let current = true;
+    rpc<{ text: string }>("read_file", { path })
+      .then(({ text }) => { if (current) setMoves({ path, moves: /\bpulse\.get_move_line\b/.test(text) }); })
+      .catch(() => { if (current) setMoves({ path, moves: false }); });
+    return () => { current = false; };
+  }, [path]);
+  return Boolean(path && moves?.path === path && moves.moves);
+}
+
 const SweepBuilder = ({
   record, historyScope, experimentPicker, run, busy, draft, hardwareReview, hardwarePreview, onChange, onRebase, onDiscard, onAction, onCancel,
   onConfirmHardware, onDismissHardware, message, error, scopeError, executionOnly = false, calibration = false, readiness,
@@ -158,6 +173,7 @@ const SweepBuilder = ({
   const running = activeRun(run);
   const hardware = recipe.backend?.startsWith("hardware:");
   const compileOnly = recipe.routine.options?.compile_only === true;
+  const motion = useMovesQudits(compileOnly && recipe.routine.kind === "mlir" ? recipe.routine.source : undefined);
   const earlierRun = run?.recipe_path === record.path && Boolean(run.recipe_revision) && run.recipe_revision !== record.revision;
   const completed = run?.completed_points ?? 0;
   const percent = run?.point_count ? Math.round(100 * completed / run.point_count) : 0;
@@ -239,9 +255,9 @@ const SweepBuilder = ({
           </div>
         )}
         {readiness}
-        {compileOnly && <p className="text-[var(--muted)]">{recipe.routine.kind === "visual"
-          ? "This experiment is compile-only. Compile to inspect its schedule."
-          : "Compile this motion capture to inspect its schedule."}</p>}
+        {compileOnly && <p className="text-[var(--muted)]">{motion
+          ? "Compile this motion capture to inspect its schedule."
+          : "This experiment is compile-only. Compile to inspect its schedule."}</p>}
         {unsavedSource && <p role="status" className="text-[var(--muted)]">Save your source in Compiler before running this experiment.</p>}
         {executionOnly && draft && !compileOnly && <p className="text-[var(--muted)]">
           Run uses the saved axes. <Link className="text-[var(--accent)] hover:underline" to={calibrationLink}>Review unsaved axes in Calibration</Link>.

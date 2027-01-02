@@ -1079,5 +1079,45 @@ struct PulseProgramWindowPass
 // Registered where it is defined, as RunOutLoops.cpp is.
 mlir::PassRegistration<PulseProgramWindowPass> registration;
 
+/// pulse-window-tones{start=S clock-ghz=C}: refuses a module whose tones'
+/// state at cycle S is not known when the program compiles, with
+/// programWindow's check (toneStatesAt: the module prepared as
+/// programWindow prepares it, then the tones walked to S). Changes nothing.
+/// On the module, once: a function pass may not clone the module around it
+/// while other functions' passes run.
+struct PulseWindowTonesPass
+    : public mlir::PassWrapper<PulseWindowTonesPass,
+                               mlir::OperationPass<mlir::ModuleOp>> {
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PulseWindowTonesPass)
+
+  PulseWindowTonesPass() = default;
+  PulseWindowTonesPass(const PulseWindowTonesPass &other)
+      : PassWrapper(other) {}
+
+  llvm::StringRef getArgument() const override { return "pulse-window-tones"; }
+  llvm::StringRef getDescription() const override {
+    return "Refuse a cut at start where the tones' state is not known when "
+           "the program compiles, as programWindow does; changes nothing";
+  }
+  void runOnOperation() override {
+    std::string error;
+    std::map<int64_t, std::pair<double, int64_t>> states;
+    if (!toneStatesAt(getOperation(), start, clockGHz, states, error)) {
+      getOperation().emitError("pulse-window-tones: ") << error;
+      signalPassFailure();
+    }
+    markAllAnalysesPreserved();
+  }
+
+  Option<int64_t> start{*this, "start",
+                        llvm::cl::desc("The cycle the program is cut at"),
+                        llvm::cl::init(0)};
+  Option<double> clockGHz{*this, "clock-ghz",
+                          llvm::cl::desc("The clock the tones' phases run on"),
+                          llvm::cl::init(1.0)};
+};
+
+mlir::PassRegistration<PulseWindowTonesPass> tonesRegistration;
+
 } // namespace
 } // namespace pulse
