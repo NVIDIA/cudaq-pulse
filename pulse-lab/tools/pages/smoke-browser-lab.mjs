@@ -285,6 +285,21 @@ try {
     "Auto compile starts enabled in a fresh browser");
   await until(() => evaluate(`[...document.querySelectorAll('#compiler-output [role="status"]')].some(status => status.textContent === "Compiled")`),
     "the initial automatic compilation");
+  {
+    // A link can ask for every schedule row: the pane then grows to fit them, with no inner scroll.
+    const fitted = new URL(editor.href);
+    fitted.hash += "&gantt=fit";
+    await navigate(fitted.href);
+    const ganttBody = `document.querySelector('#compiler-output [aria-label="Scheduled instructions"]')`;
+    await until(() => evaluate(`Boolean(${ganttBody}?.querySelector("[data-gantt-index]")) && ${ganttBody}.style.maxHeight === "none"`),
+      "the fitted schedule of the shared Rabi");
+    assert(await evaluate(`${ganttBody}.scrollHeight <= ${ganttBody}.clientHeight + 1`), "A fitted schedule has no inner scroll");
+    assert.equal(await evaluate(`document.querySelector('#compiler-output [role="separator"][aria-label="Resize the schedule"]')?.getAttribute("aria-valuetext")`),
+      "All rows");
+    console.log("Chrome fitted every schedule row from a link, with no inner scroll.");
+    await navigate(editor.href);
+    await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(sourceEditor)}))`), "the shared Pulse source editor again");
+  }
   const sourcePane = ".pulse-compiler-source";
   const outputPane = "#compiler-output";
   function compilerEditor(pane) {

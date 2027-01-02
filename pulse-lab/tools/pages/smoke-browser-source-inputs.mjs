@@ -258,16 +258,6 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
       "return to compiler Output");
     assert.equal(await evaluate(rightTimeline), false);
 
-    // A link can ask for every schedule row: the pane then grows to fit them, with no inner scroll.
-    route.hash = "/?" + new URLSearchParams({ recipe: visualRecipe, gantt: "fit" });
-    await navigate(route.href);
-    const ganttBody = `document.querySelector('#compiler-output [aria-label="Scheduled instructions"]')`;
-    await until(() => evaluate(`Boolean(${ganttBody}?.querySelector("[data-gantt-index]"))`), "the schedule of the visual Rabi program");
-    assert.equal(await evaluate(`${ganttBody}.style.maxHeight`), "none");
-    assert(await evaluate(`${ganttBody}.scrollHeight <= ${ganttBody}.clientHeight + 1`), "A fitted schedule has no inner scroll");
-    assert.equal(await evaluate(`document.querySelector('#compiler-output [role="separator"][aria-label="Resize the schedule"]')?.getAttribute("aria-valuetext")`),
-      "All rows");
-
     route.hash = "/?" + new URLSearchParams({ source: visualRecipe });
     await navigate(route.href);
     await until(() => evaluate(`Boolean(${jsonOutput}?.getClientRects().length)`), "recipe JSON routed straight to Output");
