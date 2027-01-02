@@ -1,13 +1,16 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from pulselab.analysis import Calibrations, analyze_run
+from pulselab.mcp import dispatch
 from pulselab.runner import RunManager
 from pulselab.service import Service
 
@@ -110,6 +113,38 @@ class CalibrationScopeTests(unittest.TestCase):
             row["display_point"] = {"control": row["display_point"]["phase_rad"]}
         fit = analyze_run(run, axis="control", metric="population", method="rabi")
         self.assertAlmostEqual(fit["value"], 0.2, places=4)
+
+    def test_mcp_analysis_and_calibration_select_a_sweep_slice(self):
+        run = run_with_samples([(0.1, 0, 0.3), (0.2, 0, 0.4), (0.1, 1, 0.9), (0.2, 1, 0.5)])
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "pulse-lab.json").write_text('{"version": 1}', encoding="utf-8")
+        service = Service(root, root / "state")
+        self.addCleanup(service.runs.close)
+        self.enterContext(patch.object(service.runs, "get", return_value=run))
+
+        def call(tool, **options):
+            arguments = {"id": "sweep", "axis": "amplitude", **options}
+            reply = dispatch(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": f"pulse_lab_{tool}", "arguments": arguments},
+                },
+                service,
+            )
+            self.assertNotIn("error", reply)
+            return json.loads(reply["result"]["content"][0]["text"])
+
+        self.assertEqual(call("analyze_run", point_index=1)["point_index"], 2)
+        fixed = {"bias": 0}
+        scoped = call("analyze_run", fixed=fixed)
+        self.assertEqual((scoped["point_index"], scoped["fixed"]), (1, fixed))
+        proposal = call("propose_calibration", parameter="q0.pi_amplitude", fixed=fixed)
+        self.assertEqual(proposal["analysis"], scoped)
+        self.assertEqual(service.calibrations.list()[0]["analysis"], scoped)
+        with self.assertRaisesRegex(ValueError, "other than the fit axis"):
+            call("analyze_run", fixed={"amplitude": 0.1})
 
     def test_comparison_matches_resolved_coordinates_and_subtracts_comparison(self):
         first = {

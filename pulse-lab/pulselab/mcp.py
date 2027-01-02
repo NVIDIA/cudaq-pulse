@@ -12,6 +12,10 @@ from .client import ClientError
 STRING = {"type": "string"}
 INTEGER = {"type": "integer", "minimum": 0}
 OBJECT = {"type": "object"}
+FIXED = {
+    "type": "object",
+    "description": "Map axis names to fixed values in display units. Omit the fit axis.",
+}
 REVISION = {
     "type": "string",
     "description": "Exact revision returned by the corresponding read tool",
@@ -103,6 +107,7 @@ TOOLS = [
             "metric": STRING,
             "method": {"enum": ["peak", "rabi"]},
             "point_index": INTEGER,
+            "fixed": FIXED,
         },
         ("id",),
     ),
@@ -173,6 +178,7 @@ TOOLS = [
             "metric": STRING,
             "method": {"enum": ["peak", "rabi"]},
             "point_index": INTEGER,
+            "fixed": FIXED,
         },
         ("id", "axis", "parameter"),
         mutates=True,
