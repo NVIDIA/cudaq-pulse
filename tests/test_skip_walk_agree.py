@@ -514,8 +514,11 @@ def held_long(trips: int) -> str:
 class _Writer:
     """The kernel of one random program, line by line."""
 
-    def __init__(self, rng: random.Random, top_trips: int | None = None) -> None:
+    def __init__(
+        self, rng: random.Random, top_trips: int | None = None, conditional_waveform: str = "square"
+    ) -> None:
         self.rng = rng
+        self.conditional_waveform = conditional_waveform
         # The trips of every loop not in a loop, where not None.
         self.top_trips = top_trips
         self.lines: list[str] = []
@@ -534,14 +537,17 @@ class _Writer:
         self.op(f"{out} = arith.constant {value} : {kind}")
         return out
 
-    def square(self, cycles: int, amplitude: float) -> str:
-        n, amp = self.constant(cycles, "i64"), self.constant(amplitude, "f64")
-        zero, wave = self.constant(0.0, "f64"), self.name()
-        self.op(f"{wave} = pulse.square {n}, {amp}, {zero} : i64, f64, f64 -> {_W}")
+    def waveform(self, cycles: int, amplitude: float, shape: str = "square") -> str:
+        n = self.constant(cycles, "i64")
+        # Square takes the imaginary part, Gaussian takes sigma, DRAG takes sigma and beta.
+        params = {"square": (0.0,), "gaussian": (2.0,), "drag": (2.0, 0.25)}[shape]
+        args = [self.constant(v, "f64") for v in (amplitude, *params)]
+        wave = self.name()
+        self.op(f"{wave} = pulse.{shape} {n}, {', '.join(args)} : i64{', f64' * len(args)} -> {_W}")
         return wave
 
-    def drive(self, state: State, key: Key, cycles: int) -> None:
-        (line, tone), wave = state[key], self.square(cycles, 0.25)
+    def drive(self, state: State, key: Key, cycles: int, shape: str = "square") -> None:
+        (line, tone), wave = state[key], self.waveform(cycles, 0.25, shape)
         out, out_tone = self.name(), self.name()
         self.op(
             f"{out}, {out_tone} = pulse.drive {line}, {wave}, {tone}"
@@ -558,7 +564,7 @@ class _Writer:
 
     def readout(self, state: State, key: Key, cycles: int) -> str:
         """A readout; its measurement."""
-        (line, tone), wave = state[key], self.square(cycles, 0.2)
+        (line, tone), wave = state[key], self.waveform(cycles, 0.2)
         out, out_tone, bit = self.name(), self.name(), self.name()
         self.op(
             f"{out}, {out_tone}, {bit} = pulse.readout {line}, {wave}, {tone}, iq"
@@ -587,7 +593,7 @@ class _Writer:
         before = state[key]
         self.op(f"{out}:2 = scf.if {test} -> ({_D}, {_T}) {{")
         self.indent += "  "
-        self.drive(state, key, self.rng.choice([12, 40]))
+        self.drive(state, key, self.rng.choice([12, 40]), self.conditional_waveform)
         self.op(f"scf.yield {state[key][0]}, {state[key][1]} : {_D}, {_T}")
         self.indent = self.indent[:-2]
         self.op("} else {")
@@ -648,11 +654,15 @@ class _Writer:
 
 
 def program(
-    seed: int, top_trips: int | None = None, at_scale: bool = False
+    seed: int,
+    top_trips: int | None = None,
+    at_scale: bool = False,
+    *,
+    conditional_waveform: str = "square",
 ) -> tuple[str, list[tuple[str, dict]]]:
     """A random program of loops that state their period, nested or alone, and the
     cases it is scheduled under; each loop not in a loop of `top_trips` rounds
-    where not None."""
+    where not None. Only drives in measured branches use the selected waveform."""
     rng = random.Random(seed)
     controllers = rng.choice([1, 2, 2])
     grids = [rng.choice([1, 2, 3, 4]) for _ in range(controllers)]
@@ -675,7 +685,7 @@ def program(
         "#pulse.control_system<clock_period_fs = 1000000, "
         f"lines = [{', '.join(lines)}], controllers = [{', '.join(ctrls)}]>"
     )
-    w = _Writer(rng, top_trips)
+    w = _Writer(rng, top_trips, conditional_waveform)
 
     def branches_here() -> bool:
         """Whether a measured branch is written here: anywhere, but at scale

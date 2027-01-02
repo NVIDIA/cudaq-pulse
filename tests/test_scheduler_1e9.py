@@ -322,7 +322,9 @@ def verdicts(spec: list, rounds: int | None = 10**9) -> list[str]:
         else:
             # At scale, as tests/test_skip_walk_agree writes them: a measured
             # branch only in a loop not in a loop.
-            text, limits = program(arg, rounds, at_scale=True)
+            # A named waveform changes only the drive in the measured branch.
+            waveform = "square" if kind == "seed" else kind
+            text, limits = program(arg, rounds, at_scale=True, conditional_waveform=waveform)
             cases = [(text, policy, lim) for policy, lim in limits]
         found += [
             f"{kind} {arg} {policy}: {verdict(text, policy, lim)}"
@@ -458,6 +460,21 @@ def test_requests_on_two_grids_schedule_10_9_rounds_in_bounded_time_and_memory(p
     pace off them."""
     found = _bounded([["case", "request_on_two_grids", policy]])
     assert all(line.endswith(": accepted") for line in found), found
+
+
+_CONDITIONAL_WAVEFORMS = ("square", "gaussian", "drag")
+
+
+@pytest.mark.parametrize("waveform", _CONDITIONAL_WAVEFORMS)
+@pytest.mark.parametrize("seed", [29, 40])
+@pytest.mark.parametrize("policy", ["rcp", "alap_rcp"])
+def test_readout_controlled_drives_schedule_10_9_rounds_in_bounded_time_and_memory(
+    seed, policy, waveform
+):
+    # The readout gains on the optional drive. In the preliminary ALAP
+    # schedule for seed 40 it catches the drive before the loop ends.
+    spec = [[waveform, seed, policy]]
+    assert _bounded(spec) == verdicts(spec, None) == [f"{waveform} {seed} {policy}: accepted"]
 
 
 def test_nests_of_10_9_rounds_schedule_in_bounded_time_and_memory_under_every_policy():
@@ -620,20 +637,29 @@ def test_resource_nests_with_even_and_odd_rounds_agree_with_walking():
     # the events, including the tail after the last complete run of lanes.
     from tests.test_skip_walk_agree import outcome, program
 
-    cases = [(seed, n) for seed in (347, 330, 328, 356) for n in (37, 38)]
+    cases = [(seed, n, "alap_rcp", "square") for seed in (347, 330, 328, 356) for n in (37, 38)]
+    cases += [
+        (seed, n, policy, waveform)
+        for seed in (29, 40)
+        for n in (37, 38)
+        for policy in ("rcp", "alap_rcp")
+        for waveform in _CONDITIONAL_WAVEFORMS
+    ]
     normal = []
-    for seed, n in cases:
-        text, policies = program(seed, n, at_scale=True)
-        normal.append(outcome(text, "alap_rcp", dict(policies)["alap_rcp"]))
+    for seed, n, policy, waveform in cases:
+        text, policies = program(seed, n, at_scale=True, conditional_waveform=waveform)
+        scheduled = outcome(text, policy, dict(policies)[policy])
+        assert scheduled and scheduled[0] != "refused", (seed, n, policy, scheduled[:2])
+        normal.append(scheduled)
     code = """
 import json, os
 from cudaq_pulse._native import _cudaq_pulse_native
 del os.environ['CUDAQ_PULSE_TEST_WALK_LOOPS']
 from tests.test_skip_walk_agree import outcome, program
 found = []
-for seed, n in CASES:
-    text, policies = program(seed, n, at_scale=True)
-    found.append(outcome(text, 'alap_rcp', dict(policies)['alap_rcp']))
+for seed, n, policy, waveform in CASES:
+    text, policies = program(seed, n, at_scale=True, conditional_waveform=waveform)
+    found.append(outcome(text, policy, dict(policies)[policy]))
 print(json.dumps(found))
 """
     walked = json.loads(
