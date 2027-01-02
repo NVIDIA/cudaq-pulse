@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import CalibrationWorkspace from "../../pulse/CalibrationWorkspace";
 import PulseCalibration from "../../pulse/PulseCalibration";
 import RunWorkspace from "../../pulse/RunWorkspace";
@@ -105,6 +105,92 @@ it("keeps the result controls and recorded metrics for a successful run", async 
   expect(await within(outputs).findByText("4 of 4 points recorded")).toBeInTheDocument();
   expect(await within(outputs).findByText("Metrics")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+describe("saving a sweep point as an experiment", () => {
+  const { showModal, close } = HTMLDialogElement.prototype;
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+  });
+  afterAll(() => { Object.assign(HTMLDialogElement.prototype, { showModal, close }); });
+
+  const parameters = { amplitude: 0.16, detuning_hz: 5_000_000, enabled: false, settings: { levels: [1, 2] } };
+  const run: SweepRun = {
+    ...slicedRun, recipe_path: "experiments/rabi.lab.json", source_revision: "source",
+    recipe: { ...recipe.recipe, name: "Rabi", routine: { kind: "python", source: "routines/rabi.py", entry: "chevron" },
+      axes: [{ name: "amplitude" }, { name: "detuning_hz", unit: "MHz" }], parameters: { settings: parameters.settings, enabled: false } },
+    execution: { mode: "simulator", backend: "simulator", target: "device", shots: 1, total_shots: 2, point_count: 2 },
+    point_count: 2, completed_points: 2,
+    results: [
+      { index: 0, point: { ...parameters, detuning_hz: 0 }, display_point: { amplitude: 0.16, detuning_hz: 0 }, metrics: { population: 0.3 } },
+      { index: 1, point: parameters, display_point: { amplitude: 0.16, detuning_hz: 5 }, metrics: { population: 0.7 } },
+    ],
+  };
+  const action = "Save point as experiment";
+
+  function openPoint(revision = run.recipe_revision, sourceRevision = run.source_revision) {
+    const recorded = { path: run.recipe_path, revision, recipe: { ...run.recipe, name: "Workspace version" } };
+    const files = [recipe, recorded];
+    vi.mocked(rpc).mockImplementation(async (method, params) => {
+      switch (method) {
+        case "workspace": return { default_recipe: recipe.path } as never;
+        case "list_recipes": return files.map(item => ({ path: item.path, name: item.recipe.name })) as never;
+        case "list_runs": return [run] as never;
+        case "get_run": return run as never;
+        case "read_recipe": return files.find(item => item.path === params?.path) as never;
+        case "read_file": return { text: "def another_entry(): pass", revision: sourceRevision } as never;
+        case "list_files": return [{ path: run.recipe.routine.source }] as never;
+        case "create_recipe": {
+          const saved = { ...params, revision: "copy" } as RecipeFile;
+          files.push(saved);
+          return saved as never;
+        }
+        default: throw new Error(method);
+      }
+    });
+    open(`/run?recipe=${recipe.path}&run=${run.id}`, <SweepsTab embedded compilerBound mode="experiment" renderInspection={() => null} />);
+    return files;
+  }
+
+  it("reviews the recorded bindings and saves only a new recipe, even with another experiment open", async () => {
+    const original = structuredClone(run);
+    const files = openPoint();
+    fireEvent.change(await screen.findByRole("combobox", { name: "Point" }), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    const review = within(await screen.findByRole("dialog", { name: action }));
+    expect(rpc).toHaveBeenCalledWith("read_recipe", { path: run.recipe_path });
+    expect(review.queryByRole("alert")).toBeNull();
+    expect(review.getByLabelText("Entry point")).toHaveValue("chevron");
+    expect(review.getByLabelText("Recipe path")).toHaveValue("experiments/rabi-2.lab.json");
+    expect(JSON.parse(review.getByLabelText<HTMLTextAreaElement>("Fixed parameters (JSON object)").value)).toEqual(parameters);
+    expect(review.getByLabelText(/Sweep axes/)).toHaveValue("[]");
+    expect(review.queryByRole("button", { name: "Save experiment" })).toBeNull();
+    expect(files).toHaveLength(2);
+    fireEvent.change(review.getByLabelText("Experiment name"), { target: { value: "My point" } });
+    fireEvent.click(review.getByRole("button", { name: "Create experiment" }));
+    expect(await screen.findByRole("heading", { name: "My point" })).toBeInTheDocument();
+    expect(files).toHaveLength(3);
+    expect(files[2]).toMatchObject({ path: "experiments/rabi-2.lab.json",
+      recipe: { name: "My point", parameters, axes: [], routine: run.recipe.routine } });
+    expect(run).toEqual(original);
+    expect(vi.mocked(rpc).mock.calls.map(([method]) => method).filter(method =>
+      ["create_recipe", "write_recipe", "submit", "reproduce_run"].includes(method))).toEqual(["create_recipe"]);
+  });
+
+  it.each([
+    ["recipe", "new", run.source_revision],
+    ["source", run.recipe_revision, "new"],
+  ])("warns when the %s changed and lets the user cancel the recorded copy", async (_, revision, sourceRevision) => {
+    const files = openPoint(revision, sourceRevision);
+    fireEvent.click(await screen.findByRole("button", { name: action }));
+    const review = within(await screen.findByRole("dialog", { name: action }));
+    expect(review.getByRole("alert")).toHaveTextContent("changed since this run");
+    expect(review.getByLabelText("Experiment name")).toHaveValue("Rabi · Point 1");
+    fireEvent.click(review.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(files).toHaveLength(2);
+  });
 });
 
 it("loads the exact current Python capture through the main Run tab", async () => {

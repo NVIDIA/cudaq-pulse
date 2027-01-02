@@ -34,6 +34,7 @@ interface ResultProps {
   initialPoint?: number;
   defaultPoint?: number;
   onPointSelect?: (point: number | null) => void;
+  renderPointAction?: (point: SweepPoint) => ReactNode;
   onCalibrationChange?: () => void;
 }
 
@@ -225,7 +226,7 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
   );
 }
 
-function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, defaultPoint, onPointSelect, onCalibrationChange, errorHint }: ResultProps) {
+function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, defaultPoint, onPointSelect, renderPointAction, onCalibrationChange, errorHint }: ResultProps) {
   const axes = useMemo(() => sweepAxes(run), [run]);
   const points = run?.results ?? noPoints;
   const metrics = useMemo(() => getMetrics(points), [points]);
@@ -356,6 +357,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
             </select>
           </label>
         )}
+        {selectedPoint && renderPointAction?.(selectedPoint)}
         {run?.status === "succeeded" && !!candidates.length && (
           <label className={filterField}>Compare run
             <select className={input} value={comparisonChoice} onChange={event => setCompareChoice(event.target.value)}>

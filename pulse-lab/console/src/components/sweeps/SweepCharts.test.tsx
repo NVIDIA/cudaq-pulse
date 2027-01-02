@@ -245,7 +245,7 @@ it("matches comparison deltas when string coordinates contain separator characte
 
 it("requires a drive amplitude axis for Rabi analysis in results and the browser runtime", () => {
   const axis = { name: "phase_rad", label: "Displacement phase", unit: "rad" };
-  const run: SweepRun = {
+  const run = {
     id: "phase-run", status: "succeeded", action: "run", recipe_path: "experiments/phase.lab.json", recipe_revision: "r1",
     recipe: { name: "Displacement cancellation", target: "cat", routine: { kind: "mlir", source: "cat.mlir", entry: "run" }, axes: [axis] },
     point_count: 7, completed_points: 7,
@@ -254,13 +254,13 @@ it("requires a drive amplitude axis for Rabi analysis in results and the browser
       const point = { phase_rad: phase };
       return { index, point, display_point: point, metrics: { population: Math.sin(Math.PI * phase / 0.4) ** 2 } };
     }),
-  };
+  } satisfies SweepRun;
   render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
     <SweepResults run={run} runs={[run]} experimentMode={false} />
   </MemoryRouter>);
   expect(screen.getByRole("button", { name: "Fit Rabi" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Find peak" })).toBeEnabled();
-  const points = run.results!.map(point => ({ ...point, display_point: point.point }));
+  const points = run.results;
   expect(() => analyzePoints(points, [axis], { method: "rabi" })).toThrow("drive amplitude");
   expect(analyzePoints(points, [axis], { method: "peak" }).value).toBe(0.2);
   const customAxis = { name: "control", analysis_role: "drive_amplitude" } as const;

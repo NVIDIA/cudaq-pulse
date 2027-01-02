@@ -56,10 +56,8 @@ export interface RecipeFile {
   recipe: Recipe;
 }
 
-export interface SweepPoint {
+export type SweepPoint = {
   index: number;
-  point: Coordinates;
-  display_point?: Coordinates;
   metrics: Record<string, unknown>;
   measurements?: unknown;
   simulation_modes?: number[];
@@ -68,7 +66,10 @@ export interface SweepPoint {
   record_count?: number;
   artifacts?: Record<string, { size: number }>;
   schedule?: unknown;
-}
+} & (
+  | { point: Record<string, unknown>; display_point: Coordinates }
+  | { point: Coordinates; display_point?: undefined }
+);
 
 export interface Execution {
   mode: string;
@@ -86,6 +87,7 @@ export interface SweepRun {
   action: string;
   recipe_path: string;
   recipe_revision: string;
+  source_revision?: string;
   reproduced_from?: string;
   recipe: Recipe;
   axes?: SweepAxis[];
@@ -138,7 +140,7 @@ export interface HeatmapData {
   yValues: AxisValue[];
 }
 
-export const displayPoint = (point: SweepPoint) => point.display_point ?? point.point;
+export const displayPoint = (point: SweepPoint) => point.display_point ? point.display_point : point.point;
 
 const amplitudeAxisNames = new Set([
   "amp", "amplitude", "driveamp", "driveamplitude", "drivegain", "rabiamplitude", "rabirate", "rabiratehz",
@@ -219,7 +221,7 @@ export function matchingPoints(run: SweepRun | null, slices: Coordinates) {
   return out;
 }
 
-function pointKey(point: Coordinates) {
+function pointKey(point: Record<string, unknown>) {
   return JSON.stringify(Object.keys(point).sort().map(key => [key, point[key]]));
 }
 

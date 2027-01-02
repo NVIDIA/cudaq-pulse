@@ -372,13 +372,14 @@ type ExperimentProps = {
   recipes: RecipeItem[];
   hardware: string[];
   existing?: Recipe;
+  copy?: { recipe: RecipeDocument; warning?: string };
   generated?: GeneratedRoutine;
   close: () => void;
   onSaved: (recipe: Recipe) => void;
 };
 
-export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardware, existing, generated, close, onSaved }: ExperimentProps) {
-  const original = existing?.recipe;
+export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardware, existing, copy, generated, close, onSaved }: ExperimentProps) {
+  const original = existing?.recipe ?? copy?.recipe;
   const initialKind = original?.routine.kind ?? routineKind(sourcePath);
   const [source, setSource] = useState(original?.routine.source ?? sourcePath);
   const [kind, setKind] = useState<RoutineKind>(initialKind);
@@ -434,7 +435,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
   const dependencyFiles = useId();
 
   useEffect(() => {
-    if (existing || entryEdited.current) return;
+    if (original || entryEdited.current) return;
     setEntryNotice("");
     const fallback = "main";
     const preset = source === generated?.path && kind === initialKind ? generated.entry : undefined;
@@ -458,7 +459,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
       if (active) setDiscoveringEntry(false);
     });
     return () => { active = false; };
-  }, [existing, generated, initialKind, kind, source, sourcePath, sourceText]);
+  }, [original, generated, initialKind, kind, source, sourcePath, sourceText]);
 
   function updateParameterRows(rows: FixedParameterRow[]) {
     setValidation("");
@@ -610,8 +611,9 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
     !/\.(?:lab|pulse|pulsemap)\.json$/i.test(path) && path !== "pulse-lab.json"))];
   const backendOptions = [...new Set(["simulator", ...hardware.map(name => "hardware:" + name), original?.backend].filter(Boolean))] as string[];
   const exampleAxis = '[{"name":"delay","unit":"ns","type":"integer","spacing":"values","values":[10,20]}]';
-  return <Modal title={existing ? "Edit experiment" : "Set up run"} helpTopic="pulse_lab_experiment_recipe" busy={busy} close={close}>
+  return <Modal title={copy ? "Save point as experiment" : existing ? "Edit experiment" : "Set up run"} helpTopic="pulse_lab_experiment_recipe" busy={busy} close={close}>
     <form className="space-y-3 p-4" onSubmit={submit} onChange={() => setValidation("")}>
+      {copy?.warning && <p role="alert" className="text-xs text-warning">{copy.warning}</p>}
       <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2" disabled={busy}>
         <Field label="Experiment name">
           <input className={control} name="name" required defaultValue={original?.name ?? sourcePath.split("/").pop()?.replace(/\.[^./]+$/, "")} autoFocus />
