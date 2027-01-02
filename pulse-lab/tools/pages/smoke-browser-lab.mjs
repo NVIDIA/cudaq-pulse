@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { extname, join, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { smokeBrowserWorkspaceEntry, smokeCompilerLayout, smokeSourceInputs } from "./smoke-browser-source-inputs.mjs";
@@ -931,8 +931,10 @@ try {
     const sharedRack = await until(() => evaluate(`document.querySelector('dialog[aria-label="Share experiment"] input[readonly]')?.value`),
       "a share link for the composed experiment");
     const sharedLocation = new URL(sharedRack);
-    const sharedPayload = new URLSearchParams(sharedLocation.hash.split("?")[1]).get("share");
-    const sharedBytes = Buffer.from(sharedPayload, "base64url");
+    // New links are #/s/<format>/<compressed document>.
+    const [, sharedFormat, sharedPayload] = sharedLocation.hash.match(/^#\/s\/(\d+)\/([A-Za-z0-9_-]+)$/) ?? [];
+    assert.equal(sharedFormat, "2", `A share link in the current format: ${sharedLocation.hash.slice(0, 40)}`);
+    const sharedBytes = inflateRawSync(Buffer.from(sharedPayload, "base64url"));
     const sharedBundle = JSON.parse(sharedBytes);
     assert.equal(sharedBundle.electronics, rack.text);
     const importedPath = `experiments/shared-${sha256(sharedBytes).slice(0, 16)}.lab.json`;
