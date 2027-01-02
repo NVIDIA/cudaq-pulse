@@ -131,3 +131,10 @@ async def simulate_experiment(path, *, revision=None):
 async def read_point(run_id, *, point=0):
     """Read a result from a run created by this script."""
     return json.loads(await request("point", json.dumps({"id": run_id, "index": point})))
+
+
+async def compare_runs(first_id, second_id):
+    """Return first-minus-second deltas at matching points of this script's simulations."""
+    return json.loads(
+        await request("compare", json.dumps({"first": first_id, "second": second_id}))
+    )
