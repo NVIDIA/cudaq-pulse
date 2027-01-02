@@ -563,6 +563,19 @@ def _unresolved(n: int, probabilities: list[float], names: list[str]) -> float:
     return sum(q for q in probabilities if q * n < reach)
 
 
+def _device() -> Any:
+    """CuPy, which holds the state vectors of trajectories on a GPU."""
+    try:
+        import cupy
+    except ImportError:
+        raise UnsupportedError(
+            "this register is simulated by trajectories, which the GPU backend runs with "
+            "CuPy: install cupy-cuda12x or cupy-cuda13x to match your CUDA, or simulate "
+            "with backend='cpu'"
+        ) from None
+    return cupy
+
+
 def simulate_trajectories(
     compiled: Any,
     target: Any,
@@ -592,11 +605,7 @@ def simulate_trajectories(
     result states of them. *mapping*, given by ``runtime._coupled`` for a
     program that holds a coupling line, wraps the module in one that maps
     the pulses on its coupling lines."""
-    if backend != "cpu":
-        raise UnsupportedError(
-            "this register is simulated by trajectories, which the GPU backend does not "
-            "run yet; simulate it with backend='cpu'"
-        )
+    device = None if backend == "cpu" else _device()
     if getattr(compiled, "classical", ()):
         raise UnsupportedError(
             "this register is simulated by trajectories, which do not take classical "
@@ -703,6 +712,7 @@ def simulate_trajectories(
                 dt_ns,
                 None if mapping is None else 1.0 / clock_ghz,
                 sequence,
+                device,
             ),
             start,
             shots_count,
@@ -725,7 +735,7 @@ def simulate_trajectories(
     operators = _Operators(dims, hamiltonian, collapse, t_start, t_end)
     names = [_jump_name(f, qudits, target) for _, _, _, _, f in collapse]
 
-    unravel = _Unravelling(operators, t_start, t_end, steps, sequence)
+    unravel = _Unravelling(operators, t_start, t_end, steps, sequence, device)
     totals = np.zeros(len(collapse))
     left_out = start.branch_starts(
         _negligible(shots_count),
@@ -783,7 +793,9 @@ class _Paths:
         dt_ns: float,
         cycle_ns: float | None,
         sequence: np.random.SeedSequence,
+        device: Any = None,
     ) -> None:
+        self.device = device
         self.module = module
         self.arguments = arguments
         self.base = base
@@ -839,7 +851,9 @@ class _Paths:
         operators = _Operators(self.dims, hamiltonian, collapse, t0, t1)
         if len(self._stretches) >= self._most:
             del self._stretches[next(iter(self._stretches))]
-        made = self._stretches[key] = _Unravelling(operators, t0, t1, steps, self.sequence)
+        made = self._stretches[key] = _Unravelling(
+            operators, t0, t1, steps, self.sequence, self.device
+        )
         return made
 
     def walk(
@@ -1562,8 +1576,14 @@ class _Unravelling:
         t1: float,
         steps: int,
         sequence: np.random.SeedSequence,
+        device: Any = None,
     ) -> None:
         self.operators = operators
+        # With a device (CuPy), the products over many columns run on it. The
+        # states, random draws, jumps and crossing times stay in NumPy.
+        self.device = device
+        self._stepping = operators if device is None else operators.on_device(device.asarray)
+        self._uploaded: dict[int, Any] = {}
         self.dim = operators.dim
         self.t0 = t0
         self.steps = steps
@@ -1634,6 +1654,18 @@ class _Unravelling:
             exact = eigenvalues, vectors, np.linalg.inv(vectors)
         self._diagonalized[key] = exact
         return exact
+
+    def _times(
+        self, matrix: npt.NDArray[np.complex128], columns: npt.NDArray[np.complex128]
+    ) -> npt.NDArray[np.complex128]:
+        """``matrix @ columns``, on the device for more than one column.
+        *matrix* is one of a diagonalization, which is kept: uploaded once."""
+        if self.device is None or columns.shape[1] == 1:
+            return matrix @ columns  # type: ignore[no-any-return]
+        held = self._uploaded.get(id(matrix))
+        if held is None:
+            held = self._uploaded[id(matrix)] = self.device.asarray(matrix)
+        return self.device.asnumpy(held @ self.device.asarray(columns))  # type: ignore[no-any-return]
 
     # --- randomness -------------------------------------------------------
 
@@ -1801,12 +1833,9 @@ class _Unravelling:
         eigenvalues, vectors, inverse = exact
 
         def at(c: npt.NDArray[np.complex128], tau: float) -> npt.NDArray[np.complex128]:
-            out: npt.NDArray[np.complex128] = vectors @ (
-                np.exp(-1j * eigenvalues * tau)[:, None] * c
-            )
-            return out
+            return self._times(vectors, np.exp(-1j * eigenvalues * tau)[:, None] * c)
 
-        coefficients_in = inverse @ psi
+        coefficients_in = self._times(inverse, psi)
         out = at(coefficients_in, span)
         if not self.jumps:
             return out
@@ -1844,14 +1873,20 @@ class _Unravelling:
         """One RK4 step of length *h* with coefficients *values* (rows x 3:
         start, middle, end), without jumps; with the first slope."""
         n = psi.shape[1]
-        start = self.operators.at(values[:, 0], n)
-        middle = self.operators.at(values[:, 1], n, uses=2)
-        end = self.operators.at(values[:, 2], n)
-        k1 = -1j * start(psi)
-        k2 = -1j * middle(psi + 0.5 * h * k1)
-        k3 = -1j * middle(psi + 0.5 * h * k2)
-        k4 = -1j * end(psi + h * k3)
-        out = psi + (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+        # One column (the rest of a step after a jump) is not worth a transfer.
+        device = self.device if n > 1 else None
+        operators = self.operators if device is None else self._stepping
+        start = operators.at(values[:, 0], n)
+        middle = operators.at(values[:, 1], n, uses=2)
+        end = operators.at(values[:, 2], n)
+        state = psi if device is None else device.asarray(psi)
+        k1 = -1j * start(state)
+        k2 = -1j * middle(state + 0.5 * h * k1)
+        k3 = -1j * middle(state + 0.5 * h * k2)
+        k4 = -1j * end(state + h * k3)
+        out = state + (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+        if device is not None:
+            out, k1 = device.asnumpy(out), device.asnumpy(k1)
         if not np.all(self._norms(out) <= 2.0 * self._norms(psi) + 1e-12):
             raise _DivergedError(self.h)
         return out, k1

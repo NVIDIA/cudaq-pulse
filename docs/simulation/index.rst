@@ -191,7 +191,10 @@ of ``pulse.simulate`` that choose what the model includes
   int; ``None`` (the default) samples none. ``seed`` is the seed for sampling
   the records.
 - ``backend``: ``"cpu"`` (the default) for the NumPy reference integrator
-  (RK4), ``"gpu"`` for the cuDensityMat runtime.
+  (RK4), ``"gpu"`` for the cuDensityMat runtime. A register simulated by
+  trajectories runs on the GPU with CuPy installed (``cupy-cuda12x`` or
+  ``cupy-cuda13x``): the products over many trajectories run on it, while the
+  random draws, jumps and single trajectories stay on the CPU.
 
 The two parts below hold for CPU and GPU simulation alike.
 
