@@ -202,6 +202,14 @@ namespace {
 
 constexpr int64_t kNever = std::numeric_limits<int64_t>::max() / 4;
 
+/// A hash of `pointer` whose buckets depend only on how far apart the
+/// pointers lie (ValueTimeKey).
+inline unsigned spacedHash(const void *pointer) {
+  auto address = reinterpret_cast<uintptr_t>(pointer);
+  return static_cast<unsigned>(static_cast<uint64_t>(address >> 4) *
+                               0x9E3779B97F4A7C15ULL);
+}
+
 /// These maps look up times by SSA value identity on every scheduling round.
 /// The hash is as cheap as DenseMap's for raw pointers, but the buckets it
 /// gives do not depend on where the values lie, only on how far apart: the
@@ -213,9 +221,13 @@ constexpr int64_t kNever = std::numeric_limits<int64_t>::max() / 4;
 /// 2% of a kept loop's compile.
 struct ValueTimeKey : llvm::DenseMapInfo<mlir::Value> {
   static unsigned getHashValue(mlir::Value value) {
-    auto address = reinterpret_cast<uintptr_t>(value.getAsOpaquePointer());
-    return static_cast<unsigned>(static_cast<uint64_t>(address >> 4) *
-                                 0x9E3779B97F4A7C15ULL);
+    return spacedHash(value.getAsOpaquePointer());
+  }
+};
+/// The same for ops (Scheduler::samples, forwardStarts).
+struct OpKey : llvm::DenseMapInfo<mlir::Operation *> {
+  static unsigned getHashValue(const mlir::Operation *op) {
+    return spacedHash(op);
   }
 };
 using ValueTimes = llvm::DenseMap<mlir::Value, int64_t, ValueTimeKey>;
@@ -1268,6 +1280,10 @@ struct Sample {
   int64_t start;
 };
 
+/// Each op's samples, by op (OpKey).
+using OpSamples =
+    llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>, OpKey>;
+
 static bool iterationBefore(llvm::ArrayRef<int64_t> left,
                             llvm::ArrayRef<int64_t> right) {
   return std::lexicographical_compare(left.begin(), left.end(), right.begin(),
@@ -2319,6 +2335,7 @@ public:
       : region(&region), resources(resources), classical(classical),
         lanesPer(timelines && timelines->count > 1 ? timelines : nullptr),
         grid(grid), controllers(controllers) {
+    reserveValueTimes(region);
     auto module = region.getParentOp()->getParentOfType<mlir::ModuleOp>();
     if (module && pulse::blocksOnCalls(module))
       holdControllers(pulse::controlSystemOf(module), controllers);
@@ -2584,6 +2601,24 @@ public:
     return capPastLastEnd(op, end);
   }
 
+  /// Room in readyAt and lateAt for twice the values of `region` (up to
+  /// kRoomyValues; past them, for as many as it holds), so that a lookup
+  /// meets few other values in its probes, and about as few wherever the
+  /// values lie: the probes at the loads DenseMap grows at moved the cost of
+  /// a kept loop's compile by 1.7% from one layout to another.
+  LLVM_ATTRIBUTE_NOINLINE void reserveValueTimes(mlir::Region &region) {
+    constexpr size_t kRoomyValues = size_t{1} << 16;
+    size_t values = 0;
+    region.walk([&](mlir::Block *block) {
+      values += block->getNumArguments();
+      for (mlir::Operation &op : *block)
+        values += op.getNumResults();
+    });
+    size_t room = values <= kRoomyValues ? 2 * values : values;
+    readyAt.reserve(room);
+    lateAt.reserve(room);
+  }
+
   LLVM_ATTRIBUTE_NOINLINE int64_t capPastLastEnd(mlir::Operation *op,
                                                  int64_t end) {
     auto loops = pulse::enclosingLoops(op, region->getParentOp());
@@ -2592,7 +2627,7 @@ public:
     return lastEnd;
   }
 
-  llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>> samples;
+  OpSamples samples;
   llvm::SmallVector<Extrapolation> extrapolations;
   /// The iterations a LaneCycle skipped (see Cover).
   llvm::SmallVector<Cover> covers;
@@ -15487,7 +15522,7 @@ private:
       blockRequests;
   /// The forward start of each op, by iteration of the loops around it: kept
   /// per op, ordered by iteration for lookups and scans of an iteration range.
-  llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>> forwardStarts;
+  OpSamples forwardStarts;
   /// The ops the backward pass placed at their forward starts.
   llvm::SmallPtrSet<mlir::Operation *, 8> pinned;
   llvm::SmallVector<Extrapolation> forwardExtrapolations;
@@ -17584,10 +17619,8 @@ constexpr int64_t kJumpSplitRounds = 16;
 /// The cycles a round of `loop` takes in the last rounds `op` was
 /// simulated in: the step between its last two starts along the loop, in
 /// the same iterations of the loops around and inside. 0 where it has none.
-static int64_t
-roundOf(mlir::Operation *op, mlir::scf::ForOp loop, mlir::Operation *root,
-        const llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>>
-            &samples) {
+static int64_t roundOf(mlir::Operation *op, mlir::scf::ForOp loop,
+                       mlir::Operation *root, const OpSamples &samples) {
   auto loops = pulse::enclosingLoops(op, root);
   auto level = static_cast<size_t>(llvm::find(loops, loop) - loops.begin());
   auto found = samples.find(op);
