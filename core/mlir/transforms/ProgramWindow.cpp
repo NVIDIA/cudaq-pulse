@@ -1062,6 +1062,16 @@ struct PulseProgramWindowPass
   }
   void runOnOperation() override {
     std::string error;
+    // With tones, the check programWindow makes of the tones' state at the
+    // start (on `main`), before the window is cut.
+    if (tones && getOperation().getSymName() == "main") {
+      std::map<int64_t, ToneAt> states;
+      auto module = getOperation()->getParentOfType<mlir::ModuleOp>();
+      if (module && !tonesAt(module, start, clockGHz, states, error)) {
+        getOperation().emitError("pulse-program-window: ") << error;
+        return signalPassFailure();
+      }
+    }
     if (mlir::failed(windowFunction(getOperation(), start, end, error))) {
       getOperation().emitError("pulse-program-window: ") << error;
       signalPassFailure();
@@ -1074,6 +1084,14 @@ struct PulseProgramWindowPass
   Option<int64_t> end{*this, "end",
                       llvm::cl::desc("The cycle the window ends before"),
                       llvm::cl::init(std::numeric_limits<int64_t>::max())};
+  Option<bool> tones{
+      *this, "tones",
+      llvm::cl::desc("Also refuse a start where the tones' state is not known "
+                     "when the program compiles, as programWindow does"),
+      llvm::cl::init(false)};
+  Option<double> clockGHz{*this, "clock-ghz",
+                          llvm::cl::desc("The clock the tones' phases run on"),
+                          llvm::cl::init(1.0)};
 };
 
 // Registered where it is defined, as RunOutLoops.cpp is.
