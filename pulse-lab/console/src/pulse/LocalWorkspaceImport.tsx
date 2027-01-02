@@ -10,6 +10,20 @@ const input = "w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(-
 const action = "w-fit rounded-md bg-[var(--accent)] px-3 py-2 text-xs font-bold text-black disabled:opacity-50";
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+function checkLocalPaths(files: WorkspaceBundle["files"]) {
+  // The trailing slash sorts a file next to its descendants without matching partial names.
+  // The service handles full Unicode case folding.
+  const paths = files.map(({ path }) => ({ path, key: path.normalize("NFC").toLowerCase() + "/" }));
+  paths.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  for (let i = 1; i < paths.length; i++) {
+    const previous = paths[i - 1];
+    const current = paths[i];
+    if (current.key.startsWith(previous.key)) {
+      throw new Error(`“${previous.path}” and “${current.path}” conflict locally. Rename one before importing.`);
+    }
+  }
+}
+
 export default function LocalWorkspaceImport({ entries, currentRoot, currentPage, disabled }: {
   entries: WorkspaceEntry[];
   currentRoot?: string;
@@ -28,8 +42,11 @@ export default function LocalWorkspaceImport({ entries, currentRoot, currentPage
     setBundle(undefined);
     if (!file) return;
     setBusy(true);
-    try { setBundle(await workspaceBundleFromFile(file)); }
-    catch (cause) { setError(message(cause)); }
+    try {
+      const selected = await workspaceBundleFromFile(file);
+      checkLocalPaths(selected.files);
+      setBundle(selected);
+    } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
 
