@@ -196,6 +196,33 @@ it("exports one immutable recording with the selected point and excludes unrelat
   }
 });
 
+it("invalidates pending calibration proposals only for the promoted parameter", async () => {
+  vi.mocked(runEngine).mockImplementationOnce(async ({ points }) =>
+    points.map(point => ({ metrics: { population: point.amplitude } })));
+  const { id } = await initialRun();
+  await vi.waitFor(async () => {
+    await expect(browserRpc("get_run", { id })).resolves.toMatchObject({ status: "succeeded" });
+  });
+  const propose = (parameter: string) =>
+    browserRpc("propose_calibration", { id, axis: "amplitude", parameter }) as Promise<{ id: string }>;
+  try {
+    const stale = await propose("q0.pi_amplitude");
+    const current = await propose("q0.pi_amplitude");
+    const other = await propose("q1.pi_amplitude");
+
+    await browserRpc("promote_calibration", { id: current.id });
+    await expect(browserRpc("promote_calibration", { id: stale.id })).rejects.toMatchObject({ code: "conflict" });
+    await expect(browserRpc("list_calibrations", {})).resolves.toContainEqual(
+      expect.objectContaining({ id: stale.id, status: "proposed" }),
+    );
+
+    await expect(browserRpc("promote_calibration", { id: other.id })).resolves.toMatchObject({ status: "promoted" });
+    await expect(propose("q0.pi_amplitude")).resolves.toMatchObject({ base_revision: current.id });
+  } finally {
+    mock.stored.delete("calibrations");
+  }
+});
+
 it("binds prototype-named axes and preserves Cartesian point order and display units", async () => {
   const path = "experiments/point-bindings.lab.json";
   const experiment = {

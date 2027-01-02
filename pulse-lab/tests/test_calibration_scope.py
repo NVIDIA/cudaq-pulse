@@ -88,6 +88,24 @@ class CalibrationScopeTests(unittest.TestCase):
             self.assertAlmostEqual(fit["value"], angle, places=4)
             self.assertLess(fit["rmse"], 1e-3)
 
+    def test_promotion_invalidates_pending_proposals_only_for_the_same_parameter(self):
+        run = run_with_samples([(0.1, 0, 0.3), (0.2, 0, 0.4)])
+        peak = analyze_run(run, axis="amplitude", metric="population", method="peak")
+        with TemporaryDirectory() as directory:
+            archive = Calibrations(directory, {"sweep": run})
+            stale = archive.propose("sweep", "q0.pi_amplitude", peak)
+            current = archive.propose("sweep", "q0.pi_amplitude", peak)
+            other = archive.propose("sweep", "q1.pi_amplitude", peak)
+
+            archive.promote(current["id"])
+            with self.assertRaisesRegex(ValueError, "newer revision"):
+                archive.promote(stale["id"])
+            self.assertIn(stale, archive.list())
+
+            self.assertEqual(archive.promote(other["id"])["status"], "promoted")
+            fresh = archive.propose("sweep", "q0.pi_amplitude", peak)
+            self.assertEqual(fresh["base_revision"], current["id"])
+
     def test_rabi_analysis_and_promotion_require_drive_amplitude(self):
         run = run_with_samples(
             [(x, x, math.sin(math.pi * x / 0.4) ** 2) for x in [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3]]
