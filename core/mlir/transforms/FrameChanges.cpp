@@ -1490,7 +1490,8 @@ public:
       if (reached) {
         reached->periods.resize(depth, 0);
         by = sourceOf(line);
-      } else if (line && !opensRounds && !turnsAlike(change)) {
+      } else if (line && !opensRounds && !turnsAlike(change) &&
+                 !freeByRoundStarts(change, line, depth)) {
         // Where its line is reached is no one pattern freeAt knows (a loop
         // carries the line through a sync or plays on it): read from the
         // rounds that bound it, never from its tone alone.
@@ -1715,11 +1716,14 @@ public:
         source = sourceOf(line);
       } else if (std::optional<Time> starts = roundStarts(change, depth);
                  line && !opensRounds && !turnsAlike(change) && starts &&
+                 !freeByRoundStarts(change, line, depth) &&
                  (reached = bestFit(change, line, depth, starts,
-                                    {starts->periods}, std::nullopt))) {
+                                    linePatterns(change, line, depth, *starts),
+                                    std::nullopt))) {
         // At the start of each round, as where nothing places it, and no
         // earlier than where its line is free, read from the rounds that
-        // bound it.
+        // bound it: of the rounds' pattern and the line's own, the one
+        // whose first and last rounds are earliest together.
         time = std::move(reached);
         source = change;
       } else {
@@ -5152,6 +5156,69 @@ private:
     if (it->second)
       return it->second;
     return lineNext(change, line, depth, by);
+  }
+
+  /// Whether `line`, at `change` in `depth` loops, is free by the start of
+  /// every round of the loop that carries it (the line handed on to the
+  /// change untouched): each round ends with a drive, readout or wait on it
+  /// that the next round's start is not before, and it is free before the
+  /// first round. A change made at the start of each round is then after
+  /// its line in every round, and the rounds need not be read.
+  bool freeByRoundStarts(mlir::Operation *change, mlir::Value line,
+                         size_t depth) {
+    auto argument = mlir::dyn_cast<mlir::BlockArgument>(handedOn(line));
+    if (!argument || argument.getArgNumber() == 0)
+      return false;
+    auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
+        argument.getOwner()->getParentOp());
+    if (!loop)
+      return false;
+    llvm::SmallVector<mlir::scf::ForOp> loops = pulse::enclosingLoops(change);
+    size_t level = 0;
+    while (level < depth && level < loops.size() && loops[level] != loop)
+      ++level;
+    if (level >= depth || level >= loops.size())
+      return false;
+    unsigned index = argument.getArgNumber() - 1;
+    mlir::Operation *last =
+        loop.getBody()->getTerminator()->getOperand(index).getDefiningOp();
+    if (!last || last->getBlock() != loop.getBody() ||
+        !(isPulse(last) || mlir::isa<pulse::WaitOp>(last)) ||
+        !pulse::hasStart(last))
+      return false;
+    std::optional<Time> starts = firstIteration(loop);
+    if (!starts || starts->periods.size() <= level)
+      return false;
+    Time end = timeOf(last, pulse::scheduledDuration(last).value_or(0));
+    Time start = *starts;
+    start.periods.resize(level + 1);
+    if (end.periods != start.periods ||
+        end.base > start.base + start.periods[level])
+      return false;
+    std::optional<Time> before = freeAt(loop.getInitArgs()[index]);
+    if (!before)
+      return false;
+    before->periods.resize(level, 0);
+    start.periods.resize(level);
+    return notBefore(start, *before);
+  }
+
+  /// The periods bestFit tries for a change made at the start of each
+  /// round (`starts`): the rounds' own, and the line's where the rounds
+  /// read it (a line the rounds hold longer than another line's period,
+  /// whose rounds then start apart).
+  llvm::SmallVector<llvm::SmallVector<int64_t, 2>, 2>
+  linePatterns(mlir::Operation *change, mlir::Value line, size_t depth,
+               const Time &starts) {
+    llvm::SmallVector<llvm::SmallVector<int64_t, 2>, 2> candidates{
+        starts.periods};
+    mlir::Operation *by = nullptr;
+    if (std::optional<Time> read = lineRead(change, line, depth, by)) {
+      read->periods.resize(depth, 0);
+      if (read->periods != starts.periods)
+        candidates.push_back(read->periods);
+    }
+    return candidates;
   }
 
   /// `line` where loops only hand it on (their round takes it and gives it
