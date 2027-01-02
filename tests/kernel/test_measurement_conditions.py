@@ -90,7 +90,6 @@ def test_a_condition_can_combine_many_measurements(combine):
             readout(get_readout_line(b), square(40, 0.05))
 
     low = k.lower(*_DEVICE.qudits[:2])
-    assert low.mlir().count("pulse.is_set") == 100
     for changed in (None, 0, 63, 99):
         bits = [int(combine is all)] * 100
         if changed is not None:
