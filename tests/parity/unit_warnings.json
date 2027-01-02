@@ -46,7 +46,7 @@
   "helper": [
     {
       "file": "test_unit_warnings.py",
-      "line": 113,
+      "line": 158,
       "message": "wait(): duration 40 has no units, so it is 40 clock cycles (20 ns at the 2 GHz clock); write it with units, as 40 * pulse.ns"
     }
   ],
