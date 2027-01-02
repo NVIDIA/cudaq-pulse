@@ -11,6 +11,15 @@
 .pl-gantt__meta { color: var(--pl-fg-subtle); }
 .pl-gantt__hint { margin-left: auto; font-family: var(--pl-font-mono); color: var(--pl-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .pl-gantt__body { display: grid; gap: 2px; padding: 0.25rem 0.75rem 0.5rem; max-height: 9rem; overflow-y: auto; }
+.pl-gantt__fit { font-size: var(--pl-text-2xs); color: var(--pl-fg-muted); border: 1px solid var(--pl-line); border-radius: var(--pl-radius-xs); padding: 0 0.4rem; }
+.pl-gantt__fit:hover, .pl-gantt__fit[aria-pressed="true"] { color: var(--pl-fg); border-color: var(--pl-fg-subtle); }
+/* The handle resizes the pane by mouse, touch and pen; touch-action keeps a drag from scrolling the page. */
+.pl-gantt__foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0 0.75rem 0.25rem; }
+.pl-gantt__resize { position: relative; height: 0.6rem; cursor: row-resize; touch-action: none; }
+.pl-gantt__resize::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2.5rem; height: 3px; transform: translate(-50%, -50%); border-radius: 2px; background: var(--pl-line); }
+.pl-gantt__resize:hover::after, .pl-gantt__resize:focus-visible::after { background: var(--pl-fg-subtle); }
+.pl-gantt__resize:focus-visible { outline: 2px solid var(--pl-fg); outline-offset: -2px; }
+.pulse-compiler.is-compact .pl-gantt__resize { height: var(--pl-touch-target); }
 .pl-gantt__lane { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; }
 .pl-gantt__lane-name { font-family: var(--pl-font-mono); font-size: 10px; color: var(--pl-fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-gantt__track { --gantt-row-height: 28px; position: relative; height: calc(var(--gantt-row-height) * var(--gantt-rows, 1)); border-radius: var(--pl-radius-xs); background: var(--pl-surface-0); background-image: linear-gradient(90deg, var(--pl-grid-line) 1px, transparent 1px); background-size: 10% 100%; }
