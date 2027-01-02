@@ -11,6 +11,7 @@ from typing import Any
 
 from ._break_errors import WaitLines, refusals
 from ._errors import CompilationError, Problem, TimingError, _hide
+from ._units import Time, in_cycles
 from .kernel._emitter import tracing_frames
 from .kernel.packed_ir_builder import _RecordFinder
 
@@ -425,6 +426,17 @@ def _stated_periods(text: str) -> list[re.Match[str]] | None:
 _LEAST = re.compile(r"(?:needs|to|for) (\d+)(?: \(| cycles apart)")
 
 
+def _longer_period(cycles: int, clock_ghz: float) -> str:
+    """The fix for a loop whose round needs *cycles*: in ns where six digits
+    are that period exactly, else in cycles, which ``pulse.round_period``
+    takes as well."""
+    ns = f"{cycles / clock_ghz:g}"
+    least = f"{ns} ns"
+    if in_cycles(Time(float(ns)), clock_ghz) != (cycles, 1):
+        least = f"{cycles} cycles ({least})"
+    return f"raise its pulse.round_period() to at least {least}, or shorten the round"
+
+
 def _stated_period_error(
     periods: list[re.Match[str]], kernel: str, clock_ghz: float
 ) -> CompilationError:
@@ -437,8 +449,7 @@ def _stated_period_error(
         if found["fix"]:
             least = _LEAST.search(found["what"])
             fix = (
-                f"raise its pulse.round_period() to at least {int(least[1]) / clock_ghz:g} ns, "
-                "or shorten the round"
+                _longer_period(int(least[1]), clock_ghz)
                 if least
                 else "raise its pulse.round_period() or shorten the round"
             )
@@ -547,12 +558,14 @@ def with_least_periods(
         loops_here = max(seen.get(key, {}).values(), default=1)
         if loops_here > 1:
             what += f", the least all {loops_here} loops this kernel line states take"
-        fix = (
-            f"raise its pulse.round_period() to at least {cycles / clock_ghz:g} ns, "
-            "or shorten the round"
-        )
         problems.append(
-            Problem(what, fix=fix, file=problem.file, line=problem.line, source=problem.source)
+            Problem(
+                what,
+                fix=_longer_period(cycles, clock_ghz),
+                file=problem.file,
+                line=problem.line,
+                source=problem.source,
+            )
         )
     one = "the period a loop states" if len(problems) == 1 else "the periods its loops state"
     kernel = error.args[0].split("'")[1] if error.args[0].count("'") >= 2 else "kernel"

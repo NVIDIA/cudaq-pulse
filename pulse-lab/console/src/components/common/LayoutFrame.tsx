@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import TabNav from "./TabNav";
 import SectionNav, { scrollToSection } from "./SectionNav";
 import DeviceCategoryNavigation from "../topology/DeviceCategoryNavigation";
-import { resolveDeviceCategory, SECTION_NAV } from "../../config/navigation";
+import { NAV_TABS, resolveDeviceCategory, SECTION_NAV } from "../../config/navigation";
 
 interface LayoutFrameProps {
   children: ReactNode;
@@ -12,10 +12,26 @@ interface LayoutFrameProps {
   inspector?: ReactNode;
 }
 
+/**
+ * The heading of the view now shown in `main`, or `main` itself while the
+ * view is still loading. The Compiler stays mounted while hidden, so headings
+ * inside a hidden element are skipped.
+ */
+function viewFocusTarget(main: HTMLElement): HTMLElement {
+  const heading = Array.from(main.querySelectorAll<HTMLElement>("h1"))
+    .find(element => !element.closest("[hidden]"));
+  if (!heading) return main;
+  if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+  return heading;
+}
+
 const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrameProps) => {
   const { pathname, search, hash } = useLocation();
   const head = useRef<HTMLDivElement>(null);
   const focusedAnchor = useRef("");
+  const shownPath = useRef<string | null>(null);
+  const baseTitle = useRef(document.title);
+  const view = NAV_TABS.find(tab => tab.to === pathname)?.label;
   const isDevice = pathname === "/device";
   const recordedDevice = isDevice && Boolean(new URLSearchParams(search).get("run"));
   const deviceCategory = isDevice ? resolveDeviceCategory(search, hash) : undefined;
@@ -24,6 +40,27 @@ const LayoutFrame = ({ children, topbar, railUtilities, inspector }: LayoutFrame
   useEffect(() => {
     if (deviceCategory && !hash) window.scrollTo({ top: 0, behavior: "instant" });
   }, [deviceCategory, hash]);
+
+  useEffect(() => {
+    document.title = view ? `${view} · Pulse Lab` : baseTitle.current;
+  }, [view]);
+
+  useEffect(() => {
+    const title = baseTitle.current;
+    return () => { document.title = title; };
+  }, []);
+
+  // A move to another view puts focus on its heading, or on main while it loads,
+  // once; the first render and a change of query alone leave focus where it is.
+  // A link to a section moves focus on to that section once it appears (below),
+  // and keeps it on the view when the section is not there.
+  useEffect(() => {
+    const previous = shownPath.current;
+    shownPath.current = pathname;
+    if (previous === null || previous === pathname) return;
+    const main = document.getElementById("main-content");
+    if (main) viewFocusTarget(main).focus({ preventScroll: true });
+  }, [pathname]);
 
   useLayoutEffect(() => {
     const element = head.current;

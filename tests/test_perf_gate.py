@@ -2103,6 +2103,15 @@ def test_ci_dispatches_a_branch_with_its_merge_base_and_a_baseline_run_with_none
     assert "PERF_BASELINE: ${{ inputs.perf_baseline }}" in step
 
 
+def test_a_merge_queue_group_is_measured_against_the_groups_base():
+    job = (_ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    for name in ("- name: Perf gate", "- name: Measure the base"):
+        step = job[job.index(name) :]
+        step = step[: step.index("\n\n")]
+        assert "QUEUE_BASE: ${{ github.event.merge_group.base_sha }}" in step, name
+        assert '[ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"' in step, name
+
+
 def test_a_python_only_change_whose_own_calls_differ_is_judged_against_the_baseline():
     # The base's Python sources on this build ran the same Python work, but
     # a function outside the layout classes was called more often.

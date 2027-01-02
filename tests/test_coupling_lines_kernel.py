@@ -6,6 +6,7 @@ tone, what they trace to, how they schedule, and what refuses them."""
 from __future__ import annotations
 
 import pickle
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -848,6 +849,27 @@ def test_a_coupling_line_compiles_on_the_controller_that_declares_it():
         pulse.InvalidValueError, match=r"CouplingLine\(0, delay_ns=2.2\) is delayed"
     ):
         pulse.compile(tuned, quantum_system=QS, control_system=uneven).lower(A)
+
+
+@pytest.mark.parametrize("fine", [{}, {"max_fine_delay_ns": 0.1}])
+def test_each_value_the_refusal_of_a_coupling_lines_delay_names_is_taken(fine):
+    system = pulse.quantum_system("transmon_surface17", clock_ghz=1.8)
+
+    def lowered(delay, **limits):
+        box = pulse.Controller(**{**fine, **limits}).with_coupling_lines(
+            [CouplingLine(0, delay_ns=delay)]
+        )
+        machine = pulse.ControlSystem(controllers=[box])
+        return pulse.compile(tuned, quantum_system=system, control_system=machine).lower(
+            system.qudits[0]
+        )
+
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        lowered(2.0)
+    field, value, low, high = re.search(
+        r"raise its (\w+) to (\S+), or calibrate the delay to (\S+) or (\S+) ns", str(caught.value)
+    ).groups()
+    assert lowered(float(low)) and lowered(float(high)) and lowered(2.0, **{field: float(value)})
 
 
 def test_what_is_refused_of_a_program_with_a_coupling_line_reaches_python_as_before():

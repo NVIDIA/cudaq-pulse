@@ -904,14 +904,18 @@ def call_error(
     """The error for the Python call ``fname(*args)`` that raised *error*
     while the kernel traced. A pulse value among *args* is named by what it
     is. The message is Python's own unless the error is that value's: a
-    measurement result passed as an argument, as before, or a pulse value
+    measurement result passed as an argument or in a list or tuple, or a pulse value
     passed alone to a function of one number, which says what it is not.
     A call that failed on what stands for a kernel parameter in a list or
     an array it reads needs the parameter's value; any other AttributeError
     is raised as it is."""
     from ._conditions import _BRANCH_ON_IT, measured, measurement_operand_error, pulse_value, quoted
 
-    if any(a.__class__ is IRValue and a.vtype == "measurement" for a in args):
+    if any(
+        a.__class__ is IRValue and a.vtype == "measurement"
+        for arg in args
+        for a in (arg if arg.__class__ in (list, tuple) else (arg,))
+    ):
         return measurement_operand_error(f"{fname}()")
     if isinstance(error, (TypeError, AttributeError)) and (
         names := _held_parameters(fn, args, kwargs)
@@ -937,8 +941,14 @@ def call_error(
             f"cannot trace {fname}() of {describe(args[0])}: {describe(args[0])} is not a number",
             code="python_error",
         )
+    if error.__class__ is StopIteration and fn is next:
+        return CompilationError(
+            "next() of an iterator with no item left",
+            code="python_error",
+            fix="give it a default, as in next(items, None)",
+        )
     # Python's message, with an argument it prints named as above.
-    said = str(error)
+    said = str(error) or error.__class__.__name__
     for a in args:
         if pulse_value((a,)) is not None:
             said = said.replace(repr(a), quoted(a))
@@ -1020,9 +1030,7 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
         )
     found = pulse_value((index,))
     if found is None:
-        # A dict finds a key by its value, which may be a float argument's.
-        keys = [*obj] if obj.__class__ is dict else []
-        names = tuple(dict.fromkeys(_held_parameters(None, [index, keys], None)))
+        names = tuple(dict.fromkeys(_held_parameters(None, [index], None)))
         if not names:
             return None
         return SymbolicValueError(
@@ -1229,4 +1237,15 @@ def arm_changed_a_container(emitter: Any, header: int, containers: Any) -> Compi
     return CompilationError(
         "a measurement-conditioned branch may only change list entries that hold lines or tones",
         code="runtime_value",
+    )
+
+
+def arm_changed_an_array() -> CompilationError:
+    """The error of an arm of a measurement-conditioned branch that changes
+    a NumPy array made before the branch."""
+    return CompilationError(
+        "a measurement-conditioned branch cannot change a NumPy array made before it: "
+        "the code after the branch would read the change for every outcome",
+        code="runtime_value",
+        fix="make the branch an array of its own, as in scaled = amps * 2",
     )

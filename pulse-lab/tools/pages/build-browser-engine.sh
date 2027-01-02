@@ -12,7 +12,7 @@ fi
 
 mkdir -p -- "$1"
 work_dir="$(cd -- "$1" && pwd -P)"
-pulse_revision=1d6a0ca4629becfce9820e75f067ae3693b592f0
+pulse_revision=da8896eeb87e2d6a0e6288a6c7b660fb80efdda6
 pulse_abi=58
 sdk_build_sha256=be4a74fb6f2ab70e70eac79bffa25040f66e4045ead070aecc29112d460dd9cd
 llvm_version=22.1.8

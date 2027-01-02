@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -69,6 +70,33 @@ def test_the_estimators_reject_a_prior_that_is_not_positive():
         cal.t1_update(0.0, 1.0, True, 10.0)
     with pytest.raises(pulse.InvalidValueError, match="sigma_hz must be positive"):
         cal.frequency_update(1e5, 0.0, 1, 250.0, 0.3)
+
+
+@pytest.mark.parametrize("bad", [0.0, -2.0])
+def test_the_next_wait_refuses_a_posterior_that_is_not_positive(bad):
+    for wait, names in ((cal.t1_wait, "alpha and beta"), (cal.adaptive_t1_wait, "shape and rate")):
+        for posterior in ((bad, 40_000.0), (2.0, bad)):
+            got = f"{names} must be positive, got {posterior[0]}, {posterior[1]}"
+            with pytest.raises(pulse.InvalidValueError, match=re.escape(got)):
+                wait(*posterior)
+    with pytest.raises(pulse.InvalidValueError, match=f"sigma_hz must be positive, got {bad}"):
+        cal.ramsey_setting(0.0, bad)
+
+
+def test_the_next_wait_of_a_positive_posterior():
+    assert cal.t1_wait(2.0, 40_000.0) == 20_000.0
+    assert cal.adaptive_t1_wait(2.0, 40_000.0) == 10_200.0
+    assert cal.ramsey_setting(0.0, 2e6) == (50.0, math.pi / 2)
+
+
+def test_checking_the_posterior_costs_a_controller_nothing():
+    def unchecked(a, b, scale):
+        return scale * b / a
+
+    for wait in (cal.t1_wait, cal.adaptive_t1_wait):
+        cost = _controller_cost.analyze_callable(wait, {})
+        assert cost.runs_on_processor, cost.violations
+        assert cost.ops == _controller_cost.analyze_callable(unchecked, {}).ops
 
 
 def test_a_zero_wait_returns_the_prior():
@@ -169,6 +197,13 @@ def test_three_point_phase_is_exact_for_any_contrast():
     ]:
         p = [a - b * math.cos(theta + k * delta + error) for k in (-1, 0, 1)]
         assert cal.three_point_phase(*p, theta=theta, delta=delta) == pytest.approx(error)
+
+
+@pytest.mark.parametrize("delta", [-math.pi / 2, 3 * math.pi / 2])
+def test_three_point_phase_with_reversed_samples(delta):
+    # Both steps visit the same points as pi/2, with the outer samples exchanged.
+    error = cal.three_point_phase(0.85, 0.15, 0.15, theta=0.0, delta=delta)
+    assert error == pytest.approx(math.pi / 4)
 
 
 def test_golden_section_finds_a_minimum_in_logarithmic_steps():

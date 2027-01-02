@@ -1059,6 +1059,33 @@ def test_an_external_of_unsized_inputs_has_a_version_per_length():
     assert entries["_decode_surface__4"]["dispatch_key"] == key
 
 
+def test_numeric_lists_give_classical_calls_their_lengths_and_wire_types():
+    @pulse.classical(max_latency_ns=1)
+    def mean(xs: list[float]) -> float:
+        return sum(xs) / len(xs)
+
+    @pulse.classical(max_latency_ns=1)
+    def total(ns: list[int]) -> int:
+        return sum(ns)
+
+    @pulse.kernel
+    def k(q):
+        mean.submit([1.5, 2.5, 4.0]).result()
+        total.submit([1, 2, 3, 4.0]).result()
+
+    low = k.lower(Q[0])
+    functions = low.export_to_emulator()["manifest"]["functions"]
+    assert {f["name"]: f["argument_types"] for f in functions} == {
+        "mean__3": ["f64[3]"],
+        "total__i4": ["i32[4]"],
+    }
+    calls = pulse.simulate(low, levels=2).branches[0].calls
+    assert [(c.inputs, c.answer) for c in calls] == [
+        (([1.5, 2.5, 4.0],), 8 / 3),
+        (([1, 2, 3, 4],), 10),
+    ]
+
+
 def test_a_duration_cannot_come_from_an_answer():
     def square_duration(q):
         d = get_drive_line(q)
@@ -1096,6 +1123,9 @@ def test_argument_errors():
         r = get_readout_line(q)
         choose.submit([readout(r, square(10, 0.1)), 1])
 
+    def fractional_count(q):
+        choose.submit([1, 2.5])
+
     def keyword(q):
         double.submit(x=1.0)
 
@@ -1110,6 +1140,7 @@ def test_argument_errors():
         ),
     )
     _compile_error(mixed_levels, "all measurements .sent as levels. or all numbers")
+    _compile_error(fractional_count, r"choose: argument 0 takes integers, got 2\.5")
     _compile_error(keyword, "positional arguments only")
 
 

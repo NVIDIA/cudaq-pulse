@@ -4,7 +4,7 @@
 name: Pulse Lab console nightly
 
 # Nightly run of the Pulse Lab console end-to-end tests (headless
-# Chromium against a local pulselab server, including the axe
+# Chromium against a local pulselab server, including the
 # accessibility checks), modelled on the lab job in docs.yml /
 # pulse-lab-preview.yml. These are too slow and browser-dependent
 # for every pull request, so they run on a schedule and on demand

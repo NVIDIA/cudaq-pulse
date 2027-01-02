@@ -1289,11 +1289,7 @@ class Shared:
     ) -> None:
         self.tree, self.chains = _tree(events, repeats, periods)
         self.owner = owner
-        # A probe is its controller's (``owner``) for the detectors its
-        # windows hold; the checks of drives and readouts leave it out.
-        self.timed: dict[int, list[Any]] = _split(
-            self.tree, lambda i: None if events[i]["kind"] == "probe" else owner(i)
-        )
+        self.timed: dict[int, list[Any]] = _split(self.tree, owner)
         self._timeouts: list[Any] | None = None
 
     def timeouts(self, lowered: ScheduledKernel, events: Sequence[Mapping[str, Any]]) -> list[Any]:

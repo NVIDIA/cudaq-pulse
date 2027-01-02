@@ -10,6 +10,8 @@ import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse.ops import drive, get_drive_line, get_readout_line, readout, square, wait
 
+from tests._tools import skip_raw_limit
+
 qs = pulse.quantum_system("transmon_surface17")
 a, b = qs.qudit("D1"), qs.qudit("X1")
 
@@ -40,5 +42,6 @@ def _seconds(rounds, schedule):
 @pytest.mark.level2
 @pytest.mark.parametrize("schedule", ["asap", "alap"])
 def test_scheduling_time_does_not_grow_with_the_rounds(schedule):
+    skip_raw_limit("the ratio of two wall-clock times")
     _seconds(10, schedule)  # warm up
     assert _seconds(9990, schedule) < 1.5 * _seconds(1250, schedule)

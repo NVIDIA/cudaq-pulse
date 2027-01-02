@@ -8,8 +8,8 @@ They are counted as the ``rcp`` and ``alap_rcp`` schedules count them, so a
 program those schedules place fits: on every controller together, in the
 cycles the schedule placed each pulse at (before its line's delay moves
 it), a pulse holding its place from its start up to its end, where the next
-may start. A wait takes no place. Pulses in different arms of one execution
-of a branch never play together.
+may start. A probe takes a readout's place, and a wait takes none. Pulses in
+different arms of one execution of a branch never play together.
 
 A long rolled loop is counted from the check walk's summary (``_loops``),
 never played iteration by iteration. Pulses that share time are first
@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from .compiler import ScheduledKernel
 
 _KINDS = (("drive", "max_concurrent_drives"), ("readout", "max_concurrent_readouts"))
+# The kind each pulse is counted as: a probe takes a readout's place.
+_COUNTED = {"drive": "drive", "readout": "readout", "probe": "readout"}
 
 # The copies of rolled loops the check plays one by one, at most.
 _MAX_COPIES = 1 << 16
@@ -129,7 +131,11 @@ def violations(lowered: ScheduledKernel) -> tuple[list[str], bool]:
                 continue
             count.sweep(
                 sorted(
-                    ((*timed[i], events[i], ()) for i in timed if events[i]["kind"] == kind),
+                    (
+                        (*timed[i], events[i], ())
+                        for i in timed
+                        if _COUNTED[events[i]["kind"]] == kind
+                    ),
                     key=_first,
                 )
             )
@@ -138,7 +144,7 @@ def violations(lowered: ScheduledKernel) -> tuple[list[str], bool]:
     from . import _loops
 
     tree, chains = _loops._tree(events, repeats, periods)
-    kinds = {i: events[i]["kind"] for i in timed}
+    kinds = {i: _COUNTED[events[i]["kind"]] for i in timed}
     split = _loops._split(tree, kinds.get)
     for kind, name in _KINDS:
         if kind not in limits:
@@ -165,7 +171,7 @@ def _timed(
     its line's delay; ``None`` when a time is not known yet."""
     timed: dict[int, tuple[int, int]] = {}
     for index, event in enumerate(events):
-        if event["kind"] not in limits:
+        if _COUNTED.get(event["kind"]) not in limits:
             continue
         start, end = event["start_cycles"], event["end_cycles"]
         if start is None or end is None:
@@ -197,7 +203,7 @@ def _rolled(
             continue
         count = _AtOnce(limits[kind], events, timed)
         played = sorted(
-            ((*timed[i], events[i]) for i in timed if events[i]["kind"] == kind),
+            ((*timed[i], events[i]) for i in timed if _COUNTED[events[i]["kind"]] == kind),
             key=_slides.by_start,
         )
 
@@ -232,7 +238,7 @@ def _slides_apart(events: Sequence[Mapping[str, Any]], limits: Mapping[str, int]
     from . import _slides
 
     for kind in limits:
-        counted = [e for e in events if e["kind"] == kind]
+        counted = [e for e in events if _COUNTED.get(e["kind"]) == kind]
         if any(e["segment"] for e in counted) and not _slides.one_timeline(counted):
             return True
     return False
@@ -252,7 +258,7 @@ def _sliding(
 
     events, timed = count.events, count.timed
     played = sorted(
-        ((*timed[i], events[i]) for i in timed if events[i]["kind"] == kind),
+        ((*timed[i], events[i]) for i in timed if _COUNTED[events[i]["kind"]] == kind),
         key=_slides.by_start,
     )
 

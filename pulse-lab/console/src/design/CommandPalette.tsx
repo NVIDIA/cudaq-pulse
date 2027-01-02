@@ -87,9 +87,9 @@ export default function CommandPalette({ open, onClose, items, loading, incomple
             if (event.nativeEvent.isComposing || !results.length) return;
             if (event.key === "ArrowDown") { event.preventDefault(); setActiveId(results[Math.min(results.length - 1, activeIndex + 1)].id); }
             else if (event.key === "ArrowUp") { event.preventDefault(); setActiveId(results[Math.max(0, activeIndex - 1)].id); }
-            else if (event.key === "Home") { event.preventDefault(); setActiveId(results[0].id); }
-            else if (event.key === "End") { event.preventDefault(); setActiveId(results[results.length - 1].id); }
-            else if (event.key === "Enter") { event.preventDefault(); choose(results[activeIndex]); }
+            // Ctrl or Command + Enter belongs to Compile, so it must not run a result from this dialog.
+            // A held Enter runs nothing either: it can outlast the Ctrl of that shortcut.
+            else if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); if (!event.repeat) choose(results[activeIndex]); }
           }} />
         <button type="button" className="pl-icon-button" aria-label="Close command palette" onClick={onClose}>
           <Icon name="close" size={16} />

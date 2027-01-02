@@ -128,6 +128,9 @@ _CONTAINERS = frozenset({list, dict, set})
 # they found them. Concrete types, which isinstance tests without running
 # Python (an ABC's isinstance runs its __instancecheck__).
 _MUTABLE = (list, dict, set, collections.deque, bytearray)
+# What an if looks for among the values its names hold: those, and a NumPy
+# array where NumPy is imported when a trace first comes to a measured if.
+_HELD: tuple[type, ...] = _MUTABLE
 _READ_METHODS = frozenset({"copy", "count", "index", "get", "keys", "values", "items"})
 # List methods after which the list slots holding lines and tones are found again.
 _MOVES_SLOTS = frozenset({"append", "extend", "insert", "pop", "remove", "reverse", "sort"})
@@ -154,7 +157,14 @@ _SCALARS = (int, float, complex, str, bytes, bool, type(None))
 
 # Bad-argument failures of a Python call evaluated at trace time. Anything
 # else (CompilationError, MemoryError, KeyboardInterrupt, ...) propagates.
-_EVALUATION_ERRORS = (TypeError, ValueError, ArithmeticError, LookupError, AttributeError)
+_EVALUATION_ERRORS = (
+    TypeError,
+    ValueError,
+    ArithmeticError,
+    LookupError,
+    AttributeError,
+    StopIteration,
+)
 
 
 class _EmptyCell:
@@ -859,11 +869,6 @@ class _Unrolled:
         self.it = it
         self.count = 0
 
-    def __iter__(self) -> Any:
-        # What a generator expression returns is consumed by Python calls,
-        # such as sum(), as well as by loops that the tracer runs.
-        return self.it
-
 
 _MISSING = object()
 # What a comprehension saves for an iteration variable that was unbound.
@@ -972,6 +977,13 @@ def tracing_frames() -> list[tuple[bc.DecodedCode, int]]:
                 frames.append((prog, frame.f_locals["pc"] - 1))
         frame = frame.f_back
     return frames
+
+
+# Raise if an arm changed one of *arrays*.
+def _check_arrays(arrays: list[tuple[Any, Any]]) -> None:
+    from ._host_state import check_arrays
+
+    check_arrays(arrays)
 
 
 # The error for ``obj.attr`` when *obj* has no attribute *attr*.
@@ -1231,10 +1243,11 @@ class _Lines:
     # move on, where its qudits are (``_sites.Sites``), read with getattr.
     # ``differ``: whether an if of this trace left a name or a list place on
     # lines of different channels; a loop kept as one body then looks at
-    # its rounds (``_round_joins``). ``written``: None until a loop the
-    # default threshold writes out is written out as its rounds differ; then
-    # (code, index, rounds) of each such loop, which is not traced as one
-    # body again with those rounds. ``errors``: from the first kernel
+    # its rounds (``_round_joins``). ``written``: None until the first loop
+    # remembered for writing out or retrying. Only loops written out at
+    # the default threshold go in the set, keyed by (code, index, rounds).
+    # Retry names belong to the individual emitter (``_round_joins``).
+    # ``errors``: from the first kernel
     # mistake the trace goes on past (``_emit_errors.resume``) on, each such
     # mistake, raised together where the trace ends; read with getattr.
     __slots__ = (
@@ -1577,6 +1590,11 @@ def _load_journal_lines() -> type[_Lines]:
 
     _journal_lines = JournalLines
     return JournalLines
+
+
+def _hold_arrays() -> None:
+    global _HELD
+    _HELD = (*_MUTABLE, sys.modules["numpy"].ndarray)
 
 
 # The native identity scan, imported on first use.
@@ -2023,7 +2041,7 @@ class PulseIREmitter:
 
                 elif op is _for_iter:
                     loop = stack[-_iter_slots]
-                    if type(loop) is _Unrolled:
+                    if isinstance(loop, _Unrolled):
                         value = next(loop.it, _MISSING)
                         if value is _MISSING:
                             del stack[-_iter_slots:]
@@ -2448,6 +2466,8 @@ class PulseIREmitter:
                 h.seq = seq
             lines.__class__ = _journal_lines or _load_journal_lines()
             lines.journal = outer = None
+            if _HELD is _MUTABLE and "numpy" in sys.modules:
+                _hold_arrays()
         else:
             # The journal of the if whose arm this one is in: None outside
             # every arm.
@@ -2475,7 +2495,10 @@ class PulseIREmitter:
         # not copied at every branch. A list holding lines or tones, whose
         # slots the trace rebinds, is copied now, and its slots tracked again
         # after the first arm.
-        containers: list[Any] = [v for v in saved_locals.values() if isinstance(v, _MUTABLE)]
+        containers: list[Any] = [v for v in saved_locals.values() if isinstance(v, _HELD)]
+        # The arrays, with their copies: ``+=`` on a name changes one, and so
+        # may a helper, and nothing notes it.
+        arrays: list[tuple[Any, Any]] = []
         # A _branch_journal.Logged at an if holding lists of lines.
         lazy: Any = []
         if containers:
@@ -2502,7 +2525,10 @@ class PulseIREmitter:
                     containers.append((v, list(v)))
                     continue
                 if v.__class__ is dict or v.__class__ is not list and not isinstance(v, list):
-                    lazy.append((v, len(v)))
+                    if isinstance(v, _MUTABLE):
+                        lazy.append((v, len(v)))
+                    else:
+                        arrays.append((v, v.copy()))
                     continue
                 ident = id(v)
                 seen = plain.get(ident)
@@ -2565,6 +2591,8 @@ class PulseIREmitter:
             then_locals, then_slots, then_copies = self._trace_arm(
                 view, index, join, then_start, (containers, lazy)
             )
+            if arrays:
+                _check_arrays(arrays)
             then_stack = list(stack)
             stack[:] = saved_stack
             local_vars.clear()
@@ -2681,6 +2709,8 @@ class PulseIREmitter:
                 else_locals, else_slots, else_copies = self._trace_arm(
                     view, index, join, else_start, (containers, lazy)
                 )
+            if arrays:
+                _check_arrays(arrays)
             # Names, and stack slots (ints), the arms leave different numbers,
             # waveforms or conditions on.
             chosen: list[tuple[str | int, Any, Any]] = []
@@ -3197,10 +3227,13 @@ class PulseIREmitter:
         entered: Any = None,
     ) -> bool:
         lines = self._lines
-        if lines.written is not None and (prog.code, for_idx, len(loop.rng)) in lines.written:
-            # Its rounds differed before, and the default threshold writes
-            # it out (_round_joins._charge): written out again, untraced.
-            return False
+        if lines.written is not None:
+            if (prog.code, for_idx, len(loop.rng)) in lines.written:
+                # The default threshold writes it out. Do so again, untraced.
+                return False
+            from cudaq_pulse.kernel._round_joins import waveform_retry
+
+            unbound = waveform_retry(self, loop, prog, for_idx, hoisted, unbound, entered)
         if self.b._n_readouts and unbound is None:
             # A name the body may rebind can hold a result that is held
             # elsewhere too: looked at once, before the body is traced.
@@ -3968,8 +4001,8 @@ class PulseIREmitter:
                     from ._conditions import any_or_all
 
                     items = call_args[0]
-                    generated = items.__class__ is _Unrolled
-                    self.stack.append(any_or_all(callable_val is any, items, e, generated))
+                    generated = isinstance(items, _Unrolled)
+                    self.stack.append(any_or_all(self.b, callable_val is any, items, e, generated))
                     return
                 raise
             self.stack.append(result)

@@ -26,9 +26,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from fractions import Fraction
 from typing import TYPE_CHECKING, Any
 
+from ._clocks import clock_ratio
 from ._errors import InvalidTypeError, InvalidValueError, _hide
 from .kernel.ir_builder import CompilationError
 
@@ -263,7 +263,7 @@ def settled(
         # export (a backend reads it through the walk): its branches keep
         # the controller's feedback latency.
         return module
-    clock = Fraction(kernel.quantum_system.clock_ghz)
+    clock = kernel.quantum_system.clock_ghz
     # By op number, the wait of each (line kind, qudit) in program cycles.
     waits: dict[int, dict[tuple[int, int], int]] = {}
     current = module
@@ -293,9 +293,8 @@ def settled(
         for asked_program, late in found:
             lines = {line["line"]: line for line in asked_program["lines"]}
             indexed = _indexed(asked_program)
-            ratio = clock / Fraction(
-                asked_program.get("clock_ghz") or kernel.quantum_system.clock_ghz
-            )
+            # The cycles of the controller's own clock in a program cycle.
+            ratio = clock_ratio(asked_program.get("clock_ghz") or clock, clock)
             for (read, line), after in late.items():
                 op = ids.get(_key(indexed[read], lines))
                 if op is None:
@@ -303,7 +302,7 @@ def settled(
                         f"result_ready_cycles(): readout event {read} is not one the schedule "
                         "places (its controller's own clock is not the program's?)"
                     )
-                cycles = math.ceil(after * ratio)
+                cycles = math.ceil(after / ratio)
                 entry = lines[line]
                 kind = _KINDS.get(entry.get("role"), _OTHER)
                 held = waits.setdefault(op, {})

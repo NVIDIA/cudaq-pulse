@@ -269,6 +269,18 @@ def _lower_with_a_str():
             "on_any_qudit() is built for the qudits and list lengths each call passes; "
             "inspect one specialization with .lower(...)",
         ),
+        (
+            lambda: pulse.kernel(cache_size=2.5)(_plain),
+            None,
+            pulse.InvalidTypeError,
+            "cache_size must be a positive integer, got 2.5",
+        ),
+        (
+            lambda: pulse.kernel(cache_size=True)(_plain),
+            None,
+            pulse.InvalidTypeError,
+            "cache_size must be a positive integer, got True",
+        ),
     ],
     ids=[
         "compile-not-a-kernel",
@@ -278,6 +290,8 @@ def _lower_with_a_str():
         "float",
         "compiled-view-specialized",
         "compiled-view-placed",
+        "cache-size-float-check",
+        "cache-size-bool-check",
     ],
 )
 def test_the_kernel_api_raises_pulse_errors_of_the_built_in_class(
