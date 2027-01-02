@@ -215,3 +215,71 @@ def test_host_objects_whose_methods_read_attributes_named_like_ops_run_as_python
 
     assert _program(k) == _program(_written_out(40, 0.2))
     assert clock.ticks == 2
+
+
+def test_a_property_tracks_its_object_and_closure():
+    duration = 40
+
+    class Pulses:
+        amp = 0.2
+
+        @property
+        def x90(self):
+            return square(duration, self.amp)
+
+    gates = Pulses()
+
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        drive(d, gates.x90)
+
+    assert _program(k) == _program(_written_out(40, 0.2))
+    first = k.lower(Q[0])
+    assert k.lower(Q[0]) is first
+    duration = 80
+    second = k.lower(Q[0])
+    assert second is not first
+    gates.amp = 0.3
+    third = k.lower(Q[0])
+    assert third is not second
+    Pulses.x90 = property(lambda self: square(60, self.amp))
+    assert k.lower(Q[0]).schedule[0].duration_cycles == 60
+
+
+def test_a_property_on_a_kernel_argument_tracks_its_owners_attributes():
+    class Pulses(Gates):
+        @property
+        def x90(self):
+            return self.wf()
+
+    @pulse.kernel
+    def k(q, gates):
+        drive(get_drive_line(q), gates.x90)
+
+    gates = Pulses(0.2)
+    first = k.lower(Q[0], gates)
+    assert k.lower(Q[0], gates) is first
+    gates.amp = 0.3
+    assert k.lower(Q[0], gates) is not first
+
+
+def test_a_custom_attribute_lookup_takes_precedence_over_a_property():
+    class Pulses:
+        @property
+        def amp(self):
+            return square(40, 0.1)
+
+        def __getattribute__(self, name):
+            if name == "amp":
+                return 0.2
+            return super().__getattribute__(name)
+
+    gates = Pulses()
+
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        drive(d, square(40, gates.amp))
+
+    assert _program(k) == _program(_written_out(40, 0.2))
