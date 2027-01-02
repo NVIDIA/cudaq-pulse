@@ -62,11 +62,11 @@ limit is in its own clock cycles.
      - The least the controller idles between two operations on one line.
    * - ``min_pulse_cycles``
      - 0
-     - The shortest drive or readout its lines play; 0 is no limit.
+     - The shortest drive, readout or probe its lines play; 0 is no limit.
    * - ``max_pulse_cycles``
      - ``None``
-     - The longest drive or readout its lines play; ``None`` is no limit.
-       It may not be below ``min_pulse_cycles``.
+     - The longest drive, readout or probe its lines play; ``None`` is no
+       limit. It may not be below ``min_pulse_cycles``.
    * - ``sample_rate_ghz``
      - ``None``
      - The rate its lines play samples at; ``None`` is one per cycle of
@@ -94,7 +94,7 @@ limit is in its own clock cycles.
        operation that depends on its outcome.
    * - ``max_pulses``
      - ``None``
-     - The most drives and readouts one program holds; ``None`` is no
+     - The most drives, readouts and probes one program holds; ``None`` is no
        limit. A controller that supports ``"loop"`` holds the body of a
        rolled loop once; for any other, every iteration counts.
    * - ``max_fine_delay_ns``

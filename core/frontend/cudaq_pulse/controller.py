@@ -223,7 +223,7 @@ _AMPLITUDES: Mapping[str, tuple[int, ...]] = MappingProxyType(
 _AMPLITUDE_NAMES: Mapping[str, frozenset[str]] = MappingProxyType(
     {shape: frozenset(_PARAMETERS[shape][i] for i in at) for shape, at in _AMPLITUDES.items()}
 )
-_PLAYED = frozenset({"drive", "readout", "play"})
+_PLAYED = frozenset({"drive", "readout", "probe", "play"})
 # The keys a format /2 waveform has beside its expression.
 _IDS = ("id", "shape_id")
 
@@ -1578,7 +1578,7 @@ def _unknown_kinds(events: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def _played(events: Sequence[dict[str, Any]]) -> Any:
-    """The drives and readouts of *events*, in the bodies of loops too."""
+    """The drives, readouts and probes of *events*, in the bodies of loops too."""
     for event in events:
         if event["kind"] == "loop":
             yield from _played(event["body"])
@@ -3879,7 +3879,7 @@ def _violations(
                         found.append(_unknown_window(limits.detectors[probe["qudit"]], lease))
                     continue
                 leased.append(lease)
-            held_by = [*timed, *leased]
+            held_by = [*(e for e in timed if e["kind"] != "probe"), *leased]
         for event in held_by:
             if event["kind"] in ("readout", "probe") and event["qudit"] in limits.detectors:
                 by_acquirer.setdefault(limits.detectors[event["qudit"]], []).append(event)
