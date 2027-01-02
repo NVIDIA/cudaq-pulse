@@ -227,7 +227,13 @@ Round readRound(mlir::scf::ForOp loop, int64_t stated, Undelay &undelay,
       return;
     llvm::ArrayRef<int64_t> periods =
         call ? call.getPeriodCycles() : periodCycles(op);
-    if (level < periods.size()) {
+    // A tone change takes no time, and pulse-frame-changes places it after
+    // the schedule passes: the same each round (period 0) where no pulse in
+    // the loop plays with its tone. Whether a retune repeats at the stated
+    // period is the scheduler's to tell (the retune that cannot repeat).
+    if (level < periods.size() &&
+        !mlir::isa<ShiftPhaseOp, SetPhaseOp, ShiftFrequencyOp, SetFrequencyOp>(
+            op)) {
       if (!round.repeat)
         round.repeat = periods[level];
       if (stated && periods[level] != stated &&
