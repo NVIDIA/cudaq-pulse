@@ -153,15 +153,20 @@ EVERY = NATIVE_CONSOLE
         (["pulse-lab/console/src/App.tsx", "README.md"], {**DOCS, "console": True}),
         (["pulse-lab/console/src/App.tsx", "tests/test_units.py"], {**PYTHON, "console": True}),
         (["pulse-lab/console/src/App.tsx", "core/mlir/Pass.cpp"], NATIVE_CONSOLE),
-        # The console job's own workflow runs it, and stays native.
+        # The console's workflow and its shared imports also stay native.
         ([".github/workflows/pulse-lab-console.yml"], NATIVE_CONSOLE),
-        # The rest of Pulse Lab is native and does not run the console job,
-        # even the files the console imports.
-        (["pulse-lab/web/visual.js"], NATIVE),
-        (["pulse-lab/browser-starter/devices/transmons.json"], NATIVE),
-        (["pulse-lab/examples/starters/transmons/lab.json"], NATIVE),
-        (["pulse-lab/pulselab/electronics.py"], NATIVE),
-        (["pulse-lab/pulselab/python_provenance.py"], NATIVE),
+        (["pulse-lab/web/theme.js"], NATIVE_CONSOLE),
+        (["pulse-lab/web/theme.d.ts"], NATIVE_CONSOLE),
+        (["pulse-lab/web/visual.js"], NATIVE_CONSOLE),
+        (["pulse-lab/web/charts.js"], NATIVE_CONSOLE),
+        (["pulse-lab/browser-starter/devices/chevron-target.json"], NATIVE_CONSOLE),
+        (["pulse-lab/pulselab/electronics.py"], NATIVE_CONSOLE),
+        (["pulse-lab/pulselab/python_provenance.py"], NATIVE_CONSOLE),
+        (["pulse-lab/tests/workspace_bundle_paths.json"], NATIVE_CONSOLE),
+        # Other files alongside those imports do not run the console job.
+        (["pulse-lab/web/app.js"], NATIVE),
+        (["pulse-lab/browser-starter/devices/transmon-system.json"], NATIVE),
+        (["pulse-lab/tests/other.json"], NATIVE),
         (["pulse-lab/pulselab/server.py"], NATIVE),
         (["pulse-lab/native/src/engine.cpp"], NATIVE),
         (["pulse-lab/console-notes.txt"], NATIVE),
@@ -192,14 +197,19 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     assert _classify(["pulse-lab/console/src/main.tsx"]) == CONSOLE
 
 
-def test_the_console_job_runs_for_the_console_and_its_own_workflow_alone():
-    """Beside the console, only the job's workflow runs the console job, and
-    it stays native."""
-    module = _module()
-    assert module.CONSOLE == ("pulse-lab/console/",)
-    assert module.CONSOLE_INPUTS == (".github/workflows/pulse-lab-console.yml",)
-    assert (_ROOT / module.CONSOLE_INPUTS[0]).exists()
-    assert _classify(list(module.CONSOLE_INPUTS)) == NATIVE_CONSOLE
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("transmons/devices/surface17-system.json", NATIVE_CONSOLE),
+        ("transmons/experiments/lattice-rabi-python.lab.json", NATIVE_CONSOLE),
+        ("cat-qubits/experiments/phase-space-loop-python.lab.json", NATIVE_CONSOLE),
+        ("transmons/experiments/lattice-rabi.lab.json", NATIVE),
+        ("transmons/experiments/nested/run-python.lab.json", NATIVE),
+        ("transmons/other/experiments/run-python.lab.json", NATIVE),
+    ],
+)
+def test_the_console_checks_the_starter_device_and_python_recipe_glob(path, expected):
+    assert _classify([f"pulse-lab/examples/starters/{path}"]) == expected
 
 
 def test_every_compiled_source_and_cmake_file_is_native():
@@ -1088,6 +1098,7 @@ _LONG = "".join(
         ({"README.md": "a"}, {"README.md": "a", "core/mlir/New.cpp": "b"}, NATIVE, None),
         ({"README.md": "a"}, {"README.md": "a", "a_new_directory/x": "b"}, NATIVE, None),
         # A file that it removes counts as the file did.
+        ({"pulse-lab/web/theme.js": "a"}, {}, NATIVE_CONSOLE, ["pulse-lab/web/theme.js"]),
         ({"README.md": "a", "CITATION.cff": "b"}, {"README.md": "a"}, META, ["CITATION.cff"]),
         ({"README.md": "a", "docs/old.rst": "b"}, {"README.md": "a"}, DOCS, ["docs/old.rst"]),
         ({"README.md": "a", "tests/test_old.py": "b"}, {"README.md": "a"}, PYTHON, None),
@@ -1150,13 +1161,14 @@ def test_the_action_asks_for_every_job_when_it_cannot_compare(tmp_path, event, b
 @pytest.mark.parametrize(
     ("after", "pushed_over", "expected"),
     [
-        # A push runs every job; the console's only when it changes the
-        # console or that job's workflow.
+        # A push runs the console job only for a change it checks.
         ({"SUPPORT.md": "b"}, "base", NATIVE),
         ({"SUPPORT.md": "a", "core/mlir/New.cpp": "b"}, "base", NATIVE),
         ({"SUPPORT.md": "a", "pulse-lab/console/src/App.tsx": "b"}, "base", EVERY),
         ({"SUPPORT.md": "a", ".github/workflows/pulse-lab-console.yml": "b"}, "base", EVERY),
-        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", NATIVE),
+        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", EVERY),
+        ({"SUPPORT.md": "a", "pulse-lab/web/theme.js": "b"}, "base", EVERY),
+        ({"SUPPORT.md": "a", "pulse-lab/pulselab/server.py": "b"}, "base", NATIVE),
         # A tip it cannot compare with (a new branch, a force push): every job.
         ({"SUPPORT.md": "b"}, "0" * 40, EVERY),
         ({"SUPPORT.md": "b"}, "", EVERY),
