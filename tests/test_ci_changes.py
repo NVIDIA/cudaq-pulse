@@ -94,12 +94,14 @@ META, DOCS, PYTHON, RUST, NATIVE = (
     {"native": False, "python": False, "docs": True, "rust": False, "console": False},
     {"native": False, "python": True, "docs": True, "rust": False, "console": False},
     {"native": False, "python": False, "docs": False, "rust": True, "console": False},
-    {"native": True, "python": True, "docs": True, "rust": True, "console": False},
+    {"native": True, "python": True, "docs": True, "rust": False, "console": False},
 )
-# The console stands apart from the three nested classes.
+# Rust and the console stand apart from the three nested classes: a native
+# change runs neither unless it is in their paths.
 CONSOLE = {**META, "console": True}
 NATIVE_CONSOLE = {**NATIVE, "console": True}
-EVERY = NATIVE_CONSOLE
+NATIVE_RUST = {**NATIVE, "rust": True}
+EVERY = {**NATIVE, "rust": True, "console": True}
 
 
 @pytest.mark.parametrize(
@@ -133,7 +135,14 @@ EVERY = NATIVE_CONSOLE
         (["tools/check-kernel-language.py"], PYTHON | {"rust": True}),
         (["tools/check-rust-parity.py"], PYTHON | {"rust": True}),
         (["tools/gen-rust-builder-oracle.py"], PYTHON | {"rust": True}),
-        (["core/capi/lib/Version.cpp"], NATIVE),
+        (["core/capi/lib/Version.cpp"], NATIVE_RUST),
+        (["core/capi/include/cudaq-pulse-c/module.h"], NATIVE_RUST),
+        # The Rust jobs' own workflows run them, and stay native.
+        ([".github/workflows/rust.yml"], NATIVE_RUST),
+        ([".github/workflows/rust-callgrind.yml"], NATIVE_RUST),
+        # A native change elsewhere does not run the Rust jobs on a pull
+        # request; a push to main runs them.
+        (["core/mlir/core/Module.cpp"], NATIVE),
         # What the native build reads from those directories is native: the
         # pinned toolchain and its fetcher, the compiled fake of the GPU
         # runtime, compiled sources and CMake files, the build's
@@ -230,7 +239,14 @@ def test_every_compiled_source_and_cmake_file_is_native():
         if path.endswith(suffixes) or path.rsplit("/", 1)[-1] == "CMakeLists.txt"
     ]
     assert len(sources) > 50
-    assert [path for path in sources if _classify([path]) != NATIVE] == []
+    # A source in a Rust path (the C API, a Rust test fixture) is native and
+    # Rust both.
+    rust = tuple(name for name in _module().RUST if name.endswith("/"))
+    assert [
+        path
+        for path in sources
+        if _classify([path]) != (NATIVE_RUST if path.startswith(rust) else NATIVE)
+    ] == []
 
 
 def _tracked():
@@ -486,7 +502,8 @@ def test_no_compiler_cache_key_is_another_s_prefix():
     of another's, it would restore that leg's objects and build nearly cold,
     with no error."""
     ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    named = re.findall(r"(?m)^          (?:key|also): (.+)$", ci)
+    rust = (_WORKFLOWS / "rust.yml").read_text(encoding="utf-8")
+    named = re.findall(r"(?m)^          (?:key|also): (.+)$", ci + rust)
     platforms = ("linux-x86_64", "linux-aarch64", "macos-aarch64")
     pythons = ("3.12", "3.13", "3.14", "3.15")
     compilers = re.findall(r"\{ compiler: ([\w.-]+),", ci)
@@ -967,7 +984,8 @@ def test_pages_builds_follow_the_publication_plan_and_deploy_only_from_main():
         "workflow_dispatch",
     ]
     assert "    branches: [main]\n" in triggers
-    assert "  pull_request:\n    branches: [staging/rust-frontend]\n" in triggers
+    # Every pull request, to main or to staging, builds the pages.
+    assert "  pull_request:\n  schedule:\n" in triggers
     preview = (_WORKFLOWS / "pulse-lab-preview.yml").read_text(encoding="utf-8")
     preview_triggers = preview.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"(?m)^  (\w+):$", preview_triggers) == ["workflow_dispatch", "workflow_call"]
@@ -975,19 +993,25 @@ def test_pages_builds_follow_the_publication_plan_and_deploy_only_from_main():
     assert jobs["changes"] == ("", "github.event_name == 'pull_request'")
     assert jobs["publish-plan"] == ("", "github.event_name != 'pull_request'")
     assert jobs["lab"] == ("publish-plan", "needs.publish-plan.outputs.publish == 'true'")
+    # A push to main builds the pages whether or not it publishes them.
     assert jobs["build"] == (
-        "[changes, lab]",
+        "[changes, publish-plan, lab]",
         ">- ${{ !cancelled() && ((github.event_name == 'pull_request' && "
         "(needs.changes.result != 'success' || needs.changes.outputs.docs != 'false')) || "
-        "(github.event_name != 'pull_request' && needs.lab.result == 'success')) }}",
+        "(github.event_name != 'pull_request' && needs.publish-plan.result == 'success' && "
+        "(needs.lab.result == 'success' || needs.lab.result == 'skipped'))) }}",
     )
     build = _job_text("docs.yml", "build")
     assert "name: docs (build)" in build
     assert "run: python3 tools/ci-ok.py classifier docs\n" in build
     for step in ("Download the tested browser Lab", "Include Pulse Lab in the docs site"):
-        assert f"- name: {step}\n        if: github.event_name != 'pull_request'" in build
-    assert jobs["deploy"][0] == "build"
+        assert f"- name: {step}\n        if: needs.lab.result == 'success'" in build
+    assert (
+        "- if: needs.lab.result == 'success'\n        uses: actions/upload-pages-artifact" in build
+    )
+    assert jobs["deploy"][0] == "[lab, build]"
     assert "github.ref == 'refs/heads/main'" in jobs["deploy"][1]
+    assert "needs.lab.result == 'success'" in jobs["deploy"][1]
 
 
 @pytest.mark.parametrize(
@@ -1191,13 +1215,13 @@ def test_the_action_asks_for_every_job_when_it_cannot_compare(tmp_path, event, b
 @pytest.mark.parametrize(
     ("after", "pushed_over", "expected"),
     [
-        # A push runs every job; the console's only when it changes the
-        # console or that job's workflow.
-        ({"SUPPORT.md": "b"}, "base", NATIVE),
-        ({"SUPPORT.md": "a", "core/mlir/New.cpp": "b"}, "base", NATIVE),
+        # A push runs every job, the Rust jobs included; the console's only
+        # when it changes the console or that job's workflow.
+        ({"SUPPORT.md": "b"}, "base", NATIVE_RUST),
+        ({"SUPPORT.md": "a", "core/mlir/New.cpp": "b"}, "base", NATIVE_RUST),
         ({"SUPPORT.md": "a", "pulse-lab/console/src/App.tsx": "b"}, "base", EVERY),
         ({"SUPPORT.md": "a", ".github/workflows/pulse-lab-console.yml": "b"}, "base", EVERY),
-        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", NATIVE),
+        ({"SUPPORT.md": "a", "pulse-lab/web/visual.js": "b"}, "base", NATIVE_RUST),
         # A tip it cannot compare with (a new branch, a force push): every job.
         ({"SUPPORT.md": "b"}, "0" * 40, EVERY),
         ({"SUPPORT.md": "b"}, "", EVERY),
@@ -1770,3 +1794,66 @@ def test_staging_provenance_takes_a_merge_of_main_alone(tmp_path, second_parent,
     assert (run.returncode == 0) == passes, run.stderr
     if not passes:
         assert "must have one parent" in run.stderr
+
+
+def _rust_workflow():
+    return (_WORKFLOWS / "rust.yml").read_text(encoding="utf-8")
+
+
+def test_a_pull_request_runs_the_linux_rust_legs_in_parts():
+    """A pull request and a merge queue's group run the Rust jobs on Linux
+    alone, each platform in four parts side by side, each part held to 20
+    minutes; a push to main, a manual run and the nightly run add macOS and
+    the compile-scaling measurement."""
+    rust = _job_text("ci.yml", "rust")
+    review = "github.event_name != 'pull_request' && github.event_name != 'merge_group'"
+    assert "    uses: ./.github/workflows/rust.yml\n" in rust
+    assert f"      macos: ${{{{ {review} }}}}\n" in rust
+    assert f"      scaling: ${{{{ {review} }}}}\n" in rust
+    workflow = _rust_workflow()
+    assert "  workflow_call:\n" in workflow
+    assert (
+        "${{ fromJSON(inputs.macos\n"
+        '          && \'["linux-x86_64", "linux-aarch64", "macos-aarch64"]\'\n'
+        '          || \'["linux-x86_64", "linux-aarch64"]\') }}'
+    ) in workflow
+    assert "        part: [checks, tests, snippets, doctests]\n" in workflow
+    assert re.findall(r"(?m)^    timeout-minutes: (\d+)$", workflow) == ["20"]
+    # macOS runs only where inputs.macos asks for it.
+    assert workflow.count("macos-15") == 1
+    assert "if: inputs.scaling && matrix.part == 'tests'" in workflow
+    nightly = _job_text("property-nightly.yml", "rust")
+    assert "uses: ./.github/workflows/rust.yml" in nightly and "macos: true" in nightly
+
+
+def test_the_rust_instruction_counts_and_parity_report_skip_pull_requests():
+    """Callgrind and the full parity report, which waits for it, run on a
+    push to main, a manual run and the nightly run."""
+    jobs = _jobs("ci.yml")
+    review = "github.event_name != 'pull_request' && github.event_name != 'merge_group'"
+    for job in ("perf-gate-rust", "full-parity"):
+        assert review in jobs[job][1], job
+        every = {"native": True, "python": True, "docs": True, "rust": True, "console": True}
+        assert not _ok().plan(**every, pull_request=True)[job]
+        assert _ok().plan(**every, pull_request=False)[job]
+    assert "concurrency" not in _job_text("ci.yml", "perf-gate-rust")
+    nightly = _job_text("property-nightly.yml", "perf-gate-rust")
+    assert "uses: ./.github/workflows/rust-callgrind.yml" in nightly
+
+
+def test_a_rust_part_links_the_c_api_only_when_it_needs_it():
+    """The checks part builds no native code; the others build the C API,
+    and only the tests part runs its tests and saves the compiler cache."""
+    workflow = _rust_workflow()
+    assert (
+        "      - if: matrix.part != 'checks'\n        uses: ./.github/actions/mlir-toolchain\n"
+        in workflow
+    )
+    build = workflow[workflow.index("- name: Build the C API\n") :]
+    assert build.startswith("- name: Build the C API\n        if: matrix.part != 'checks'\n")
+    assert (
+        "      - if: matrix.part == 'tests'\n        uses: ./.github/actions/ccache\n"
+        "        with:\n          step: save\n"
+    ) in workflow
+    assert "--base origin/main" in workflow
+    assert "--check-layouts --baseline origin/main" in workflow

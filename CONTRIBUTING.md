@@ -1039,7 +1039,8 @@ after its release. [zizmor](https://docs.zizmor.sh/) audits the workflows
   progress, so only the newest commit of `main` builds wheels; a tag's run
   and a manual run are never cancelled by another run.
 - `gpu-tests.yml`: the GPU tests, called by `ci.yml` and `wheels.yml`.
-- `docs.yml`: builds Sphinx with warnings as errors and tests the browser Lab.
+- `docs.yml`: builds Sphinx with warnings as errors and tests the browser Lab
+  on every pull request whose changes reach the docs, and on pushes to `main`.
   The combined site deploys from `main` on the first merge of Pulse Lab, at
   08:37 UTC nightly, and on manual dispatch. Maintainers can select **Actions →
   docs → Run workflow** and choose `main` to publish on demand. A dispatch on a

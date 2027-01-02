@@ -35,8 +35,6 @@ import sys
 CLASSES = ("native", "python", "docs", "rust", "console")
 # Each of these includes the ones after it; rust and console stand apart.
 NESTED = ("native", "python", "docs")
-# Other classes a wider one includes.
-IMPLIES = (("native", "rust"),)
 
 
 def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bool], list[str]]:
@@ -58,7 +56,7 @@ def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bo
         return {}, problems
     answers = {name: outputs[name] == "true" for name in names}
     # Each nested class includes the ones after it (tools/ci-changes.py).
-    for wider, narrower in (*zip(NESTED, NESTED[1:], strict=False), *IMPLIES):
+    for wider, narrower in zip(NESTED, NESTED[1:], strict=False):
         if answers.get(wider) and answers.get(narrower) is False:
             problems.append(f"changes: {wider} is true but {narrower} is false")
     return ({}, problems) if problems else (answers, [])
@@ -95,8 +93,10 @@ def plan(
         "perf-gate": not gpu_only and python,
         "build-free-threaded": whole and python,
         "perf-gate-base": whole and python,
-        "perf-gate-rust": whole and rust,
-        "full-parity": whole and rust,
+        # Rust's instruction counts and its full parity report: a push to
+        # main and a manual run, not a pull request.
+        "perf-gate-rust": whole and rust and not pull_request,
+        "full-parity": whole and rust and not pull_request,
         "test-free-threaded": shards,
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,

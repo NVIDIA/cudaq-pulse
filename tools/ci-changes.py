@@ -24,8 +24,14 @@ Each of these classes includes the ones after it, so ``native=true`` comes
 with ``python=true`` and ``docs=true``. A change of none of the three (a file
 of ``META``, which no test reads) needs lint alone.
 
-* ``rust``: the Rust workspace, its ABI, schema, tools or parity corpus.
-  Native changes also run these jobs.
+* ``rust``: it changes the Rust workspace (``RUST``: the crates and their
+  manifests, the Rust docs, examples and benchmarks), the C API it binds,
+  the packed schema it reads, the parity corpus or the Rust tools, or the
+  Rust jobs' workflows (``RUST_INPUTS``, which stay native). The Rust jobs
+  run. Like ``console``, it stands apart from the three: a native
+  change is not a Rust change unless it is in ``RUST`` (a source of the C
+  API is both), and a push to ``main`` runs the Rust jobs whatever it
+  changes.
 
 * ``console``: it changes Pulse Lab's browser console (``CONSOLE``) or the
   console job's workflow (``CONSOLE_INPUTS``). The console job runs. This
@@ -35,7 +41,7 @@ of ``META``, which no test reads) needs lint alone.
 
 A path this file does not name is ``native``: a new directory runs every job
 until someone places it. No paths at all, which is what a failed ``git diff``
-gives, is ``native`` and ``console`` too. ``--all`` asks for that outright.
+gives, is ``native``, ``rust`` and ``console`` too. ``--all`` asks for that outright.
 ``--push`` classes a push to ``main`` by the paths it changes: ``native``,
 ``python``, ``docs`` and ``rust`` are ``true`` whatever they are, and
 ``console`` is the paths' answer.
@@ -110,6 +116,8 @@ RUST = (
     "tools/check-capi-abi.py",
     "tools/docs-rust.py",
 )
+# The Rust jobs' own workflows, which also stay native.
+RUST_INPUTS = (".github/workflows/rust.yml", ".github/workflows/rust-callgrind.yml")
 # Pulse Lab's browser console, a React and TypeScript app that only the
 # console job checks.
 CONSOLE = ("pulse-lab/console/",)
@@ -137,7 +145,7 @@ def classify(paths: list[str]) -> dict[str, bool]:
     )
     python = native or any(_in(path, PYTHON) for path in paths)
     docs = python or any(_in(path, DOCS) for path in paths)
-    rust = native or any(_in(path, RUST) for path in paths)
+    rust = not paths or any(_in(path, RUST + RUST_INPUTS) for path in paths)
     console = not paths or any(_in(path, CONSOLE + CONSOLE_INPUTS) for path in paths)
     return {"native": native, "python": python, "docs": docs, "rust": rust, "console": console}
 

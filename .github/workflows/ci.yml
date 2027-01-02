@@ -153,201 +153,19 @@ jobs:
     needs: changes
     uses: ./.github/workflows/pulse-lab-console.yml
 
+  # The Rust frontend (rust.yml). A pull request and a merge queue's group
+  # run the Linux legs, each in parts that finish within 20 minutes; a push
+  # to main and a manual run add macOS and the compile-scaling measurement,
+  # as the nightly run does. It runs for a change of the Rust paths
+  # (tools/ci-changes.py), not for every native change.
   rust:
-    # Share the performance lane with ARM Rust so it does not queue behind
-    # both the x86 and macOS Rust legs on staging.
-    concurrency:
-      group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && (matrix.platform == 'linux-aarch64' && 'pulse-rust-staging-native-3'
-            || 'pulse-rust-staging-native-1')
-        || format('ci-rust-{0}-{1}-{2}',
-          github.run_id, github.run_attempt, strategy.job-index || 0) }}
-      queue: max
-    name: rust (${{ matrix.platform }})
+    name: rust
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
     needs: changes
-    runs-on: ${{ matrix.runner }}
-    # Linked tests, doctests, and runnable examples can take more than 45
-    # minutes on the hosted Linux runners, including the SDK build.
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: linux-x86_64, runner: ubuntu-24.04 }
-          - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
-          - { platform: macos-aarch64, runner: macos-15 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.12"
-      - run: uv sync --locked
-      - uses: ./.github/actions/mlir-toolchain
-      - uses: ./.github/actions/ccache
-        with:
-          step: setup
-          key: ${{ matrix.platform }}-rust
-      - name: Check the workspace at the minimum Rust version
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_SYS_NO_LINK: "1"
-          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-msrv
-        run: |
-          minimum="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"
-          if [[ "$minimum" =~ ^[0-9]+\.[0-9]+$ ]]; then
-            minimum="$minimum.0"
-          fi
-          rustup toolchain install "$minimum" --profile minimal
-          cargo +"$minimum" check --locked --workspace --all-targets --all-features
-      # The symbol lock and the record layouts are compared with main's C API
-      # on every branch, staging included: a difference needs a higher minor.
-      - name: Build and test the C API
-        env:
-          ABI_BASE: origin/main
-        run: |
-          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
-          uv run --no-sync cmake --build build/dev --target cudaq_pulse_c cqp-capi-test
-          uv run --no-sync lit -v build/dev/test/CAPI
-          extension=so
-          [[ "$RUNNER_OS" != macOS ]] || extension=dylib
-          uv run --no-sync python tools/check-capi-abi.py \
-            "build/dev/core/capi/libcudaq_pulse_c.$extension" --base "$ABI_BASE"
-      - uses: ./.github/actions/ccache
-        with:
-          step: save
-          key: ${{ matrix.platform }}-rust
-      - name: Check C and C++ headers
-        run: |
-          for compiler_spec in 'cc c c11' 'c++ c++ c++20'; do
-            read -r compiler language standard <<< "$compiler_spec"
-            for header in core/capi/include/cudaq-pulse-c/*.h; do
-              printf '#include <cudaq-pulse-c/%s>\n' "${header##*/}" |
-                "$compiler" -x "$language" -std="$standard" -Wall -Werror -pedantic \
-                -fsyntax-only -I core/capi/include -
-            done
-          done
-      - name: Compare native C and Rust ABI layouts
-        env:
-          ABI_BASE: origin/main
-        run: uv run --no-sync python tools/gen-rust-bindings.py --check-layouts --baseline "$ABI_BASE"
-      - name: Format, lint and test Rust
-        working-directory: rust
-        run: |
-          cargo fmt --all --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked --tests --no-fail-fast --features cudaq-pulse/linked-backends
-          cargo test --locked --doc
-          cargo test --locked -p cudaq-pulse-examples --examples
-      - name: Check the Rust crate without default features
-        working-directory: rust
-        run: |
-          cargo clippy --locked -p cudaq-pulse --no-default-features -- -D warnings
-          cargo test --locked -p cudaq-pulse --no-default-features --lib
-      - name: Measure compile scaling with private Rust contexts
-        if: matrix.platform == 'linux-aarch64'
-        working-directory: rust
-        shell: bash
-        env:
-          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
-        run: |
-          result="$RUNNER_TEMP/rust-private-scaling"
-          mkdir -p "$result"
-          git rev-parse HEAD > "$result/commit.txt"
-          lscpu > "$result/cpu.txt"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          cpus = os.sched_getaffinity(0)
-          topology = Path("/sys/devices/system/cpu")
-          cores = {
-              tuple((topology / f"cpu{cpu}/topology/{field}").read_text().strip()
-                    for field in ("physical_package_id", "core_id"))
-              for cpu in cpus
-          }
-          if len(cores) < 4:
-              raise SystemExit("Private-context scaling requires four physical cores")
-          PY
-          cargo run --release --locked -p cudaq-pulse --example compile_scaling \
-            -- "$result/scaling.json" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Upload private-context scaling measurements
-        if: matrix.platform == 'linux-aarch64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-private-scaling-linux-aarch64
-          path: ${{ runner.temp }}/rust-private-scaling
-          if-no-files-found: error
-          retention-days: 30
-      - name: Test Rust UDP loopback
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: rust
-        run: |
-          cargo test --locked -p cudaq-pulse --features linked-backends \
-            --test emulation --test export_emulation_display --test udp_timeout -- --ignored
-      - name: Check the Rust API reference
-        if: runner.os == 'Linux'
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_SYS_NO_LINK: "1"
-          RUSTDOCFLAGS: "-D warnings -D missing-docs"
-        run: cargo doc --locked --no-deps -p cudaq-pulse --all-features
-      - name: Check the workspace Rust API references
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_SYS_NO_LINK: "1"
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --locked --no-deps --workspace --all-features
-      - name: Record packed opcode coverage
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_REPORT_PACKED_OPCODES: "1"
-        shell: bash
-        run: |
-          cargo test --locked -p cudaq-pulse --lib builder_corpus:: -- --nocapture |
-            tee "$RUNNER_TEMP/rust-builder-opcodes.log"
-          cargo test --locked -p cudaq-pulse --lib kernel_macro_corpus:: -- --nocapture |
-            tee "$RUNNER_TEMP/rust-macro-opcodes.log"
-      - name: Check Rust kernel language parity
-        run: >-
-          uv run --no-sync python tools/check-kernel-language.py --strict
-          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
-          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log"
-      - name: Upload Rust kernel language evidence
-        if: matrix.platform == 'linux-x86_64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-opcode-evidence
-          path: |
-            ${{ runner.temp }}/rust-builder-opcodes.log
-            ${{ runner.temp }}/rust-macro-opcodes.log
-          if-no-files-found: error
-          retention-days: 30
-      - name: Install generator prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libclang-18-dev
-      - name: Verify checked-in bindings
-        working-directory: rust
-        run: |
-          cargo install bindgen-cli --version 0.72.1 --locked
-          uv run --no-sync python ../tools/gen-rust-bindings.py --check
-      - name: Write parity summary
-        run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
-      - name: Report full Rust parity
-        run: >-
-          uv run --no-sync python tools/check-full-parity.py
-          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
-          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
-      - name: Check documentation snippet outputs
-        run: uv run --no-sync python tools/docs-rust.py --check --strict --report >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/rust.yml
+    with:
+      macos: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+      scaling: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
 
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
@@ -1396,15 +1214,10 @@ jobs:
           tests/test_ci_changes.py tests/test_perf_gate.py
           -q -m "not gpu" -p no:cacheprovider -n auto --dist worksteal
 
+  # Rust instruction counts (Callgrind) and the full parity report run on a
+  # push to main, a manual run and the nightly run, not on a pull request.
   perf-gate-rust:
-    concurrency:
-      group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-3'
-        || format('ci-perf-gate-rust-{0}-{1}-{2}',
-          github.run_id, github.run_attempt, strategy.job-index || 0) }}
-      queue: max
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.rust == 'true' }}
     needs: changes
     permissions:
       actions: read
@@ -1413,7 +1226,7 @@ jobs:
 
   full-parity:
     name: full-parity
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.rust == 'true' }}
     needs: [changes, rust, perf-gate-rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
