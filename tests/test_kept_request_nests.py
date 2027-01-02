@@ -217,9 +217,17 @@ def test_a_kept_nest_of_requests_is_the_nest_written_out(seed):
 
 
 @pytest.mark.level3
-def test_a_kept_nest_of_requests_is_the_nest_written_out_at_every_seed():
+@pytest.mark.parametrize(
+    "first_seed",
+    [pytest.param(seed, id=f"{seed}-{seed + 19}") for seed in range(0, 200, 20)],
+)
+def test_a_kept_nest_of_requests_is_the_nest_written_out_at_every_seed(first_seed):
+    # All 200 seeds in one case took 24 to 47 minutes under the sanitizers;
+    # batches let CI spread them over shards and workers.
     _seeds.every_seed(
-        test_a_kept_nest_of_requests_is_the_nest_written_out, range(200), keep="_NEST_SEEDS"
+        test_a_kept_nest_of_requests_is_the_nest_written_out,
+        range(first_seed, first_seed + 20),
+        keep="_NEST_SEEDS",
     )
 
 

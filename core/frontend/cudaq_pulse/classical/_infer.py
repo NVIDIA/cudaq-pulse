@@ -367,15 +367,22 @@ class Seq:
     with *why* when it isn't an int. Mutable on purpose, so names bound to
     one list share one box. *frozen* names a module-level list, *src* an
     input whose items it still holds; *elem* says what its items unpack
-    to; *esc* marks a list put where an unseen call could reach it."""
+    to; *esc* marks a list put where an unseen call could reach it; *once*
+    marks an iterator, such as a zip object, whose items can be read once."""
 
-    __slots__ = ("n", "why", "frozen", "src", "elem", "esc")
+    __slots__ = ("n", "why", "frozen", "src", "elem", "esc", "once")
 
     def __init__(
-        self, n: Any, why: Any = None, frozen: Any = None, src: Any = None, elem: Any = None
+        self,
+        n: Any,
+        why: Any = None,
+        frozen: Any = None,
+        src: Any = None,
+        elem: Any = None,
+        once: bool = False,
     ) -> None:
         self.n, self.why, self.frozen, self.src, self.elem = n, why, frozen, src, elem
-        self.esc = False
+        self.esc, self.once = False, once
 
     def lose(self, why: Any) -> None:
         if self.n is not None:
@@ -518,6 +525,10 @@ _INPLACE = frozenset(
 _ADD, _SUB, _MULT = _op.add, _op.sub, _op.mul
 _CMP = frozenset((_op.lt, _op.le, _op.eq, _op.ne, _op.gt, _op.ge))
 _MUTATORS = {"append": 1, "insert": 1, "pop": -1, "remove": -1}
+# The methods of a list that change its length.
+_CHANGES = frozenset(
+    (*_MUTATORS, "extend", "clear", "__delitem__", "__iadd__", "__imul__", "__setitem__")
+)
 
 # ── Canonical opcodes ───────────────────────────────────────────────────────
 
@@ -545,6 +556,7 @@ _CO_STARRED = 0x04 | 0x08  # *args, **kwargs
 _HELPER_DEPTH = 16  # helpers inside helpers the analysis follows
 _ITSELF = object()  # a helper that calls itself
 _UNROLL = 4096  # while-loop passes run one by one
+_APART = 8  # passes of a loop run on their own before the rest
 _BUDGET = 200_000  # instructions per version
 
 
@@ -570,11 +582,13 @@ def _cp(v: Any, memo: dict[int, Any]) -> Any:
     if c is Seq:
         r = memo.get(id(v))
         if r is None:
-            r = memo[id(v)] = Seq(v.n, v.why, v.frozen, v.src, v.elem)
+            r = memo[id(v)] = Seq(v.n, v.why, v.frozen, v.src, v.elem, v.once)
             r.esc = v.esc
         return r
     if c is Tup:
         return Tup([_cp(x, memo) for x in v.items])
+    if c is Attr:
+        return Attr(_cp(v.recv, memo), v.name, v.dec, v.i)
     return v
 
 
@@ -594,7 +608,7 @@ def _sig(v: Any) -> Any:
         return ("u",)
     c = v.__class__
     if c is Seq:
-        return ("s", _lkey(v.n) if v.n is not None else None)
+        return ("s", _lkey(v.n) if v.n is not None else None, v.once)
     if c is Const:
         return ("c", _lkey(v.v))
     if c is Tup:
@@ -603,6 +617,8 @@ def _sig(v: Any) -> Any:
         return ("o",) if v is not _UNBOUND else ("ub",)
     if c is It:
         return ("i", _lkey(v.n) if v.n is not None else None)
+    if c is Attr:
+        return ("a", v.name)
     return ("x", id(v))
 
 
@@ -642,15 +658,25 @@ def _boxes(v: Any, out: list[Seq] | None = None) -> list[Seq]:
     elif v.__class__ is Tup:
         for x in v.items:
             _boxes(x, out)
+    elif v.__class__ is Attr:
+        _boxes(v.recv, out)
     return out
 
 
 def _slot(st: _State, k: Any) -> Any:
+    """The value of name *k*, at place *k* of the stack, or, for a tuple
+    ``(k, i, ...)``, item *i* and so on of the tuple there. None when there is
+    no such name or item."""
+    if k.__class__ is tuple:
+        v = _slot(st, k[:-1] if len(k) > 2 else k[0])
+        return v.items[k[-1]] if v.__class__ is Tup and k[-1] < len(v.items) else None
     return st.env.get(k) if k.__class__ is str else st.stack[k]
 
 
 def _set_slot(st: _State, k: Any, v: Any) -> None:
-    if k.__class__ is str:
+    if k.__class__ is tuple:
+        _slot(st, k[:-1] if len(k) > 2 else k[0]).items[k[-1]] = v
+    elif k.__class__ is str:
         st.env[k] = v
     else:
         st.stack[k] = v
@@ -676,6 +702,7 @@ class _Run:
         self.lengths, self.bits, self.forced = lengths, bits, forced
         self.trace = trace
         self.changed: set[str] = set()  # globals the function changes
+        self.unbound: set[str] = set()  # names read where no path had bound them
         self.lo: dict[int, Any] = {}
         self.hi: dict[int, Any] = {}
         self.iota: dict[int, str] = {}  # an item's truth symbol -> its input
@@ -783,7 +810,7 @@ class _Run:
         if c is Const:
             return self.decide(v.v)
         if c is Seq:
-            if v.n is None:
+            if v.n is None or v.once:
                 return None
             return self.decide(v.n) if v.n.__class__ not in _INT else v.n > 0
         if c is Tup:
@@ -799,7 +826,23 @@ class _Run:
             return True
         return None
 
+    def taken(self, v: Any, name: str, dec: Any, i: int) -> Any:
+        """*v* for what loads name *name* here. An iterator in it goes to
+        that one reader, which leaves the name without a length."""
+        boxes = _boxes(v)
+        if not any(box.once for box in boxes):
+            return v
+        out = _cp(v, {id(box): box for box in boxes if not box.once})
+        line = _line(dec, i)
+        why = _why(line, "`{}` is an iterator, and line {} already reads it", name, line)
+        for box in boxes:
+            if box.once:
+                box.lose(why)
+        return out
+
     def lose_all(self, v: Any, why: Any) -> None:
+        if v.__class__ is Attr and v.name not in _CHANGES:
+            return
         for box in _boxes(v):
             if box.frozen is not None:
                 self.changed.add(box.frozen)
@@ -969,10 +1012,11 @@ class _Run:
             if op == _bc.LOAD_FAST:
                 v = env.get(arg)
                 if v is None:
+                    self.unbound.add(arg)
                     throw(st)
                     st = None
                     continue
-                stack.append(v)
+                stack.append(self.taken(v, arg, dec, i) if v.__class__ in _SEQUENCES else v)
             elif op == _bc.STORE_FAST:
                 env[arg] = stack.pop()
             elif op == _bc.LOAD_CONST:
@@ -1091,7 +1135,7 @@ class _Run:
                         throw(st)
                         st = None
                         continue
-                stack.append(v)
+                stack.append(self.taken(v, arg, dec, i) if v.__class__ in _SEQUENCES else v)
             elif op == _bc.STORE_DEREF:
                 env[arg] = stack.pop()
             elif op == _bc.DELETE_FAST:
@@ -1376,7 +1420,7 @@ class _Run:
                     r.src = None
                 if x.frozen != y.frozen:
                     r.frozen = None
-                r.esc = x.esc or y.esc
+                r.esc, r.once = x.esc or y.esc, x.once or y.once
                 r.why = x.why or y.why
             else:
                 n = self.join_n(x.n, y.n, fork)
@@ -1386,7 +1430,7 @@ class _Run:
                     b_n = _fmt(y.n) if y.n is not None else "?"
                     sizes = f"{a_n} or {b_n}"
                     why = self.fork_reason("length", name, sizes, fork, dec, comp)
-                r = Seq(n, why)
+                r = Seq(n, why, once=x.once or y.once)
                 r.esc = x.esc or y.esc
             memo[key] = r
             return r
@@ -1414,6 +1458,13 @@ class _Run:
                 return x
             n = self.join_n(x.n, y.n, fork)
             return It(n, x.why or y.why or self.fork_reason("length", name, "?", fork, dec, comp))
+        if cx is Attr and cy is Attr:
+            recv = self.join(x.recv, y.recv, None, fork, dec, comp, memo)
+            if x.name == y.name:
+                return Attr(recv, x.name, x.dec, x.i)
+            if recv.__class__ is Seq:
+                recv.lose(self.fork_reason("length", None, "?", fork, dec, comp))
+            return SCALAR
         if cx is cy and cx in (Obj, Fn, Map) and (getattr(x, "obj", x) is getattr(y, "obj", y)):
             return x
         if cx in (Obj, Fn, Attr) and cy in (Obj, Fn, Attr):
@@ -1507,9 +1558,11 @@ class _Run:
         kind: str,
         line: int,
         src: Any,
+        ran: int = 0,
     ) -> tuple[_State | None, list[tuple[int, _State]]]:
         """A loop's state after it, and the jumps out of it. ``trips`` is
-        None for a while loop's (only its test decides)."""
+        None for a while loop's (only its test decides); *ran* passes were
+        run on their own before it."""
         endless = item is None
         pops = 0 if endless else _ITER
 
@@ -1533,6 +1586,7 @@ class _Run:
             return "by a different amount each pass"
 
         def reason(k: Any, early: bool = False) -> Any:
+            k = k[0] if k.__class__ is tuple else k
             if comp is not None and k.__class__ is not str:
                 return self.fork_reason("length", None, "?", (h, True, None), dec, comp)
             name = k if k.__class__ is str else "a list"
@@ -1569,6 +1623,32 @@ class _Run:
         one = self.merge(dec, backs, comp)
         changed = self.changes(st, one)
 
+        began, left = mark, exits
+
+        def apart() -> tuple[_State | None, list[tuple[int, _State]]]:
+            """This pass on its own, then the rest of the loop from where it
+            ends, for a next pass that finds other names bound or a list held
+            by other names."""
+            if ran == _APART:
+                raise _GiveUpError
+            for out in [one, *(s for _, s in left), *(_State([r[0]], {}, ()) for r in first)]:
+                self.settle(out, {}, {}, began, set())
+            rets.extend(first)
+            rest = None if trips is None else _add(trips, -1)
+            after, more = self.loop(
+                dec, one, h, lo, hi, rest, trips_why, item, comp, rets, kind, line, None, ran + 1
+            )
+            if may_skip and not endless:
+                zero = after_none()
+                if after is not None:
+                    zero.path = after.path
+                    zero = self.join_states(dec, after, zero, (h, "exit", None), comp)
+                after = zero
+            return after, left + more
+
+        if self.relinks(st, one):
+            return apart()
+
         # Then with what changes unknown, until nothing new changes.
         for _ in range(8):
             base = _fork(st)
@@ -1589,6 +1669,8 @@ class _Run:
             changed.extend(new)
         else:
             raise _GiveUpError
+        if two is not None and self.relinks(snap, two):
+            return apart()
 
         loop_syms = set(syms.values())
         lost: dict[int, Any] = {s_: reason(k, True) for k, s_ in syms.items()}
@@ -1607,6 +1689,8 @@ class _Run:
         for k, s_ in syms.items():
             v = _slot(two, k)
             n = v.n if v.__class__ is Seq else v.v if v.__class__ is Const else None
+            if v.__class__ is Seq and v.once:
+                n = None  # an iterator now, maybe a list at the entry
             step = None if n is None else _add(n, Lin(0, {s_: 1}), -1)
             terms = () if step is None or step.__class__ in _INT else step.t
             if step is None or any(t in loop_syms for t in terms) or trips is None:
@@ -1641,16 +1725,47 @@ class _Run:
             return self.join_states(dec, two, zero, (h, "exit", None), comp), exits
         return two, exits
 
+    def relinks(self, a: _State, b: _State) -> bool:
+        """Whether the pass from *a* to *b* binds a name the body reads
+        unbound, puts None or a list where the other kind was, or changes
+        which names hold one list. The next pass then does other things than
+        this one, whatever the lengths."""
+        before: dict[int, int] = {}
+        after: dict[int, int] = {}
+
+        def differ(x: Any, y: Any) -> bool:
+            ours, theirs = _boxes(x), _boxes(y)
+            if len(ours) != len(theirs) or (x is NONE) != (y is NONE):
+                return True
+            return any(
+                before.setdefault(id(p), id(q)) != id(q) or after.setdefault(id(q), id(p)) != id(p)
+                for p, q in zip(ours, theirs, strict=True)
+            )
+
+        return any(map(differ, a.stack, b.stack)) or any(
+            name in self.unbound if name not in a.env else differ(a.env[name], y)
+            for name, y in b.env.items()
+        )
+
     def changes(self, a: _State, b: _State) -> list[Any]:
         if len(a.stack) != len(b.stack):
             raise _GiveUpError
-        out: list[Any] = [
-            k for k in a.env.keys() | b.env.keys() if _sig(a.env.get(k)) != _sig(b.env.get(k))
-        ]
-        out.sort()
-        out += [
-            j for j, (x, y) in enumerate(zip(a.stack, b.stack, strict=False)) if _sig(x) != _sig(y)
-        ]
+        out: list[Any] = []
+
+        def compare(k: Any, x: Any, y: Any) -> None:
+            if _sig(x) == _sig(y):
+                return
+            if x.__class__ is Tup and y.__class__ is Tup and len(x.items) == len(y.items):
+                at = k if k.__class__ is tuple else (k,)
+                for j, (p, q) in enumerate(zip(x.items, y.items, strict=True)):
+                    compare((*at, j), p, q)
+            else:
+                out.append(k)
+
+        for name in sorted(a.env.keys() | b.env.keys()):
+            compare(name, a.env.get(name), b.env.get(name))
+        for j, (x, y) in enumerate(zip(a.stack, b.stack, strict=True)):
+            compare(j, x, y)
         return out
 
     def symbolize(
@@ -1681,6 +1796,7 @@ class _Run:
                 _set_slot(st, k, Const(Lin(0, {s: 1}), why))
                 syms[k] = s
             elif c in (Tup, It, Obj, Map, Fn):
+                self.lose_all(v, reason(k))
                 _set_slot(st, k, Opq(reason(k)))
         return syms, start
 
@@ -2075,6 +2191,9 @@ class _Run:
             if kind is None and o.__class__ is types.GenericAlias:
                 kind = _KNOWN.get(o.__origin__)  # list[float]()
             if kind is not None and names >= 0:
+                for k, a in enumerate(args):
+                    if a.__class__ is Attr:
+                        self.lose_all(a, self.passed(dec, i, k))
                 return self.builtin(kind, o, args[: len(args) - names], dec, i)
             if o is math:
                 return SCALAR
@@ -2098,16 +2217,7 @@ class _Run:
         # A call the analysis can't see into: any list it can reach may change.
         line = _line(dec, i)
         for k, a in enumerate(args):
-            self.lose_all(
-                a,
-                _why(
-                    line,
-                    "`{}` is passed to `{}()` at line {}, which could change its length",
-                    ("arg", dec, i, k) if names >= 0 else ("x", dec, i),
-                    ("fn", dec, i),
-                    line,
-                ),
-            )
+            self.lose_all(a, self.passed(dec, i, k if names >= 0 else None))
         self.lose_escaped(st, _why(line, "`{}()` at line {} could change it", ("fn", dec, i), line))
         if recursive:
             return Opq(
@@ -2115,6 +2225,17 @@ class _Run:
             )
         return Opq(
             _why(line, "`{}` returns something whose length the compiler can't see", ("x", dec, i))
+        )
+
+    def passed(self, dec: Any, i: int, k: int | None) -> Any:
+        """Why a list passed as argument *k* of the call at *i* has no length."""
+        line = _line(dec, i)
+        return _why(
+            line,
+            "`{}` is passed to `{}()` at line {}, which could change its length",
+            ("x", dec, i) if k is None else ("arg", dec, i, k),
+            ("fn", dec, i),
+            line,
         )
 
     def helper(
@@ -2226,7 +2347,8 @@ class _Run:
                 return Seq(None, c.why)
             a = args[0]
             src = a.src if a.__class__ in (Seq, It) else None
-            return Seq(n, why, src=src, elem="enumerate" if kind == _ENUM else None)
+            once = kind == _ENUM or o is reversed
+            return Seq(n, why, src=src, elem="enumerate" if kind == _ENUM else None, once=once)
         if kind == _ZIP or kind == _MAP:
             seqs = list(enumerate(args))[1:] if kind == _MAP else list(enumerate(args))
             try:
@@ -2253,6 +2375,7 @@ class _Run:
                 n,
                 why if n.__class__ not in _INT else None,
                 elem=len(args) if kind == _ZIP else None,
+                once=True,
             )
         if kind == _FILTER:
             return Seq(
@@ -2372,7 +2495,7 @@ class _Run:
         for other in sizes[1:]:
             if other.n != box.n:
                 return Seq(None, box.why or other.why)
-        return Seq(box.n, box.why)
+        return Seq(box.n, box.why, once=True)
 
 
 _MISSING: Any = object()

@@ -761,6 +761,22 @@ def test_sample_waveform_refuses_an_invalid_duration_cycles(duration, rate, erro
     assert len(sample_waveform(node, 5, 2.4)) == 12
 
 
+@pytest.mark.parametrize(
+    ("sample_rate_ghz", "clock_ghz", "cycles", "count"),
+    [(2.4, 1.8, 36, 48), (2.0, 1.8, 36, 40), (1.0, 3.0, 36, 12), (2.0, 1 / 0.45, 40, 36)],
+)
+def test_sample_waveform_takes_a_sample_rate_over_any_clock(
+    sample_rate_ghz, clock_ghz, cycles, count
+):
+    node = {
+        "shape": "gaussian",
+        "params": {"duration": cycles, "amplitude": 0.3, "amplitude_imag": 0.0, "sigma": 9.0},
+    }
+    samples = sample_waveform(node, cycles, sample_rate_ghz / clock_ghz)
+    # The same instants, out of ``count`` samples in every cycle.
+    np.testing.assert_allclose(samples, sample_waveform(node, cycles, count)[::cycles], atol=1e-15)
+
+
 @pulse.kernel
 def two_amplitudes(q, a: float, b: float):
     d = get_drive_line(q)

@@ -49,7 +49,7 @@ def unrolled_loops() -> list[tuple[Any, int | None, int, list[tuple[bc.DecodedCo
             for i, (op, arg) in enumerate(own.instrs[:index])
             if op is FOR_ITER and i < index < arg[0] and i not in ends
         ]
-        loops = [v for v in stack if type(v) is _Loop or type(v) is _Unrolled]
+        loops = [v for v in stack if type(v) is _Loop or isinstance(v, _Unrolled)]
         if len(loops) != len(headers):
             continue
         callers = [(p, i) for p, i, _ in frames[depth + 1 :]]

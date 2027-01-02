@@ -107,7 +107,11 @@ def _cache_size(value: int | None) -> int:
 
             raise InvalidValueError(f"{CACHE_SIZE_ENV} must be a positive integer, got {raw!r}")
         return int(raw)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if isinstance(value, bool) or not isinstance(value, int):
+        from .._errors import InvalidTypeError
+
+        raise InvalidTypeError(f"cache_size must be a positive integer, got {value!r}")
+    if value < 1:
         from .._errors import InvalidValueError
 
         raise InvalidValueError(f"cache_size must be a positive integer, got {value!r}")
@@ -213,7 +217,7 @@ def _static_key(value: Any) -> Any:
         return (t, tuple((k, _static_key(v)) for k, v in value.items()))
     try:
         hash(value)
-    except TypeError:
+    except (TypeError, SymbolicValueError):
         return (id, id(value))
     return (t, value)
 

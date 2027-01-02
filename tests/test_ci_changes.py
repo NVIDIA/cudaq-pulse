@@ -830,7 +830,11 @@ def _condition(text):
     for old, new in (
         ("!startsWith(github.ref, 'refs/heads/pull-request/')", "(not gpu_only)"),
         ("!inputs.perf_baseline", "(not perf_baseline)"),
-        ("github.event_name != 'pull_request'", "(not pull_request)"),
+        # A merge queue's group is tested as a pull request is.
+        (
+            "github.event_name != 'pull_request' && github.event_name != 'merge_group'",
+            "(not pull_request)",
+        ),
         ("&&", "and"),
     ):
         text = text.replace(old, new)
@@ -1316,7 +1320,7 @@ def test_the_pages_job_runs_every_test_that_reads_a_file_of_the_docs_class():
 
 def test_the_action_compares_a_pull_request_with_its_base_without_following_renames():
     action = (_ROOT / ".github/actions/changes/action.yml").read_text(encoding="utf-8")
-    assert '"$EVENT" != pull_request ]] ||' in action
+    assert '"$EVENT" != pull_request && "$EVENT" != merge_group ]] ||' in action
     assert "git diff --name-only --no-renames" in action
     assert action.count("ci-changes.py --all") == 1
 
@@ -1324,7 +1328,8 @@ def test_the_action_compares_a_pull_request_with_its_base_without_following_rena
 def test_the_summary_has_the_required_name_only_where_it_is_the_whole_run():
     ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     job = ci[ci.index("  ci-ok:\n") :]
-    assert "github.event_name == 'pull_request' || github.ref == 'refs/heads/main'" in job
+    review = "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+    assert f"{review} || github.ref == 'refs/heads/main'" in job
     assert "!inputs.perf_baseline && 'ci-ok' ||" in job
     assert _summary(_results(())).returncode != 0
 

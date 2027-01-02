@@ -709,6 +709,40 @@ static void check_simulation_stops(void) {
   cqp_buffer_free(expectations.storage);
 }
 
+/* A probe counts toward the limits on amplitude and on the number of
+ * pulses, as a readout does. */
+static void check_probe_limits(cqp_module module) {
+  const cqp_controller_limits limits = {
+      .size = sizeof(limits),
+      .samples_num = 1,
+      .samples_den = 1,
+      .granule = 1,
+      .waveform_samples = -1,
+      .max_frequencies_per_line = -1,
+      .flags = CQP_LIMIT_MEMORY_ONLY | CQP_LIMIT_MAX_AMPLITUDE,
+      .max_amplitude = 0.05,
+  };
+  cqp_controller_limit_result report = {.size = sizeof(report)};
+  assert(cqp_module_controller_check(module, &limits, &report) == CQP_OK);
+  assert(report.violation_count == 1 && report.unresolved_count == 0);
+  assert(strcmp(report.messages.data,
+                "line 0 (readout of qudit 3): the probe at 10 peaks at "
+                "amplitude 0.1; the controller plays at most 0.05 "
+                "(Controller.max_amplitude)") == 0);
+  cqp_buffer_free(report.messages);
+
+  cqp_pulse_memory_limits pulses = {
+      .size = sizeof(pulses), .clock_num = 1, .clock_den = 1};
+  assert(cqp_module_check_pulse_memory(module, &pulses, &report) == CQP_OK);
+  assert(report.violation_count == 1);
+  assert(strcmp(report.messages.data, "1 drives and readouts; the controller "
+                                      "plays at most 0") == 0);
+  cqp_buffer_free(report.messages);
+  pulses.max_pulses = 1;
+  assert(cqp_module_check_pulse_memory(module, &pulses, &report) == CQP_OK);
+  assert(report.violation_count == 0);
+}
+
 static void check_acquisition_windows(void) {
   const char ir[] =
       "module attributes {pulse.qudit_count = 4 : i64} {"
@@ -747,6 +781,7 @@ static void check_acquisition_windows(void) {
   assert(cqp_module_acquisition_windows(module, &windows) == CQP_ERR_ABI);
   windows.size = sizeof(windows);
   assert(cqp_module_acquisition_windows(module, &windows) == CQP_OK);
+  check_probe_limits(module);
   cqp_module_free(module);
 
   assert(windows.window_count == 2 && windows.round_count == 0);

@@ -137,12 +137,12 @@ export default function CarrierGraph({
       data: { label: <div className="flex items-stretch">
         <span aria-hidden="true" title="Drag to arrange" className="pulse-carrier-grip flex cursor-grab items-center px-1 text-[var(--pl-fg-subtle)]">⠿</span>
         {onSelect
-          ? <button type="button" aria-label={`${carrierLabel(id)}, Qudit ${id}`} aria-pressed={active}
+          ? <button type="button" aria-label={`${carrierLabel(id)}${count ? ` ${count}` : ''}, Qudit ${id}`} aria-pressed={active}
               title={[inSweep ? "Used by this sweep" : "", count ? `${count} calibration records` : ""].filter(Boolean).join(" · ") || undefined}
               className="nodrag nopan flex min-h-8 min-w-0 flex-1 items-center justify-center gap-1 px-1 font-mono text-xs font-semibold tabular-nums hover:bg-[var(--pl-surface-3)]"
               onClick={() => onSelect([id])}>
                 {inSweep && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--pl-accent)]" aria-hidden="true" />}
-                {carrierLabel(id)}{count > 0 && <sup aria-hidden="true" className="text-[0.625rem]">{count}</sup>}
+                {carrierLabel(id)}{count > 0 && <>{' '}<sup aria-hidden="true" className="text-[0.625rem]">{count}</sup></>}
               </button>
           : <span className="flex min-h-8 min-w-0 flex-1 items-center justify-center font-mono text-xs">{carrierLabel(id)}</span>}
       </div> },

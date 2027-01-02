@@ -59,17 +59,17 @@ describe("App header accessible names", () => {
 
     render(<App />);
 
-    const searchButton = await screen.findByRole("button", { name: "Search workspace" });
-    expect(searchButton).toHaveAccessibleName("Search workspace");
+    const searchButton = await screen.findByRole("button", { name: "Search workspace ⌘K" });
+    expect(searchButton).toHaveAccessibleName("Search workspace ⌘K");
     expect(searchButton).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
-    expect(searchButton).toHaveTextContent("Search workspace");
+    expect(searchButton).toHaveTextContent("Search workspace ⌘K");
 
     const switcher = screen.getByRole("button", {
       name: "Transmons Simulated. Switch workspace",
     });
     expect(switcher).toHaveAccessibleName("Transmons Simulated. Switch workspace");
     expect(switcher).not.toHaveAttribute("aria-description");
-    expect(switcher).toHaveTextContent("TransmonsSimulated");
+    expect(switcher).toHaveTextContent("Transmons Simulated");
   });
 
   it("matches visible text for a non-simulated workspace switcher", async () => {

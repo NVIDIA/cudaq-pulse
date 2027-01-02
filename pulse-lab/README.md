@@ -48,19 +48,7 @@ python3 -m pulselab visual-emit /path/to/project/visuals/rabi-chevron.pulse.json
 
 The Pulse Lab browser interface uses the original NVQConsole React app at `df1f8be` in `console/`. Open workspaces have primary navigation and a contextual row of section links. On narrow screens, open **Sections** to jump within a view. Choose Compact, Standard, or Large from **Settings → Text size**. The NVIDIA Dark, Light, and Retro themes are available. Compiler Explorer loads offline Monaco when you open the tab. Drag the handles or focus one and use the arrow keys to resize workspace files, the editor, and the output. The file tree remembers its width. The panes stack in narrow windows, where **View output** jumps to the compiler result.
 
-For the quickest way to work on the UI with hot reload, run the browser edition
-from `pulse-lab/console/` with Node.js 22 or 24. No Python or C++ setup is needed.
-
-```sh
-npm ci
-VITE_PULSE_RUNTIME=browser npm run dev
-```
-
-Open <http://localhost:5173/console/> to start in **Compiler** with the Transmons
-sample. Vite serves the sample files from the source tree. The browser keeps its
-own copies, so use a fresh browser profile to pick up changed samples or replace
-copies that contain HTML from an earlier dev session. **Compile** and **Run**
-need the WebAssembly engine, which this dev server does not provide.
+To change the interface itself, see [Working on the Pulse Lab UI](#working-on-the-pulse-lab-ui).
 
 To work with local projects, start the project-neutral workspace hub.
 
@@ -87,22 +75,124 @@ With a Pulse Builder graph open, select **Timeline** on the right. Drag an opera
 
 A visual motion channel binds a move line index. Each move sets the qudits, their source and destination sites, and the move duration. Compile shows move intervals, motion-line waits, and retained control flow. Stationary sequences with motion-line waits can run in both Labs. Simulating a reachable move requires a transport model, so direct MLIR runs with reachable moves return a diagnostic in both Labs.
 
-To rebuild the frontend, run the following in the project checkout.
+## Working on the Pulse Lab UI
+
+This section is for web developers changing the browser interface in `console/`. It needs no physics, Python or C++ knowledge. The interface is a React 18 and TypeScript app, built with Vite and Tailwind CSS and tested with Vitest.
+
+### Prerequisites
+
+- Node.js 22 or 24. The console's CI workflow uses Node 24. If `npm ci` prints an `EBADENGINE` warning, your terminal is using another version; switch, for example with `nvm use 22`, before you go on.
+- Python 3.11 or later, only to run the local service. The service uses just the Python standard library, so there is nothing to install.
+- Not the CUDA-Q Pulse toolchain. Without it, compiling or running an experiment shows a **Project toolchain needs setup** notice, and Compiler output reports `ModuleNotFoundError: No module named 'cudaq_pulse'`. That is expected and does not get in the way of UI work.
+
+Fork the repository, clone your fork and install the dependencies:
 
 ```sh
-cd console
+git clone https://github.com/<your-user>/cudaq-pulse.git
+cd cudaq-pulse/pulse-lab/console
 npm ci
-npm run build:pulse
 ```
 
-For frontend work with hot reload, run the service and the Vite dev server in two terminals. The dev server proxies `/api` and the other service paths to the service, so edits in `console/src/` reload in place at `http://localhost:5173/console/`.
+`npm ci` prints deprecation and `npm audit` warnings from the current dependencies; you can ignore them. Do not run `npm audit fix`, which rewrites `package-lock.json`.
+
+### Run the UI
+
+There are three ways to run it. Commands run from `pulse-lab/console/` unless they say otherwise.
+
+| Way | Use it for | Needs Python | Reloads on save |
+| --- | --- | --- | --- |
+| Browser edition | Most UI work | No | Yes |
+| Service and dev server | Work that needs the service, such as the launcher or a local project | Yes | Yes |
+| Service and built UI | Checking the production build before a pull request | Yes | No: rebuild and reload |
+
+**Browser edition.** Run the in-browser edition, which keeps workspaces in the browser:
+
+```sh
+VITE_PULSE_RUNTIME=browser npm run dev
+```
+
+Open <http://localhost:5173/console/>. It starts in **Compiler** with the Transmons sample. Vite serves the sample files from the source tree. The browser keeps its own copies of the samples. If a sample file shows HTML (it starts with `<!DOCTYPE html>`), the copy was saved during an earlier dev session: open the page in a private window, or clear the site data for `localhost:5173` (browser developer tools → **Application** → **Storage** → **Clear site data**) and reload. **Compile** and **Run** need the WebAssembly engine, which this dev server does not provide.
+
+**Service and dev server.** Start the service in one terminal, from `pulse-lab/`:
 
 ```sh
 python3 -m pulselab serve --state /tmp/pulse-lab-hub
-cd console && npm run dev
 ```
 
-If the service runs on another port (`--port`), point the proxy at it with `PULSE_LAB_URL`, for example `PULSE_LAB_URL=http://127.0.0.1:9000 npm run dev`.
+Then start the dev server in a second terminal, from `pulse-lab/console/`:
+
+```sh
+npm run dev
+```
+
+The dev server proxies `/api` and the other service paths to the service, so edits in `console/src/` reload in place at <http://localhost:5173/console/>. If the service runs on another port (`--port`), point the proxy at it with `PULSE_LAB_URL`, for example `PULSE_LAB_URL=http://127.0.0.1:9000 npm run dev`. If the service is not running, the dev server logs `http proxy error: /api` with `ECONNREFUSED 127.0.0.1:8765`: start the service, or use the browser edition instead. Work at `localhost:5173` in this setup: `127.0.0.1:8765` serves the last `npm run build:pulse` output, not your edits.
+
+**Service and built UI.** Build the interface, then serve it:
+
+```sh
+npm run build:pulse       # writes the built UI to pulse-lab/web/console/
+cd .. && python3 -m pulselab serve --state /tmp/pulse-lab-hub --open
+```
+
+This opens <http://127.0.0.1:8765>. Run `npm run build:pulse` again and reload after each change. `--open` needs a browser on the same system: under WSL, open the address in your Windows browser instead.
+
+On the launcher, choose **Transmons**. It opens in **Compiler**, and the side navigation has **Device**, **Calibration**, **Compiler** and **Run**. Transmons, Neutral Atoms and Cat Qubits are three kinds of simulated quantum hardware; treat them as sample projects.
+
+To see the design tokens and shared components in every theme, run the browser edition (`VITE_PULSE_RUNTIME=browser npm run dev`) and open the component gallery at <http://localhost:5173/console/gallery.html>. The gallery needs no service. The gallery is for development only: the production build fails if the app imports it.
+
+### Where things live
+
+Paths are under `console/src/`. Tests sit next to the code they cover, as `*.test.ts` or `*.test.tsx`.
+
+| Path | What it holds |
+| --- | --- |
+| `main.tsx` | The entry point that mounts the app. |
+| `App.tsx` | The shell: header, side navigation, the routes for the four views, and an error boundary around each view. Compiler is served at `/`; once opened, it stays mounted, hidden, while you switch views. |
+| `config/navigation.ts` | The four views (`NAV_TABS`) and the section links inside them, such as Device's **Quantum** and **Control System** categories. |
+| `design/` | Shared look and feel: `tokens.css` defines colours, spacing and type for each theme (`nvidia` is Dark, `nvidia-light` is Light, `nvidia-retro` is Retro). `base.css`, `components.css` and `shell.css` hold the shared `pl-` classes, and the rest are shared components such as the command palette, copy button and toasts. |
+| `pulse/rpc.ts` | Every call to the local service. `rpc()` posts to `/api`, or in the browser edition hands the call to `pulse/browser/`. |
+| `pulse/` | The views and their parts: the launcher (`WorkspacePicker.tsx`), Device, Calibration and Run (`DeviceWorkspace.tsx`, `CalibrationWorkspace.tsx`, `RunWorkspace.tsx`), the Assistant, and the toolchain notice. |
+| `components/` | Larger panels the views use: Compiler Explorer (`compiler/`), sweeps, topology, controller and history panels. |
+| `pulse/browser/` | The in-browser edition: its engine workers, workspaces stored in the browser, and sharing. |
+| `gallery/` | The development-only component gallery. |
+| `test/setup.ts` | Vitest setup shared by every test. |
+
+### Checks
+
+Run these from `pulse-lab/console/` before opening a pull request:
+
+```sh
+npm run test:run                    # the Vitest suite
+npx tsc --noEmit                    # type-check
+npx eslint <the files you changed>
+```
+
+CI runs `npm ci`, the type-check, the Vitest suite and the production build on Node 24 for every change under `pulse-lab/console/`. `npm run lint` over the whole app still reports older errors, so lint only the files you changed. ESLint also prints a warning that your TypeScript version is not officially supported by `@typescript-eslint`; it still lints correctly. If a test fails in the full suite but passes when you run its file on its own (`npx vitest run <file>`), it is timing-sensitive: mention it in the pull request rather than changing the test. Many existing files are not formatted by Prettier yet, so `npm run format` would rewrite the whole app: format only what you change, and keep the diff to your change.
+
+### UI conventions
+
+- **Colours come from the theme.** Use the CSS variables in `design/tokens.css` (`var(--pl-...)`) or the status colours in `tailwind.config.js`: `text-danger`, `text-warning`, `text-success`, `bg-danger-soft`, `bg-warning-soft`, `border-warning-line` and the like. Do not use raw Tailwind palette colours such as `text-red-500`: each theme supplies its own contrast-safe value, and a raw colour looks the same in all three.
+- **Tailwind builds its CSS from every `.ts` and `.tsx` file under `src/`**, including files the app never imports, so classes in an unused file still ship.
+- **Check new or changed UI for accessibility** with the [axe DevTools](https://www.deque.com/axe/devtools/) browser extension. The Vitest suite has no axe check; `npm run test:e2e` runs axe in headless Chrome on the launcher and each view (`console/e2e/README.md`), and CI runs it nightly rather than for each pull request.
+- **Show visual changes.** Add before and after screenshots in the Dark and Light themes to the pull request, and Retro too when colours change.
+
+### Open a pull request
+
+Follow [CONTRIBUTING.md](../CONTRIBUTING.md): take the issue with `/take` ([Taking an issue](../CONTRIBUTING.md#taking-an-issue)), branch from `main`, sign off each commit with `git commit -s` ([Developer Certificate of Origin](../CONTRIBUTING.md#developer-certificate-of-origin)), and give the pull request a title that says what changes for users. A pull request does not edit `CHANGELOG.md`.
+
+### Words you will see in the UI
+
+For full definitions, see the [CUDA-Q Pulse documentation](https://nvidia.github.io/cudaq-pulse/) and its glossary.
+
+- **Qudit**: one unit of quantum information on the device, like a qubit but able to use more than two levels. Charts and chip views show one entry per qudit, such as D1 or X2.
+- **Coupling**: a link between two qudits that lets them interact, drawn as a line between them in topology views.
+- **Experiment** or **recipe**: a saved `*.lab.json` file that names the program to run, its fixed inputs and the values to sweep. The UI says experiment; files and code say recipe.
+- **Sweep** and **sweep point**: a sweep runs the same program many times while changing one or more inputs, such as a drive amplitude, across a range. A sweep point is one combination of those values; **Point** in Compiler chooses which one to compile.
+- **Compile**: turn a pulse program into a timed form a controller can run. Compiler output shows the result or the errors.
+- **Pulse MLIR**: the text form of a pulse program that the compiler works on. Python and visual programs are translated into it, and Compiler output can display it.
+- **Schedule**: when each pulse, readout and wait starts on each line (a control channel that drives or reads a qudit), counted in clock cycles and shown as a timeline.
+- **Readout**: measuring a qudit's state during or at the end of a program. Run shows the results.
+- **Calibration**: the measured settings that make pulses work on a particular device, such as each qudit's frequency and pulse amplitude. The **Calibration database** keeps them.
 
 ## Use a project you already have
 

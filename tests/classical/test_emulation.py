@@ -319,6 +319,30 @@ def test_a_transport_for_a_link_the_control_system_lacks_is_refused():
     )
     with pytest.raises(pulse.InvalidTypeError, match=r"transport\['decoder'\] must be a Transport"):
         emulation.emulate(low, transport={"decoder": 100.0})
+    with pytest.raises(pulse.InvalidValueError) as raised:
+        emulation.emulate(low, transport={1: fast})
+    assert str(raised.value) == (
+        "transport names the link 1, which the control system does not have; its link ids are 0"
+    )
+
+
+def test_a_transport_for_an_unlisted_link_the_program_uses_is_taken():
+    @pulse.classical(max_latency_ns=1000, link=3)
+    def far(bits: pulse.Bits) -> pulse.Bits:
+        return [bits[0]]
+
+    @pulse.kernel
+    def asks_far(q):
+        m = readout(get_readout_line(q), square(300, 0.05))
+        if far.submit([m]).result()[0]:
+            drive(get_drive_line(q), square(40, 0.1))
+
+    low = pulse.compile(asks_far).lower(Q[0])
+    slow = emulation.Transport(fixed_ns=700)
+    result = emulation.emulate(low, transport={3: slow}, service_time="none", seed=1)
+    assert result.calls[0][0].latency_ns == 1400
+    with pytest.raises(pulse.InvalidValueError, match="its link ids are 0, 3"):
+        emulation.emulate(low, transport={2: slow})
 
 
 @pytest.mark.parametrize("arrival_ns", [602, 603])

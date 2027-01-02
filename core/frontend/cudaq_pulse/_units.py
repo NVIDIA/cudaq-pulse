@@ -546,7 +546,15 @@ def cycles_per_ns(clock_ghz: float) -> tuple[int, int]:
 
 
 def in_cycles(time: Time, clock_ghz: float) -> tuple[int, int]:
-    """*time* in cycles of a *clock_ghz* clock, exactly: a coprime numerator
-    and positive denominator."""
+    """*time* in cycles of a *clock_ghz* clock: a coprime numerator and
+    positive denominator. Exact, but that a float may be off by 4 units in
+    its last place, up to 2**-10 cycles: 1 / 0.45 GHz and 7 / 2.4 ns are no
+    decimals, and 9 ns of the first and 2.916666666666667 ns at 2.4 GHz are
+    20 and 7 cycles."""
     n, d = cycles_per_ns(clock_ghz)
-    return _reduced(time._n * n, time._d * d)
+    n, d = _reduced(time._n * n, time._d * d)
+    if d != 1:
+        whole = (2 * n + d) // (2 * d)
+        if abs(n - whole * d) << 50 <= min(abs(n), d << 40):
+            return whole, 1
+    return n, d

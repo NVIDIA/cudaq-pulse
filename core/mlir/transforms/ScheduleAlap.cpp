@@ -18352,9 +18352,22 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
               !std::get<0>(c)->hasAttr(kStatedPeriodAttr))
             std::get<0>(c)->removeAttr(kRoundsOffAttr);
       for (auto [loop, front, back, change] : crossings) {
-        if (!region.isAncestor(loop->getParentRegion()) ||
-            loop->hasAttr(kStatedPeriodAttr))
+        if (!region.isAncestor(loop->getParentRegion()))
           continue;
+        // A stated period rules out taking rounds off or splitting the
+        // loop. Keeping the later placement can change the drive phase.
+        if (auto period = loop->template getAttrOfType<mlir::IntegerAttr>(
+                kStatedPeriodAttr)) {
+          auto error = loop->emitError("this loop states a period of ");
+          error << period.getInt() << " cycles, and the "
+                << change->getName().stripDialect()
+                << " retune cannot repeat at that period";
+          if (front == 1 && back == 0)
+            error << " because the first round places it differently";
+          error << ". Write the affected rounds explicitly or move the "
+                   "retune to a point that repeats";
+          return mlir::failure();
+        }
         // What reshaping it adds to the rounds written out: each round
         // written out or peeled off copies the rounds written out inside the
         // loop, and a split copies them once (crossingCost).

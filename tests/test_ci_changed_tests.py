@@ -483,7 +483,8 @@ def test_each_test_job_runs_level_0_and_the_changed_files_on_a_pull_request(job)
     # Level 0 on a pull request with the list of paths, levels 0 to 2 otherwise,
     # in worker processes (pytest-xdist).
     assert options == (
-        "--durations=30 --level ${{ github.event_name == 'pull_request' && "
+        "--durations=30 --level ${{ (github.event_name == 'pull_request' || "
+        "github.event_name == 'merge_group') && "
         "format('0 --changed-paths={0}/changed-paths.txt', runner.temp) "
         "|| '2 -n auto --dist worksteal' }}"
     )
@@ -493,7 +494,10 @@ def test_each_test_job_runs_level_0_and_the_changed_files_on_a_pull_request(job)
     listing = text.index("      - name: Paths this pull request changes\n")
     assert listing < text.index("      - name: pytest\n")
     step = text[listing:].split("\n\n")[0]
-    assert "        if: github.event_name == 'pull_request'\n" in step
+    assert (
+        "        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')\n"
+        in step
+    )
     assert "continue-on-error" not in step
     assert "pull_request_target" not in _ci()
 
@@ -506,11 +510,17 @@ def test_the_paths_are_listed_as_the_changes_action_lists_them(job):
     action = (_ROOT / ".github/actions/changes/action.yml").read_text(encoding="utf-8")
     command = 'git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" --'
     assert command in action
-    assert "BASE: ${{ github.event.pull_request.base.sha }}" in action
+    assert (
+        "BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
+        in action
+    )
     step = _job(job)
     step = step[step.index("      - name: Paths this pull request changes\n") :]
     step = step.split("\n\n")[0] + "\n"
-    assert "          BASE: ${{ github.event.pull_request.base.sha }}\n" in step
+    assert (
+        "          BASE: ${{ github.event.pull_request.base.sha || "
+        "github.event.merge_group.base_sha }}\n" in step
+    )
     assert f'        run: {command} > "$RUNNER_TEMP/changed-paths.txt"\n' in step
     assert "${{" not in step.split("        run: ")[1]
 

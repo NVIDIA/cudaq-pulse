@@ -1461,8 +1461,9 @@ class ScheduledKernel:
         has none until it is lowered for a call, since the call's arguments
         decide it. A wait a float parameter sets counts once the module has
         values."""
-        # The clock exactly as its float holds it, as Fraction(clock_ghz) is.
-        numerator, denominator = self.quantum_system.clock_ghz.as_integer_ratio()
+        from ._clocks import cycle_ns
+
+        numerator, denominator = cycle_ns(self.quantum_system.clock_ghz)
         module = self._concrete() if self.rescheduled or self.carriers else self._module
         with self._lock:
             events = module.event_tree(_LISTED_EVENTS)
@@ -1491,7 +1492,7 @@ class ScheduledKernel:
             )
         if end.__class__ is not int:
             return Time(end / self.quantum_system.clock_ghz)
-        return _time(end * denominator, numerator)
+        return _time(end * numerator, denominator)
 
     def shot_duration(
         self, reset: float | Time | str = 0.0, *, residual: float | None = None

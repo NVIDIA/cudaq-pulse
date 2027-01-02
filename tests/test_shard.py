@@ -270,7 +270,10 @@ def test_ci_gives_each_shard_its_part_of_one_shard_count(job, build, first):
     push = json.loads(re.search(r"\n        shard: (\[[\d, ]+\])\n", text).group(1))
     count = int(re.search(r"\n      SHARDS: (\d+)\n", text).group(1))
     assert push == list(range(first, count + 1))
-    assert "github.event_name != 'pull_request'" in text.split("\n    needs:")[0]
+    assert (
+        "github.event_name != 'pull_request' && github.event_name != 'merge_group'"
+        in text.split("\n    needs:")[0]
+    )
     assert re.search(r"\n      PART: .*\btests\b", text)
     # The test job runs its build job's steps.
     built = _ci_job(build)
@@ -279,7 +282,10 @@ def test_ci_gives_each_shard_its_part_of_one_shard_count(job, build, first):
     name = anchor.group(1) if anchor else "leg-steps"
     assert f"\n    steps: *{name}\n" in text
     # macOS has no pull request part: a pull request runs no macOS job.
-    part = "${{ github.event_name == 'pull_request' && 'all' || 'build' }}"
+    part = (
+        "${{ (github.event_name == 'pull_request' || "
+        "github.event_name == 'merge_group') && 'all' || 'build' }}"
+    )
     if job == "test-macos":
         part = "build"
     assert f"\n      PART: {part}\n" in built

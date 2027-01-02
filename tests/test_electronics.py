@@ -385,6 +385,35 @@ def test_the_lines_of_one_sequencer_sample_at_one_rate():
 # ---- what a system checks ------------------------------------------------------
 
 
+def test_system_parts_validation():
+    out = Output(Sequencer(1.0), DAC(2.0), Tones(2), Memory(1024))
+    lines = [Line(out, QuantumElement(0).drive)]
+
+    assert System(parts={"out": out}, lines=lines).lines == tuple(lines)
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.parts\['spare'\].*got 3"):
+        System(parts={"out": out, "spare": 3}, lines=lines)
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"System\.parts\['notes'\].*rack 2"):
+        System(parts={"out": out, "notes": "rack 2"}, lines=lines)
+
+    with pytest.raises(pulse.InvalidValueError, match="name must not be empty"):
+        System(parts={"out": out, "": Tones(2)}, lines=lines)
+
+    with pytest.raises(pulse.InvalidTypeError, match="keyed by name"):
+        System(parts={"out": out, 1: Tones(2)}, lines=lines)
+
+
+@pytest.mark.parametrize("spare", [[], ()])
+def test_system_accepts_empty_part_collections(spare):
+    out = Output(Sequencer(1.0), DAC(2.0), Tones(2), Memory(1024))
+    lines = [Line(out, QuantumElement(0).drive)]
+
+    system = System(parts={"out": out, "spare": spare}, lines=lines)
+    assert system.parts["spare"] == ()
+    assert system.lines == tuple(lines)
+
+
 def test_a_line_from_hardware_outside_the_parts_is_refused():
     core = AWGCore()
     with pytest.raises(
@@ -1125,9 +1154,10 @@ def test_without_fine_delay_an_off_grid_delay_is_refused_when_the_system_is_made
         pulse.InvalidValueError,
         match=r"delayed 21\.5 ns, 1\.5 ns past 3 timesteps of 6\.66667 ns, and out has no "
         r"FineDelay to add the rest; give it a FineDelay, or calibrate the delay to 20 or "
-        r"26\.6667 ns",
+        r"26\.666666666667 ns",
     ):
         _fine(21.5)
+    assert lowered(_fine(26.666666666667)).schedule
     assert lowered(_fine(21.5, FineDelay(0.5, 4.0))).schedule
 
 

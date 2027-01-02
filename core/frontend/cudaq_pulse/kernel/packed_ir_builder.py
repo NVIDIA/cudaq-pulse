@@ -448,6 +448,9 @@ class PackedIRBuilder:
     # The lines first fetched in arms of ifs (kernel/_arm_lines.py): a dict
     # from the first if on.
     _arm_lines: Any = None
+    # The expressions _numeric_vids has the id of, kept so that Python gives
+    # the id to no other: a list from the first one on.
+    _expressions: Any = None
 
     def __init__(
         self,
@@ -479,9 +482,8 @@ class PackedIRBuilder:
         self._line_qudit: dict[int, int] = {}  # line vid → qudit
         self._param_vids: dict[int, int] = {}  # Parameter.index → vid
         self._param_names: dict[int, str] = {}  # Parameter.index → name
-        # Key by the expression object itself, not id(expression): temporary
-        # expressions may be collected and Python may reuse their integer IDs.
-        self._numeric_vids: dict[tuple[ParameterExpression | Selection, str], int] = {}
+        # Keyed by id(expression), whose hash would need its value.
+        self._numeric_vids: dict[tuple[Any, str], int] = {}
         # Open regions, innermost last: the yields seen so far in each, and
         # under "cached" the size of _numeric_vids when it opened.
         self._regions: list[dict[str, Any]] = []
@@ -1397,7 +1399,7 @@ class PackedIRBuilder:
             return self._emit_numeric_cast(base, value.dtype, expected_dtype)
 
         if isinstance(value, ParameterExpression):
-            cache_key = (value, expected_dtype)
+            cache_key = (id(value), expected_dtype)
             if cache_key in self._numeric_vids:
                 return self._numeric_vids[cache_key]
             if self._numeric_operand is value:
@@ -1456,7 +1458,9 @@ class PackedIRBuilder:
     def _expression_steps(
         self, value: ParameterExpression, expected_dtype: str
     ) -> Generator[tuple[Any, str], int, int]:
-        cache_key = (value, expected_dtype)
+        cache_key = (id(value), expected_dtype)
+        self._expressions = self._expressions or []
+        self._expressions.append(value)
         if value.op == "cast":
             target_dtype = value.dtype
             source_dtype = getattr(value.lhs, "dtype", "unknown")

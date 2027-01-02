@@ -4378,12 +4378,10 @@ private:
       const llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts) {
     for (mlir::scf::ForOp loop : peeled) {
       crossed(change, loop, std::max<int64_t>(fronts.lookup(loop), 1));
-      // Placed here, after the schedule passes, with the loop's first round
-      // not taken off: they are asked to take it off, as they do once a
-      // change asks (pulse::loopsAnswersCross). A loop that states its
-      // period is kept as stated.
-      if (!crossings && tripsOf(loop).value_or(0) > 1 &&
-          !loop->hasAttr("pulse.period_cycles"))
+      // Ask the scheduler even for a stated period. It must diagnose a
+      // change that cannot keep the period instead of silently applying
+      // the placement of later rounds to the first.
+      if (!crossings && tripsOf(loop).value_or(0) > 1)
         firstRoundsWanted = true;
     }
   }
