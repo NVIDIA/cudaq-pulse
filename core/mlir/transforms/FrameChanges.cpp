@@ -4375,7 +4375,10 @@ private:
         pulse::enclosingLoops(change);
     Rounds from(loops.size(), 0);
     for (mlir::scf::ForOp loop : peeled)
-      if (auto level = llvm::find(loops, loop); level != loops.end())
+      // A loop that states its period keeps its first round: compared over
+      // all of its rounds, as the placement before compares it.
+      if (auto level = llvm::find(loops, loop);
+          level != loops.end() && !loop->hasAttr("pulse.period_cycles"))
         from[level - loops.begin()] = std::max<int64_t>(fronts.lookup(loop), 1);
     return atOrAfter(next, at, loops, from);
   }
