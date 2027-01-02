@@ -1165,7 +1165,7 @@ class Kernel[**P]:
             for i in static:
                 _keyed_by_identity(values[i], names[i], keyed)
             if keyed:
-                entry.guard = pin_arguments(guard, fn, keyed)
+                entry.guard = pin_arguments(guard, fn, keyed, builder.dict_items)
                 entry.pins = tuple(value for _, value in keyed)
         if options.machine._line_delays and lowered.scheduled:
             # Only a kept entry is scheduled again, for its qudits.

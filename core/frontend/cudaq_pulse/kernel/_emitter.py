@@ -400,6 +400,21 @@ def _static_attr(holder: Any, name: str) -> Any:
     return attr
 
 
+def _pulse_property(obj: Any, name: str) -> types.FunctionType | None:
+    """The getter to inline, leaving custom attribute and descriptor lookup to Python."""
+    cls = type(obj)
+    if type.__getattribute__(cls, "__getattribute__") is not object.__getattribute__:
+        return None
+    descriptor = inspect.getattr_static(cls, name, None)
+    if type(descriptor) is property:
+        getter = descriptor.fget
+        if isinstance(getter, types.FunctionType) and _uses_pulse_ops(
+            getter, owner=obj, strict=True
+        ):
+            return getter
+    return None
+
+
 # Whether a helper called with *args* must be traced: it is passed IR
 # values, or futures (whose ``result()`` only a traced call can take),
 # directly or in a list or tuple.
@@ -1975,6 +1990,12 @@ class PulseIREmitter:
                             raise _attribute_error(obj, arg) from e
                     elif isinstance(obj, tuple) and len(obj) == 2 and obj[0] == "__unresolved__":
                         push((_UNRESOLVED, arg))
+                    elif (getter := _pulse_property(obj, arg)) is not None:
+                        if dict_items is not None:
+                            from ._guard import InlinedProperty
+
+                            dict_items[(id(obj), arg)] = InlinedProperty(type(obj), arg, getter)
+                        self._inline_helper(getter, [obj], None)
                     else:
                         push(_kept_attribute(obj, arg, dict_items))
 

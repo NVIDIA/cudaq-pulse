@@ -33,13 +33,20 @@ import weakref
 from collections import OrderedDict
 from itertools import compress
 from operator import itemgetter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .._errors import _hide
 from . import _bytecode_normalize as bc
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
+
+
+class InlinedProperty(NamedTuple):
+    owner: type
+    name: str
+    getter: types.FunctionType
+
 
 if TYPE_CHECKING:
     import threading
@@ -48,7 +55,8 @@ if TYPE_CHECKING:
 
     _Read = tuple[str, str, tuple[str, ...], bool]
     _TraceReads = dict[
-        tuple[int, Any] | types.FunctionType, tuple[Any, Any, Any] | types.FunctionType
+        tuple[int, Any] | types.FunctionType,
+        tuple[Any, Any, Any] | types.FunctionType | InlinedProperty,
     ]
     # Bound by _load (below).
     _generated: Callable[[tuple[tuple[Any, ...], ...]], Callable[[], bool]]
@@ -1121,8 +1129,10 @@ def _argument_reads(code: types.CodeType, name: str) -> list[tuple[str, ...]] | 
 
 # Whether a read of *chain* off *value* meets a method, which may read any
 # attribute of its object.
-def _meets_method(value: Any, chain: tuple[str, ...]) -> bool:
+def _meets_method(value: Any, chain: tuple[str, ...], dict_items: _TraceReads) -> bool:
     for attr in chain:
+        if isinstance(dict_items.get((id(value), attr)), InlinedProperty):
+            return True
         try:
             value = getattr(value, attr)
         except Exception:
@@ -1133,7 +1143,10 @@ def _meets_method(value: Any, chain: tuple[str, ...]) -> bool:
 
 
 def pin_arguments(
-    guard: Guard, fn: types.FunctionType, pinned: Iterable[tuple[str | None, Any]]
+    guard: Guard,
+    fn: types.FunctionType,
+    pinned: Iterable[tuple[str | None, Any]],
+    dict_items: _TraceReads,
 ) -> Guard:
     """*guard*, extended to compare the static arguments *pinned* that the
     cache keys by the object itself, so a change in place is seen:
@@ -1182,7 +1195,7 @@ def pin_arguments(
         reads = None
         if name is not None and _attributes(value):
             reads = _argument_reads(fn.__code__, name)
-        if reads is None or any(_meets_method(value, chain) for chain in reads):
+        if reads is None or any(_meets_method(value, chain, dict_items) for chain in reads):
             whole(value, _GLOBAL, (value,), 0, 0)
             continue
         # The registers of the argument and of each attribute read off it
@@ -1232,7 +1245,8 @@ def build_guard(
     *impure* marks a trace that evaluated a host call whose result may change
     between calls (``random.random()``); its guard never holds. *dict_items*
     records item and attribute reads as ``(id(obj), key) -> (obj, key, value)``
-    and indirect helpers as ``function -> function``. *dict_whole* holds the
+    except for inlined properties, which map to their getters. Indirect helpers
+    are recorded as ``function -> function``. *dict_whole* holds the
     ids of dicts iterated or tested with ``in``; without *dict_items* every
     dict is compared whole.
     """
@@ -1326,6 +1340,9 @@ def build_guard(
                 )
             follow(value, depth)
             for n, attr in enumerate(chain, start=1):
+                # Walk an inlined getter below, without running it as host Python.
+                if dict_items and isinstance(dict_items.get((id(value), attr)), InlinedProperty):
+                    break
                 try:
                     value = getattr(value, attr)
                 except Exception:
@@ -1364,6 +1381,13 @@ def build_guard(
         for record in dict_items.values():
             if isinstance(record, types.FunctionType):
                 walk_indirect(record)
+            elif isinstance(record, InlinedProperty):
+                # Compare the descriptor on the class, never the result of the getter.
+                owner, name, getter = record
+                key = ("owner", id(owner))
+                parent = bind(owner, _GLOBAL, (owner,), 0, key)
+                bind(getattr(owner, name), _ATTR, parent, name, (*key, name))
+                walk_indirect(getter)
             else:
                 container, index, value = record
                 items.setdefault(id(container), []).append((index, value))
