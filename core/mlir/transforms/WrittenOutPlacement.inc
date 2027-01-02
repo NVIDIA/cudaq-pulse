@@ -275,6 +275,44 @@ public:
     });
     for (mlir::scf::ForOp loop : loops)
       writeOut(loop);
+    // Each value's uses listed latest first, as in a program built in its
+    // order (a program written out): a tone played in both arms of a
+    // branch is found at the pulse its uses list first.
+    {
+      llvm::DenseMap<mlir::Operation *, unsigned> order;
+      written.walk<mlir::WalkOrder::PreOrder>(
+          [&](mlir::Operation *op) { order[op] = order.size(); });
+      llvm::SmallVector<mlir::OpOperand *, 8> uses;
+      llvm::SmallVector<unsigned, 8> byOrder, indices;
+      auto latestFirst = [&](mlir::Value value) {
+        uses.clear();
+        for (mlir::OpOperand &use : value.getUses())
+          uses.push_back(&use);
+        if (uses.size() < 2)
+          return;
+        byOrder.resize(uses.size());
+        std::iota(byOrder.begin(), byOrder.end(), 0u);
+        auto key = [&](unsigned i) {
+          return std::pair(order.lookup(uses[i]->getOwner()),
+                           uses[i]->getOperandNumber());
+        };
+        std::stable_sort(
+            byOrder.begin(), byOrder.end(),
+            [&](unsigned a, unsigned b) { return key(a) > key(b); });
+        indices.resize(uses.size());
+        for (unsigned at = 0; at < byOrder.size(); ++at)
+          indices[byOrder[at]] = at;
+        value.shuffleUseList(indices);
+      };
+      written.walk([&](mlir::Operation *op) {
+        for (mlir::Value result : op->getResults())
+          latestFirst(result);
+        for (mlir::Region &region : op->getRegions())
+          for (mlir::Block &block : region)
+            for (mlir::BlockArgument argument : block.getArguments())
+              latestFirst(argument);
+      });
+    }
     // Each copy of a change on the line its change is made on in the
     // function: a tone of its own, played on more than one line, is found
     // on the line its uses list first, and the copy lists them in another

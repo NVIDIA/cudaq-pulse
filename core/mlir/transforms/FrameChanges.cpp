@@ -96,6 +96,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tuple>
 #include <vector>
@@ -374,9 +375,11 @@ public:
   /// With `chosen` (FramePlacement::hasChosenValue), also notes whether a
   /// change of the function may have its value chosen while the program
   /// runs (anyChosen): a branch, or a change `chosen` says so of.
-  /// With `lineFor`, the acquisition of each change's line where it names
-  /// one, in place of the one lineOfTone finds (a copy of a function takes
-  /// the lines its changes are made on in the function).
+  /// With `lineFor`, the acquisition of the line of each change whose tone
+  /// plays no pulse before it, where it names one, in place of the one its
+  /// next pulse plays on (a copy of a function, whose uses are listed in
+  /// another order, takes the lines its changes are made on in the
+  /// function).
   LinesAtChanges(mlir::func::FuncOp function, bool segments,
                  bool (*chosen)(mlir::Operation *) = nullptr,
                  const llvm::DenseMap<mlir::Operation *, mlir::Operation *>
@@ -495,10 +498,7 @@ private:
       if (isFrameChange(&op)) {
         if (chosen && !anyChosen)
           anyChosen = chosen(&op);
-        mlir::Operation *line = lineFor ? lineFor->lookup(&op) : nullptr;
-        if (!line || !current.count(line))
-          line = lineOfTone(&op);
-        if (line)
+        if (mlir::Operation *line = lineOfTone(&op))
           if (mlir::Value version = current.lookup(line))
             lines[&op] = version;
         if (!opened.empty())
@@ -587,6 +587,10 @@ private:
       pulsesBefore[value] = last;
     if (last)
       return trace(lineOf(last));
+    if (lineFor)
+      if (mlir::Operation *line = lineFor->lookup(change);
+          line && current.count(line))
+        return line;
     if (mlir::Operation *next = nextPulse(change->getResult(0)))
       return trace(lineOf(next));
     return nullptr;
