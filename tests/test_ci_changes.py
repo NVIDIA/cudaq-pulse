@@ -294,19 +294,41 @@ def _job_text(workflow, job):
     return text[start : start + 1 + end.start()] if end else text[start:]
 
 
-# Each test job's matrix of parts, (first, SHARDS): 0 is the leg's checks,
-# 1 to SHARDS its pytest suite (tests/_shard.py). macOS runners are few and
-# queue, so its leg has fewer parts.
-_SHARDED = {"test": (0, 16), "test-macos": (0, 8), "test-free-threaded": (1, 16)}
+# Each test job's matrix of parts, (first, SHARDS on a push, SHARDS on a
+# pull request): 0 is the leg's checks, 1 to SHARDS its pytest suite
+# (tests/_shard.py). macOS runners are few and queue, so its leg has fewer
+# parts, and a pull request runs no macOS job.
+_SHARDED = {"test": (0, 16, 4), "test-macos": (0, 8, None), "test-free-threaded": (1, 16, 4)}
+_REVIEW = "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+
+
+def _parts(text):
+    """A test job's parts and SHARDS, ``{"push": ..., "pull request": ...}``:
+    a number and a list each, or one for both when they are written plainly."""
+    count = re.search(r"(?m)^      SHARDS: (.*)$", text).group(1)
+    shards = re.search(r"(?m)^        shard: (.*)$", text).group(1)
+    if count.isdigit():
+        return {"push": (int(count), json.loads(shards)), "pull request": None}
+    counts = re.fullmatch(r"\$\{\{ (.*) && (\d+) \|\| (\d+) \}\}", count)
+    lists = re.fullmatch(r"\$\{\{ fromJSON\((.*) && '(\[.*\])' \|\| '(\[.*\])'\) \}\}", shards)
+    assert counts and lists, (count, shards)
+    assert counts.group(1) == lists.group(1) == _REVIEW
+    return {
+        "push": (int(counts.group(3)), json.loads(lists.group(3))),
+        "pull request": (int(counts.group(2)), json.loads(lists.group(2))),
+    }
 
 
 @pytest.mark.parametrize("job", sorted(_SHARDED))
 def test_each_test_job_runs_every_part_of_its_leg_once(job):
     text = _job_text("ci.yml", job)
-    first, count = _SHARDED[job]
-    assert re.search(r"(?m)^      SHARDS: (\d+)$", text).group(1) == str(count)
-    shards = re.search(r"(?m)^        shard: \[([\d, ]+)\]$", text).group(1)
-    assert [int(part) for part in shards.split(",")] == list(range(first, count + 1))
+    first, count, review = _SHARDED[job]
+    parts = _parts(text)
+    assert parts["push"] == (count, list(range(first, count + 1)))
+    if review is None:
+        assert parts["pull request"] is None
+    else:
+        assert parts["pull request"] == (review, list(range(first, review + 1)))
     if first == 0:
         assert (
             "PART: ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'guard'"
@@ -318,6 +340,41 @@ def test_each_test_job_runs_every_part_of_its_leg_once(job):
     assert ci.count("format('{0}/{1}', matrix.shard, env.SHARDS)") == 2
     assert ci.count('--shard="$SHARD"') == 3
     assert ci.count("-${{ matrix.shard || 1 }}\n") == 2
+
+
+@pytest.mark.parametrize(
+    ("build", "steps"), [("build", "leg-steps"), ("build-free-threaded", "free-threaded-steps")]
+)
+def test_a_pull_request_leaves_a_heavy_selection_to_the_test_job(build, steps):
+    """On a pull request the build job's pytest step weighs the selection
+    (tests/_shard.py, --split-above); over the line it runs none, and the job
+    turns into a push's build job: it packs the leg's build for the test
+    job's parts and leaves them its checks and its perf guard. Its output
+    split says so to the test job and to the summary."""
+    text = _job_text("ci.yml", build)
+    assert "\n    outputs:\n      split: ${{ steps.pytest.outputs.split }}\n" in text
+    body = text[text.index(f"    steps: &{steps}\n") :]
+    names = re.findall(
+        r"(?m)^      - (?:name: (.*)|if: .*\n        uses: actions/(upload)-artifact)", body
+    )
+    order = [name or upload for name, upload in names]
+    pytest_at = order.index("pytest")
+    assert order[pytest_at + 1 : pytest_at + 4] == [
+        "Leave the tests to the test job",
+        "Pack the build tree",
+        "upload",
+    ]
+    step = body.split("\n      - name: pytest\n", 1)[1].split("\n      - ", 1)[0]
+    assert "id: pytest\n" in step
+    assert "SPLIT_ABOVE: ${{ env.PART == 'all' && '300' || '' }}\n" in step
+    assert '${SPLIT_ABOVE:+--split-above="$SPLIT_ABOVE" --split-output="$GITHUB_OUTPUT"}' in step
+    leave = body.split("\n      - name: Leave the tests to the test job\n", 1)[1]
+    assert leave.startswith(
+        "        if: steps.pytest.outputs.split == 'true'\n"
+        '        run: echo "PART=build" >> "$GITHUB_ENV"\n'
+    )
+    pack = body.split("\n      - name: Pack the build tree\n", 1)[1]
+    assert pack.startswith("        if: env.PART == 'build'\n")
 
 
 def test_export_equivalence_runs_every_cpu_shard():
@@ -337,7 +394,8 @@ def test_the_perf_guard_is_a_part_of_its_own_on_every_leg_that_runs_it():
     """On a push and a manual run each leg's perf guard (scaling and memory)
     runs beside its checks, not after them, which made the checks the
     longest job of the run; a pull request's build job still runs it with
-    everything else (PART all). Every leg that ran it with its checks has a
+    everything else (PART all), unless it leaves its tests to the test job's
+    parts, where the guard is a part again. Every leg that ran it with its checks has a
     guard part: the Linux x86-64 legs and macOS, never linux-aarch64."""
     ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     legs = ci[ci.index("    steps: &leg-steps\n") : ci.index("\n  build-macos:\n")]
@@ -819,6 +877,43 @@ def test_a_pull_request_is_held_to_one_job_per_leg():
     assert _summary(_results(_PYTHON_JOBS), python, PULL_REQUEST="false").returncode == 0
 
 
+def _split_needs(results, answers, **split):
+    """The needs context with build's and build-free-threaded's ``split``."""
+    needs = _needs(results, answers)
+    for job, value in split.items():
+        needs[job.replace("_", "-")]["outputs"] = {"split": value}
+    return needs
+
+
+@pytest.mark.parametrize(("build", "free_threaded"), [("true", ""), ("", "true"), ("true", "true")])
+def test_a_pull_request_whose_build_left_its_tests_is_held_to_the_test_job(build, free_threaded):
+    """A build job whose tests weighed too much for one job says so in its
+    output ``split``; the summary then needs that leg's test job, and only
+    that one, and never macOS."""
+    python = _answers("python")
+    wanted = {"test"} if build else set()
+    wanted |= {"test-free-threaded"} if free_threaded else set()
+    others = ("test", "test-macos", "test-free-threaded", "build-macos")
+    ran = tuple(job for job in _PYTHON_JOBS if job not in others) + tuple(sorted(wanted))
+    split = {"build": build, "build_free_threaded": free_threaded}
+
+    def summary(results):
+        needs = _split_needs(results, python, **split)
+        return _run_ok("summary", needs=needs, PULL_REQUEST="true").returncode
+
+    assert summary(_results(ran)) == 0
+    # The test job it needs, skipped, fails the run, as one it does not
+    # need that ran does.
+    for job in wanted:
+        assert summary(_results(ran, **{job: "skipped"})) == 1
+    for job in {"test", "test-free-threaded"} - wanted:
+        assert summary(_results(ran, **{job: "success"})) == 1
+    assert summary(_results(ran, **{"test-macos": "success"})) == 1
+    # Only "true" splits.
+    needs = _split_needs(_results(ran), python, build="false", build_free_threaded="false")
+    assert _run_ok("summary", needs=needs, PULL_REQUEST="true").returncode == (1 if wanted else 0)
+
+
 def _condition(text):
     """A job's ``if:`` as a Python expression of the run's context and the
     classifier's answers; only the forms the workflow uses are read."""
@@ -838,6 +933,10 @@ def _condition(text):
         ("&&", "and"),
     ):
         text = text.replace(old, new)
+    # The build jobs' word that they left their tests to the test jobs.
+    text = text.replace("needs.build.outputs.split == 'true'", "split")
+    text = text.replace("needs.build-free-threaded.outputs.split == 'true'", "split_free_threaded")
+    text = text.replace("||", "or")
     text = re.sub(r"needs\.changes\.outputs\.(\w+) == 'true'", r"\1", text)
     text = re.sub(r"needs\.changes\.outputs\.(\w+) != 'true'", r"(not \1)", text)
     assert re.fullmatch(r"[a-z_() ]+", text), f"a condition this test cannot read: {text}"
@@ -851,7 +950,17 @@ def test_the_plan_is_the_condition_of_each_job():
     conditions = {job: _condition(condition) for job, (_, condition) in jobs.items() if job in _ALL}
     assert set(conditions) == set(_ALL)
     plan = _ok().plan
-    for gpu_only, perf_baseline, pull_request, widest, console in itertools.product(
+    for (
+        gpu_only,
+        perf_baseline,
+        pull_request,
+        split,
+        split_ft,
+        widest,
+        console,
+    ) in itertools.product(
+        (False, True),
+        (False, True),
         (False, True),
         (False, True),
         (False, True),
@@ -863,6 +972,8 @@ def test_the_plan_is_the_condition_of_each_job():
             "gpu_only": gpu_only,
             "perf_baseline": perf_baseline,
             "pull_request": pull_request,
+            "split": split,
+            "split_free_threaded": split_ft,
         }
         planned = plan(**answers, **context)
         assert set(planned) == set(_ALL)

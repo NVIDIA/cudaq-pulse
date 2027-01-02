@@ -248,7 +248,11 @@ levels 0 to 2 into 16 jobs (8 on macOS; `SHARDS` in `ci.yml`), each in one
 worker process per CPU, an idle worker taking tests from a busy one
 (pytest-xdist, `-n auto --dist worksteal`); a pull request builds and tests
 each Linux leg in one job and one process, and runs no macOS job (macOS
-runs on `main`, on a manual run and every night).
+runs on `main`, on a manual run and every night). When the tests a pull
+request selects weigh 300 s or more by `tests/durations.json`
+(`--split-above`), its build jobs run none of them and the test jobs run
+them in 4 parts, each in one process, beside the leg's checks and its perf
+guard, each a part of its own.
 `--shard I/N` keeps part I of N of the selected tests, balanced by the times
 in `tests/durations.json` (`tests/_shard.py`); the same locally:
 `pytest tests --level 2 -n auto --dist worksteal -m "not gpu" --shard 1/16`.

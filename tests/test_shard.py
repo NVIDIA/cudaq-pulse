@@ -238,6 +238,47 @@ def test_the_second_run_of_a_shard_runs_all_its_failed_tests(tmp_path):
     )
 
 
+@pytest.mark.parametrize("above", [0, 1e9])
+def test_a_selection_that_weighs_too_much_runs_none_and_says_so(tmp_path, above):
+    """--split-above: a selection that weighs SECONDS or more runs nothing,
+    exits with status 0 and appends split=true to --split-output; a lighter
+    one runs whole, as without the option, and writes nothing."""
+    (tmp_path / "conftest.py").write_text(textwrap.dedent(_CONFTEST).lstrip())
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "test_some.py").write_text(textwrap.dedent(_TESTS).lstrip())
+    out = tmp_path / "output"
+    out.write_text("before=1\n")
+    log = tmp_path / "durations.tsv"
+    run = _pytest(
+        tmp_path,
+        "--shard=1/1",
+        f"--durations-log={log}",
+        f"--split-above={above}",
+        f"--split-output={out}",
+        "-k",
+        "not 17",
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    if above == 0:
+        assert out.read_text() == "before=1\nsplit=true\n"
+        assert "the 23 selected tests weigh" in run.stdout
+        assert "they run in parts, in the test job" in run.stdout
+        assert log.read_text() == ""
+    else:
+        assert out.read_text() == "before=1\n"
+        assert len(log.read_text().splitlines()) == 23
+
+
+def test_split_above_needs_an_output_and_seconds(tmp_path):
+    (tmp_path / "conftest.py").write_text(textwrap.dedent(_CONFTEST).lstrip())
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "test_some.py").write_text(textwrap.dedent(_TESTS).lstrip())
+    for args in (["--split-above=10"], ["--split-above=-1", f"--split-output={tmp_path / 'o'}"]):
+        run = _pytest(tmp_path, *args)
+        assert run.returncode == 4, run.stdout + run.stderr
+        assert "--split-above takes seconds >= 0 and needs --split-output" in run.stderr
+
+
 _CI = _ROOT / ".github" / "workflows" / "ci.yml"
 _TOOL = _ROOT / "tools" / "ci" / "test-durations.py"
 # A wheel's copy of the tests (tests/_sources.py) has neither.
@@ -263,17 +304,29 @@ def _ci_job(name):
     ],
 )
 def test_ci_gives_each_shard_its_part_of_one_shard_count(job, build, first):
-    """The parts of a push to main are 1 to SHARDS, and pytest gets SHARDS;
-    part 0 of the test job is the leg's checks. A pull request runs no test
-    job: its build job runs the tests whole."""
+    """The parts of a run are 1 to SHARDS, and pytest gets SHARDS; part 0 of
+    the test job is the leg's checks. A pull request runs a test job only
+    when its build job left the tests to it (--split-above), in fewer parts,
+    and never on macOS."""
     text = _ci_job(job)
-    push = json.loads(re.search(r"\n        shard: (\[[\d, ]+\])\n", text).group(1))
-    count = int(re.search(r"\n      SHARDS: (\d+)\n", text).group(1))
-    assert push == list(range(first, count + 1))
-    assert (
-        "github.event_name != 'pull_request' && github.event_name != 'merge_group'"
-        in text.split("\n    needs:")[0]
-    )
+    shards = re.search(r"\n        shard: (.*)\n", text).group(1)
+    count = re.search(r"\n      SHARDS: (.*)\n", text).group(1)
+    review = "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+    if count.isdigit():
+        pairs = [(int(count), json.loads(shards))]
+    else:
+        lists = re.fullmatch(r"\$\{\{ fromJSON\((.*) && '(.*)' \|\| '(.*)'\) \}\}", shards)
+        counts = re.fullmatch(r"\$\{\{ (.*) && (\d+) \|\| (\d+) \}\}", count)
+        assert lists.group(1) == counts.group(1) == review
+        pairs = [(int(counts.group(n)), json.loads(lists.group(n))) for n in (2, 3)]
+    for parts, listed in pairs:
+        assert listed == list(range(first, parts + 1))
+    head = text.split("\n    needs:")[0]
+    assert "github.event_name != 'pull_request' && github.event_name != 'merge_group'" in head
+    if job == "test-macos":
+        assert "outputs.split" not in head
+    else:
+        assert f"|| needs.{build}.outputs.split == 'true')" in head
     assert re.search(r"\n      PART: .*\btests\b", text)
     # The test job runs its build job's steps.
     built = _ci_job(build)
@@ -289,7 +342,7 @@ def test_ci_gives_each_shard_its_part_of_one_shard_count(job, build, first):
     if job == "test-macos":
         part = "build"
     assert f"\n      PART: {part}\n" in built
-    assert "|| format('{0}/{1}', matrix.shard, env.SHARDS) }}" in steps
+    assert "env.PART == 'tests' && format('{0}/{1}', matrix.shard, env.SHARDS) || '1/1'" in steps
     assert '--shard="$SHARD" --durations-log="$RUNNER_TEMP/durations.tsv"' in steps
 
 

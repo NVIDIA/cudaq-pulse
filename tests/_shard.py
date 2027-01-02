@@ -26,6 +26,14 @@ heads of the runs, longest first, each to the run with the least time so
 far, and fills the runs with the other tests in their collected order, so
 the long tests start at once and the short ones are the ones taken.
 
+``--split-above SECONDS --split-output PATH`` is a pull request's build job
+(``.github/workflows/ci.yml``): when the selected tests weigh SECONDS or more
+in all, by the same times, it runs none of them, says so, appends
+``split=true`` to PATH (the step's ``$GITHUB_OUTPUT``) and exits with status
+0, and the test job then runs them in parts with ``--shard``. A lighter
+selection runs whole, as without the options. Every Linux leg collects the
+same node ids, so every leg decides alike.
+
 ``--durations-log PATH`` appends one line per test as it ends, ``<node
 id><TAB><outcome><TAB><seconds><TAB><reason>``, the reason the phase and the
 first error line of a failure, and prints a failed test's name and reason as it
@@ -151,6 +159,10 @@ class ShardPlugin:
         self.config = config
         option = config.getoption("--shard")
         self.shard = parse(option) if option else None
+        self.split_above = config.getoption("--split-above")
+        self.split_output = config.getoption("--split-output")
+        if self.split_above is not None and (self.split_above < 0 or not self.split_output):
+            raise pytest.UsageError("--split-above takes seconds >= 0 and needs --split-output")
         self.log_path = config.getoption("--durations-log")
         # Under pytest-xdist the controller writes the log; workers send it
         # their reports.
@@ -167,7 +179,11 @@ class ShardPlugin:
         # --last-failed collects only the failed tests: split again, they
         # would fall into other parts and never run (tests/_run.py's second
         # run keeps --shard). The cache holds this job's failures, so run them all.
-        if not self.shard or config.getoption("lf", False):
+        if config.getoption("lf", False):
+            return
+        if self.split_above is not None:
+            self._split(items)
+        if not self.shard:
             return
         index, count = self.shard
         recorded = load()
@@ -181,6 +197,19 @@ class ShardPlugin:
         if workers > 1:
             kept = [kept[i] for i in order([item.nodeid for item in kept], workers, recorded)]
         items[:] = kept
+
+    def _split(self, items: list[pytest.Item]) -> None:
+        """Run none of *items* when they weigh ``--split-above`` seconds or more."""
+        seconds = sum(weights([item.nodeid for item in items], load()))
+        if seconds < self.split_above:
+            return
+        with open(self.split_output, "a", encoding="utf-8") as out:
+            out.write("split=true\n")
+        pytest.exit(
+            f"the {len(items)} selected tests weigh {seconds:.0f} s by tests/durations.json, "
+            f"{self.split_above:.0f} s or more: they run in parts, in the test job",
+            returncode=0,
+        )
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if self.log is None:
@@ -218,6 +247,20 @@ def add_options(parser: pytest.Parser) -> None:
         metavar="I/N",
         default=None,
         help="run part I of N of the selected tests, balanced by tests/durations.json",
+    )
+    group.addoption(
+        "--split-above",
+        metavar="SECONDS",
+        type=float,
+        default=None,
+        help="run none of the selected tests when they weigh SECONDS or more by "
+        "tests/durations.json, and append split=true to --split-output",
+    )
+    group.addoption(
+        "--split-output",
+        metavar="PATH",
+        default=None,
+        help="the file --split-above appends split=true to",
     )
     group.addoption(
         "--durations-log",

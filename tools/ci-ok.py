@@ -17,7 +17,10 @@ them there is no plan to hold the run to. ``GPU_ONLY=true`` (a
 pull-request/<N> branch, which runs the gpu job alone) plans no job, and
 ``PERF_BASELINE=true`` (a manual run that takes the perf gate's baseline)
 plans the classifier and the perf gate. ``PULL_REQUEST=true`` plans no test
-job: on a pull request each leg is tested in its build job.
+job: on a pull request each leg is tested in its build job, unless the build
+job's output ``split`` is ``true`` (its tests weighed too much for one job),
+which plans the test job; the same for build-free-threaded and
+test-free-threaded.
 
 ``ci-ok.py classifier NAME...`` is the first step of a job that
 ``sanitizers.yml`` gates on the classifier: it fails
@@ -71,33 +74,44 @@ def plan(
     gpu_only: bool = False,
     perf_baseline: bool = False,
     pull_request: bool = False,
+    split: bool = False,
+    split_free_threaded: bool = False,
 ) -> dict[str, bool]:
     """Whether each job of ``ci.yml`` that the summary waits for runs.
 
     The same conditions as the jobs' ``if:`` lines; tests/test_ci_changes.py
-    holds the two together.
+    holds the two together. *split* and *split_free_threaded* are the
+    ``split`` outputs of build and build-free-threaded.
     """
     whole = not gpu_only and not perf_baseline
-    # A pull request tests each leg in its build job.
-    shards = whole and python and not pull_request
+    # macOS runs on a push to main and a manual run, not on a pull request.
+    macos = whole and python and not pull_request
     return {
         "changes": not gpu_only,
         "lint": whole,
         "console": whole and console,
         "build": whole and python,
-        # macOS runs on a push to main and a manual run, not on a pull request.
-        "build-macos": shards,
-        "test": shards,
-        "test-macos": shards,
+        "build-macos": macos,
+        # A pull request tests each leg in its build job, or in the test
+        # job's parts when the build job left its tests to them.
+        "test": whole and python and (not pull_request or split),
+        "test-macos": macos,
         "perf-gate": not gpu_only and python,
         "build-free-threaded": whole and python,
         "perf-gate-base": whole and python,
-        "test-free-threaded": shards,
+        "test-free-threaded": whole and python and (not pull_request or split_free_threaded),
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,
         "export-v2-equivalence-build": whole and docs,
         "export-v2-equivalence": whole and docs,
     }
+
+
+def _split(needs: dict, job: str) -> bool:
+    """Whether *job* left its tests to its test job (its output ``split``)."""
+    need = needs.get(job)
+    outputs = need.get("outputs") if isinstance(need, dict) else None
+    return isinstance(outputs, dict) and outputs.get("split") == "true"
 
 
 def summary(
@@ -121,7 +135,12 @@ def summary(
         ]
         return problems
     planned = plan(
-        **answers, gpu_only=gpu_only, perf_baseline=perf_baseline, pull_request=pull_request
+        **answers,
+        gpu_only=gpu_only,
+        perf_baseline=perf_baseline,
+        pull_request=pull_request,
+        split=_split(needs, "build"),
+        split_free_threaded=_split(needs, "build-free-threaded"),
     )
     for job, wanted in planned.items():
         if job not in results:
