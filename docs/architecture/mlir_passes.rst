@@ -296,7 +296,11 @@ pulse-frame-changes
    are taken when the schedule passes look for loops to reshape, once per
    program. A change with more than 64 copies in the written-out copy, the
    changes of a function whose copy would hold more than 256 of them, and
-   any change of a function with calls keep their places.
+   any change of a function with calls keep their places. The copy is
+   made only in a function where the placement found such a change: one
+   with no place of its own in each round, or one no pulse of its round
+   plays with that its last round makes after the pulse past its loop. A
+   function without one is placed once, as before.
 
 Calls
 -----

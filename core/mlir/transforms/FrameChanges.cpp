@@ -1178,10 +1178,60 @@ private:
         time = std::move(held);
     }
     pulse::setTiming(change, time->base, 0, time->periods);
+    // A change that no pulse of its round plays with, made in its loop's
+    // last round later than the pulse after the loop it hands its tone to:
+    // the rounds written out make it before that pulse, so the kept place
+    // is checked as they make it (WrittenOutPlacement).
+    if (depth && !mlir::isa<pulse::ShiftPhaseOp>(change) &&
+        !unsure.contains(change) && startsPastItsLoop(change, *time, depth))
+      unsure.insert(change);
     // A change after it on its tone finds it where it is placed now, not
     // where a lookup before it found it.
     if (chosenHere(change))
       free.erase(change->getResult(0));
+  }
+
+  /// Whether `change`, at `time` over its `depth` loops, hands its tone out
+  /// of the innermost of them to a pulse, none of its round playing with
+  /// it, and is made in the last round later than that pulse starts (both
+  /// in the first round of the loops around). Only a change no pulse plays
+  /// with in its round is followed, so that this costs the others one
+  /// lookup of firstPulse's.
+  bool startsPastItsLoop(mlir::Operation *change, const Time &time,
+                         size_t depth) {
+    mlir::Value tone = change->getResult(0);
+    if (firstPulse(tone, /*intoLoops=*/true))
+      return false;
+    mlir::scf::ForOp loop;
+    // Through the changes after it and the arms it is made in, to the
+    // innermost loop's yield.
+    mlir::Value out;
+    for (int steps = 0; tone && !out && steps < 16; ++steps) {
+      mlir::Value onward;
+      for (mlir::OpOperand &use : tone.getUses()) {
+        mlir::Operation *user = use.getOwner();
+        if (isFrameChange(user) && use.getOperandNumber() == 0)
+          onward = user->getResult(0);
+        else if (mlir::isa<mlir::scf::YieldOp>(user)) {
+          mlir::Operation *holder = user->getParentOp();
+          if (mlir::isa<mlir::scf::IfOp>(holder))
+            onward = holder->getResult(use.getOperandNumber());
+          else if ((loop = mlir::dyn_cast<mlir::scf::ForOp>(holder)))
+            out = loop.getResult(use.getOperandNumber());
+        }
+        if (out || onward)
+          break;
+      }
+      tone = onward;
+    }
+    if (!out || pulse::enclosingLoops(loop).size() + 1 != depth)
+      return false;
+    std::optional<int64_t> trips = pulse::constantTripCount(loop);
+    mlir::Operation *next = firstPulse(out, /*intoLoops=*/true);
+    if (!trips || *trips < 1 || !next || !pulse::hasStart(next))
+      return false;
+    int64_t last = time.base + time.periods[depth - 1] * (*trips - 1);
+    return last > *pulse::startCycles(next);
   }
 
 #if PULSE_COUPLED
