@@ -202,9 +202,14 @@ bool followedChange(mlir::Operation *change) {
 }
 #endif
 
-bool isFrameChange(mlir::Operation *op) {
-  return mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
-                   pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op);
+// Kept inline, as four compares of the op's type: the placement walks ask
+// it of every op they pass.
+LLVM_ATTRIBUTE_ALWAYS_INLINE bool isFrameChange(mlir::Operation *op) {
+  mlir::TypeID id = op->getName().getTypeID();
+  return id == mlir::TypeID::get<pulse::ShiftPhaseOp>() ||
+         id == mlir::TypeID::get<pulse::SetPhaseOp>() ||
+         id == mlir::TypeID::get<pulse::ShiftFrequencyOp>() ||
+         id == mlir::TypeID::get<pulse::SetFrequencyOp>();
 }
 
 bool isPulse(mlir::Operation *op) {
@@ -865,7 +870,8 @@ public:
     // loop's first round taken off where that one makes it elsewhere. At
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
-    if (depth && !opensRounds && retimes(change) &&
+    // So too past a kept loop, on a line it frees at no time freeAt finds.
+    if (!opensRounds && retimes(change) && (depth || (line && !freeAt(line))) &&
         (!chosenHere(change) || inArmOnly(change))) {
       // Right after a change placed so, with the same line, and the changes
       // between made with it: made with it too, as carriedPlace would find.
@@ -888,6 +894,19 @@ public:
           return;
         }
     }
+    // One that does not retime, right after a change placed so: made with it,
+    // as its tone is free there. At the start of its round it could come after
+    // the pulse that plays with it, where the rounds take no time.
+    if (depth && !opensRounds && !carriedLines.empty())
+      if (mlir::Operation *def = change->getOperand(0).getDefiningOp();
+          def && def->getBlock() == change->getBlock())
+        if (auto with = carriedLines.find(def);
+            with != carriedLines.end() && with->second == line &&
+            !retimes(change) && !chosenHere(change)) {
+          finish(change, timeOf(def, 0), nullptr, opener, depth);
+          carriedLines[change] = line;
+          return;
+        }
     if (time) {
       source = sourceOf(change->getOperand(0));
       // Free after a change made once its value is in: that change, in
@@ -1152,50 +1171,59 @@ private:
       free.erase(change->getResult(0));
   }
 
-#if PULSE_COUPLED
-  /// Where a line is free, as a pattern over the loops around it (`at`),
-  /// and in the first round of the innermost of them where that differs
-  /// (`first`, its period there 0).
-  struct Free {
-    Time at;
-    std::optional<Time> first;
-  };
-
   static bool same(const Time &a, const Time &b) {
     return a.base == b.base && a.periods == b.periods;
   }
 
-  /// `free` over `depth` loops, which take in its own: none if a deeper
-  /// loop would take in a first round that differs.
-  static std::optional<Free> deepened(Free free, size_t depth) {
-    if (free.first && free.at.periods.size() != depth)
-      return std::nullopt;
-    free.at.periods.resize(depth, 0);
-    return free;
+  /// A round of each of some loops, outermost first.
+  using Rounds = llvm::SmallVector<int64_t, 2>;
+
+  /// Round `from` of the innermost of `loops`, the first of the rest.
+  static Rounds innermostFrom(llvm::ArrayRef<mlir::scf::ForOp> loops,
+                              int64_t from) {
+    Rounds rounds(loops.size(), 0);
+    if (!rounds.empty())
+      rounds.back() = from;
+    return rounds;
   }
 
   /// Whether `a` is at or after `b` in each round of `loops` (outermost
-  /// first) from round `from` of the innermost on: what the two differ by
-  /// is least at a corner of the rounds.
+  /// first) from round `from` of the innermost on.
   static bool atOrAfter(const Time &a, const Time &b,
                         llvm::ArrayRef<mlir::scf::ForOp> loops,
                         int64_t from = 0) {
+    return atOrAfter(a, b, loops, innermostFrom(loops, from));
+  }
+
+  /// The least `a` is after `b` in the rounds of `loops` from `from` on (least
+  /// at a corner of them); the least number where a loop's rounds are not
+  /// known.
+  static int64_t leastBetween(const Time &a, const Time &b,
+                              llvm::ArrayRef<mlir::scf::ForOp> loops,
+                              const Rounds &from) {
     int64_t least = a.base - b.base;
     for (size_t l = 0; l < loops.size(); ++l) {
       int64_t by = a.periods[l] - b.periods[l];
-      int64_t low = l + 1 == loops.size() ? from : 0;
       if (by >= 0) {
-        least += by * low;
+        least += by * from[l];
         continue;
       }
       std::optional<int64_t> trips = pulse::constantTripCount(loops[l]);
       if (!trips)
-        return false;
-      least += by * std::max<int64_t>(*trips - 1, low);
+        return std::numeric_limits<int64_t>::min();
+      least += by * std::max<int64_t>(*trips - 1, from[l]);
     }
-    return least >= 0;
+    return least;
   }
 
+  /// atOrAfter, from the round of each loop `from` gives on.
+  static bool atOrAfter(const Time &a, const Time &b,
+                        llvm::ArrayRef<mlir::scf::ForOp> loops,
+                        const Rounds &from) {
+    return leastBetween(a, b, loops, from) >= 0;
+  }
+
+#if PULSE_COUPLED
   /// The later of `a` and `b` in each round of `loops` from round `from`
   /// of the innermost on; none if neither is.
   static std::optional<Time> latest(const std::optional<Time> &a, const Time &b,
@@ -1206,6 +1234,23 @@ private:
     if (atOrAfter(*a, b, loops, from))
       return a;
     return std::nullopt;
+  }
+
+  /// Where a line is free, as a pattern over the loops around it (`at`),
+  /// and in the first round of the innermost of them where that differs
+  /// (`first`, its period there 0).
+  struct Free {
+    Time at;
+    std::optional<Time> first;
+  };
+
+  /// `free` over `depth` loops, which take in its own: none if a deeper
+  /// loop would take in a first round that differs.
+  static std::optional<Free> deepened(Free free, size_t depth) {
+    if (free.first && free.at.periods.size() != depth)
+      return std::nullopt;
+    free.at.periods.resize(depth, 0);
+    return free;
   }
 
   /// The latest of `frees`, all over `loops`: in the rounds after the
@@ -3138,6 +3183,19 @@ private:
     return *anyRetune;
   }
 
+  /// Whether spacing for an update bus holds `change` back
+  /// (`pulse.hold_cycles`): it is made later than its tone is free, so the
+  /// changes after it are not made where the tone is free before it.
+  bool heldBack(mlir::Operation *change) {
+    if (!holdName) [[unlikely]] {
+      mlir::MLIRContext *context = change->getContext();
+      const auto *names = pulse::PulseDialect::namesIn(context);
+      holdName = names ? names->holdCycles
+                       : mlir::StringAttr::get(context, "pulse.hold_cycles");
+    }
+    return static_cast<bool>(change->getDiscardableAttr(holdName));
+  }
+
   /// Whether the function of `change` changes the frequency of its tone
   /// (or of a tone it cannot trace): only then does the time a phase is set
   /// at change the phase its tone plays with (retimes).
@@ -3181,9 +3239,13 @@ private:
   /// first round differs from the rest is added to `peeled`: that round is
   /// taken off the loop, and the rest are at one start and period. None
   /// where that is not known in some round.
+  /// With `start`, the first round of the innermost of the `depth` loops,
+  /// where it differs, is given there instead, and its loop is not in
+  /// `peeled`: whether it is taken off is for the caller to tell.
   std::optional<Time>
   carriedFree(mlir::Value value, size_t depth,
-              llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled) {
+              llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled,
+              std::optional<Time> *start = nullptr) {
     if (std::optional<Time> known = freeAt(value)) {
       known->periods.resize(depth, 0);
       return known;
@@ -3227,10 +3289,708 @@ private:
         first->periods.resize(depth, 0);
         return first;
       }
-      peeled.push_back(loop);
+      if (start && level + 1 == depth)
+        *start = std::move(first);
+      else
+        peeled.push_back(loop);
     }
     after->periods.resize(depth, 0);
     return after;
+  }
+
+  /// What `line`, inside kept loops, is free after, in each round: the
+  /// latest of the times known (`times`: each later than the others in some
+  /// round, so mostly one), and of the lines the loops around
+  /// it hand it from round to round (`handed`), which are free where the
+  /// round before left them (leftByRound). Not `known` where it is followed no
+  /// further.
+  struct Joined {
+    bool known = true;
+    llvm::SmallVector<Time, 1> times;
+    llvm::SmallSetVector<mlir::Value, 2> handed;
+  };
+
+  /// Where a line is free in each round of the loops around it: `at`, from
+  /// round `firsts.size()` of the innermost loop on, and in each round before
+  /// that one its own, over the loops outside. `early`: the loops outside the
+  /// innermost whose first rounds free it elsewhere than `at` and `firsts`
+  /// say, with where, each over the loops outside that one.
+  struct Left {
+    Time at;
+    llvm::SmallVector<Time, 1> firsts;
+    struct Early {
+      mlir::scf::ForOp loop;
+      llvm::SmallVector<Time, 1> firsts;
+    };
+    llvm::SmallVector<Early, 1> early;
+  };
+
+  /// The kept loops around `value`, outermost first.
+  static llvm::SmallVector<mlir::scf::ForOp, 2> loopsOf(mlir::Value value) {
+    if (mlir::Operation *def = value.getDefiningOp())
+      return pulse::enclosingLoops(def);
+    return pulse::enclosingLoops(value.getParentBlock()->getTerminator());
+  }
+
+  /// The value joinedAt keeps what it finds of `line` by: one for all the
+  /// lines a sync gives.
+  static mlir::Value joinKey(mlir::Value line) {
+    if (auto sync = line.getDefiningOp<pulse::SyncOp>())
+      return sync->getResult(0);
+    return line;
+  }
+
+  /// Joined of `line`, found once a value, from a stack: a run of syncs as
+  /// long as the program is no deeper than one.
+  const Joined &joinedAt(mlir::Value line) {
+    line = joinKey(line);
+    llvm::SmallVector<mlir::Value, 8> work{line};
+    llvm::SmallVector<mlir::Value, 4> wants;
+    while (!work.empty()) {
+      mlir::Value value = work.back();
+      if (joins.contains(value)) {
+        work.pop_back();
+        continue;
+      }
+      wants.clear();
+      Joined found = join(value, wants);
+      if (!wants.empty()) {
+        llvm::append_range(work, wants);
+        continue;
+      }
+      work.pop_back();
+      joins.try_emplace(value, std::move(found));
+    }
+    return joins.find(line)->second;
+  }
+
+  /// joinedAt's answer for `line` from those of the values it reads; those
+  /// not found yet are put in `wants`, and it is asked again.
+  Joined join(mlir::Value line, llvm::SmallVectorImpl<mlir::Value> &wants) {
+    Joined found;
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops = loopsOf(line);
+    if (std::optional<Time> time = freeAt(line)) {
+      time->periods.resize(loops.size(), 0);
+      found.times.push_back(std::move(*time));
+      return found;
+    }
+    // What was found of `value`, or null with it wanted.
+    auto given = [&](mlir::Value value) -> const Joined * {
+      auto it = joins.find(joinKey(value));
+      if (it != joins.end())
+        return &it->second;
+      wants.push_back(joinKey(value));
+      return nullptr;
+    };
+    auto takeTime = [&](Time time) {
+      time.periods.resize(loops.size(), 0);
+      if (llvm::any_of(found.times, [&](const Time &known) {
+            return atOrAfter(known, time, loops);
+          }))
+        return;
+      llvm::erase_if(found.times, [&](const Time &known) {
+        return atOrAfter(time, known, loops);
+      });
+      found.known = found.known && found.times.size() < kMostTimes;
+      found.times.push_back(std::move(time));
+    };
+    auto take = [&](mlir::Value value) {
+      const Joined *from = given(value);
+      if (!from)
+        return;
+      found.known = found.known && from->known;
+      if (found.known)
+        for (const Time &time : from->times)
+          takeTime(time);
+      found.handed.insert(from->handed.begin(), from->handed.end());
+    };
+    if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(line)) {
+      auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
+          argument.getOwner()->getParentOp());
+      if (!loop || argument.getArgNumber() == 0)
+        found.known = false;
+      else if (passesThrough(loop, argument.getArgNumber() - 1))
+        take(loop.getInitArgs()[argument.getArgNumber() - 1]);
+      else
+        found.handed.insert(line);
+      return found;
+    }
+    mlir::Operation *def = line.getDefiningOp();
+    unsigned index = mlir::cast<mlir::OpResult>(line).getResultNumber();
+    if (auto sync = mlir::dyn_cast<pulse::SyncOp>(def)) {
+      for (mlir::Value each : sync.getLines())
+        take(each);
+    } else if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(def);
+               branch && !branch.getElseRegion().empty()) {
+      take(branch.thenYield().getOperand(index));
+      take(branch.elseYield().getOperand(index));
+    } else if (mlir::isa<simulation::ExpectationOp>(def)) {
+      take(def->getOperand(index));
+    } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
+      std::optional<int64_t> trips = tripsOf(loop);
+      if (!trips) {
+        found.known = false;
+      } else if (*trips == 0 || passesThrough(loop, index)) {
+        take(loop.getInitArgs()[index]);
+      } else {
+        joinLastRound(loop, index, *trips, found, given, takeTime, take);
+      }
+    } else {
+      found.known = false;
+    }
+    return found;
+  }
+
+  /// join, for value `index` that `loop` of `trips` rounds gives: what its
+  /// last round leaves, back through the rounds before it to where the
+  /// lines came into the loop.
+  template <typename Given, typename TakeTime, typename Take>
+  static void joinLastRound(mlir::scf::ForOp loop, unsigned index,
+                            int64_t trips, Joined &found, Given given,
+                            TakeTime takeTime, Take take) {
+    mlir::Operation *yield = loop.getBody()->getTerminator();
+    // The lines read at the start of the round `back` before the last.
+    llvm::SmallSetVector<mlir::Value, 4> read, before;
+    auto follow = [&](unsigned yielded, int64_t back) {
+      const Joined *end = given(yield->getOperand(yielded));
+      if (!end)
+        return false;
+      found.known = found.known && end->known;
+      if (found.known)
+        for (const Time &time : end->times)
+          takeTime(inRound(time, trips - 1 - back));
+      for (mlir::Value line : end->handed) {
+        // A line a loop around this one hands on: the same in every round.
+        if (mlir::cast<mlir::BlockArgument>(line).getOwner() == loop.getBody())
+          before.insert(line);
+        else
+          found.handed.insert(line);
+      }
+      return true;
+    };
+    auto argumentOf = [](mlir::Value line) {
+      return mlir::cast<mlir::BlockArgument>(line).getArgNumber() - 1;
+    };
+    if (!follow(index, 0))
+      return;
+    for (int64_t back = 0; found.known; ++back) {
+      // Read alike in every round before: from the first round on.
+      bool alike = back && read.size() == before.size() &&
+                   llvm::all_of(read, [&](mlir::Value line) {
+                     return before.contains(line);
+                   });
+      std::swap(read, before);
+      before.clear();
+      if (read.empty())
+        return;
+      if (alike || back == trips - 1) {
+        for (mlir::Value line : read)
+          take(loop.getInitArgs()[argumentOf(line)]);
+        return;
+      }
+      if (back == kMostRoundsBack) {
+        found.known = false;
+        return;
+      }
+      bool all = true;
+      for (mlir::Value line : read)
+        all &= follow(argumentOf(line), back + 1);
+      if (!all)
+        return;
+    }
+  }
+
+  /// The most rounds joinLastRound goes back for lines a loop hands on
+  /// otherwise in each.
+  static constexpr int64_t kMostRoundsBack = 64;
+  /// The most times of which none is the latest in every round that join
+  /// keeps for a line.
+  static constexpr size_t kMostTimes = 16;
+
+  /// `time` in round `round` of the innermost of its loops.
+  static Time inRound(Time time, int64_t round) {
+    assert(!time.periods.empty() && "a round of no loop");
+    time.base += round * time.periods.back();
+    time.periods.pop_back();
+    return time;
+  }
+
+  /// Where `left` is free in round `round` of the innermost loop, over the
+  /// loops outside.
+  static Time inRound(const Left &left, int64_t round) {
+    return round < static_cast<int64_t>(left.firsts.size())
+               ? left.firsts[round]
+               : inRound(left.at, round);
+  }
+
+  /// `left`, over `loops`, with no round of its own that its loop does not
+  /// make, or that its start and period give too.
+  Left settled(Left left, llvm::ArrayRef<mlir::scf::ForOp> loops) {
+    if (left.firsts.empty())
+      return left;
+    std::optional<int64_t> trips = tripsOf(loops.back());
+    if (trips && static_cast<int64_t>(left.firsts.size()) >= *trips) {
+      left.firsts.resize(std::max<int64_t>(*trips, 1));
+      left.at = left.firsts.pop_back_val();
+      left.at.periods.push_back(0);
+    }
+    while (!left.firsts.empty() &&
+           same(left.firsts.back(), inRound(left.at, left.firsts.size() - 1)))
+      left.firsts.pop_back();
+    return left;
+  }
+
+  /// Whether `later`, with no early round, is no earlier than `left` in
+  /// every round of `loops`, the loops around both.
+  static bool holdsAfter(const Left &later, const Left &left,
+                         llvm::ArrayRef<mlir::scf::ForOp> loops) {
+    assert((!loops.empty() || (later.firsts.empty() && left.firsts.empty())) &&
+           "first rounds of no loop");
+    int64_t firsts = std::max(later.firsts.size(), left.firsts.size());
+    Rounds from(loops.size(), 0);
+    takeFrom(from, left, loops);
+    Rounds outside(from.begin(), from.empty() ? from.end() : from.end() - 1);
+    if (!from.empty())
+      from.back() = std::max(from.back(), firsts);
+    if (!atOrAfter(later.at, left.at, loops, from))
+      return false;
+    for (int64_t round = 0; round < firsts; ++round)
+      if (!atOrAfter(inRound(later, round), inRound(left, round),
+                     loops.drop_back(), outside))
+        return false;
+    return llvm::all_of(left.early, [&](const Left::Early &early) {
+      size_t level = llvm::find(loops, early.loop) - loops.begin();
+      if (level == loops.size())
+        return false;
+      bool inner = level + 1 == loops.size();
+      for (size_t round = 0; round < early.firsts.size(); ++round) {
+        Time at = inRound(later, inner ? round : 0);
+        if (!inner) {
+          at.base += static_cast<int64_t>(round) * at.periods[level];
+          at.periods.truncate(level);
+        }
+        if (!atOrAfter(at, early.firsts[round], loops.take_front(level)))
+          return false;
+      }
+      return true;
+    });
+  }
+
+  /// Raises `from`, a round of each of `loops`, to the first past the first
+  /// rounds of its own that `left` has in that loop: before it, `left.at`
+  /// says nothing.
+  static void takeFrom(Rounds &from, const Left &left,
+                       llvm::ArrayRef<mlir::scf::ForOp> loops) {
+    if (!left.firsts.empty())
+      from.back() = std::max<int64_t>(from.back(), left.firsts.size());
+    for (const Left::Early &early : left.early) {
+      size_t level = llvm::find(loops, early.loop) - loops.begin();
+      if (level < loops.size())
+        from[level] = std::max<int64_t>(from[level], early.firsts.size());
+    }
+  }
+
+  /// The latest of `times` in each round of `loops` from the rounds `from`
+  /// on. None if no one of them is: then the loop to split, where one of
+  /// them is from some round on, is noted (splitWhere).
+  std::optional<Time> latestFrom(llvm::ArrayRef<Time> times,
+                                 llvm::ArrayRef<mlir::scf::ForOp> loops,
+                                 const Rounds &from) {
+    const Time *last = &times.front();
+    for (const Time &time : times.drop_front())
+      if (atOrAfter(time, *last, loops, from))
+        last = &time;
+    for (const Time &time : times)
+      if (!atOrAfter(*last, time, loops, from)) {
+        splitWhere(times, loops, from);
+        return std::nullopt;
+      }
+    return *last;
+  }
+
+  /// Notes in `wanted` where to split one of `loops` so that one of `times`
+  /// is the latest in all the rounds from there on: in the innermost where it
+  /// is so, at the first such round. Where no split does, the innermost loop
+  /// in which two of them have other periods, to write out.
+  void splitWhere(llvm::ArrayRef<Time> times,
+                  llvm::ArrayRef<mlir::scf::ForOp> loops, const Rounds &from) {
+    if (wanted || times.size() > 2 * kMostTimes)
+      return;
+    llvm::SmallVector<std::optional<int64_t>, 2> trips;
+    for (mlir::scf::ForOp loop : loops)
+      trips.push_back(tripsOf(loop));
+    for (size_t level = loops.size(); level-- > 0;) {
+      if (!trips[level])
+        continue;
+      std::optional<int64_t> best;
+      for (const Time &time : times) {
+        int64_t at = from[level];
+        for (const Time &other : times) {
+          // The two differ by `gap + step k` in round k of this loop, at
+          // least over the rounds of the others.
+          Time a = time, b = other;
+          int64_t step = a.periods[level] - b.periods[level];
+          a.periods[level] = b.periods[level] = 0;
+          int64_t gap = leastBetween(a, b, loops, from);
+          if (gap == std::numeric_limits<int64_t>::min() ||
+              (step <= 0 && gap + step * (*trips[level] - 1) < 0)) {
+            at = *trips[level];
+            break;
+          }
+          if (step > 0 && gap < 0)
+            at = std::max(at, (-gap + step - 1) / step);
+        }
+        if (at > from[level] && at < *trips[level] && (!best || at < *best))
+          best = at;
+      }
+      if (best) {
+        wanted.emplace(loops[level], *best);
+        return;
+      }
+    }
+    for (size_t level = loops.size(); level-- > 0;)
+      if (llvm::any_of(times, [&](const Time &time) {
+            return time.periods[level] != times.front().periods[level];
+          })) {
+        wanted.emplace(loops[level], 0);
+        return;
+      }
+  }
+
+  /// The latest of `each`, all over `loops`, in each round; none if no one of
+  /// them is, over the loops outside. One with early rounds is forgotten where
+  /// another is later in every round. In the rounds before `from` nothing is
+  /// asked.
+  std::optional<Left> latestLeft(llvm::ArrayRef<Left> each,
+                                 llvm::ArrayRef<mlir::scf::ForOp> loops,
+                                 std::optional<Rounds> asked = std::nullopt) {
+    if (each.size() == 1)
+      return each.front();
+    llvm::SmallVector<const Left *, 4> kept;
+    size_t firsts = 0;
+    Rounds from = asked ? std::move(*asked) : Rounds(loops.size(), 0);
+    for (const Left &left : each) {
+      if (!left.early.empty() && llvm::any_of(each, [&](const Left &other) {
+            return &other != &left && other.early.empty() &&
+                   holdsAfter(other, left, loops);
+          }))
+        continue;
+      kept.push_back(&left);
+      firsts = std::max(firsts, left.firsts.size());
+      takeFrom(from, left, loops);
+    }
+    llvm::SmallVector<Time, 4> times;
+    for (const Left *left : kept)
+      times.push_back(left->at);
+    std::optional<Time> at = latestFrom(times, loops, from);
+    if (!at)
+      return std::nullopt;
+    Left found{std::move(*at), {}, {}};
+    if (firsts) {
+      assert(!loops.empty() && "first rounds of no loop");
+      Rounds outside(from.begin(), from.end() - 1);
+      for (size_t round = 0; round < firsts; ++round) {
+        times.clear();
+        for (const Left *left : kept)
+          times.push_back(inRound(*left, round));
+        std::optional<Time> first =
+            latestFrom(times, loops.drop_back(), outside);
+        if (!first)
+          return std::nullopt;
+        found.firsts.push_back(std::move(*first));
+      }
+    }
+    for (const Left *left : kept)
+      takeEarly(found, *left);
+    return settled(std::move(found), loops);
+  }
+
+  static bool same(const Left::Early &a, const Left::Early &b) {
+    return a.loop == b.loop && a.firsts.size() == b.firsts.size() &&
+           llvm::all_of(llvm::zip(a.firsts, b.firsts), [](const auto &pair) {
+             return same(std::get<0>(pair), std::get<1>(pair));
+           });
+  }
+
+  /// Adds the early rounds of `from` to those of `into`.
+  static void takeEarly(Left &into, const Left &from) {
+    for (const Left::Early &early : from.early)
+      if (llvm::none_of(into.early, [&](const Left::Early &known) {
+            return same(known, early);
+          }))
+        into.early.push_back(early);
+  }
+
+  /// `left`, found over fewer loops, over `loops`: the first rounds of its own
+  /// of the innermost it was found over are then those of an outer loop.
+  static Left deepened(Left left, llvm::ArrayRef<mlir::scf::ForOp> loops) {
+    size_t level = left.at.periods.size();
+    assert((left.firsts.empty() || (level && level <= loops.size())) &&
+           "first rounds of no loop");
+    if (level == loops.size())
+      return left;
+    if (!left.firsts.empty()) {
+      left.early.push_back({loops[level - 1], std::move(left.firsts)});
+      left.firsts.clear();
+    }
+    left.at.periods.resize(loops.size(), 0);
+    return left;
+  }
+
+  /// Where `line` is free in each round of the loops around it, as the
+  /// rounds written out free it, also where it comes through syncs, branches
+  /// and loops from a line that a loop hands from round to round; none where
+  /// that is not one start and period past the first rounds.
+  std::optional<Left> freeInRounds(mlir::Value line) {
+    Joined joined = joinedAt(line);
+    if (!joined.known)
+      return std::nullopt;
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops = loopsOf(line);
+    llvm::SmallVector<Left, 4> each;
+    for (Time &time : joined.times)
+      each.push_back({std::move(time), {}, {}});
+    for (mlir::Value handed : joined.handed) {
+      std::optional<Left> left = leftByRound(handed);
+      if (!left)
+        return std::nullopt;
+      each.push_back(deepened(std::move(*left), loops));
+    }
+    if (each.empty())
+      return std::nullopt;
+    return latestLeft(each, loops);
+  }
+
+  /// Where `line`, which a loop hands from round to round, is free as each
+  /// round starts: in the first where it came into the loop, in the rest
+  /// where the round before left it. Found once a line.
+  std::optional<Left> leftByRound(mlir::Value line) {
+    if (auto known = lefts.find(line); known != lefts.end())
+      return known->second;
+    std::optional<Left> left = findLeftByRound(line);
+    lefts.try_emplace(line, left);
+    return left;
+  }
+
+  /// leftByRound, the rounds followed one by one from the first until each
+  /// line met leaves every later round one period after the one before: that
+  /// is checked for all the rounds left, not seen in a few.
+  std::optional<Left> findLeftByRound(mlir::Value line) {
+    auto argument = mlir::cast<mlir::BlockArgument>(line);
+    auto loop =
+        mlir::cast<mlir::scf::ForOp>(argument.getOwner()->getParentOp());
+    mlir::Operation *yield = loop.getBody()->getTerminator();
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops = loopsOf(line);
+    llvm::ArrayRef<mlir::scf::ForOp> around =
+        llvm::ArrayRef<mlir::scf::ForOp>(loops).drop_back();
+    std::optional<int64_t> trips = tripsOf(loop);
+    if (!trips)
+      return std::nullopt;
+    // Where a line came into the loop, over the loops around it.
+    auto came = [&](mlir::Value handed) -> std::optional<Left> {
+      unsigned index =
+          mlir::cast<mlir::BlockArgument>(handed).getArgNumber() - 1;
+      std::optional<Left> start = freeInRounds(loop.getInitArgs()[index]);
+      if (!start)
+        return std::nullopt;
+      // Its first rounds in the loop around are early rounds here.
+      Left over = deepened(std::move(*start), around);
+      if (!over.firsts.empty()) {
+        over.early.push_back({around.back(), std::move(over.firsts)});
+        over.firsts.clear();
+      }
+      return over;
+    };
+    std::optional<Left> first = came(line);
+    if (!first)
+      return std::nullopt;
+
+    // What the rounds yield, one for all the lines of a sync: the time known,
+    // and which of these a round reads as the round before left them.
+    struct End {
+      llvm::SmallVector<Time, 1> times;
+      llvm::SmallSetVector<unsigned, 2> from;
+      Left left;
+    };
+    llvm::SmallVector<End, 2> ends;
+    llvm::SmallVector<llvm::SmallSetVector<mlir::Value, 2>, 2> handed;
+    llvm::SmallDenseMap<mlir::Value, unsigned, 4> numbers;
+    auto endOf = [&](mlir::Value from) -> std::optional<unsigned> {
+      mlir::Value yielded = yield->getOperand(
+          mlir::cast<mlir::BlockArgument>(from).getArgNumber() - 1);
+      auto [it, inserted] = numbers.try_emplace(joinKey(yielded), ends.size());
+      if (!inserted)
+        return it->second;
+      const Joined &joined = joinedAt(yielded);
+      if (!joined.known)
+        return std::nullopt;
+      ends.push_back({joined.times, {}, {}});
+      handed.push_back(joined.handed);
+      return ends.size() - 1;
+    };
+    if (*trips > 1 && !endOf(line))
+      return std::nullopt;
+    for (unsigned n = 0; n < ends.size(); ++n) {
+      llvm::SmallVector<Left, 4> starts;
+      for (const Time &time : ends[n].times)
+        starts.push_back({inRound(time, 0), {}, {}});
+      llvm::SmallDenseSet<mlir::Value, 4> seen;
+      llvm::SmallSetVector<mlir::Value, 2> reads = handed[n];
+      for (mlir::Value from : reads) {
+        auto of = mlir::cast<mlir::BlockArgument>(from);
+        if (of.getOwner() != loop.getBody())
+          return std::nullopt;
+        if (seen.insert(joinKey(loop.getInitArgs()[of.getArgNumber() - 1]))
+                .second) {
+          std::optional<Left> start = came(from);
+          if (!start)
+            return std::nullopt;
+          starts.push_back(std::move(*start));
+        }
+        std::optional<unsigned> end = endOf(from);
+        if (!end)
+          return std::nullopt;
+        ends[n].from.insert(*end);
+      }
+      if (starts.empty())
+        return std::nullopt;
+      std::optional<Left> left = latestLeft(starts, around);
+      if (!left)
+        return std::nullopt;
+      ends[n].left = std::move(*left);
+    }
+
+    Left found{{}, {}, {}};
+    auto keep = [&](const Left &left) {
+      found.firsts.push_back(left.at);
+      takeEarly(found, left);
+    };
+    keep(*first);
+    size_t steps = 0;
+    for (int64_t round = 0; round + 1 < *trips; ++round) {
+      // Where each leaves the round after.
+      llvm::SmallVector<Left, 2> next;
+      for (const End &end : ends) {
+        llvm::SmallVector<Left, 4> reads;
+        for (const Time &time : end.times)
+          reads.push_back({inRound(time, round + 1), {}, {}});
+        for (unsigned from : end.from)
+          reads.push_back(ends[from].left);
+        steps += reads.size();
+        std::optional<Left> left = latestLeft(reads, around);
+        if (!left)
+          return std::nullopt;
+        next.push_back(std::move(*left));
+      }
+      // Each as one start and period from this round on.
+      llvm::SmallVector<Time, 2> lines;
+      for (auto [end, after] : llvm::zip(ends, next)) {
+        Time from = end.left.at;
+        int64_t period = after.at.base - from.base;
+        from.base -= round * period;
+        from.periods.push_back(period);
+        lines.push_back(std::move(from));
+      }
+      bool holds = true;
+      Rounds since(loops.size(), 0);
+      for (const Left &left : next)
+        takeFrom(since, left, loops);
+      since.back() = round;
+      for (unsigned n = 0; holds && n < ends.size(); ++n) {
+        Time after = lines[n];
+        after.base += after.periods.back();
+        bool met = false;
+        auto check = [&](const Time &read) {
+          met |= same(read, after);
+          return atOrAfter(after, read, loops, since);
+        };
+        for (Time known : ends[n].times) {
+          known.base += known.periods.back();
+          holds = holds && check(known);
+        }
+        for (unsigned from : ends[n].from)
+          holds = holds && check(lines[from]);
+        holds = holds && met;
+      }
+      if (holds) {
+        // The line starts round k where the round before left it.
+        found.at = lines[0];
+        found.at.base -= found.at.periods.back();
+        for (const End &end : ends)
+          takeEarly(found, end.left);
+        // `lines` holds from the end of this round: the next one's start.
+        return settled(std::move(found), loops);
+      }
+      keep(ends[0].left);
+      if (steps > kMostStepsFollowed || round > kMostRoundsWrittenOut) {
+        // Times known cross in a round far on: the loop split there.
+        llvm::SmallVector<Time, 4> times;
+        for (const End &end : ends)
+          llvm::append_range(times, end.times);
+        if (!times.empty())
+          (void)latestFrom(times, loops, since);
+        return std::nullopt;
+      }
+      for (auto [end, after] : llvm::zip(ends, next))
+        end.left = std::move(after);
+    }
+    // Every round followed.
+    found.at = found.firsts.back();
+    found.at.periods.push_back(0);
+    return settled(std::move(found), loops);
+  }
+
+  /// The most times findLeftByRound compares before it gives up.
+  static constexpr size_t kMostStepsFollowed = 1 << 16;
+
+  /// carriedPlace's time where `line` is free at no time carriedFree finds,
+  /// or neither it nor the tone is the later in every round: the later of the
+  /// two in each round, the first rounds compared apart from the rest. A loop
+  /// is added to `peeled` only where its first rounds make the change
+  /// elsewhere than the rest, with how many of them do in `fronts`.
+  std::optional<Time>
+  placeInRounds(mlir::Operation *change, mlir::Value line, size_t depth,
+                llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled,
+                llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts) {
+    std::optional<Time> start;
+    std::optional<Time> free = carriedFree(beforeChanges(change->getOperand(0)),
+                                           depth, peeled, &start);
+    if (!free)
+      return std::nullopt;
+    std::optional<Left> reached = freeInRounds(line);
+    if (!reached)
+      return std::nullopt;
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops =
+        pulse::enclosingLoops(change);
+    Left tone{std::move(*free), {}, {}};
+    if (start)
+      tone.firsts.push_back(inRound(std::move(*start), 0));
+    Left both[] = {settled(std::move(tone), loops),
+                   deepened(std::move(*reached), loops)};
+    // Where a loop's first round is taken off for the tone, that round is not
+    // compared.
+    Rounds from(depth, 0);
+    for (mlir::scf::ForOp loop : peeled)
+      from[llvm::find(loops, loop) - loops.begin()] = 1;
+    std::optional<Left> later = latestLeft(both, loops, std::move(from));
+    if (!later)
+      return std::nullopt;
+    auto takeOff = [&](mlir::scf::ForOp loop, int64_t front) {
+      if (!llvm::is_contained(peeled, loop))
+        peeled.push_back(loop);
+      int64_t &most = fronts[loop];
+      most = std::max(most, front);
+    };
+    if (!later->firsts.empty())
+      takeOff(loops.back(), later->firsts.size());
+    for (const Left::Early &early : later->early)
+      takeOff(early.loop, early.firsts.size());
+    // A loop whose rounds are not known cannot have its first rounds taken
+    // off. One that states its period is asked all the same (askFirstRounds),
+    // and the scheduler reports a retune that cannot repeat at it.
+    if (llvm::any_of(peeled,
+                     [&](mlir::scf::ForOp loop) { return !tripsOf(loop); }))
+      return std::nullopt;
+    return std::move(later->at);
   }
 
   /// Where `change`, whose value is not chosen, is made where the change
@@ -3328,7 +4088,7 @@ private:
         tone = loop.getInitArgs()[index];
       } else {
         mlir::Operation *def = tone.getDefiningOp();
-        if (!isFrameChange(def) || valueChosen(def))
+        if (!isFrameChange(def) || valueChosen(def) || heldBack(def))
           break;
         tone = def->getOperand(0);
       }
@@ -3403,7 +4163,8 @@ private:
         tone = loop.getInitArgs()[index];
         continue;
       }
-      if (!isFrameChange(def) || valueChosen(def) || !pulse::hasStart(def))
+      if (!isFrameChange(def) || valueChosen(def) || !pulse::hasStart(def) ||
+          heldBack(def))
         return false;
       // In the loops around both at `change`'s period, in the rest at the
       // first round of `change`'s. Moved only where that is earlier in some
@@ -3480,14 +4241,16 @@ private:
   /// Where `change`, which retimes and whose tone a kept loop hands from
   /// round to round, is made in each round as the rounds written out make
   /// it: where its tone is free (carriedFree), or, when later in every
-  /// round, where `line` (null if none) is; never past the drive or readout
-  /// that plays with it. A loop whose first round makes it elsewhere than
-  /// the rest has that round taken off (crossed). None where that is not
-  /// one start and period.
+  /// round, where `line` (null if none) is, or the later of the two in each
+  /// round (placeInRounds); never past the drive or readout that plays with
+  /// it. A loop whose first round makes it elsewhere than the rest has that
+  /// round taken off (crossed). None where that is not one start and period.
   std::optional<Time> carriedPlace(mlir::Operation *change, mlir::Value line,
                                    size_t depth) {
     llvm::SmallVector<mlir::Value, 8> found;
     llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
+    // How many first rounds of each, where not one.
+    llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> fronts;
     // Compared over the rounds the loops make: a pulse after a loop inside
     // comes after each of its rounds.
     llvm::SmallVector<std::optional<int64_t>, 2> trips;
@@ -3508,21 +4271,25 @@ private:
       auto laterInLoop = [&](const Time &a, const Time &b) {
         return fromArm ? notBeforeIn(a, b, trips) : notBefore(a, b);
       };
-      if (!reached)
+      // A line carried through an inner loop or branch can finish before
+      // the outer round ends: where neither is placed round by round
+      // (placeInRounds), its entry is separated from the following rounds,
+      // without changing a tone whose incoming reach depends on an arm
+      // before the loop.
+      llvm::SmallVector<mlir::scf::ForOp, 2> entries;
+      if (!reached) {
         at.reset();
-      else if (laterInLoop(*reached, *at))
+      } else if (laterInLoop(*reached, *at)) {
         at = std::move(reached);
-      else if (!laterInLoop(*at, *reached)) {
-        // A line carried through an inner loop or branch can finish
-        // before the outer round ends. Separate its entry from the
-        // following rounds without changing a tone whose incoming
-        // reach depends on an arm before the loop.
+      } else if (!laterInLoop(*at, *reached)) {
         if (!fromArm && linesAt)
-          for (auto loop : peeled)
+          for (mlir::scf::ForOp loop : peeled)
             if (linesAt->branching.contains(loop))
-              askFirstRounds(change, loop);
+              entries.push_back(loop);
         at.reset();
       }
+      if (!at) [[unlikely]]
+        at = inRoundsOrAsk(change, line, depth, peeled, fronts, entries);
     }
     fresh = nullptr;
     placing = nullptr;
@@ -3536,7 +4303,7 @@ private:
     if (!at)
       return std::nullopt;
     std::optional<Time> next = nextPulse(change->getResult(0), depth);
-    if (next && !notBeforeIn(*next, *at, trips))
+    if (next && !nextAfter(change, *next, *at, peeled, fronts, trips))
       return std::nullopt;
     // A change in an arm is made once the outcome the arm waits for is in:
     // there only where that is no later than the time found, in every round.
@@ -3559,14 +4326,64 @@ private:
           return std::nullopt;
       }
     }
-    askFirstRounds(change, peeled);
+    askFirstRounds(change, peeled, fronts);
     return at;
   }
 
-  void askFirstRounds(mlir::Operation *change,
-                      llvm::ArrayRef<mlir::scf::ForOp> peeled) {
+  /// carriedPlace's rare path, kept out of line: where neither time is
+  /// later in every round, `change` is placed round by round
+  /// (placeInRounds), split where the rounds cross, or has the first rounds
+  /// of `entries` taken off.
+  LLVM_ATTRIBUTE_NOINLINE std::optional<Time>
+  inRoundsOrAsk(mlir::Operation *change, mlir::Value line, size_t depth,
+                llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled,
+                llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts,
+                llvm::ArrayRef<mlir::scf::ForOp> entries) {
+    peeled.clear();
+    wanted.reset();
+    std::optional<Time> at = placeInRounds(change, line, depth, peeled, fronts);
+    if (!at && wanted)
+      split(change, wanted->first, wanted->second);
+    else if (!at)
+      askFirstRounds(change, entries, fronts);
+    return at;
+  }
+
+  /// Whether `next`, the pulse after `change`, is at or after `at` in every
+  /// round of the loops around it that are not taken off (`peeled`, as many
+  /// first rounds as `fronts` says, else one): those are placed on their
+  /// own, once they are, and `at` is not where they make the change.
+  bool
+  nextAfter(mlir::Operation *change, const Time &next, const Time &at,
+            llvm::ArrayRef<mlir::scf::ForOp> peeled,
+            const llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts,
+            llvm::ArrayRef<std::optional<int64_t>> trips) {
+    if (peeled.empty()) [[likely]]
+      return notBeforeIn(next, at, trips);
+    return nextAfterPeeled(change, next, at, peeled, fronts);
+  }
+
+  /// nextAfter where some loops are taken off, kept out of line.
+  LLVM_ATTRIBUTE_NOINLINE bool nextAfterPeeled(
+      mlir::Operation *change, const Time &next, const Time &at,
+      llvm::ArrayRef<mlir::scf::ForOp> peeled,
+      const llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts) {
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops =
+        pulse::enclosingLoops(change);
+    Rounds from(loops.size(), 0);
+    for (mlir::scf::ForOp loop : peeled)
+      if (auto level = llvm::find(loops, loop); level != loops.end())
+        from[level - loops.begin()] = std::max<int64_t>(fronts.lookup(loop), 1);
+    return atOrAfter(next, at, loops, from);
+  }
+
+  /// Asks for the first rounds of each of `peeled` taken off for `change`:
+  /// as many as `fronts` says, else one.
+  void askFirstRounds(
+      mlir::Operation *change, llvm::ArrayRef<mlir::scf::ForOp> peeled,
+      const llvm::SmallDenseMap<mlir::Operation *, int64_t, 2> &fronts) {
     for (mlir::scf::ForOp loop : peeled) {
-      crossed(change, loop, /*front=*/1);
+      crossed(change, loop, std::max<int64_t>(fronts.lookup(loop), 1));
       // Ask the scheduler even for a stated period. It must diagnose a
       // change that cannot keep the period instead of silently applying
       // the placement of later rounds to the first.
@@ -3730,6 +4547,29 @@ private:
     note(loop, rounds <= kMostRoundsWrittenOut ? 0 : -1, 0, change);
   }
 
+  /// `loop` split at round `front`, or written out (`front` 0) where that is
+  /// at most kMostRoundsWrittenOut rounds in all the loops around it, for
+  /// `change`: no one start and period places it in all its rounds. A loop
+  /// that states its period is asked all the same: the scheduler reports
+  /// the retune that cannot repeat at it.
+  void split(mlir::Operation *change, mlir::scf::ForOp loop, int64_t front) {
+    std::optional<int64_t> trips = tripsOf(loop);
+    if (pulse::kCoupled || !trips || *trips <= 1)
+      return;
+    if (!front) {
+      int64_t rounds = *trips;
+      for (mlir::scf::ForOp outer : pulse::enclosingLoops(loop))
+        if (rounds <= kMostRoundsWrittenOut && tripsOf(outer).value_or(2) > 1)
+          rounds *= 2;
+      if (rounds > kMostRoundsWrittenOut)
+        return;
+    }
+    if (crossings)
+      note(loop, front, 0, change);
+    else
+      firstRoundsWanted = true;
+  }
+
   /// `change`'s loop `loop` with its first `front` rounds taken off.
   void crossed(mlir::Operation *change, mlir::scf::ForOp loop, int64_t front) {
     if (!crossings)
@@ -3765,6 +4605,10 @@ private:
   /// The most rounds of a loop crossed has written out or takes off an
   /// end.
   static constexpr int64_t kMostRoundsWrittenOut = 1024;
+
+  /// Where latestFrom would have a loop split, and at which round (0: written
+  /// out), while placeInRounds looks.
+  std::optional<std::pair<mlir::scf::ForOp, int64_t>> wanted;
 
   /// Where crossed notes its loops; none outside loopsAnswersCross.
   llvm::SmallVectorImpl<pulse::AnswerCrossing> *crossings = nullptr;
@@ -5075,6 +5919,8 @@ private:
   std::optional<bool> anyChosen;
   /// retunesIn's answer, found once.
   std::optional<bool> anyRetune;
+  /// pulse.hold_cycles, interned once (heldBack).
+  mlir::StringAttr holdName;
   /// detunesIn's tones whose frequency changes, by acquisition, found
   /// once; and whether a change's tone traces to none.
   llvm::SmallPtrSet<mlir::Operation *, 4> detuned;
@@ -5106,6 +5952,10 @@ private:
   AroundBlock pullAround;
   /// tripsOf's answer by loop.
   llvm::DenseMap<mlir::Operation *, std::optional<int64_t>> tripCounts;
+  /// joinedAt's and leftByRound's answers. Lines only: placing the changes
+  /// moves none of them.
+  llvm::DenseMap<mlir::Value, Joined> joins;
+  llvm::DenseMap<mlir::Value, std::optional<Left>> lefts;
   /// The changes whose value is not chosen placed where carriedPlace
   /// finds, by the line each was placed with.
   llvm::DenseMap<mlir::Operation *, mlir::Value> carriedLines;
