@@ -1161,7 +1161,11 @@ function publicPoint(point: BrowserPoint) {
   return { ...point, metrics: point.metrics ?? {}, artifacts: artifactIndex(point) };
 }
 
-/** The target's qudit names by qudit index, from the run's device profile and inventory. */
+/**
+ * The target's qudit names by physical carrier ID, from the run's device profile and inventory.
+ * Schedule events and lines give physical IDs too: placement rewrites a kernel's qudit arguments
+ * to the carriers in options.carriers before scheduling, so the IDs key the names directly.
+ */
 function carrierLabels(run: BrowserRun) {
   const labels = new Map<number, string>();
   for (const input of [run.profile, run.inventory]) {

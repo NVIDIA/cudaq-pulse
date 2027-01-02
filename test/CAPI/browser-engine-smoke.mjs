@@ -407,6 +407,19 @@ for (const row of sweep.results) {
 }
 assert.equal(call({ ...request, source: parameterized, entry: "scan",
   points: [{}], options: { ...options, concrete: false } }).ok, false);
+// Placed on carrier 3, the kernel's qudit argument 0 appears as physical ID 3
+// in the events and the line list, so the Lab names rows by carrier ID.
+const placedOnThree = call({ ...request, action: "compile", source: parameterized, entry: "scan",
+  points: [{ amplitude: 0.05 }], options: { ...options, concrete: false, carriers: [3],
+    drive_frequencies_hz: [5e9, 5e9, 5e9, 5e9] } });
+assert.equal(placedOnThree.ok, true, placedOnThree.error);
+const placedSchedule = placedOnThree.schedule;
+const placedDrives = placedSchedule.events.filter(event => event.operation === "drive");
+assert(placedDrives.length > 0);
+for (const event of placedDrives) {
+  assert.equal(event.qudit, 3);
+  assert.deepEqual(placedSchedule.lines[event.line], { role: "drive", qudits: [3] });
+}
 
 const readoutSource = source.replace("    return", `
     %readLine, %readTone = pulse.get_readout_line %q {frequency_hz = 6.0e+9 : f64}

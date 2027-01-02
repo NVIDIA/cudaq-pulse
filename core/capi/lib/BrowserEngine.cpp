@@ -920,10 +920,33 @@ json::Object schedule(cqp_module module, double clock) {
   if (hasNamedPlace)
     result["line_places"] = std::move(linePlacesJson);
   // Each event's line indexes this list, which names the line's role and
-  // qudits so the Lab can label schedule rows by qudit.
+  // qudits so the Lab can label schedule rows by qudit. The calls layout
+  // numbers each function's own lines, so it gets no list.
+  if (table.layout == CQP_EVENT_CALLS)
+    return result;
   auto programLines = sized<cqp_program_line_table>();
   check(cqp_module_lines(module, &programLines));
   OwnedBuffer programLineStorage{programLines.storage};
+  auto lineHas = [&programLines](size_t index, int64_t qudit) {
+    const auto &line = programLines.lines[index];
+    for (size_t j = 0; j < line.qudits.count; ++j)
+      if (programLines.qudits.data[line.qudits.begin + j] == qudit)
+        return true;
+    return false;
+  };
+  // The event walk and the line list number lines separately: check that
+  // every event's line is a line of its qudit, so a row is never misnamed.
+  for (size_t i = 0; i < table.root_end; ++i) {
+    const int64_t line = table.lines[i];
+    if (line < 0)
+      continue;
+    if (static_cast<size_t>(line) >= programLines.line_count ||
+        ((table.present[i] & 1) && table.qudits[i] >= 0 &&
+         !lineHas(static_cast<size_t>(line), table.qudits[i])))
+      throw std::logic_error("Schedule event " + std::to_string(i) +
+                             " names line " + std::to_string(line) +
+                             ", which the program's line list does not match");
+  }
   constexpr const char *roles[] = {"drive", "readout", "coupling"};
   json::Array lines;
   for (size_t index = 0; index < programLines.line_count; ++index) {
