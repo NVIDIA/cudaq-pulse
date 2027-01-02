@@ -3986,10 +3986,13 @@ private:
     for (const Left::Early &early : later->early)
       takeOff(early.loop, early.firsts.size());
     // A loop whose rounds are not known cannot have its first rounds taken
-    // off. One that states its period is asked all the same (askFirstRounds),
-    // and the scheduler reports a retune that cannot repeat at it.
-    if (llvm::any_of(peeled,
-                     [&](mlir::scf::ForOp loop) { return !tripsOf(loop); }))
+    // off. Nor can one that states its period: the time found here has its
+    // later rounds at another period than the stated one, so the change is
+    // placed as before (carriedPlace), which asks the scheduler where that
+    // cannot repeat either.
+    if (llvm::any_of(peeled, [&](mlir::scf::ForOp loop) {
+          return !tripsOf(loop) || loop->hasAttr("pulse.period_cycles");
+        }))
       return std::nullopt;
     return std::move(later->at);
   }
