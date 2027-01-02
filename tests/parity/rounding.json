@@ -46,13 +46,13 @@
       "name": "third_clock_round_trip",
       "nanoseconds": 3,
       "clock_ghz": 0.3333333333333333,
-      "error": "fractional"
+      "cycles": "1"
     },
     {
       "name": "decimal_clock_just_before_one",
       "nanoseconds": 0.41666666666666663,
       "clock_ghz": 2.4,
-      "error": "fractional"
+      "cycles": "1"
     },
     {
       "name": "nonterminating_time_ratio",
