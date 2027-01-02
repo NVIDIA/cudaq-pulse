@@ -8,6 +8,8 @@ import { ExperimentDialog, NewSourceDialog } from "./ProjectAuthoring";
 import type { Recipe } from "./pulseCompiler";
 
 vi.mock("../../pulse/rpc", () => ({ rpc: vi.fn() }));
+const runtime = vi.hoisted(() => ({ browser: false }));
+vi.mock("../../pulse/runtimeMode", () => ({ get browserRuntime() { return runtime.browser; } }));
 
 const sharedProps = {
   sourceText: "",
@@ -207,7 +209,10 @@ afterAll(() => {
   HTMLDialogElement.prototype.showModal = originalModal;
   HTMLDialogElement.prototype.close = originalClose;
 });
-beforeEach(() => { vi.mocked(rpc).mockReset(); });
+beforeEach(() => {
+  runtime.browser = false;
+  vi.mocked(rpc).mockReset();
+});
 
 function submit(label: string) {
   const submitter = screen.getByRole<HTMLButtonElement>("button", { name: label });
@@ -240,6 +245,34 @@ it("saves the complete recorded MLIR as an editable project source", async () =>
 });
 
 describe("project target profiles in the experiment dialog", () => {
+  it.each([
+    { options: { simulation: { seed: 7, branches: "sampled" } }, expected: 7 },
+    { options: { seed: 0, simulation: { seed: 7, branches: "sampled" } }, expected: 0 },
+  ])("shows browser shot seed $expected and clears both seed settings on save", async ({ options, expected }) => {
+    runtime.browser = true;
+    const source = "routines/feedback.mlir";
+    const existing: Recipe = {
+      path: "experiments/existing.lab.json", revision: "pinned-revision", text: "",
+      recipe: { version: 1, name: "Feedback", target: "q0", axes: [], shots: 8,
+        routine: { source, kind: "mlir", entry: "main", options } },
+    };
+    vi.mocked(rpc).mockResolvedValueOnce(existing);
+    render(<ExperimentDialog {...sharedProps} existing={existing} sourcePath={source} onSaved={vi.fn()} />);
+    const seed = screen.getByLabelText("Shot seed");
+    const advanced = screen.getByLabelText<HTMLTextAreaElement>("Routine options (JSON object)");
+    expect(seed).toHaveValue(expected);
+    fireEvent.change(seed, { target: { value: "13" } });
+    expect(JSON.parse(advanced.value)).toEqual({ seed: 13, simulation: { branches: "sampled" } });
+    fireEvent.change(seed, { target: { value: "" } });
+    expect(seed).toHaveValue(null);
+    submit("Save experiment");
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("write_recipe", expect.objectContaining({
+      recipe: expect.objectContaining({ routine: expect.objectContaining({
+        options: { simulation: { branches: "sampled" } },
+      }) }),
+    })));
+  });
+
   it("edits Python simulator options without discarding other setup", async () => {
     const source = "routines/feedback.py";
     const options = { simulation: { dt_ns: 0.025, seed: 7, iq: true, readout: "ideal" } };

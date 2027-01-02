@@ -150,16 +150,18 @@ function SimulationFields({ options, onChange, busy, sdk }: {
 }) {
   const simulation = objectValue(options.simulation);
   const advanced = browserRuntime || sdk;
-  const seed = browserRuntime ? options.seed : simulation.seed;
+  const seed = browserRuntime ? options.seed ?? simulation.seed : simulation.seed;
   const step = simulation.dt_ns;
   function setSetting(key: string, value: unknown) {
     const next = { ...options };
-    if (browserRuntime && key === "seed") {
+    const browserSeed = browserRuntime && key === "seed";
+    if (browserSeed) {
       if (value === undefined) delete next.seed;
       else next.seed = value;
-    } else {
+    }
+    if (!browserSeed || "seed" in simulation) {
       const settings = { ...simulation };
-      if (value === undefined) delete settings[key];
+      if (browserSeed || value === undefined) delete settings[key];
       else settings[key] = value;
       if (Object.keys(settings).length) next.simulation = settings;
       else delete next.simulation;
