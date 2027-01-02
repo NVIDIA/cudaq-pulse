@@ -19,7 +19,7 @@ struct Fixture {
     values: Vec<f64>,
     counts: Vec<usize>,
     errors: Vec<f64>,
-    postselection_error: serde_json::Value,
+    postselection: serde_json::Value,
     rare_jump: RareJumpFixture,
 }
 
@@ -87,16 +87,27 @@ fn model_selects_seeded_cpu_trajectories_and_reports_uncertainty() {
     assert_eq!(result.records.as_ref().unwrap().len(), fixture.shots);
     assert_eq!(result.times_ns, fixture.times_ns);
     assert_eq!(result.density.dimension(), 3);
-    let error = result.postselect(|_| true).unwrap_err();
-    let expected = fixture.postselection_error;
-    assert_eq!(expected["kind"], "UnsupportedError");
-    assert_eq!(error.kind(), ErrorKind::Unsupported);
-    assert_eq!(error.to_string(), expected["exact_message"]);
-    assert!(error.error_code().is_none() && expected["code"].is_null());
-    assert!(error.location().is_none() && expected["location"].is_null());
-    assert_eq!(
-        error.problems().count(),
-        expected["problems"].as_array().unwrap().len()
+    let expected = fixture.postselection;
+    assert_eq!(expected["branches"], result.branches.len());
+    let kept = result.postselect(|_| true).unwrap();
+    assert_eq!(kept, result);
+    assert_eq!(expected["kept_acceptance"], kept.acceptance);
+    let error = result.postselect(|_| false).unwrap_err();
+    let rejected = &expected["rejected"];
+    assert_eq!(rejected["kind"], "InvalidValueError");
+    assert_eq!(error.kind(), ErrorKind::InvalidValue);
+    assert!(error.error_code().is_none() && rejected["code"].is_null());
+    assert!(error.location().is_none());
+    // Python's text, with Rust's note on branches of probability 0.
+    let (head, tail) = rejected["exact_message"]
+        .as_str()
+        .unwrap()
+        .split_once("; ")
+        .unwrap();
+    let message = error.to_string();
+    assert!(
+        message.starts_with(head) && message.ends_with(tail),
+        "{message}"
     );
     for (entry, [real, imaginary]) in result.density.density().iter().zip(fixture.density) {
         assert!((entry.real - real).hypot(entry.imaginary - imaginary) <= 1e-9);

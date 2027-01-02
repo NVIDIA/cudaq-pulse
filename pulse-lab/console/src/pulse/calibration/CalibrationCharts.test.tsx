@@ -52,8 +52,11 @@ it("shows truncated revision and run hashes that copy the full value", async () 
   writeText.mockRejectedValueOnce(new Error("denied"));
   const run = screen.getByRole("button", { name: "Copy run fedcba98" });
   fireEvent.click(run);
-  await waitFor(() => expect(run).toHaveTextContent("Copy failed"));
-  expect(screen.getByText("Copy unavailable. Select the hash text instead.")).toBeInTheDocument();
+  const fallback = await screen.findByRole("textbox", { name: "Text to copy" }) as HTMLTextAreaElement;
+  expect(writeText).toHaveBeenLastCalledWith("fedcba9876543210");
+  expect(fallback).toHaveFocus();
+  expect(fallback.value.slice(fallback.selectionStart, fallback.selectionEnd)).toBe("fedcba9876543210");
+  expect(screen.getByText(/Couldn't copy\. Press/)).toHaveAttribute("role", "status");
   Reflect.deleteProperty(navigator, "clipboard");
 });
 
@@ -82,7 +85,7 @@ it("selects a qudit from the per-qudit value chart", async () => {
   expect(field).toHaveValue("frequency_hz");
   expect(screen.getByRole("button", { name: "Copy revision rev" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Select Z1 (q13), frequency 6.328 GHz" }));
-  expect(screen.getByRole("button", { name: "Z1, Qudit 13" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /Qudit 13$/ })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(field, { target: { value: "t1_us" } });
   expect(screen.getByRole("button", { name: "Select D1 (q0), t1 29.1 µs" })).toHaveAttribute("aria-pressed", "false");
 });

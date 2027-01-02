@@ -702,3 +702,45 @@ def test_a_loop_exit_that_is_not_a_str_is_a_type_error():
         pulse.kernel(left_without_a_choice.__wrapped__, loop_exit=3)
     with pytest.raises(pulse.InvalidTypeError, match="loop_exit must be one of 'run_out', 'host'"):
         pulse.compile(left_without_a_choice, loop_exit=3)
+
+
+def test_a_combined_exit_waits_for_both_readouts_and_stops_on_the_first_pair_of_ones():
+    @pulse.kernel(loop_exit="run_out")
+    def pair(a, b):
+        da, db = get_drive_line(a), get_drive_line(b)
+        ra, rb = get_readout_line(a), get_readout_line(b)
+        flip = db.get_calibration(pulse.gates.X)
+        ro_a = ra.get_calibration(pulse.gates.READOUT)
+        ro_b = rb.get_calibration(pulse.gates.READOUT)
+        drive(da, da.get_calibration(pulse.gates.X))
+        sync(da, db, ra, rb)
+        for _ in range(4):
+            wait(rb, 40)  # The second result is ready later.
+            m0 = readout(ra, ro_a)
+            m1 = readout(rb, ro_b)
+            if m0 and m1:
+                break
+            drive(db, flip)
+            sync(da, db, ra, rb)
+
+    program = pulse.compile(pair).lower(Q0, QS.qudits[1])
+    reads = [e for e in program.schedule if e.kind == "readout"]
+    flips = [e for e in program.schedule if e.kind == "drive" and e.qudit == 1]
+    assert len(reads) == 8 and len(flips) == 4
+    for i, flip in enumerate(flips):
+        assert flip.start_cycles >= max(
+            r.start_cycles + r.duration_cycles for r in reads[2 * i : 2 * i + 2]
+        )
+
+    result = pulse.simulate(program, levels=2, shots_count=100, seed=7)
+    # Prepare 10, then flip the second qudit to get 11. Account for noise
+    # by checking the actual exit against each shot's measured pairs.
+    assert np.any(np.all(result.records[:, :4] == [1, 0, 1, 1], axis=1))
+    for shot in result.records.reshape(-1, 4, 2).tolist():
+        done = False
+        for bits in shot:
+            if done:
+                assert bits == [-1, -1]
+            else:
+                assert -1 not in bits
+                done = bits == [1, 1]

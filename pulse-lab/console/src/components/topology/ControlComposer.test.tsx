@@ -143,6 +143,24 @@ it("waits for the selected experiment before deriving a rack", async () => {
   expect(rpc).toHaveBeenCalledWith("preview_control_composition", { document: exampleComposition(), recipe_path: experiment.path });
 });
 
+it("keeps derived Pulse MLIR selectable when the clipboard is unavailable", async () => {
+  const mlir = "module {\n  pulse.sync %drive\n}";
+  vi.mocked(rpc).mockImplementation(async method => {
+    if (method === "list_files") return [] as never;
+    if (method === "preview_control_composition") return {
+      graph: "wiring graph", explanation: "Derived timing", control_system: {}, mlir,
+    } as never;
+    throw new Error(method);
+  });
+  render(<ControlComposer workspace={workspace} experiment={experiment} />);
+  fireEvent.click(screen.getByRole("button", { name: "Load single-qudit feedback example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Derive control system" }));
+  fireEvent.click(await screen.findByText("Pulse MLIR"));
+  fireEvent.click(screen.getByRole("button", { name: "Copy Pulse MLIR" }));
+  expect(screen.getByLabelText("Pulse MLIR")).toHaveFocus();
+  expect(window.getSelection()?.toString()).toBe(mlir);
+});
+
 it("edits shared references and measured delay, derives, saves, and attaches the saved composition", async () => {
   const onAttached = vi.fn();
   const attached = { ...experiment, revision: "attached-recipe" };

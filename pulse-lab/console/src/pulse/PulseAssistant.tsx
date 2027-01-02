@@ -213,7 +213,7 @@ export default function PulseAssistant({ defaultRecipe, requestedProposal, onApp
           refreshList(revision => revision + 1);
           navigate(proposalLink(id), { replace: true });
         }} />}
-      {error && <p className="text-xs text-rose-400" role="alert">{error}</p>}
+      {error && <p className="text-xs text-danger" role="alert">{error}</p>}
       {loadingProposal && <p role="status" className="text-xs text-[var(--muted)]">Loading proposal…</p>}
       {proposal && !loadingProposal && (
         <Panel title="Review proposal">

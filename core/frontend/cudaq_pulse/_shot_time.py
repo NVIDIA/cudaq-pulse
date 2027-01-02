@@ -14,12 +14,14 @@ states a ``Shot``, or a program is asked for its shot."""
 from __future__ import annotations
 
 import math
+import operator
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from ._clocks import cycle_ns
 from ._errors import InvalidTypeError, InvalidValueError, _hide
 from ._units import Time, as_nanoseconds
 
@@ -384,7 +386,7 @@ def _relaxation(program: ScheduledKernel, residual: Any) -> Fraction:
         p = float(qudit.thermal_population)
         if 1.0 - p > residual:
             longest = max(longest, float(t1) * 1e3 * math.log((1.0 - p) / residual))
-    return Fraction(longest)
+    return Fraction(repr(longest))
 
 
 def _common_period(periods: list[float], clock_ghz: float, per_cycle: Fraction) -> Fraction:
@@ -393,7 +395,7 @@ def _common_period(periods: list[float], clock_ghz: float, per_cycle: Fraction) 
     a whole number of cycles of the program clock. Each period and the clock
     are read as the decimals they are written as (0.75 ns, 2.4 GHz)."""
     if len(set(periods)) == 1:
-        return Fraction(periods[0])
+        return Fraction(repr(periods[0]))
     clock = Fraction(clock_ghz).limit_denominator(10**6)
     numerator, denominator = 1, 0
     for period in periods:
@@ -428,6 +430,11 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
                 f"from it; reset is {reset!r}"
             )
         ns = as_nanoseconds(reset)
+        if not isinstance(ns, bool) and not isinstance(ns, (int, float)):
+            try:
+                ns = operator.index(ns)
+            except TypeError:
+                pass
         if isinstance(ns, bool) or not isinstance(ns, (int, float)):
             raise InvalidTypeError(
                 f"shot_duration(reset=) is a time, a number of ns or 'relax', got {reset!r}"
@@ -436,7 +443,7 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
             raise InvalidValueError(
                 f"shot_duration(reset=) must be a finite time, 0 or more; got {reset!r}"
             )
-        wait = Fraction(reset._n, reset._d) if reset.__class__ is Time else Fraction(ns)
+        wait = Fraction(reset._n, reset._d) if reset.__class__ is Time else Fraction(repr(ns))
     timing = program.timing
     latest = timing.latest_end_cycles
     if latest is None:
@@ -453,8 +460,7 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
         )
     windows_end, windows = _windows(program)
     latest = max(latest, windows_end)
-    numerator, denominator = program.quantum_system.clock_ghz.as_integer_ratio()
-    per_cycle = Fraction(denominator, numerator)
+    per_cycle = Fraction(*cycle_ns(program.quantum_system.clock_ghz))
     length = latest * per_cycle
     counts, ops, waits = _readouts(program)
     # Each acquisition window gives a result, as a readout does.
@@ -472,7 +478,7 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
             continue
         # Every point has a highest shift here: the latest end is not None.
         later = sum(_held_back(point, line, start, waits) for point in timing.breaks)
-        left = (end + later) * per_cycle + Fraction(readout._depletion_ns()) - length
+        left = (end + later) * per_cycle + Fraction(repr(readout._depletion_ns())) - length
         depletion = max(depletion, left)
     controllers = _controllers(program)
     machine = program.options.machine

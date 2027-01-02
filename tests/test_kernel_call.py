@@ -363,6 +363,32 @@ def test_a_global_list_of_arrays_is_cached_until_an_array_changes():
         ARRAYS[0][0] = 0.05
 
 
+AMPLITUDES = np.array([0.1])
+WIDTHS = {8}
+
+
+def test_cache_tracks_in_place_changes_to_a_global_array_and_set():
+    @pulse.kernel
+    def k(q):
+        drive(get_drive_line(q), square(max(WIDTHS), AMPLITUDES[0]))
+
+    q = _device().qudits[0]
+    first = k.lower(q)
+    assert first.schedule[0].duration_cycles == 8
+    assert first.export_to_controller()["events"][0]["amplitude"]["re"] == 0.1
+    assert k.lower(q) is first
+    try:
+        AMPLITUDES[0] = 0.2
+        second = k.lower(q)
+        assert second.export_to_controller()["events"][0]["amplitude"]["re"] == 0.2
+        assert k.lower(q) is second
+        WIDTHS.add(16)
+        assert k.lower(q).schedule[0].duration_cycles == 16
+    finally:
+        AMPLITUDES[0] = 0.1
+        WIDTHS.discard(16)
+
+
 class _Pulses:
     def __init__(self, amplitude):
         self.amplitude = amplitude
@@ -400,6 +426,29 @@ def test_a_method_of_a_global_is_cached_until_the_global_changes():
 
 def _drive(d, duration):
     drive(d, square(duration, AMPLITUDE))
+
+
+def _nested_drive(d, duration):
+    _drive(d, duration)
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [_drive, _nested_drive, pulse.kernel(_drive)],
+    ids=["helper", "nested helper", "kernel"],
+)
+def test_cache_tracks_globals_read_by_a_helper_or_called_kernel(helper, monkeypatch):
+    @pulse.kernel
+    def k(q):
+        helper(get_drive_line(q), 16)
+
+    q = _device().qudits[0]
+    first = k.lower(q)
+    assert first.export_to_controller()["events"][0]["amplitude"]["re"] == 0.1
+    assert k.lower(q) is first
+    monkeypatch.setitem(globals(), "AMPLITUDE", 0.2)
+    assert k.lower(q).export_to_controller()["events"][0]["amplitude"]["re"] == 0.2
+    assert k.cache_info().compiled == 2
 
 
 class _Gates:
@@ -1809,3 +1858,57 @@ def test_a_value_first_made_in_a_branch_is_made_again_after_it():
     lowered = pulse.compile(_same_value_inside_and_after_a_branch).lower(q, 0.3)
     drives = [e for e in lowered.schedule if e.kind == "drive"]
     assert len(drives) == 2
+
+
+def test_qudit_in_float_parameter_and_non_handle_without_device():
+    qs = _device()
+    q = qs.qudits[0]
+
+    @pulse.kernel
+    def rabi_amp(qudit, amplitude: float):
+        drive(get_drive_line(qudit), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    for call in (
+        lambda: pulse.simulate(rabi_amp, 0.1, q),
+        lambda: rabi_amp.lower(0.1, q),
+        lambda: rabi_amp(0.1, q),
+    ):
+        with pytest.raises(pulse.InvalidTypeError, match=r"'amplitude'.*Qudit 0") as exc:
+            call()
+        assert "rabi_amp(qudit, amplitude)" in str(exc.value)
+
+    for call in (
+        lambda: pulse.simulate(rabi_amp, 0, 0.1),
+        lambda: rabi_amp.lower(0, 0.1),
+        lambda: rabi_amp(0, 0.1),
+    ):
+        with pytest.raises(pulse.NoQuantumSystemError, match="without qudit handles") as exc:
+            call()
+        msg = str(exc.value)
+        assert "argument 'qudit' got 0 (int)" in msg
+        assert "qs.qudits[0]" in msg
+
+    with pytest.raises(pulse.NoQuantumSystemError, match="argument 'qudit' got 'q0' \\(str\\)"):
+        rabi_amp.lower("q0", 0.1)
+
+    # Static (promoted) float parameter also reports a qudit passed in its slot.
+    @pulse.kernel
+    def rabi_dur(qudit, duration: float):
+        drive(get_drive_line(qudit), gaussian(duration * pulse.ns, 0.1, 8 * pulse.ns))
+
+    rabi_dur.lower(q, 32.0)  # promotes duration to static
+    with pytest.raises(pulse.InvalidTypeError, match=r"'duration'.*Qudit 0"):
+        rabi_dur.lower(32.0, q)
+    with pytest.raises(pulse.InvalidTypeError, match=r"'duration'.*Qudit 0"):
+        rabi_dur.lower(q, q)
+
+    # A kernel that reads its handles from a global still compiles when called with floats only.
+    global_q = q
+
+    @pulse.kernel
+    def rabi_global(amplitude: float):
+        drive(get_drive_line(global_q), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    lowered = rabi_global.lower(0.1)
+    assert len(lowered.schedule) == 1
+    assert rabi_global(0.1) is None

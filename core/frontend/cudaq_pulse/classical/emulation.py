@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 import types
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -571,9 +571,10 @@ def _not_ready(callee: str, request_id: int) -> ExecutionError:
     )
 
 
-def _check_transport(transport: Any, machine: Any) -> None:
+def _check_transport(transport: Any, machine: Any, used: Iterable[int]) -> None:
     """Refuse a *transport* mapping that names a link the control system
-    does not have, or holds anything but a ``Transport``."""
+    does not have, or holds anything but a ``Transport``. Link 0, the
+    default, and the ids the program has *used* need not be listed."""
     from .._errors import InvalidTypeError, InvalidValueError, _closest
 
     if not isinstance(transport, Mapping):
@@ -582,6 +583,7 @@ def _check_transport(transport: Any, machine: Any) -> None:
             f"got {type(transport).__name__}"
         )
     names = list(machine.link_names)
+    ids = sorted({0, *machine.links, *used})
     for key, value in transport.items():
         if isinstance(key, str) and key not in names:
             close = _closest(key, names)
@@ -590,6 +592,11 @@ def _check_transport(transport: Any, machine: Any) -> None:
             raise InvalidValueError(
                 f"transport names the link {key!r}, which the control system does not "
                 f"have; {hint}{known}"
+            )
+        if not isinstance(key, str) and key not in ids:
+            raise InvalidValueError(
+                f"transport names the link {key!r}, which the control system does not "
+                f"have; its link ids are {', '.join(map(str, ids))}"
             )
         if not isinstance(value, Transport):
             raise InvalidTypeError(
@@ -691,7 +698,7 @@ def emulate(
         rng = np.random.default_rng(seed)
         machine = lowered.options.machine
         if transport is not None and not isinstance(transport, Transport):
-            _check_transport(transport, machine)
+            _check_transport(transport, machine, (machine.link_id(fn.link) for fn in functions))
         from .._programs import _schedule_args
 
         schedule_args = _schedule_args(lowered.options, lowered.clocks)

@@ -32,8 +32,9 @@ import json
 import os
 import sys
 
-CLASSES = ("native", "python", "docs", "rust")
-IMPLIES = (("native", "python"), ("python", "docs"), ("native", "rust"))
+CLASSES = ("native", "python", "docs", "rust", "console")
+# Each of these includes the ones after it; rust and console stand apart.
+NESTED = ("native", "python", "docs")
 
 
 def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bool], list[str]]:
@@ -54,7 +55,8 @@ def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bo
     if problems:
         return {}, problems
     answers = {name: outputs[name] == "true" for name in names}
-    for wider, narrower in IMPLIES:
+    # Each nested class includes the ones after it (tools/ci-changes.py).
+    for wider, narrower in zip(NESTED, NESTED[1:], strict=False):
         if answers.get(wider) and answers.get(narrower) is False:
             problems.append(f"changes: {wider} is true but {narrower} is false")
     return ({}, problems) if problems else (answers, [])
@@ -66,6 +68,7 @@ def plan(
     python: bool,
     docs: bool,
     rust: bool,
+    console: bool,
     gpu_only: bool = False,
     perf_baseline: bool = False,
     pull_request: bool = False,
@@ -81,6 +84,7 @@ def plan(
     return {
         "changes": not gpu_only,
         "lint": whole,
+        "console": whole and console,
         "build": whole and python,
         # macOS runs on a push to main and a manual run, not on a pull request.
         "build-macos": shards,
@@ -89,8 +93,10 @@ def plan(
         "perf-gate": not gpu_only and python,
         "build-free-threaded": whole and python,
         "perf-gate-base": whole and python,
-        "perf-gate-rust": whole and rust,
-        "full-parity": whole and rust,
+        # Rust's instruction counts and its full parity report: a push to
+        # main and a manual run, not a pull request.
+        "perf-gate-rust": whole and rust and not pull_request,
+        "full-parity": whole and rust and not pull_request,
         "test-free-threaded": shards,
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,

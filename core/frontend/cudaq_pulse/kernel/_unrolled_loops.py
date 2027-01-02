@@ -38,18 +38,15 @@ def unrolled_loops() -> list[tuple[Any, int | None, int, list[tuple[bc.DecodedCo
     found: list[tuple[Any, int | None, int, list[tuple[bc.DecodedCode, int]]]] = []
     for depth in range(len(frames) - 1, -1, -1):
         prog, index, stack = frames[depth]
-        # A Region's list also holds the ends of the ifs being traced inside
-        # it: its own instructions are its function's, with its own ends.
-        own: bc.DecodedCode = prog
-        ends: set[int] = set()
-        if isinstance(prog, bc.Region):
-            own, ends = prog.base, prog.ends()
+        # An if at the end of a loop body joins at the loop's FOR_ITER.
+        # The Region marks that instruction as its end, but the loop is still active.
+        own = prog.base if isinstance(prog, bc.Region) else prog
         headers = [
             i
             for i, (op, arg) in enumerate(own.instrs[:index])
-            if op is FOR_ITER and i < index < arg[0] and i not in ends
+            if op is FOR_ITER and i < index < arg[0]
         ]
-        loops = [v for v in stack if type(v) is _Loop or type(v) is _Unrolled]
+        loops = [v for v in stack if type(v) is _Loop or isinstance(v, _Unrolled)]
         if len(loops) != len(headers):
             continue
         callers = [(p, i) for p, i, _ in frames[depth + 1 :]]

@@ -38,7 +38,10 @@ function fitRabi(samples: Array<[number, number]>) {
       if (diff < gap) gap = diff;
     }
   }
-  const start = Math.max((end - xs[0]) / 5, 1.1 * gap);
+  const span = end - xs[0];
+  // Resolving a pi rotation takes a point for each; look for up to 100.
+  const rotations = Math.min(0.9 * (n - 1), 100);
+  const start = Math.max(span / Math.max(rotations, 5), 1.1 * gap);
   const stop = 2 * end;
   const average = ySum / n;
   const wave = new Float64Array(n);
@@ -73,11 +76,21 @@ function fitRabi(samples: Array<[number, number]>) {
     return { amplitude, offset, contrast, residual };
   }
 
-  let low = start, high = stop, step = 0, best = evaluate(start);
+  // The error has a minimum for each number of rotations that nearly fits, all
+  // about as wide. Step evenly through them, at least four times per rotation,
+  // then refine the best one.
+  const fewest = span / stop, most = span / start;
+  const tried = (index: number) => span / (fewest + (most - fewest) * index / 400);
+  let step = 0, best = evaluate(tried(0)), nearest = 0;
+  for (let index = 1; index <= 400; index++) {
+    const candidate = evaluate(tried(index));
+    if (candidate.residual < best.residual) [best, nearest] = [candidate, index];
+  }
+  let low = tried(Math.min(nearest + 2, 400)), high = tried(Math.max(nearest - 2, 0));
   for (let pass = 0; pass < 3; pass++) {
-    step = (high - low) / 160;
+    step = (high - low) / 80;
     best = evaluate(low);
-    for (let index = 1; index <= 160; index++) {
+    for (let index = 1; index <= 80; index++) {
       const candidate = evaluate(low + index * step);
       if (candidate.residual < best.residual) best = candidate;
     }

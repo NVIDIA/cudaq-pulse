@@ -30,12 +30,22 @@ it("copies the exact JSON and exposes working-draft actions without a text edito
   expect(screen.getByLabelText("JSON content").textContent).toBe(props.text);
   expect(screen.getByText('"version": 2').tagName).toBe("MARK");
   fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-  expect(await screen.findByRole("status")).toHaveTextContent("Copied JSON.");
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(/^Copied$/);
   expect(writeText).toHaveBeenCalledWith(props.text);
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
   expect(onSave).toHaveBeenCalledOnce();
   expect(onReload).toHaveBeenCalledOnce();
+});
+
+it("selects the entire JSON across the highlighted line without clipboard access", () => {
+  vi.stubGlobal("navigator", { platform: "Linux" });
+  render(<ProjectJsonOutput {...props} line={2} />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(document.activeElement).toBe(screen.getByLabelText("JSON content"));
+  expect(window.getSelection()?.toString()).toBe(props.text);
+  expect(screen.getByRole("status")).toHaveTextContent("Ctrl+C");
 });
 
 it("keeps recorded JSON immutable and can return to the working file", () => {

@@ -279,7 +279,10 @@ def anchored_charge_coupling_hz(
     Example::
 
         from cudaq_pulse.quantum_systems import Calibration
-        from cudaq_pulse.quantum_systems.transmon_model import anchored_charge_coupling_hz
+        from cudaq_pulse.quantum_systems.transmon_model import (
+            TransmonCircuit,
+            anchored_charge_coupling_hz,
+        )
 
         cal = Calibration.load("transmon_surface17")
         measured = cal.entry("coupling", "overrides", "X2-D4", "g_11_20")
@@ -290,6 +293,13 @@ def anchored_charge_coupling_hz(
             measured["at_interaction_frequency_hz"],
         )
         print(f"{g_c / 1e6:.3f} MHz")
+
+        # Or for two circuits of your own, from their frequencies and
+        # anharmonicities: a 10 MHz exchange measured at 6 GHz.
+        data = TransmonCircuit.from_frequency_and_anharmonicity(6.0e9, -300e6)
+        aux = TransmonCircuit.from_frequency_and_anharmonicity(6.3e9, -300e6)
+        g_c = anchored_charge_coupling_hz(data, aux, 10e6, 6.0e9)
+        print(f"{g_c / 1e6:.2f} MHz")
     """
     g_c = g_11_20_hz / math.sqrt(2.0)
     for _ in range(8):

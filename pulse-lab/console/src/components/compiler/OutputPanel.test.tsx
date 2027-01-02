@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { rpc } from "../../pulse/rpc";
 import OutputPanel from "./OutputPanel";
@@ -66,6 +66,86 @@ it("retains and labels an earlier successful compile when a different draft fail
     source="drive.py" sourceText="drive(port, shape)" snapshot="" busy={false} error=""
     saved={false} fontSize={12} onJump={vi.fn()} onMappedLines={vi.fn()} onController={vi.fn()} onSaveMlir={vi.fn()} />);
   expect(screen.queryByText("Previous compile")).not.toBeInTheDocument();
+});
+
+it("filters, navigates, clears and copies original compiler diagnostics", async () => {
+  const messages = [
+    "Missing value",
+    { message: "Missing label\nCheck the input" },
+    "Unknown action",
+  ];
+  const run: Run = {
+    id: "earlier-compile", action: "compile", status: "succeeded", recipe_path: "experiments/drive.lab.json",
+    diagnostics: messages, artifacts: { scheduled_mlir: {} }, schedule: { events: [] },
+  };
+  vi.mocked(rpc).mockResolvedValue({ text: "pulse.drive %0", encoding: "utf-8", downloadUrl: "" });
+  const clipboard = vi.fn().mockResolvedValue(undefined);
+  const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  const multilineDiagnostic = () => screen.getByText((_, element) =>
+    element?.tagName === "BUTTON" && element.textContent === "Missing label\nCheck the input");
+  const panel = (shown: Run) => <OutputPanel result={{ run: shown, draftSource: "drive.py", draftText: "drive(port)" }}
+    source="other.py" sourceText="draft" snapshot="" busy={false} error="Current compile failed"
+    saved={false} fontSize={12} onJump={vi.fn()} onMappedLines={vi.fn()}
+    onController={vi.fn()} onSaveMlir={vi.fn()} />;
+  try {
+    const view = render(panel(run));
+
+    expect(screen.getByText("Previous compile")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Diagnostics (3)" }));
+    expect(screen.getByText("Missing value")).toBeVisible();
+    expect(multilineDiagnostic()).toBeVisible();
+    expect(screen.getByText("Unknown action")).toBeVisible();
+
+    const filter = screen.getByRole("searchbox", { name: "Filter diagnostics" });
+    fireEvent.change(filter, { target: { value: "missing" } });
+    expect(screen.getByText("2 matches")).toBeVisible();
+    expect(screen.getByText("Missing value")).toBeVisible();
+    expect(multilineDiagnostic()).toBeVisible();
+    expect(screen.queryByText("Unknown action")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(multilineDiagnostic()).toHaveAttribute("aria-current", "true");
+    const plainArrow = createEvent.keyDown(filter, { key: "ArrowUp", bubbles: true, cancelable: true });
+    fireEvent(filter, plainArrow);
+    expect(plainArrow.defaultPrevented).toBe(false);
+    expect(multilineDiagnostic()).toHaveAttribute("aria-current", "true");
+    fireEvent.keyDown(filter, { key: "ArrowUp", altKey: true });
+    expect(screen.getByText("Missing value")).toHaveAttribute("aria-current", "true");
+    fireEvent.keyDown(filter, { key: "ArrowDown", altKey: true });
+    expect(multilineDiagnostic()).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith("Missing label\nCheck the input"));
+
+    fireEvent.change(filter, { target: { value: "not present" } });
+    expect(screen.getByText("0 matches")).toBeVisible();
+    expect(screen.getByText("No matching diagnostics")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByText("3 matches")).toBeVisible();
+    expect(screen.getByText("Missing value")).toBeVisible();
+    expect(multilineDiagnostic()).toBeVisible();
+    expect(screen.getByText("Unknown action")).toBeVisible();
+    expect(screen.getByText("Previous compile")).toBeVisible();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter diagnostics" }), { target: { value: "unknown" } });
+    expect(screen.getByText("1 match")).toBeVisible();
+    view.rerender(panel({ ...run, id: "later-compile" }));
+    expect(screen.getByRole("searchbox", { name: "Filter diagnostics" })).toHaveValue("");
+    expect(screen.getByText("3 matches")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Diagnostics (3)" }));
+    expect(screen.queryByRole("searchbox", { name: "Filter diagnostics" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copy" }))
+      .toHaveAttribute("title", "Copy MLIR with source locations"));
+    clipboard.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("pulse.drive %0")));
+    expect(clipboard).not.toHaveBeenCalledWith(expect.stringContaining("Missing"));
+  } finally {
+    if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
 
 it("opens the exact trace row when schedule metadata cannot distinguish two timed operations", async () => {
@@ -214,6 +294,9 @@ it("hides MLIR location text while retaining source jumps and saved locations", 
   const editor = screen.getByTestId("output-code");
   expect(editor).toHaveTextContent("pulse.drive %0");
   expect(editor).not.toHaveTextContent(/loc\(|#origin/);
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  const field = screen.getByRole("textbox", { name: "Text to copy" }) as HTMLTextAreaElement;
+  expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(text);
   fireEvent.click(screen.getByRole("button", { name: "Save MLIR source" }));
   expect(onSaveMlir).toHaveBeenCalledWith(text, run, undefined);
 });

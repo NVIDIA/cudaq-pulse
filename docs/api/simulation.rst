@@ -22,7 +22,7 @@ Simulation API
    :undoc-members:
 
 .. autoclass:: cudaq_pulse.SweepResult
-   :members: shape, size, ndim, qudits, dims, density_matrix, level_populations, level_population, gate_error, leakage, pauli_error
+   :members: shape, size, ndim, qudits, dims, density_matrix, level_populations, level_population, gate_error, leakage, pauli_error, records, true_records, returned, errors, counts, times_ns, acceptance, measurements, branches, postselect, code_state, iq, iq_trace
 
 .. autoclass:: cudaq_pulse.BranchCoverage
    :members:

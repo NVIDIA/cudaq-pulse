@@ -83,8 +83,7 @@ jobs:
   sanitizers:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend' || github.ref == 'refs/heads/staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-4'
         || format('sanitizers-sanitizers-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -348,9 +347,7 @@ jobs:
     needs: changes
     concurrency:
       group: >-
-        ${{ github.ref == 'refs/heads/staging/rust-frontend'
-        && 'pulse-rust-staging-native-4'
-        || format('sanitizers-python-sweep-build-{0}-{1}', github.run_id, github.run_attempt) }}
+        ${{ format('sanitizers-python-sweep-build-{0}-{1}', github.run_id, github.run_attempt) }}
       queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 45

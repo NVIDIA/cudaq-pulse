@@ -204,6 +204,33 @@ def test_a_round_longer_than_its_period_is_refused_naming_the_statement(system):
     assert problem.file == __file__
 
 
+@pytest.mark.parametrize(
+    ("clock_ghz", "least"),
+    [(2.0, "35.5 ns"), (1.8, "71 cycles (39.4444 ns)"), (2.4, "71 cycles (29.5833 ns)")],
+)
+def test_the_least_period_a_refusal_names_is_one_the_loop_keeps(clock_ghz, least):
+    a = pulse.quantum_system("transmon_surface17", clock_ghz=clock_ghz).qudits[0]
+
+    def kernel(period):
+        @pulse.kernel(unroll_threshold=0)
+        def round_of_71(a):
+            d = get_drive_line(a)
+            for _ in range(3):
+                pulse.round_period(period)
+                drive(d, square(71, 0.25))
+
+        return round_of_71
+
+    with pytest.raises(pulse.CompilationError) as caught:
+        kernel(16).lower(a)
+    (problem,) = caught.value.problems
+    assert problem.fix == (
+        f"raise its pulse.round_period() to at least {least}, or shorten the round"
+    )
+    number, unit = least.split()[:2]
+    kernel(int(number) if unit == "cycles" else float(number) * pulse.ns).lower(a)
+
+
 @pulse.kernel(schedule="alap")
 def _late(a, b):
     drive(get_drive_line(a), square(80, 0.25))

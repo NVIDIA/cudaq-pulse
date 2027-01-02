@@ -147,6 +147,21 @@ def test_the_duration_of_a_program_is_a_time():
     assert compiled.lower(q, 40.0).duration == 52 * pulse.ns
 
 
+@pytest.mark.parametrize(
+    ("clock_ghz", "expected_ns"),
+    [(1 / 3, 7200), (1.2, 2000), (2.0, 1200), (1 / 0.45, 1080), (2.4, 1000)],
+)
+def test_a_duration_is_exact_at_any_clock(clock_ghz, expected_ns):
+    @pulse.kernel
+    def one(q):
+        drive(get_drive_line(q), square(2400, 0.1))
+
+    qs = pulse.quantum_system("transmon_surface17", clock_ghz=clock_ghz)
+    duration = one.lower(qs.qudits[0]).duration
+    assert duration == expected_ns * pulse.ns
+    assert str(duration) == str(expected_ns * pulse.ns)
+
+
 def test_the_ir_dump_takes_a_level():
     lowered = _rabi_then_wait.lower(pulse.quantum_system(TRANSMON_SURFACE17).qudits[0], 6.0)
     assert lowered.mlir() == lowered.mlir("pulse")

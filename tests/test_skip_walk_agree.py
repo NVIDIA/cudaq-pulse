@@ -1007,27 +1007,7 @@ def compare(spec: list) -> None:
     assert not differ, f"{len(differ)} of {len(names)} differ skipped and walked: {differ[:10]}"
 
 
-# Walked, these unroll or peel a loop, and the tone-change pass then places a
-# tone change of the copies before the tone's previous operation: the walked
-# side is the wrong one, and the fix is that pass's.
-_TONE_CHANGE_PLACEMENT = {"s1312"}
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            name,
-            marks=pytest.mark.xfail(
-                reason="a walked copy's tone change is placed before the tone is free",
-                strict=True,
-            ),
-        )
-        if name in _TONE_CHANGE_PLACEMENT
-        else name
-        for name in sorted(_DIFFERED)
-    ],
-)
+@pytest.mark.parametrize("name", sorted(_DIFFERED))
 def test_programs_that_differed_schedule_alike_skipped_and_walked(name):
     compare([["file", name]])
 

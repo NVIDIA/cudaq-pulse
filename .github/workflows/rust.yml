@@ -1,0 +1,270 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: rust
+
+# The Rust frontend's checks and tests, called by ci.yml and by the nightly
+# run. Each platform runs four parts side by side, so that each job stays
+# within the 20 minutes a CI run may take:
+#
+# - checks: the minimum Rust version, format, lint, the API references, the
+#   C headers, the ABI layouts against main and the generated bindings, with
+#   no native build;
+# - tests: the C API's own tests and ABI check, then every Rust test target
+#   but the documentation snippets, and the kernel-language parity;
+# - snippets: the documented examples, each run and compared with its
+#   recorded output;
+# - doctests: the examples in the API documentation.
+#
+# The tests compile the spectral library, cudaq-pulse-spectra, at
+# opt-level 3 (the profile stays a debug profile, assertions included): its
+# eigensolvers, under the transmon tuning curves, take minutes unoptimized.
+
+on:
+  workflow_call:
+    inputs:
+      macos:
+        description: Also run the macOS legs (a push to main, a manual run and the nightly run)
+        type: boolean
+        default: false
+      scaling:
+        description: Measure compile scaling with private Rust contexts on linux-aarch64
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: rust (${{ matrix.platform }}, ${{ matrix.part }})
+    runs-on: >-
+      ${{ matrix.platform == 'macos-aarch64' && 'macos-15'
+      || matrix.platform == 'linux-aarch64' && 'ubuntu-24.04-arm'
+      || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: >-
+          ${{ fromJSON(inputs.macos
+          && '["linux-x86_64", "linux-aarch64", "macos-aarch64"]'
+          || '["linux-x86_64", "linux-aarch64"]') }}
+        part: [checks, tests, snippets, doctests]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+
+      # checks
+      - name: Check the workspace at the minimum Rust version
+        if: matrix.part == 'checks' && matrix.platform == 'linux-x86_64'
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_SYS_NO_LINK: "1"
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-msrv
+        run: |
+          minimum="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"
+          if [[ "$minimum" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            minimum="$minimum.0"
+          fi
+          rustup toolchain install "$minimum" --profile minimal
+          cargo +"$minimum" check --locked --workspace --all-targets --all-features
+      - name: Format and lint Rust
+        if: matrix.part == 'checks'
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_SYS_NO_LINK: "1"
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked -p cudaq-pulse --no-default-features -- -D warnings
+      - name: Check C and C++ headers
+        if: matrix.part == 'checks'
+        run: |
+          for compiler_spec in 'cc c c11' 'c++ c++ c++20'; do
+            read -r compiler language standard <<< "$compiler_spec"
+            for header in core/capi/include/cudaq-pulse-c/*.h; do
+              printf '#include <cudaq-pulse-c/%s>\n' "${header##*/}" |
+                "$compiler" -x "$language" -std="$standard" -Wall -Werror -pedantic \
+                -fsyntax-only -I core/capi/include -
+            done
+          done
+      # The record layouts are compared with main's C API on every branch,
+      # staging included: a difference needs a higher minor version.
+      - name: Compare native C and Rust ABI layouts
+        if: matrix.part == 'checks'
+        run: uv run --no-sync python tools/gen-rust-bindings.py --check-layouts --baseline origin/main
+      - name: Check the Rust API reference
+        if: matrix.part == 'checks' && runner.os == 'Linux'
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_SYS_NO_LINK: "1"
+          RUSTDOCFLAGS: "-D warnings -D missing-docs"
+        run: cargo doc --locked --no-deps -p cudaq-pulse --all-features
+      - name: Check the workspace Rust API references
+        if: matrix.part == 'checks' && matrix.platform == 'linux-x86_64'
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_SYS_NO_LINK: "1"
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --no-deps --workspace --all-features
+      - name: Install generator prerequisites
+        if: matrix.part == 'checks' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-18-dev
+      - name: Verify checked-in bindings
+        if: matrix.part == 'checks'
+        working-directory: rust
+        run: |
+          cargo install bindgen-cli --version 0.72.1 --locked
+          uv run --no-sync python ../tools/gen-rust-bindings.py --check
+      - name: Write parity summary
+        if: matrix.part == 'checks'
+        run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
+      - name: Check documentation snippet outputs
+        if: matrix.part == 'checks'
+        run: uv run --no-sync python tools/docs-rust.py --check --strict --report >> "$GITHUB_STEP_SUMMARY"
+
+      # The C library, for the parts that link it.
+      - if: matrix.part != 'checks'
+        uses: ./.github/actions/mlir-toolchain
+      - if: matrix.part != 'checks'
+        uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: ${{ matrix.platform }}-rust
+      - name: Build the C API
+        if: matrix.part != 'checks'
+        run: |
+          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
+          uv run --no-sync cmake --build build/dev --target cudaq_pulse_c
+      # The symbol lock is compared with main's on every branch, staging
+      # included: a new export needs a higher minor version.
+      - name: Test the C API and check its ABI
+        if: matrix.part == 'tests'
+        run: |
+          uv run --no-sync cmake --build build/dev --target cqp-capi-test
+          uv run --no-sync lit -v build/dev/test/CAPI
+          extension=so
+          [[ "$RUNNER_OS" != macOS ]] || extension=dylib
+          uv run --no-sync python tools/check-capi-abi.py \
+            "build/dev/core/capi/libcudaq_pulse_c.$extension" --base origin/main
+      - if: matrix.part == 'tests'
+        uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: ${{ matrix.platform }}-rust
+      - name: Optimize the spectral library
+        if: matrix.part != 'checks'
+        shell: bash
+        run: |
+          home="${CARGO_HOME:-$HOME/.cargo}"
+          mkdir -p "$home"
+          printf '[profile.dev.package.cudaq-pulse-spectra]\nopt-level = 3\n' >> "$home/config.toml"
+
+      # tests
+      - name: Test Rust
+        if: matrix.part == 'tests'
+        working-directory: rust
+        run: |
+          cargo test --locked --workspace --tests --exclude cudaq-pulse-docs-snippets \
+            --no-fail-fast --features cudaq-pulse/linked-backends
+          cargo test --locked -p cudaq-pulse --no-default-features --lib
+      - name: Test Rust UDP loopback
+        if: matrix.part == 'tests' && matrix.platform == 'linux-x86_64'
+        working-directory: rust
+        run: |
+          cargo test --locked -p cudaq-pulse --features linked-backends \
+            --test emulation --test export_emulation_display --test udp_timeout -- --ignored
+      - name: Record packed opcode coverage
+        if: matrix.part == 'tests'
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_REPORT_PACKED_OPCODES: "1"
+        shell: bash
+        run: |
+          cargo test --locked -p cudaq-pulse --lib builder_corpus:: -- --nocapture |
+            tee "$RUNNER_TEMP/rust-builder-opcodes.log"
+          cargo test --locked -p cudaq-pulse --lib kernel_macro_corpus:: -- --nocapture |
+            tee "$RUNNER_TEMP/rust-macro-opcodes.log"
+      - name: Check Rust kernel language parity
+        if: matrix.part == 'tests'
+        run: >-
+          uv run --no-sync python tools/check-kernel-language.py --strict
+          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
+          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log"
+      - name: Upload Rust kernel language evidence
+        if: matrix.part == 'tests' && matrix.platform == 'linux-x86_64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-opcode-evidence
+          path: |
+            ${{ runner.temp }}/rust-builder-opcodes.log
+            ${{ runner.temp }}/rust-macro-opcodes.log
+          if-no-files-found: error
+          retention-days: 30
+      - name: Report full Rust parity
+        if: matrix.part == 'tests'
+        run: >-
+          uv run --no-sync python tools/check-full-parity.py
+          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
+          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure compile scaling with private Rust contexts
+        if: inputs.scaling && matrix.part == 'tests' && matrix.platform == 'linux-aarch64'
+        working-directory: rust
+        shell: bash
+        env:
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+        run: |
+          result="$RUNNER_TEMP/rust-private-scaling"
+          mkdir -p "$result"
+          git rev-parse HEAD > "$result/commit.txt"
+          lscpu > "$result/cpu.txt"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          cpus = os.sched_getaffinity(0)
+          topology = Path("/sys/devices/system/cpu")
+          cores = {
+              tuple((topology / f"cpu{cpu}/topology/{field}").read_text().strip()
+                    for field in ("physical_package_id", "core_id"))
+              for cpu in cpus
+          }
+          if len(cores) < 4:
+              raise SystemExit("Private-context scaling requires four physical cores")
+          PY
+          cargo run --release --locked -p cudaq-pulse --example compile_scaling \
+            -- "$result/scaling.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload private-context scaling measurements
+        if: inputs.scaling && matrix.part == 'tests' && matrix.platform == 'linux-aarch64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-private-scaling-linux-aarch64
+          path: ${{ runner.temp }}/rust-private-scaling
+          if-no-files-found: error
+          retention-days: 30
+
+      # snippets: the examples are built first, in parallel; the test then
+      # runs each one.
+      - name: Build the documented examples
+        if: matrix.part == 'snippets'
+        working-directory: rust
+        run: cargo build --locked -p cudaq-pulse-docs-snippets --examples
+      - name: Test the documented examples' outputs
+        if: matrix.part == 'snippets'
+        working-directory: rust
+        run: cargo test --locked -p cudaq-pulse-docs-snippets --tests
+
+      # doctests
+      - name: Test the API documentation's examples
+        if: matrix.part == 'doctests'
+        working-directory: rust
+        run: cargo test --locked --workspace --doc

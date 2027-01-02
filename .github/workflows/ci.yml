@@ -11,6 +11,9 @@ on:
   push:
     branches: [main, "pull-request/[0-9]+"]
   pull_request:
+  # The merge queue tests a group of pull requests on main as one, as a
+  # pull request is tested: the same jobs, against the group's base.
+  merge_group:
   workflow_dispatch:
     inputs:
       gpu:
@@ -36,8 +39,10 @@ jobs:
   # Which jobs the change needs, from the paths it touches
   # (tools/ci-changes.py): "native" runs every job, "python" every job but
   # old-compilers, "docs" only test-docs beside lint, and a change of none of
-  # them lint alone. A path the tool does not name is native. Only a pull
-  # request is classed: a push and a manual run are native. The ci-ok job
+  # them lint alone. A path the tool does not name is native. "console"
+  # stands apart and runs the console job alone beside lint. Only a pull
+  # request is classed: a push and a manual run are native, and a push is
+  # console when it changes the console or its workflow. The ci-ok job
   # holds the run to these answers (tools/ci-ok.py): a job's condition here
   # and its line in that tool's plan say the same.
   changes:
@@ -50,6 +55,7 @@ jobs:
       python: ${{ steps.kind.outputs.python }}
       docs: ${{ steps.kind.outputs.docs }}
       rust: ${{ steps.kind.outputs.rust }}
+      console: ${{ steps.kind.outputs.console }}
     steps:
       # actions/checkout sometimes takes 7 to 9 minutes for what is
       # otherwise 1 to 20 seconds. The first attempt stops after 3 minutes
@@ -76,16 +82,23 @@ jobs:
         run: |
           set -euo pipefail
           identity="${STAGING_IDENTITY:?Configure the Rust staging commit identity}"
-          revisions="$(git rev-list "$BASE_SHA..$HEAD_SHA")"
+          # Only the branch's own line of commits is checked: the one merge
+          # allowed below brings in commits that are already on main.
+          revisions="$(git rev-list --first-parent "$BASE_SHA..$HEAD_SHA")"
           test -n "$revisions"
           for revision in $revisions; do
             actual="$(git show -s --format='%an <%ae>%n%cn <%ce>' "$revision")"
             signoff="$(git show -s --format=%B "$revision" | git interpret-trailers --parse |
               sed -n 's/^Signed-off-by: //Ip')"
             parents="$(git show -s --format=%P "$revision")"
+            # A merge of main: a second parent that is on origin/main.
+            if [[ "$parents" =~ ^([0-9a-f]{40})\ ([0-9a-f]{40})$ ]] &&
+              git merge-base --is-ancestor "${BASH_REMATCH[2]}" origin/main; then
+              parents="${BASH_REMATCH[1]}"
+            fi
             if [[ "$actual" != "$identity"$'\n'"$identity" ||
                   "$signoff" != "$identity" || ! "$parents" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "Rust staging commit $revision must have one parent, the staging author and committer, and one matching DCO sign-off." >&2
+              echo "Rust staging commit $revision must have one parent (a merge of main may have a second one on origin/main), the staging author and committer, and one matching DCO sign-off." >&2
               exit 1
             fi
           done
@@ -129,199 +142,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
 
+  # Pulse Lab's browser console (pulse-lab/console): its type check, its
+  # Vitest suite and its production build, in one small job
+  # (pulse-lab-console.yml). It runs for a change of the console or of that
+  # workflow, never otherwise; a change of the console alone runs it and
+  # lint, and none of the native jobs.
+  console:
+    name: pulse-lab console
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.console == 'true' }}
+    needs: changes
+    uses: ./.github/workflows/pulse-lab-console.yml
+
+  # The Rust frontend (rust.yml). A pull request and a merge queue's group
+  # run the Linux legs, each in parts that finish within 20 minutes; a push
+  # to main and a manual run add macOS and the compile-scaling measurement,
+  # as the nightly run does. It runs for a change of the Rust paths
+  # (tools/ci-changes.py), not for every native change.
   rust:
-    # Share the performance lane with ARM Rust so it does not queue behind
-    # both the x86 and macOS Rust legs on staging.
-    concurrency:
-      group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && (matrix.platform == 'linux-aarch64' && 'pulse-rust-staging-native-3'
-            || 'pulse-rust-staging-native-1')
-        || format('ci-rust-{0}-{1}-{2}',
-          github.run_id, github.run_attempt, strategy.job-index || 0) }}
-      queue: max
-    name: rust (${{ matrix.platform }})
+    name: rust
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
     needs: changes
-    runs-on: ${{ matrix.runner }}
-    # Linked tests, doctests, and runnable examples can take more than 45
-    # minutes on the hosted Linux runners, including the SDK build.
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: linux-x86_64, runner: ubuntu-24.04 }
-          - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
-          - { platform: macos-aarch64, runner: macos-15 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.12"
-      - run: uv sync --locked
-      - uses: ./.github/actions/mlir-toolchain
-      - uses: ./.github/actions/ccache
-        with:
-          step: setup
-          key: ${{ matrix.platform }}-rust
-      - name: Check the workspace at the minimum Rust version
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_SYS_NO_LINK: "1"
-          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-msrv
-        run: |
-          minimum="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"
-          if [[ "$minimum" =~ ^[0-9]+\.[0-9]+$ ]]; then
-            minimum="$minimum.0"
-          fi
-          rustup toolchain install "$minimum" --profile minimal
-          cargo +"$minimum" check --locked --workspace --all-targets --all-features
-      - name: Build and test the C API
-        env:
-          ABI_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-        run: |
-          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
-          uv run --no-sync cmake --build build/dev --target cudaq_pulse_c cqp-capi-test
-          uv run --no-sync lit -v build/dev/test/CAPI
-          extension=so
-          [[ "$RUNNER_OS" != macOS ]] || extension=dylib
-          uv run --no-sync python tools/check-capi-abi.py \
-            "build/dev/core/capi/libcudaq_pulse_c.$extension" --base "$ABI_BASE"
-      - uses: ./.github/actions/ccache
-        with:
-          step: save
-          key: ${{ matrix.platform }}-rust
-      - name: Check C and C++ headers
-        run: |
-          for compiler_spec in 'cc c c11' 'c++ c++ c++20'; do
-            read -r compiler language standard <<< "$compiler_spec"
-            for header in core/capi/include/cudaq-pulse-c/*.h; do
-              printf '#include <cudaq-pulse-c/%s>\n' "${header##*/}" |
-                "$compiler" -x "$language" -std="$standard" -Wall -Werror -pedantic \
-                -fsyntax-only -I core/capi/include -
-            done
-          done
-      - name: Compare native C and Rust ABI layouts
-        env:
-          ABI_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-        run: uv run --no-sync python tools/gen-rust-bindings.py --check-layouts --baseline "$ABI_BASE"
-      - name: Format, lint and test Rust
-        working-directory: rust
-        run: |
-          cargo fmt --all --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked --tests --no-fail-fast --features cudaq-pulse/linked-backends
-          cargo test --locked --doc
-          cargo test --locked -p cudaq-pulse-examples --examples
-      - name: Check the Rust crate without default features
-        working-directory: rust
-        run: |
-          cargo clippy --locked -p cudaq-pulse --no-default-features -- -D warnings
-          cargo test --locked -p cudaq-pulse --no-default-features --lib
-      - name: Measure compile scaling with private Rust contexts
-        if: matrix.platform == 'linux-aarch64'
-        working-directory: rust
-        shell: bash
-        env:
-          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
-        run: |
-          result="$RUNNER_TEMP/rust-private-scaling"
-          mkdir -p "$result"
-          git rev-parse HEAD > "$result/commit.txt"
-          lscpu > "$result/cpu.txt"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          cpus = os.sched_getaffinity(0)
-          topology = Path("/sys/devices/system/cpu")
-          cores = {
-              tuple((topology / f"cpu{cpu}/topology/{field}").read_text().strip()
-                    for field in ("physical_package_id", "core_id"))
-              for cpu in cpus
-          }
-          if len(cores) < 4:
-              raise SystemExit("Private-context scaling requires four physical cores")
-          PY
-          cargo run --release --locked -p cudaq-pulse --example compile_scaling \
-            -- "$result/scaling.json" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Upload private-context scaling measurements
-        if: matrix.platform == 'linux-aarch64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-private-scaling-linux-aarch64
-          path: ${{ runner.temp }}/rust-private-scaling
-          if-no-files-found: error
-          retention-days: 30
-      - name: Test Rust UDP loopback
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: rust
-        run: |
-          cargo test --locked -p cudaq-pulse --features linked-backends \
-            --test emulation --test export_emulation_display --test udp_timeout -- --ignored
-      - name: Check the Rust API reference
-        if: runner.os == 'Linux'
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_SYS_NO_LINK: "1"
-          RUSTDOCFLAGS: "-D warnings -D missing-docs"
-        run: cargo doc --locked --no-deps -p cudaq-pulse --all-features
-      - name: Check the workspace Rust API references
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_SYS_NO_LINK: "1"
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --locked --no-deps --workspace --all-features
-      - name: Record packed opcode coverage
-        working-directory: rust
-        env:
-          CUDAQ_PULSE_REPORT_PACKED_OPCODES: "1"
-        shell: bash
-        run: |
-          cargo test --locked -p cudaq-pulse --lib builder_corpus:: -- --nocapture |
-            tee "$RUNNER_TEMP/rust-builder-opcodes.log"
-          cargo test --locked -p cudaq-pulse --lib kernel_macro_corpus:: -- --nocapture |
-            tee "$RUNNER_TEMP/rust-macro-opcodes.log"
-      - name: Check Rust kernel language parity
-        run: >-
-          uv run --no-sync python tools/check-kernel-language.py --strict
-          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
-          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log"
-      - name: Upload Rust kernel language evidence
-        if: matrix.platform == 'linux-x86_64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-opcode-evidence
-          path: |
-            ${{ runner.temp }}/rust-builder-opcodes.log
-            ${{ runner.temp }}/rust-macro-opcodes.log
-          if-no-files-found: error
-          retention-days: 30
-      - name: Install generator prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libclang-18-dev
-      - name: Verify checked-in bindings
-        working-directory: rust
-        run: |
-          cargo install bindgen-cli --version 0.72.1 --locked
-          uv run --no-sync python ../tools/gen-rust-bindings.py --check
-      - name: Write parity summary
-        run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
-      - name: Report full Rust parity
-        run: >-
-          uv run --no-sync python tools/check-full-parity.py
-          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
-          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
-      - name: Check documentation snippet outputs
-        run: uv run --no-sync python tools/docs-rust.py --check --strict --report >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/rust.yml
+    with:
+      macos: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+      scaling: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
 
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
@@ -337,13 +181,12 @@ jobs:
   build:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-2'
         || format('ci-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
-    name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (${{ matrix.platform }}, py${{ matrix.python }})
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'test' || 'build and lit' }} (${{ matrix.platform }}, py${{ matrix.python }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: ${{ matrix.runner }}
@@ -366,7 +209,7 @@ jobs:
           - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      PART: ${{ github.event_name == 'pull_request' && 'all' || 'build' }}
+      PART: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'all' || 'build' }}
     steps: &leg-steps
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -442,9 +285,9 @@ jobs:
       # test files among them beside level 0 (--changed-paths,
       # tools/ci-changed-tests.py). Without the list the job fails.
       - name: Paths this pull request changes
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changed-paths.txt"
 
       # As check-pulse runs it (cmake/CudaqPulseTesting.cmake), a failed
@@ -477,13 +320,13 @@ jobs:
           MKL_NUM_THREADS: "1"
           PYTEST_ADDOPTS: >-
             --durations=30 --level
-            ${{ github.event_name == 'pull_request'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
             && format('0 --changed-paths={0}/changed-paths.txt', runner.temp)
             || '2 -n auto --dist worksteal' }}
           # On the command line, not in the options above: a test's child pytest
           # inherits the environment, and runs its own tests whole.
           SHARD: >-
-            ${{ github.event_name == 'pull_request' && '1/1'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '1/1'
             || format('{0}/{1}', matrix.shard, env.SHARDS) }}
         run: >
           uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
@@ -644,13 +487,11 @@ jobs:
   build-macos:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-2'
-        || format('ci-build-macos-{0}-{1}-{2}',
+        ${{ format('ci-build-macos-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
     name: build and lit (macos-aarch64, py${{ matrix.python }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: macos-15
     timeout-minutes: 90
@@ -679,7 +520,7 @@ jobs:
   # failed fails at the download, and the other legs still run their tests.
   test:
     name: test (${{ matrix.platform }}, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'perf guard' || format('shard {0}', matrix.shard) }})
-    if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -712,7 +553,7 @@ jobs:
   # The macOS legs of the test job, after build-macos.
   test-macos:
     name: test (macos-aarch64, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'perf guard' || format('shard {0}', matrix.shard) }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build-macos]
     runs-on: macos-15
     timeout-minutes: 90
@@ -752,8 +593,7 @@ jobs:
   perf-gate:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-3'
         || format('ci-perf-gate-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -863,10 +703,12 @@ jobs:
         env:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base="$BEFORE"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ] \
             && [ "$PERF_BASELINE" != true ]; then
             base="$(git merge-base HEAD origin/main)"
@@ -924,8 +766,7 @@ jobs:
   perf-gate-base:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-3'
         || format('ci-perf-gate-base-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -980,9 +821,11 @@ jobs:
       - name: Measure the base
         env:
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           base="$BEFORE"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             base="$(git merge-base HEAD origin/main)"
           fi
@@ -1061,13 +904,12 @@ jobs:
   build-free-threaded:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-2'
         || format('ci-build-free-threaded-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
-    name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (linux-x86_64, py3.14t)
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'test' || 'build and lit' }} (linux-x86_64, py3.14t)
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
@@ -1077,7 +919,7 @@ jobs:
       # The type checkers' tests run in the test job (tests/_tools.py).
       CUDAQ_PULSE_OPTIONAL_TOOLS: pyright,mypy
       # As the build job's.
-      PART: ${{ github.event_name == 'pull_request' && 'all' || 'build' }}
+      PART: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'all' || 'build' }}
     steps: &free-threaded-steps
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1152,9 +994,9 @@ jobs:
 
       # As the build job.
       - name: Paths this pull request changes
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changed-paths.txt"
 
       # Level 0 and the test files of the change for a pull request, levels
@@ -1172,13 +1014,13 @@ jobs:
           MKL_NUM_THREADS: "1"
           PYTEST_ADDOPTS: >-
             --durations=30 --level
-            ${{ github.event_name == 'pull_request'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
             && format('0 --changed-paths={0}/changed-paths.txt', runner.temp)
             || '2 -n auto --dist worksteal' }}
           # On the command line, not in the options above: a test's child pytest
           # inherits the environment, and runs its own tests whole.
           SHARD: >-
-            ${{ github.event_name == 'pull_request' && '1/1'
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '1/1'
             || format('{0}/{1}', matrix.shard, env.SHARDS) }}
         run: >
           uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
@@ -1206,7 +1048,7 @@ jobs:
   # As the test job, on a push to main and a manual run.
   test-free-threaded:
     name: test (linux-x86_64, py3.14t, shard ${{ matrix.shard }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build-free-threaded]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -1229,8 +1071,7 @@ jobs:
   old-compilers:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-1'
         || format('ci-old-compilers-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1294,8 +1135,7 @@ jobs:
   test-docs:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-4'
         || format('ci-test-docs-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1366,15 +1206,10 @@ jobs:
           tests/test_ci_changes.py tests/test_perf_gate.py
           -q -m "not gpu" -p no:cacheprovider -n auto --dist worksteal
 
+  # Rust instruction counts (Callgrind) and the full parity report run on a
+  # push to main, a manual run and the nightly run, not on a pull request.
   perf-gate-rust:
-    concurrency:
-      group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-3'
-        || format('ci-perf-gate-rust-{0}-{1}-{2}',
-          github.run_id, github.run_attempt, strategy.job-index || 0) }}
-      queue: max
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.rust == 'true' }}
     needs: changes
     permissions:
       actions: read
@@ -1383,7 +1218,7 @@ jobs:
 
   full-parity:
     name: full-parity
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.rust == 'true' }}
     needs: [changes, rust, perf-gate-rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1423,10 +1258,10 @@ jobs:
   # request's head, and must not stand in for the real one.
   ci-ok:
     name: >-
-      ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+      ${{ ((github.event_name == 'pull_request' || github.event_name == 'merge_group') || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, perf-gate-rust, full-parity, build-free-threaded, test-free-threaded, old-compilers, native-equivalence-build, native-equivalence]
+    needs: [changes, lint, console, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, perf-gate-rust, full-parity, build-free-threaded, test-free-threaded, old-compilers, native-equivalence-build, native-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1445,15 +1280,13 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           GPU_ONLY: ${{ startsWith(github.ref, 'refs/heads/pull-request/') }}
           PERF_BASELINE: ${{ inputs.perf_baseline }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          PULL_REQUEST: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         run: python3 tools/ci-ok.py summary
 
   native-equivalence-build:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-4'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-1'
         || format('ci-native-equivalence-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}

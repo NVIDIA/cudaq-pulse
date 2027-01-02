@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalibrationWorkspace from "../../pulse/CalibrationWorkspace";
 import PulseCalibration from "../../pulse/PulseCalibration";
+import RunWorkspace from "../../pulse/RunWorkspace";
 import { rpc } from "../../pulse/rpc";
 import SweepResults from "./SweepResults";
 import SweepsTab from "./SweepsTab";
@@ -48,6 +49,62 @@ beforeEach(() => { vi.mocked(rpc).mockReset(); compiler.capture = undefined; });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+function openRecordedRun(run: SweepRun, missingToolchain = false) {
+  const openSettings = vi.fn();
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
+    switch (method) {
+      case "workspace": return { default_recipe: recipe.path } as never;
+      case "list_recipes": return [recipe] as never;
+      case "list_runs": return [run] as never;
+      case "read_recipe": return { ...recipe, recipe: slicedRun.recipe } as never;
+      case "get_run": return run as never;
+      case "get_point": return run.results?.find(point => point.index === params?.index) as never;
+      case "toolchain_readiness": return { status: missingToolchain ? "missing" : "ready", adapter: "python",
+        checks: missingToolchain ? [{ id: "python", field: "python", status: "missing", message: "Choose a Python interpreter." }] : [] } as never;
+      default: throw new Error(method);
+    }
+  });
+  open(`/run?recipe=${recipe.path}&run=${run.id}`, <RunWorkspace toolchain={{ version: 0, openSettings }} />);
+  return openSettings;
+}
+
+const failedRun = { ...slicedRun, status: "failed", completed_points: 0, results: [],
+  error: "Python executable not found" } satisfies SweepRun;
+
+it("shows a failed run's error once alongside the project environment action", async () => {
+  const openSettings = openRecordedRun(failedRun, true);
+  const setup = await screen.findByRole("button", { name: "Open project environment" });
+  expect(screen.getAllByText(failedRun.error)).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(failedRun.error);
+  expect(screen.getByRole("alert")).toAppearBefore(setup);
+  fireEvent.click(setup);
+  expect(openSettings).toHaveBeenCalledWith("python");
+});
+
+it("shows a parameter error once in the run controls when the toolchain is ready", async () => {
+  const error = "Amplitude out of range";
+  openRecordedRun({ ...failedRun, error });
+  await screen.findByText("Recorded outputs");
+  expect(screen.getAllByText(error)).toHaveLength(1);
+  expect(screen.getByRole("alert").closest("section")).toContainElement(screen.getByRole("link", { name: "Open in Compiler" }));
+});
+
+it("keeps the failure of a different recorded experiment in its recorded outputs", async () => {
+  openRecordedRun({ ...failedRun, recipe_path: "experiments/earlier.lab.json" });
+  const outputs = await screen.findByRole("region", { name: "Recorded outputs" });
+  expect(within(outputs).getByRole("alert")).toHaveTextContent(failedRun.error);
+  expect(screen.getAllByText(failedRun.error)).toHaveLength(1);
+});
+
+it("keeps the result controls and recorded metrics for a successful run", async () => {
+  openRecordedRun(slicedRun);
+  expect(await screen.findByRole("combobox", { name: "Metric" })).toHaveValue("population");
+  const outputs = screen.getByRole("region", { name: "Recorded outputs" });
+  expect(await within(outputs).findByText("4 of 4 points recorded")).toBeInTheDocument();
+  expect(await within(outputs).findByText("Metrics")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("loads the exact current Python capture through the main Run tab", async () => {

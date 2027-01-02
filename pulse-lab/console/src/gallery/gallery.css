@@ -1,0 +1,75 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Layout of the gallery page only. Tailwind does not scan src/gallery, so utilities have no effect here. */
+
+.gallery { display: grid; grid-template-columns: 11rem minmax(0, 1fr); }
+.gallery main { min-width: 0; padding: var(--pl-space-6); }
+.gallery main > section { margin-top: var(--pl-space-8); overflow-x: auto; scroll-margin-top: var(--pl-space-4); }
+.gallery main > section > h2 { margin-bottom: var(--pl-space-3); font-size: var(--pl-text-lg); font-weight: var(--pl-weight-semibold); }
+.gallery h3 { font-weight: var(--pl-weight-semibold); }
+.gallery h4 { margin-bottom: var(--pl-space-2); color: var(--pl-fg-muted); font-size: var(--pl-text-xs); }
+
+.gallery-nav {
+  position: sticky;
+  top: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--pl-space-5);
+  height: 100vh;
+  padding: var(--pl-space-6) var(--pl-space-3);
+  overflow-y: auto;
+  border-right: 1px solid var(--pl-line);
+  background: var(--pl-surface-1);
+  font-size: var(--pl-text-sm);
+}
+.gallery-nav p { padding: 0 var(--pl-space-2) var(--pl-space-1-5); color: var(--pl-fg); font-size: var(--pl-text-base); font-weight: var(--pl-weight-bold); }
+.gallery-nav a { display: block; padding: var(--pl-space-1) var(--pl-space-2) var(--pl-space-1) var(--pl-space-4); border-radius: var(--pl-radius-sm); color: var(--pl-fg-muted); }
+.gallery-nav a:hover { background: var(--pl-surface-3); color: var(--pl-fg); }
+
+/* Below this width the sidebar would push the third theme out of view. */
+@media (max-width: 80rem) {
+  .gallery { grid-template-columns: minmax(0, 1fr); }
+  .gallery-nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--pl-line); }
+  .gallery-nav ul { display: flex; flex-wrap: wrap; }
+  .gallery-nav a { padding-left: var(--pl-space-2); }
+}
+
+.gallery-columns { display: grid; grid-template-columns: repeat(3, minmax(22rem, 1fr)); gap: var(--pl-space-4); }
+/* The app sets these two on body, which a nested theme does not reach. */
+.gallery-column { background: var(--pl-surface-0); color: var(--pl-fg); }
+.gallery-column {
+  display: grid;
+  align-content: start;
+  gap: var(--pl-space-4);
+  min-width: 0;
+  padding: var(--pl-space-4);
+  border: 1px solid var(--pl-line);
+}
+
+.gallery-token { display: flex; align-items: center; gap: var(--pl-space-3); padding: var(--pl-space-1) 0; font-size: var(--pl-text-xs); }
+.gallery-token__value { margin-left: auto; color: var(--pl-fg-muted); white-space: nowrap; }
+.gallery-token__sample { flex: none; }
+.gallery-token--color .gallery-token__sample { width: 2.5rem; height: 1.5rem; border: 1px solid var(--pl-line-strong); }
+.gallery-token--text .gallery-token__sample { width: 6rem; line-height: var(--pl-leading-tight); }
+.gallery-token--space .gallery-token__sample { height: 0.75rem; background: var(--pl-accent); }
+.gallery-token--radius .gallery-token__sample { width: 2.5rem; height: 2.5rem; border: 1px solid var(--pl-line-strong); background: var(--pl-surface-3); }
+
+.gallery-states { display: flex; flex-wrap: wrap; gap: var(--pl-space-4); }
+.gallery-state { display: grid; justify-items: center; align-content: start; gap: var(--pl-space-2); color: var(--pl-fg-muted); font-size: var(--pl-text-2xs); }
+
+/* The app has no shared field class: base.css colors the fields, and each view adds a border and padding. */
+.gallery-field { width: 6rem; padding: var(--pl-space-1-5) var(--pl-space-2); border-width: 1px; font-size: var(--pl-text-xs); }
+
+.gallery-skeletons { display: grid; gap: var(--pl-space-3); }
+.gallery-skeletons :nth-child(1) { width: 40%; height: 1.75rem; }
+.gallery-skeletons :nth-child(2) { width: 80%; height: 1rem; }
+.gallery-skeletons :nth-child(3) { height: 6rem; }
+
+.gallery-note { color: var(--pl-fg-muted); font-size: var(--pl-text-xs); }
+
+.gallery-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: var(--pl-space-4) var(--pl-space-2); }
+.gallery-icons li { display: grid; justify-items: center; gap: var(--pl-space-1); color: var(--pl-fg-muted); font-size: var(--pl-text-2xs); }
+.gallery-icons svg { color: var(--pl-fg); }

@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from .._errors import InvalidTypeError, InvalidValueError, _closest, _hide
+from .._units import Time
 from .ir_builder import CompilationError
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -67,7 +68,7 @@ def validate_max_duration(cycles: int | None) -> int | None:
     """Check a ``@kernel(max_duration_cycles=...)`` value."""
     if cycles is None:
         return None
-    if isinstance(cycles, float):
+    if isinstance(cycles, float) and not isinstance(cycles, Time):
         from ._durations import float_duration
 
         raise float_duration(
@@ -77,7 +78,11 @@ def validate_max_duration(cycles: int | None) -> int | None:
             "@pulse.kernel(max_duration_cycles={})",
             cycles_only=True,
         )
-    if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles <= 0:
+    if isinstance(cycles, bool) or not isinstance(cycles, int):
+        raise InvalidTypeError(
+            f"max_duration_cycles must be a whole number of cycles > 0, got {cycles!r}"
+        )
+    if cycles <= 0:
         raise InvalidValueError(
             f"max_duration_cycles must be a whole number of cycles > 0, got {cycles!r}"
         )

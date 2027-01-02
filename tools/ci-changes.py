@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Say which CI jobs a change needs, from the paths it touches.
 
-Usage: python tools/ci-changes.py [--all]
+Usage: python tools/ci-changes.py [--all | --push]
 
 Reads the changed paths, one per line, from standard input and prints four
-lines, ``native=``, ``python=``, ``docs=`` and ``rust=``, each ``true`` or ``false``:
+Reads the changed paths, one per line, from standard input and prints five
+lines, ``native=``, ``python=``, ``docs=``, ``rust=`` and ``console=``, each
+``true`` or ``false``:
 
 * ``native``: the change can reach the compiler, the runtime, the build or
   the workflows. Every job runs. An input of the native build is native
@@ -18,15 +20,31 @@ lines, ``native=``, ``python=``, ``docs=`` and ``rust=``, each ``true`` or ``fal
   README, the changelog, the contributing guide, the license files). The
   docs build runs, and one test job limited to the tests that read them.
 
-* ``rust``: the Rust workspace, its ABI, schema, tools or parity corpus.
-  Native changes also run these jobs.
+Each of these classes includes the ones after it, so ``native=true`` comes
+with ``python=true`` and ``docs=true``. A change of none of the three (a file
+of ``META``, which no test reads) needs lint alone.
 
-``native=true`` includes all jobs. ``python=true`` implies ``docs=true``.
-A change of a file in ``META`` alone needs lint alone.
+* ``rust``: it changes the Rust workspace (``RUST``: the crates and their
+  manifests, the Rust docs, examples and benchmarks), the C API it binds,
+  the packed schema it reads, the parity corpus or the Rust tools, or the
+  Rust jobs' workflows (``RUST_INPUTS``, which stay native). The Rust jobs
+  run. Like ``console``, it stands apart from the three: a native
+  change is not a Rust change unless it is in ``RUST`` (a source of the C
+  API is both), and a push to ``main`` runs the Rust jobs whatever it
+  changes.
+
+* ``console``: it changes Pulse Lab's browser console (``CONSOLE``) or the
+  console job's workflow (``CONSOLE_INPUTS``). The console job runs. This
+  class stands apart from the three: a native change is not a console change,
+  and a change of ``CONSOLE`` alone is none of the three, so it runs lint and
+  the console job.
 
 A path this file does not name is ``native``: a new directory runs every job
 until someone places it. No paths at all, which is what a failed ``git diff``
-gives, is ``native`` too. ``--all`` asks for that outright.
+gives, is ``native``, ``rust`` and ``console`` too. ``--all`` asks for that outright.
+``--push`` classes a push to ``main`` by the paths it changes: ``native``,
+``python``, ``docs`` and ``rust`` are ``true`` whatever they are, and
+``console`` is the paths' answer.
 """
 
 from __future__ import annotations
@@ -98,6 +116,15 @@ RUST = (
     "tools/check-capi-abi.py",
     "tools/docs-rust.py",
 )
+# The Rust jobs' own workflows, which also stay native.
+RUST_INPUTS = (".github/workflows/rust.yml", ".github/workflows/rust-callgrind.yml")
+# Pulse Lab's browser console, a React and TypeScript app that only the
+# console job checks.
+CONSOLE = ("pulse-lab/console/",)
+# The console job's own workflow, which also stays native. The rest of
+# Pulse Lab does not run the job, though the console imports some of it;
+# the nightly Pulse Lab preview runs the console's tests with them.
+CONSOLE_INPUTS = (".github/workflows/pulse-lab-console.yml",)
 
 
 def _in(path: str, names: tuple[str, ...]) -> bool:
@@ -110,15 +137,17 @@ def _native_input(path: str) -> bool:
 
 
 def classify(paths: list[str]) -> dict[str, bool]:
-    """The CI jobs needed by any of *paths*."""
+    """The five answers for *paths*; every path counts, the widest class wins."""
     paths = [path.strip() for path in paths if path.strip()]
     native = not paths or any(
-        _native_input(path) or not _in(path, META + DOCS + PYTHON + RUST) for path in paths
+        _native_input(path) or not _in(path, META + DOCS + PYTHON + RUST + CONSOLE)
+        for path in paths
     )
     python = native or any(_in(path, PYTHON) for path in paths)
     docs = python or any(_in(path, DOCS) for path in paths)
-    rust = native or any(_in(path, RUST) for path in paths)
-    return {"native": native, "python": python, "docs": docs, "rust": rust}
+    rust = not paths or any(_in(path, RUST + RUST_INPUTS) for path in paths)
+    console = not paths or any(_in(path, CONSOLE + CONSOLE_INPUTS) for path in paths)
+    return {"native": native, "python": python, "docs": docs, "rust": rust, "console": console}
 
 
 def main(argv: list[str]) -> int:
@@ -126,10 +155,12 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0
     for arg in argv:
-        if arg.startswith("-") and arg != "--all":
+        if arg.startswith("-") and arg not in ("--all", "--push"):
             print(f"error: unrecognized option {arg!r}", file=sys.stderr)
             return 2
     answers = classify([] if "--all" in argv else sys.stdin.read().splitlines())
+    if "--push" in argv:
+        answers.update(native=True, python=True, docs=True, rust=True)
     for name, value in answers.items():
         print(f"{name}={'true' if value else 'false'}")
     return 0

@@ -187,8 +187,8 @@ typedef struct {
   size_t line_count;
 } cqp_pulse_memory_limits;
 
-/* Count timed drives and readouts. A loop-capable controller counts its
- * first body occurrence. Otherwise every execution counts. Set size to
+/* Count timed drives, readouts and probes. A loop-capable controller counts
+ * its first body occurrence. Otherwise every execution counts. Set size to
  * sizeof(record) for the request, result and each line. The result contains
  * at most one violation. */
 CQP_API cqp_status cqp_module_check_pulse_memory(

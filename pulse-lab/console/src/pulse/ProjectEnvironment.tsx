@@ -237,7 +237,7 @@ export default function ProjectEnvironment({ visible, focusField, onSaved }: Pro
         </form>
       )}
       {notice && <p role="status" className="break-words text-xs text-[var(--accent)]">{notice}</p>}
-      {error && <p role="alert" className="break-words text-xs text-rose-400">{error}</p>}
+      {error && <p role="alert" className="break-words text-xs text-danger">{error}</p>}
     </section>
   );
 }

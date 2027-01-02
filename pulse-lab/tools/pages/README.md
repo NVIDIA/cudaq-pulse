@@ -28,7 +28,7 @@ If the browser engine is already built, pass its CMake install prefix to `--engi
 
 The packaged smoke test opens a shared 153-point Rabi chevron in a fresh Chrome profile, changes the drive from 32 ns to 40 ns in the source editor, saves, compiles, and runs it. It compares every population and the SHA-256 of every complete scheduled Pulse MLIR artifact against `native-edited-chevron.json`, captured from the native C ABI at the same pinned Pulse revision. The static server supplies the packaged files and the smoke test rejects host API requests. It also verifies persistence after a reload, **Ideal storage oscillator · Number and Parity**, seeded classical feedback, adaptive delays, compile-only transport, and a calibrated Pulse Builder graph. It exercises the Device overview and its category and section controls. It visits Compiler, Device, Calibration, and Run with all three QPU families.
 
-To regenerate the fixture after changing the starter or the Pulse pin, build the pinned Pulse source as a native C library and set `PULSE_SDK_REVISION` to that commit.
+To regenerate the fixtures after changing a starter or the Pulse pin, run the **Pulse Lab branch preview** workflow on the branch. Its native job builds the pinned SDK, writes all four native fixtures (`native-edited-chevron.json`, `native-python-envelopes.json`, `native-python-readout.json` and `native-python-sync.json`) and uploads them as the `native-fixtures` artifact. To regenerate the chevron fixture locally instead, build the pinned Pulse source as a native C library and set `PULSE_SDK_REVISION` to that commit.
 
 ```sh
 python3 tools/pages/make-native-chevron-fixture.py \

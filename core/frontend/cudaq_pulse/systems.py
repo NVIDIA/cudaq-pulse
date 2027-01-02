@@ -110,6 +110,14 @@ def transmon_surface17(calibration: Any = "transmon_surface17") -> QuantumSystem
     or more levels, the couplings produce it;
     ``cudaq_pulse.quantum_systems.transmon.transmon_surface17_idle_zz_hz``
     gives the charge model's value, -4.5 to -7.3 kHz with ``transmon_surface17``.
+
+    Example::
+
+        from cudaq_pulse import systems
+
+        device = systems.transmon_surface17()
+        qudit = device.physical_qudits[0]
+        print(qudit.label, qudit.frequency_hz)
     """
     if calibration is None:
         from ._device import _calibrated

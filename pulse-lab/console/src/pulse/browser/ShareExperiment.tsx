@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import CopyButton from "../../design/CopyButton";
 import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
 import { workspaceRecordingUrl, type WorkspaceEntry } from "../Workspace";
@@ -18,7 +19,7 @@ export default function ShareExperiment({ path }: { path?: string }) {
   const [starterWorkspace, setStarterWorkspace] = useState<string>();
   const [download, setDownload] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const link = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
@@ -42,7 +43,6 @@ export default function ShareExperiment({ path }: { path?: string }) {
     setStarterWorkspace(undefined);
     setDownload("");
     setError("");
-    setNotice("");
     dialog.current?.showModal();
     if (!path) return;
     setPending(true);
@@ -59,7 +59,6 @@ export default function ShareExperiment({ path }: { path?: string }) {
   async function load(input: File | undefined) {
     if (!input) return;
     setError("");
-    setNotice("");
     setPending(true);
     try {
       if (input.size > recordedRunTransferLimit) throw new Error("Choose a Pulse Lab bundle under 32 MiB.");
@@ -104,21 +103,18 @@ export default function ShareExperiment({ path }: { path?: string }) {
       </p>}
       {url && <label className="grid gap-1 text-xs">
         Link
-        <input readOnly value={url} onFocus={event => event.currentTarget.select()}
+        <input ref={link} readOnly value={url} onFocus={event => event.currentTarget.select()}
           className="min-h-8 min-w-0 rounded border border-[var(--border)] bg-[var(--bg)] px-2" />
       </label>}
       <div className="flex flex-wrap gap-2">
-        {url && navigator.clipboard && <button type="button" className={button} onClick={() => {
-          void navigator.clipboard.writeText(url).then(() => setNotice("Copied experiment link."), () => setError("Select and copy the link in the field."));
-        }}>Copy link</button>}
+        {url && <CopyButton className={button} label="Copy link" text={url} target={link} />}
         {download && <a href={download} download="pulse-experiment.json" className={`${button} inline-flex items-center`}>Download bundle</a>}
         <button type="button" className={button} disabled={pending} onClick={() => file.current?.click()}>Open bundle</button>
         <input ref={file} type="file" accept=".json,application/json" hidden onChange={event => void load(event.target.files?.[0])} />
       </div>
       <p className="text-xs text-[var(--muted)]">Open an experiment bundle, a recorded simulation run, or a recorded I/Q point.</p>
       {pending && <p role="status" className="text-xs">Reading saved experiment…</p>}
-      {notice && <p role="status" className="text-xs">{notice}</p>}
-      {error && <p role="alert" className="text-xs text-rose-400">{error}</p>}
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
     </dialog>
   </>;
 }

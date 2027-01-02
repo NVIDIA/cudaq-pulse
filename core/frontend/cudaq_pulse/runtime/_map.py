@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import numbers
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -218,12 +219,25 @@ class KernelMap:
                     "unitary as a matrix"
                 )
             matrix = _GATES[ideal.value]()
-        elif isinstance(ideal, str):
-            raise InvalidTypeError(
-                f"the ideal gate is a unitary matrix or a gate of pulse.gates, got {ideal!r}"
-            )
         else:
-            matrix = np.asarray(ideal, dtype=complex)
+            try:
+                values = np.asarray(ideal)
+                # Converting directly to complex also accepts numeric strings and None.
+                if values.dtype.kind not in "biufc" and (
+                    values.dtype.kind != "O"
+                    or not all(isinstance(v, (numbers.Number, np.bool_)) for v in values.flat)
+                ):
+                    raise InvalidTypeError(
+                        "the ideal gate is a unitary matrix or a gate of pulse.gates, "
+                        f"got {ideal!r}"
+                    )
+                matrix = np.asarray(values, dtype=complex)
+            except InvalidTypeError:
+                raise
+            except (OverflowError, TypeError, ValueError):
+                raise InvalidTypeError(
+                    f"the ideal gate is a unitary matrix or a gate of pulse.gates, got {ideal!r}"
+                ) from None
         if matrix.shape != (d, d):
             raise InvalidValueError(
                 f"the map is on {_count(len(self.levels), 'qudit')}: its ideal gate is {d} x {d}, "

@@ -3,15 +3,15 @@
 
 name: docs
 
-# Builds and publishes the docs and Pulse Lab from main after the first
-# Pulse Lab merge, on the nightly schedule, and on manual dispatch.
-# The protected Rust staging branch also checks docs on its pull requests.
+# Builds the docs, with warnings as errors, on every pull request that can
+# reach a page (tools/ci-changes.py) and on every push to main. Publishes
+# them with Pulse Lab from main after the first Pulse Lab merge, on the
+# nightly schedule, and on manual dispatch.
 
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [staging/rust-frontend]
   schedule:
     - cron: "37 8 * * *"
   workflow_dispatch:
@@ -82,18 +82,19 @@ jobs:
   build:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-4'
-        || format('docs-build-{0}-{1}-{2}',
+        ${{ format('docs-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
     name: docs (build)
+    # A push builds whether or not it publishes: the Lab is built, and the
+    # site uploaded, only when the plan publishes.
     if: >-
       ${{ !cancelled() &&
       ((github.event_name == 'pull_request' &&
       (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false')) ||
-      (github.event_name != 'pull_request' && needs.lab.result == 'success')) }}
-    needs: [changes, lab]
+      (github.event_name != 'pull_request' && needs.publish-plan.result == 'success' &&
+      (needs.lab.result == 'success' || needs.lab.result == 'skipped'))) }}
+    needs: [changes, publish-plan, lab]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -166,28 +167,30 @@ jobs:
           uv run --no-sync python tools/docs-rust.py --check --strict --report
           --manifest build/docs/docs/html/code_lang.json >> "$GITHUB_STEP_SUMMARY"
       - name: Download the tested browser Lab
-        if: github.event_name != 'pull_request'
+        if: needs.lab.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pulse-lab-preview
           path: ${{ runner.temp }}/pulse-lab-pages
       - name: Include Pulse Lab in the docs site
-        if: github.event_name != 'pull_request'
+        if: needs.lab.result == 'success'
         run: |
           site="$RUNNER_TEMP/pulse-lab-pages/cudaq-pulse/pulse-lab"
           test -s "$site/index.html"
           test ! -e build/docs/docs/html/pulse-lab
           mv -- "$site" build/docs/docs/html/pulse-lab
 
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - if: needs.lab.result == 'success'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: build/docs/docs/html
 
   deploy:
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.event.repository.visibility == 'public'
-    needs: build
+      github.event.repository.visibility == 'public' &&
+      needs.lab.result == 'success'
+    needs: [lab, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

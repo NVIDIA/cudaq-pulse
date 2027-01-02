@@ -27,6 +27,7 @@ const noPoints: SweepPoint[] = [];
 
 interface ResultProps {
   run: SweepRun | null;
+  errorHint?: string;
   runs: SweepRun[];
   experimentMode: boolean;
   calibration?: boolean;
@@ -224,7 +225,7 @@ function AnalysisPanel({ run, metric, point, slices, defaultAxis, onCalibrationC
   );
 }
 
-function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, defaultPoint, onPointSelect, onCalibrationChange }: ResultProps) {
+function SweepResults({ run, runs, experimentMode, calibration = false, initialPoint, defaultPoint, onPointSelect, onCalibrationChange, errorHint }: ResultProps) {
   const axes = useMemo(() => sweepAxes(run), [run]);
   const points = run?.results ?? noPoints;
   const metrics = useMemo(() => getMetrics(points), [points]);
@@ -312,7 +313,7 @@ function SweepResults({ run, runs, experimentMode, calibration = false, initialP
   let result: ReactNode;
   if (!run || !points.length) {
     let message = calibration ? "Run a calibration to record results." : "Run the experiment to record data.";
-    if (run?.error) message = run.error;
+    if (run?.error) message = errorHint ?? run.error;
     else if (activeRun(run)) message = "Waiting for recorded results.";
     else if (run?.status === "succeeded" && run.action === "compile") message = "Compilation recorded a schedule. Run the experiment to collect data.";
     else if (run) message = "This run recorded no results.";

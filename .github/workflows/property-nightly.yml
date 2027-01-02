@@ -23,7 +23,9 @@
 # installed-wheel jobs run every level of the CPU suite against an installed
 # wheel on Linux and on macOS, which wheels.yml tests at level 0 only. Each
 # of these runs the suite in parts, side by side, so that every job ends
-# well inside its time limit.
+# well inside its time limit. The Rust jobs run as a push to main runs
+# them: every platform, macOS included (rust.yml), with the Rust
+# instruction counts (rust-callgrind.yml).
 #
 # A scheduled run that fails opens the issue "The nightly run fails", or
 # comments on it while it is open, and the next scheduled run that passes
@@ -577,6 +579,20 @@ jobs:
           PART: ${{ matrix.part }}
         run: bash tools/ci/install-test.sh --python python3 --shard "$PART/$PARTS" base
 
+  rust:
+    name: rust
+    uses: ./.github/workflows/rust.yml
+    with:
+      macos: true
+      scaling: true
+
+  perf-gate-rust:
+    name: perf-gate-rust
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/rust-callgrind.yml
+
   # One issue for the nightly run, found by its title. A scheduled run in
   # which a job failed or was cancelled opens it, or comments on it while it
   # is open, with the jobs and a link to the run; the next scheduled run
@@ -588,7 +604,7 @@ jobs:
   nightly-issue:
     name: nightly issue
     if: ${{ always() && github.event_name == 'schedule' && github.repository == 'NVIDIA/cudaq-pulse' }}
-    needs: [hypothesis, test, seeds, hash-seeds, test-free-threaded, installed-wheel-build, installed-wheel-test]
+    needs: [hypothesis, test, seeds, hash-seeds, test-free-threaded, installed-wheel-build, installed-wheel-test, rust, perf-gate-rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
