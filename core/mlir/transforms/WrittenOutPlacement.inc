@@ -94,6 +94,8 @@ public:
   static void
   startsInAPulse(mlir::func::FuncOp function,
                  llvm::SmallPtrSetImpl<mlir::Operation *> &doubted) {
+    // Each tone value back to the value before the changes made on it.
+    llvm::DenseMap<mlir::Value, mlir::Value> bare;
     function.walk([&](mlir::Operation *op) {
       if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
           !pulse::hasStart(op))
@@ -118,7 +120,8 @@ public:
         if (level == loops.size()) {
           std::optional<int64_t> start = pulse::scheduledStart(op, at);
           int64_t steps = 0;
-          std::optional<int64_t> end = toneFree(op->getOperand(0), at, steps);
+          std::optional<int64_t> end =
+              toneFree(op->getOperand(0), at, steps, bare);
           return start && end && *start < *end;
         }
         for (int64_t k : choices[level]) {
@@ -143,32 +146,49 @@ public:
   static void
   startsPastItsPulse(mlir::func::FuncOp function,
                      llvm::SmallPtrSetImpl<mlir::Operation *> &doubted) {
+    llvm::SmallVector<mlir::Operation *> changes;
     function.walk([&](mlir::Operation *op) {
-      if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
-          !pulse::hasStart(op))
-        return mlir::WalkResult::advance();
+      if (isFrameChange(op) && !mlir::isa<pulse::ShiftPhaseOp>(op) &&
+          pulse::hasStart(op))
+        changes.push_back(op);
+    });
+    // The earliest start, in the same rounds, of a pulse each change's tone
+    // is handed on to: a later change in the same loops hands on its own,
+    // found first.
+    llvm::DenseMap<mlir::Operation *, std::optional<int64_t>> earliest;
+    for (mlir::Operation *op : llvm::reverse(changes)) {
       llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(op);
       if (loops.empty() || loops.size() > 4)
-        return mlir::WalkResult::advance();
-      llvm::SmallVector<int64_t, 4> at(loops.size(), 0);
-      bool found = false;
+        continue;
       int64_t trips = pulse::constantTripCount(loops.back()).value_or(0);
       if (trips < 1)
-        return mlir::WalkResult::advance();
+        continue;
+      llvm::SmallVector<int64_t, 4> at(loops.size(), 0);
       at.back() = trips - 1;
       std::optional<int64_t> start = pulse::scheduledStart(op, at);
       if (!start)
-        return mlir::WalkResult::advance();
+        continue;
+      std::optional<int64_t> first;
+      auto reached = [&](std::optional<int64_t> played) {
+        if (played && (!first || *played < *first))
+          first = played;
+      };
       // The values the change's tone is handed on as, each with the loops
       // around where it is made.
       llvm::SmallVector<std::pair<mlir::Value, size_t>, 8> next{
           {op->getResult(0), loops.size()}};
-      for (int64_t steps = 0; !next.empty() && !found && steps < 64; ++steps) {
+      for (int64_t steps = 0; !next.empty() && steps < 64; ++steps) {
         auto [tone, depth] = next.pop_back_val();
         for (mlir::OpOperand &use : tone.getUses()) {
           mlir::Operation *user = use.getOwner();
           if (isFrameChange(user)) {
-            if (use.getOperandNumber() == 0)
+            if (use.getOperandNumber() != 0)
+              continue;
+            auto known = earliest.find(user);
+            if (known != earliest.end() && depth == loops.size() &&
+                user->getParentOp() == op->getParentOp())
+              reached(known->second);
+            else
               next.push_back({user->getResult(0), depth});
           } else if (mlir::isa<mlir::scf::YieldOp>(user)) {
             mlir::Operation *parent = user->getParentOp();
@@ -179,20 +199,16 @@ public:
               next.push_back({parent->getResult(index), depth - 1});
           } else if (pulse::hasStart(user)) {
             size_t around = pulse::enclosingLoops(user).size();
-            if (around > depth)
-              continue;
-            std::optional<int64_t> played = pulse::scheduledStart(
-                user, llvm::ArrayRef<int64_t>(at).take_front(around));
-            if (played && *played < *start) {
-              doubted.insert(op);
-              found = true;
-              break;
-            }
+            if (around <= depth)
+              reached(pulse::scheduledStart(
+                  user, llvm::ArrayRef<int64_t>(at).take_front(around)));
           }
         }
       }
-      return mlir::WalkResult::advance();
-    });
+      earliest[op] = first;
+      if (first && *first < *start)
+        doubted.insert(op);
+    }
   }
 
   WrittenOutPlacement(mlir::func::FuncOp function, int64_t latency)
@@ -287,15 +303,38 @@ public:
     return moved;
   }
 
+  /// `tone` back through the changes made on it (memoized in `bare`).
+  static mlir::Value
+  beforeChanges(mlir::Value tone,
+                llvm::DenseMap<mlir::Value, mlir::Value> &bare) {
+    llvm::SmallVector<mlir::Value, 8> path;
+    while (true) {
+      if (auto known = bare.find(tone); known != bare.end()) {
+        tone = known->second;
+        break;
+      }
+      mlir::Operation *def = tone.getDefiningOp();
+      if (!def || !isFrameChange(def))
+        break;
+      path.push_back(tone);
+      tone = def->getOperand(0);
+    }
+    for (mlir::Value step : path)
+      bare[step] = tone;
+    return tone;
+  }
+
 private:
   /// Where the last drive or readout on `tone` (a value at `at`, the rounds
   /// of the loops around it) ends, back through tone changes, branches
   /// (the later arm), loops and the rounds before: none where no pulse
   /// plays it, or past 64 steps back.
   static std::optional<int64_t>
-  toneFree(mlir::Value tone, llvm::ArrayRef<int64_t> at, int64_t &steps) {
+  toneFree(mlir::Value tone, llvm::ArrayRef<int64_t> at, int64_t &steps,
+           llvm::DenseMap<mlir::Value, mlir::Value> &bare) {
     if (++steps > 64)
       return std::nullopt;
+    tone = beforeChanges(tone, bare);
     if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(tone)) {
       auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
           argument.getOwner()->getParentOp());
@@ -306,16 +345,15 @@ private:
       if (level >= at.size())
         return std::nullopt;
       if (at[level] == 0)
-        return toneFree(loop.getInitArgs()[index], at.take_front(level), steps);
+        return toneFree(loop.getInitArgs()[index], at.take_front(level), steps,
+                        bare);
       llvm::SmallVector<int64_t, 4> before(at.take_front(level + 1));
       --before[level];
       return toneFree(loop.getBody()->getTerminator()->getOperand(index),
-                      before, steps);
+                      before, steps, bare);
     }
     mlir::Operation *def = tone.getDefiningOp();
     unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
-    if (isFrameChange(def))
-      return toneFree(def->getOperand(0), at, steps);
     if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(def)) {
       std::optional<int64_t> start = pulse::scheduledStart(def, at);
       std::optional<int64_t> length = pulse::durationCycles(def);
@@ -327,9 +365,9 @@ private:
       if (branch.getElseRegion().empty())
         return std::nullopt;
       std::optional<int64_t> a =
-          toneFree(branch.thenYield().getOperand(index), at, steps);
+          toneFree(branch.thenYield().getOperand(index), at, steps, bare);
       std::optional<int64_t> b =
-          toneFree(branch.elseYield().getOperand(index), at, steps);
+          toneFree(branch.elseYield().getOperand(index), at, steps, bare);
       if (a && b)
         return std::max(*a, *b);
       return a ? a : b;
@@ -337,11 +375,11 @@ private:
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
       int64_t trips = pulse::constantTripCount(loop).value_or(0);
       if (trips < 1)
-        return toneFree(loop.getInitArgs()[index], at, steps);
+        return toneFree(loop.getInitArgs()[index], at, steps, bare);
       llvm::SmallVector<int64_t, 4> last(at);
       last.push_back(trips - 1);
       return toneFree(loop.getBody()->getTerminator()->getOperand(index), last,
-                      steps);
+                      steps, bare);
     }
     return std::nullopt;
   }
