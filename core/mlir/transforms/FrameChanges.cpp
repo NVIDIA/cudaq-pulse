@@ -5513,8 +5513,11 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
     // Each change of a kept loop that moves a later phase given the
     // pattern of the places its rounds written out give it; the loops
     // whose rounds follow none asked to be reshaped.
+    // Only in a function where the placement placed a change unsure: a
+    // function it placed surely pays nothing for the check.
     if constexpr (Place)
-      if (changes && !*segments && !module->hasAttr(kCallsStoodInAttr) &&
+      if (!placement.placedUnsure().empty() && !*segments &&
+          !module->hasAttr(kCallsStoodInAttr) &&
           WrittenOutPlacement::applies(function)) {
         // A change whose loop's first round is taken off is placed again
         // once it is (not in the run made again, which takes no ask).
@@ -5794,7 +5797,8 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   // past the rounds the placement's own asks take off: the loop reshaped
   // is placed again, and WrittenOutPlacement gives its changes their
   // patterns then.
-  if (!classical::declaresClassicalCalls(module) &&
+  if (!placement.placedUnsure().empty() &&
+      !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
     const llvm::SmallPtrSetImpl<mlir::Operation *> &asked =
         placement.firstRoundsAsked();
