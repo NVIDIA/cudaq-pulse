@@ -1256,6 +1256,9 @@ def test_a_cut_after_a_branch_before_a_kept_retune_keeps_the_tones_phase():
     # anywhere gives the whole program's phases (it used to place them at
     # cycle 0, before the branch's drive ended, and refuse cuts after it).
     lowered = _lowered_as(branch_then_early_retune, 0)
+    # Kept, not written out: a loop written out would pass whatever the kept
+    # placement does.
+    assert lowered.timing.loops
     kept, written = _as_written_out(branch_then_early_retune)
     assert not written_out_differs(written, kept)
     whole = pulse_phases(lowered.export_to_controller())
@@ -1365,6 +1368,7 @@ def test_a_cut_after_the_arms_keeps_the_phase_of_a_retune_after_them(kernel):
     before the program runs: each such cut gives the whole program's phases
     (a retune placed before the arms ended used to make them refused)."""
     lowered = _lowered_as(kernel, 0)
+    assert lowered.timing.loops
     kept, written = _as_written_out(kernel)
     assert not written_out_differs(written, kept)
     events = lowered.export_to_controller()["events"]

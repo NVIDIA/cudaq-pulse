@@ -134,10 +134,20 @@ PROGRAMS = {
     wait(d, 8)
     drive(d, square(8, 0.01))
 """,
+    # A phase shift after a sync of its line, right after a frequency change:
+    # made with the change, at the start of each round, not after the next
+    # round's change.
+    "phase_after_a_sync_of_its_line": """\
+    for _ in range(3):
+        shift_frequency(e.tone, -3e6)
+        sync(r, e)
+        shift_phase(e.tone, 0.3)
+        readout(s, square(72, 0.05))
+""",
 }
 
 
-def _events(body: str, threshold: int, policy: str) -> list[dict]:
+def _lowered(body: str, threshold: int, policy: str) -> pulse.ScheduledKernel:
     source = (
         "def k(q, p):\n"
         "    r, s = get_readout_line(q), get_readout_line(p)\n"
@@ -151,7 +161,11 @@ def _events(body: str, threshold: int, policy: str) -> list[dict]:
     names = dict(NAMES, get_drive_line=get_drive_line, get_readout_line=get_readout_line)
     exec(compile(source, "<synced>", "exec"), names)  # noqa: S102
     kernel = pulse.kernel(unroll_threshold=threshold)(names["k"])
-    lowered = pulse.compile(kernel, quantum_system=QS, schedule=policy).lower(*QS.qudits[:2])
+    return pulse.compile(kernel, quantum_system=QS, schedule=policy).lower(*QS.qudits[:2])
+
+
+def _events(body: str, threshold: int, policy: str) -> list[dict]:
+    lowered = _lowered(body, threshold, policy)
     said = ("kind", "line", "start_cycles", "duration_cycles", "frequency_hz", "phase_rad")
     pulses = [
         {key: event[key] for key in said}
@@ -168,6 +182,9 @@ def test_a_kept_loop_with_syncs_plays_as_written_out(name: str, policy: str) -> 
     written = _events(body, WRITTEN_OUT, policy)
     assert all(event["phase_rad"] is not None for event in written)
     assert not written_out_differs(written, _events(body, KEPT, policy))
+    # Kept, not written out: a loop written out would pass the comparison
+    # above whatever the kept placement does.
+    assert _lowered(body, KEPT, policy).timing.loops
 
 
 def test_the_change_is_made_where_the_sync_frees_its_line() -> None:
@@ -201,7 +218,9 @@ def _statement(rng: random.Random, indent: str, depth: int) -> list[str]:
             f"{indent}drive({line}, square({rng.choice((8, 40))}, 0.2), tone={tone})",
         ]
     if draw < 0.75:
-        return [f"{indent}sync({', '.join(rng.sample(('d', 'e', 'r'), rng.choice((2, 2, 3))))})"]
+        return [
+            f"{indent}sync({', '.join(rng.sample(('d', 'e', 'r', 's'), rng.choice((2, 2, 3))))})"
+        ]
     if draw < 0.82:
         return [f"{indent}wait({rng.choice('de')}, {rng.choice((8, 52))})"]
     if draw < 0.92 and depth < 2:
@@ -209,7 +228,7 @@ def _statement(rng: random.Random, indent: str, depth: int) -> list[str]:
         for _ in range(rng.randint(2, 4)):
             lines += _statement(rng, indent + "    ", depth + 1)
         return lines
-    return [f"{indent}readout(r, square({rng.choice((24, 200))}, 0.05))"]
+    return [f"{indent}readout({rng.choice('rs')}, square({rng.choice((24, 200, 72))}, 0.05))"]
 
 
 def _program(seed: int) -> str:

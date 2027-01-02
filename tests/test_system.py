@@ -1397,7 +1397,11 @@ def _last_on_v(threshold, supports):
         quantum_system=target,
         passes=passes,
     )
-    events = compiled.lower(*target.qudits[:2], 1e5).export_to_controller()["events"]
+    lowered = compiled.lower(*target.qudits[:2], 1e5)
+    # A kept loop stays kept: written out, it would pass whatever the kept
+    # placement does.
+    assert bool(lowered.timing.loops) == (threshold == 0)
+    events = lowered.export_to_controller()["events"]
     return [e for e in events if e["kind"] == "drive"][-1]["phase_rad"]
 
 
@@ -1429,12 +1433,13 @@ def test_a_change_after_a_driving_arm_in_a_kept_loop_needs_no_runtime_tone_chang
                 )
             ]
         )
-        pulse.compile(
+        lowered = pulse.compile(
             _changed_in_a_driving_arm(0),
             control_system=control,
             quantum_system=target,
             passes=passes,
         ).lower(*target.qudits[:2], 1e5)
+        assert lowered.timing.loops
 
 
 def _kept_program(kernel, clock_ghz=1.0, supports=None, values=(1e5,)):
