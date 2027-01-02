@@ -430,6 +430,21 @@ def test_a_change_kept_before_its_tone_is_free_writes_its_loop_out():
     assert phase == pytest.approx(1.5178490603483692, abs=1e-9)
 
 
+def test_a_loop_with_its_first_rounds_taken_off_keeps_its_last_two():
+    # Oracle seed 2881: the schedule passes take the first two of four
+    # rounds off an inner loop. Taking off one more, for a change whose
+    # third round differs from its fourth, would leave one round, which the
+    # passes time otherwise than the rounds written out: the loop keeps
+    # both, and lists each drive where the rounds written out do.
+    from tests import test_tone_oracle as oracle
+
+    source, clock = oracle.program(2881, False)
+    for policy in ("asap", "rcp"):
+        kept = _rows(oracle.lowered(source, clock, 0, policy))
+        written = _rows(oracle.lowered(source, clock, oracle.WRITTEN_OUT, policy))
+        assert [row[:3] for row in kept] == [row[:3] for row in written], policy
+
+
 # A module with a call: the change before the if is placed as branch 1 and
 # the written-out program place it (reduced from tone-oracle seed 2824).
 _CALL_AFTER = """

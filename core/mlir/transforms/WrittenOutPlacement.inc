@@ -667,7 +667,13 @@ private:
       return true;
     }
     if (regular) {
-      if (pulse::constantTripCount(loops.back()).value_or(0) > 1)
+      // Not a loop whose first rounds were taken off already and that has
+      // two left: the schedule passes would time the one round left in it
+      // otherwise than the rounds written out (tone-oracle seed 2881).
+      int64_t trips = pulse::constantTripCount(loops.back()).value_or(0);
+      if (trips > 2 ||
+          (trips == 2 &&
+           mlir::matchPattern(loops.back().getLowerBound(), mlir::m_Zero())))
         asks.push_back({loops.back(), 1, op});
       return false;
     }
