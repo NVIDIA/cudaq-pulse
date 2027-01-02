@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from pulselab.service import ApiError
 from pulselab.workspace import WorkspaceError, content_revision
 from pulselab.workspace_registry import WorkspaceRegistry
+from pulselab.workspace_transfer import WORKSPACE_FORMAT, verify_workspace_bundle
 
 WORKER = """
 import json
@@ -125,6 +126,23 @@ class WorkspaceRegistryTest(unittest.TestCase):
         for path, revision in files.items():
             self.assertEqual(content_revision((received / path).read_bytes()), revision)
         self.assertEqual(registry.call("list_runs", None, imported["id"]), [])
+
+    def test_local_workspace_bundle_paths(self):
+        cases = Path(__file__).with_name("workspace_bundle_paths.json")
+        for case in json.loads(cases.read_text(encoding="utf-8")):
+            with self.subTest(paths=case["paths"]):
+                files = [
+                    {"path": path, "text": "", "revision": content_revision(b"")}
+                    for path in case["paths"]
+                ]
+                bundle = {"format": WORKSPACE_FORMAT, "name": "Project", "files": files}
+                if case["local"]:
+                    _, _, captured = verify_workspace_bundle(bundle)
+                    self.assertEqual(list(captured), case["paths"])
+                else:
+                    with self.assertRaises(WorkspaceError) as error:
+                        verify_workspace_bundle(bundle)
+                    self.assertEqual(error.exception.code, "invalid_path")
 
     def test_workspace_transfer_rejects_unsafe_paths_and_conflicting_revisions(self):
         registry = self.registry()

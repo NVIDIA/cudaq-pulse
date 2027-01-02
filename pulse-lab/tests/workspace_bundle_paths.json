@@ -1,0 +1,11 @@
+[
+  { "paths": ["a.py", "b.py"], "browser": true, "local": true },
+  { "paths": ["a.py", "a.py"], "browser": false, "local": false },
+  { "paths": ["A.py", "a.py"], "browser": true, "local": false },
+  { "paths": ["é.py", "e\u0301.py"], "browser": true, "local": false },
+  { "paths": ["d", "d/a.py"], "browser": true, "local": false },
+  { "paths": ["D/sub/a.py", "d"], "browser": true, "local": false },
+  { "paths": ["d", "data/a.py", "data/b.py"], "browser": true, "local": true },
+  { "paths": ["I.py", "ı.py"], "browser": true, "local": true },
+  { "paths": ["Straße.py", "STRASSE.py"], "browser": true, "local": false, "serviceOnly": true }
+]
