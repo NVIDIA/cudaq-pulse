@@ -1443,6 +1443,29 @@ def _named(body, **scope):
     return pulse.compile(pulse.kernel(namespace["k"]))
 
 
+@pytest.mark.level1
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("x = sum([s0, s1])", "cannot trace sum() of a measurement result"),
+        ("x = max((s0, s1))", "cannot trace"),
+        (
+            "outcomes = [readout(r, square(200, 0.05)) for _ in range(3)]\n    x = sum(outcomes)",
+            "cannot trace sum() of a measurement result",
+        ),
+        ("x = max([s0, 1], 1)", "cannot trace max() of a measurement result"),
+    ],
+)
+def test_a_call_with_measurement_results_in_a_container_names_the_runtime_value(body, message):
+    with pytest.raises(CompilationError) as e:
+        _named(body).lower(Q[0])
+    assert str(e.value).startswith(message)
+    assert "known only when the program runs" in str(e.value)
+    assert "branch on it directly" in str(e.value)
+    assert e.value.code == "runtime_value"
+    assert not _INTERNAL_NAME.search(str(e.value))
+
+
 @pytest.mark.parametrize(
     ("body", "message", "code"),
     [
@@ -1599,11 +1622,6 @@ class _Shown:
         return self.text
 
 
-# A value of a class named as the tracer's, for the texts in which Python
-# names the class of what it was given.
-_IR_VALUE = type("IRValue", (), {})()
-
-
 @pytest.mark.parametrize(
     ("body", "written", "says"),
     [
@@ -1633,16 +1651,6 @@ _IR_VALUE = type("IRValue", (), {})()
             "x = int(d, base=2)",
             "failed to evaluate int([drive line])",
             lambda: int(1.5, base=2),
-        ),
-        (
-            "x = max([s0, 1], 1)",
-            "failed to evaluate max([[measurement, 1], 1])",
-            lambda: max([object(), 1], 1),
-        ),
-        (
-            "x = sum([s0, s1])",
-            "failed to evaluate sum([[measurement, measurement]])",
-            lambda: sum([_IR_VALUE, _IR_VALUE]),
         ),
         (
             "L = [1]\n    x = L.index([d])",
