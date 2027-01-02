@@ -976,12 +976,15 @@ def any_or_all(
             if kept.__class__ is _Choice and (
                 found.__class__ is bool or found.__class__ is _Choice
             ):
-                if found.__class__ is _Choice and found.size == _MAX_CHOICE_VALUES:
-                    # Keep the truth of this group as one bit before adding more results.
+                if _joined_size(found, kept, either) > _MAX_CHOICE_VALUES:
+                    # Keep the truth of the group so far, and if need be of
+                    # this item, as one bit before joining them.
                     from ._kept import tree_bit
 
                     note_builder(builder)
                     found = _leaf(tree_bit(found, found), True, found.scope)
+                    if _joined_size(found, kept, either) > _MAX_CHOICE_VALUES:
+                        kept = _leaf(tree_bit(kept, kept), True, kept.scope)
                 found = _choice_map(operator.or_ if either else operator.and_, found, kept)
                 continue
             if measured(item) or item.__class__ is IRValue:
@@ -991,6 +994,14 @@ def any_or_all(
             continue
         found = bit_logic("|" if either else "&", found, item)
     return found
+
+
+def _joined_size(found: Any, kept: _Choice, either: bool) -> int:
+    """At most how many values ``found or kept`` (if *either*, else ``and``)
+    has: a value of *found* that does not decide it becomes *kept*."""
+    if found.__class__ is not _Choice:
+        return 1 if found is either else kept.size
+    return _joined_size(found.then, kept, either) + _joined_size(found.other, kept, either)
 
 
 def bits_chosen(cond: IRValue, a: Any, b: Any) -> bool:
