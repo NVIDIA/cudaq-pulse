@@ -54,11 +54,22 @@ export async function openPulseRuntime(base: string) {
   return { runtime, memory };
 }
 
+// The encoded C ABI version is (major << 16) | minor. Every 0.x release from
+// 0.57 on takes the cqp_build_inputs layout written below; a later layout that
+// needs more fields is refused by the library's own size check.
+const firstPackedAbiMinor = 57;
+
+export function supportedPackedAbi(encoded: number) {
+  return encoded >>> 16 === 0 && (encoded & 0xffff) >= firstPackedAbiMinor;
+}
+
 export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memory | undefined, recording: PackedMlirInput) {
   if (!wasmMemory) throw new Error("The browser Pulse runtime did not provide its Wasm memory.");
   const memory = wasmMemory;
   const abi = cabi._cqp_abi_version();
-  if (abi !== 57 && abi !== 58) throw new Error("This compiler requires browser Pulse C ABI 0.57 or 0.58.");
+  if (!supportedPackedAbi(abi)) {
+    throw new Error(`This compiler requires browser Pulse C ABI 0.${firstPackedAbiMinor} or a later 0.x release, not ${abi >>> 16}.${abi & 0xffff}.`);
+  }
   const owned: number[] = [];
   let cachedView = new DataView(memory.buffer);
   const view = () => {
@@ -113,7 +124,7 @@ export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memo
       u32(names + 4 * i, string(param.name));
       u32(types + 4 * i, string(param.type));
     }
-    // The wasm32 layout of cqp_build_inputs is identical in ABI 0.57 and 0.58.
+    // The wasm32 layout of cqp_build_inputs, unchanged from ABI 0.57 on.
     const packed = allocate(88);
     u32(packed, 88);
     u32(packed + 4, 1);
