@@ -1,6 +1,13 @@
 # CUDA-Q Pulse Lab
 
-Pulse Lab opens a project directory as a workspace for pulse programming and calibration. It connects visual programs and source files to typed sweep recipes, compiler output, channel timelines, and immutable run records. The local browser UI, CLI, and MCP tools share a service. The [static browser edition](tools/pages/README.md) runs the shared Pulse C ABI in WebAssembly and stores its workspaces in the browser.
+Pulse Lab is a workspace for pulse programming and calibration. It connects visual programs and source files to typed sweep recipes, compiler output, channel timelines, and immutable run records.
+
+[Open Pulse Lab](https://nvidia.github.io/cudaq-pulse/pulse-lab/) to try the **Transmons** starter without installing anything.
+The browser edition runs the shared Pulse C ABI in WebAssembly and saves workspaces in your browser.
+To build it yourself, see [Build the browser edition](tools/pages/README.md).
+
+Use the local service below to edit files in a project directory or connect hardware adapters.
+The local browser UI, CLI, and MCP tools share this service.
 
 ## Start with the transmon example
 
