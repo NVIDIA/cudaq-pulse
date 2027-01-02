@@ -136,19 +136,15 @@ class _Placing(_Dispatcher):
         entry = self._entries.get(key)
         if entry is not None and entry.guard.check():
             entry.tick = next(_ticks)
-            if target._drift:
-                from ..quantum_systems.drift import _entry_for
-
-                return _entry_for(entry, target)
-            return entry
+            if entry.lowered.quantum_system is target:
+                return entry
+            return entry.for_system(target)
         with self._lock:
             entry = self._entries.get(key)
             if entry is not None and entry.guard.check():
-                if target._drift:
-                    from ..quantum_systems.drift import _entry_for
-
-                    return _entry_for(entry, target)
-                return entry
+                if entry.lowered.quantum_system is target:
+                    return entry
+                return entry.for_system(target)
             if kernel._capture is not None:
                 # Only a kernel that read its quantum system pays for this.
                 settled = self._settle(kernel, values, target)
@@ -157,11 +153,9 @@ class _Placing(_Dispatcher):
                     key = self._key(target, values)
                     entry = self._entries.get(key)
                     if entry is not None and entry.guard.check():
-                        if target._drift:
-                            from ..quantum_systems.drift import _entry_for
-
-                            return _entry_for(entry, target)
-                        return entry
+                        if entry.lowered.quantum_system is target:
+                            return entry
+                        return entry.for_system(target)
             entry = kernel._specialize(values, target, self.options)
             self.misses += 1
             if "_key" not in vars(self) and getattr(
@@ -242,7 +236,7 @@ def _relocate(
     if not numbers and role is not None and quantum_system is not None:
         views = role.views
         view = views.get((placement, quantum_system))
-        if view is not None:
+        if view is not None and view.quantum_system is quantum_system:
             return view
     # A module with list or qudit parameters is a _Placed or _CheckedPlaced.
     # numbers is a list: _bind_call is bind() without the check of its type.

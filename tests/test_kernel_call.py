@@ -814,6 +814,32 @@ def test_devices_from_the_same_config_are_equal_and_share_specializations():
     assert k.lower(a.qudits[1]) is k.lower(b.qudits[1])
 
 
+def test_a_shared_specialization_exports_the_callers_quantum_system():
+    @pulse.kernel
+    def plain(q):
+        wait(get_drive_line(q), 4)
+
+    @pulse.kernel
+    def listed(q, amps: list[float]):
+        drive(get_drive_line(q), square(40, amps[0]))
+
+    @pulse.kernel
+    def placed(q: pulse.Qudit):
+        wait(get_drive_line(q), 4)
+
+    a = _device()
+    b = a.replace(name="other")
+    assert a == b
+    for kernel, args in ((plain, ()), (listed, ([0.1],)), (placed, ())):
+        first = kernel.lower(a.qudits[0], *args)
+        second = kernel.lower(b.qudits[0], *args)
+        assert second.quantum_system is b
+        assert second.export_to_controller()["quantum_system"] == b.name
+        assert first.quantum_system is a
+        assert kernel.lower(a.qudits[0], *args).quantum_system is a
+        assert kernel.cache_info().compiled == 1
+
+
 def test_mixing_devices_in_one_call_is_an_error():
     @pulse.kernel
     def pair(q0, q1):
