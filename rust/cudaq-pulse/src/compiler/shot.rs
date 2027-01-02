@@ -19,7 +19,7 @@ use crate::{
     simulation::SystemReadout,
     system::QuantumSystem,
     target::{SimulationCarrierDefaults, SimulationInteractions, SimulationTransitionDecay},
-    units::{limit_denominator, time_from_exact_nanoseconds},
+    units::{limit_denominator, time_from_exact_nanoseconds, time_from_program_cycles},
 };
 
 /// Reset requested between successive shots.
@@ -297,7 +297,10 @@ impl Scheduled {
             qudits.extend(self.shot_qudits.as_deref().into_iter().flatten().copied());
         }
         let reset = hardware.reset_time(&options.reset, qudits)?;
-        let per_cycle = float_time(self.clock_ghz)?.recip();
+        // A cycle is the period #pulse.control_system writes: 5/12 ns at 2.4 GHz.
+        let per_cycle = time_from_program_cycles(1, self.clock_ghz)
+            .map_err(|error| invalid(error.to_string()))?
+            .exact_ns();
         let program = &per_cycle * BigInt::from(end);
         let mut depletion = BigRational::zero();
         for readout in &readouts.ops {
@@ -433,7 +436,10 @@ fn common_period(
         return Ok(None);
     };
     if periods.iter().all(|period| period == first) {
-        return float_time(*first).map(Some);
+        // The period as written: 4.8 ns, not the float a little below it.
+        return Time::from_nanoseconds(*first)
+            .map(|period| Some(period.exact_ns()))
+            .map_err(|error| invalid(error.to_string()));
     }
     let clock = limit_denominator(float_time(clock_ghz)?, 1_000_000);
     let mut common_cycles = BigRational::zero();

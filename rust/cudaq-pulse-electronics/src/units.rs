@@ -235,13 +235,35 @@ impl Time {
     }
 }
 
-/// Convert compiled cycle counts with the clock's exact binary ratio.
+/// Convert compiled cycle counts with the program clock's period as
+/// `#pulse.control_system` writes it: 2400 cycles at 2.4 GHz are 1000 ns.
 #[doc(hidden)]
 pub fn time_from_program_cycles(cycles: i64, clock_ghz: f64) -> Result<Time, UnitError> {
-    let clock = BigRational::from_float(clock_ghz)
+    let clock = program_clock(clock_ghz)?;
+    Time::from_exact(BigRational::from_integer(cycles.into()) / clock)
+}
+
+/// The fraction of smallest denominator whose float is the clock, as
+/// Python's clock_period_fs finds it: the first convergent of the float's
+/// continued fraction that is exactly the clock, 12/5 for 2.4 GHz.
+fn program_clock(clock_ghz: f64) -> Result<BigRational, UnitError> {
+    let exact = BigRational::from_float(clock_ghz)
         .filter(|clock| clock.numer() > &BigInt::ZERO)
         .ok_or(UnitError::InvalidClock)?;
-    Time::from_exact(BigRational::from_integer(cycles.into()) / clock)
+    let (mut x, mut y) = (exact.numer().clone(), exact.denom().clone());
+    let (mut p0, mut p1) = (BigInt::ZERO, BigInt::from(1));
+    let (mut q0, mut q1) = (BigInt::from(1), BigInt::ZERO);
+    while !y.is_zero() {
+        let term = &x / &y;
+        (p0, p1) = (p1.clone(), &term * &p1 + p0);
+        (q0, q1) = (q1.clone(), &term * &q1 + q0);
+        let (p, q) = (p1.to_f64(), q1.to_f64());
+        if p.zip(q).is_some_and(|(p, q)| p / q == clock_ghz) {
+            break;
+        }
+        (x, y) = (y.clone(), x - term * y);
+    }
+    Ok(BigRational::new(p1, q1))
 }
 
 #[doc(hidden)]
