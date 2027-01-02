@@ -549,6 +549,7 @@ _CO_STARRED = 0x04 | 0x08  # *args, **kwargs
 _HELPER_DEPTH = 16  # helpers inside helpers the analysis follows
 _ITSELF = object()  # a helper that calls itself
 _UNROLL = 4096  # while-loop passes run one by one
+_APART = 8  # passes of a loop run on their own before the rest
 _BUDGET = 200_000  # instructions per version
 
 
@@ -656,11 +657,19 @@ def _boxes(v: Any, out: list[Seq] | None = None) -> list[Seq]:
 
 
 def _slot(st: _State, k: Any) -> Any:
+    """The value of name *k*, at place *k* of the stack, or, for a tuple
+    ``(k, i, ...)``, item *i* and so on of the tuple there. None when there is
+    no such name or item."""
+    if k.__class__ is tuple:
+        v = _slot(st, k[:-1] if len(k) > 2 else k[0])
+        return v.items[k[-1]] if v.__class__ is Tup and k[-1] < len(v.items) else None
     return st.env.get(k) if k.__class__ is str else st.stack[k]
 
 
 def _set_slot(st: _State, k: Any, v: Any) -> None:
-    if k.__class__ is str:
+    if k.__class__ is tuple:
+        _slot(st, k[:-1] if len(k) > 2 else k[0]).items[k[-1]] = v
+    elif k.__class__ is str:
         st.env[k] = v
     else:
         st.stack[k] = v
@@ -686,6 +695,7 @@ class _Run:
         self.lengths, self.bits, self.forced = lengths, bits, forced
         self.trace = trace
         self.changed: set[str] = set()  # globals the function changes
+        self.unbound: set[str] = set()  # names read where no path had bound them
         self.lo: dict[int, Any] = {}
         self.hi: dict[int, Any] = {}
         self.iota: dict[int, str] = {}  # an item's truth symbol -> its input
@@ -981,6 +991,7 @@ class _Run:
             if op == _bc.LOAD_FAST:
                 v = env.get(arg)
                 if v is None:
+                    self.unbound.add(arg)
                     throw(st)
                     st = None
                     continue
@@ -1526,9 +1537,11 @@ class _Run:
         kind: str,
         line: int,
         src: Any,
+        ran: int = 0,
     ) -> tuple[_State | None, list[tuple[int, _State]]]:
         """A loop's state after it, and the jumps out of it. ``trips`` is
-        None for a while loop's (only its test decides)."""
+        None for a while loop's (only its test decides); *ran* passes were
+        run on their own before it."""
         endless = item is None
         pops = 0 if endless else _ITER
 
@@ -1552,6 +1565,7 @@ class _Run:
             return "by a different amount each pass"
 
         def reason(k: Any, early: bool = False) -> Any:
+            k = k[0] if k.__class__ is tuple else k
             if comp is not None and k.__class__ is not str:
                 return self.fork_reason("length", None, "?", (h, True, None), dec, comp)
             name = k if k.__class__ is str else "a list"
@@ -1588,6 +1602,32 @@ class _Run:
         one = self.merge(dec, backs, comp)
         changed = self.changes(st, one)
 
+        began, left = mark, exits
+
+        def apart() -> tuple[_State | None, list[tuple[int, _State]]]:
+            """This pass on its own, then the rest of the loop from where it
+            ends, for a next pass that finds other names bound or a list held
+            by other names."""
+            if ran == _APART:
+                raise _GiveUpError
+            for out in [one, *(s for _, s in left), *(_State([r[0]], {}, ()) for r in first)]:
+                self.settle(out, {}, {}, began, set())
+            rets.extend(first)
+            rest = None if trips is None else _add(trips, -1)
+            after, more = self.loop(
+                dec, one, h, lo, hi, rest, trips_why, item, comp, rets, kind, line, None, ran + 1
+            )
+            if may_skip and not endless:
+                zero = after_none()
+                if after is not None:
+                    zero.path = after.path
+                    zero = self.join_states(dec, after, zero, (h, "exit", None), comp)
+                after = zero
+            return after, left + more
+
+        if self.relinks(st, one):
+            return apart()
+
         # Then with what changes unknown, until nothing new changes.
         for _ in range(8):
             base = _fork(st)
@@ -1608,6 +1648,8 @@ class _Run:
             changed.extend(new)
         else:
             raise _GiveUpError
+        if two is not None and self.relinks(snap, two):
+            return apart()
 
         loop_syms = set(syms.values())
         lost: dict[int, Any] = {s_: reason(k, True) for k, s_ in syms.items()}
@@ -1660,16 +1702,47 @@ class _Run:
             return self.join_states(dec, two, zero, (h, "exit", None), comp), exits
         return two, exits
 
+    def relinks(self, a: _State, b: _State) -> bool:
+        """Whether the pass from *a* to *b* binds a name the body reads
+        unbound, puts None or a list where the other kind was, or changes
+        which names hold one list. The next pass then does other things than
+        this one, whatever the lengths."""
+        before: dict[int, int] = {}
+        after: dict[int, int] = {}
+
+        def differ(x: Any, y: Any) -> bool:
+            ours, theirs = _boxes(x), _boxes(y)
+            if len(ours) != len(theirs) or (x is NONE) != (y is NONE):
+                return True
+            return any(
+                before.setdefault(id(p), id(q)) != id(q) or after.setdefault(id(q), id(p)) != id(p)
+                for p, q in zip(ours, theirs, strict=True)
+            )
+
+        return any(map(differ, a.stack, b.stack)) or any(
+            name in self.unbound if name not in a.env else differ(a.env[name], y)
+            for name, y in b.env.items()
+        )
+
     def changes(self, a: _State, b: _State) -> list[Any]:
         if len(a.stack) != len(b.stack):
             raise _GiveUpError
-        out: list[Any] = [
-            k for k in a.env.keys() | b.env.keys() if _sig(a.env.get(k)) != _sig(b.env.get(k))
-        ]
-        out.sort()
-        out += [
-            j for j, (x, y) in enumerate(zip(a.stack, b.stack, strict=False)) if _sig(x) != _sig(y)
-        ]
+        out: list[Any] = []
+
+        def compare(k: Any, x: Any, y: Any) -> None:
+            if _sig(x) == _sig(y):
+                return
+            if x.__class__ is Tup and y.__class__ is Tup and len(x.items) == len(y.items):
+                at = k if k.__class__ is tuple else (k,)
+                for j, (p, q) in enumerate(zip(x.items, y.items, strict=True)):
+                    compare((*at, j), p, q)
+            else:
+                out.append(k)
+
+        for name in sorted(a.env.keys() | b.env.keys()):
+            compare(name, a.env.get(name), b.env.get(name))
+        for j, (x, y) in enumerate(zip(a.stack, b.stack, strict=True)):
+            compare(j, x, y)
         return out
 
     def symbolize(
@@ -1700,6 +1773,7 @@ class _Run:
                 _set_slot(st, k, Const(Lin(0, {s: 1}), why))
                 syms[k] = s
             elif c in (Tup, It, Obj, Map, Fn):
+                self.lose_all(v, reason(k))
                 _set_slot(st, k, Opq(reason(k)))
         return syms, start
 

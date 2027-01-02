@@ -213,12 +213,101 @@ def _append_if(x: pulse.Bits) -> pulse.Bits:
     return out
 
 
+def _then_the_other(x: pulse.Bits) -> pulse.Bits:
+    first, out = [0], [1]
+    for b in x:
+        first.append(b)
+        first = out
+    return out
+
+
+def _then_the_other_while(x: pulse.Bits) -> pulse.Bits:
+    first, out = [0], [1]
+    bits = list(x)
+    while bits.pop():
+        first.append(1)
+        first = out
+    return out
+
+
+def _last_kept(x: pulse.Bits) -> pulse.Bits:
+    out, last = [0], None
+    for _ in x:
+        if last is not None:
+            last.append(1)
+        last = out
+    return out
+
+
+def _in_a_tuple(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    state = (out, 0)
+    for b in x:
+        state[0].append(b)
+        state = (out, len(out))
+    return out
+
+
+def _no_longer_a_tuple(x: pulse.Bits) -> pulse.Bits:
+    out, first = [0], [0]
+    state = (first, 0)
+    for b in x:
+        if len(out) > 1:
+            state = [0]
+        else:
+            state[0].append(b)
+        out.append(b)
+    return out
+
+
+def _previous(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    for i in range(len(x)):
+        if i:
+            out = out + previous  # noqa: F821
+        previous = [x[i]]  # noqa: F841
+    return out
+
+
+def _counted_previous(x: pulse.Bits) -> pulse.Bits:
+    out, n = [0], 0
+    for b in x:
+        if n:
+            out = out + previous  # noqa: F821
+        previous = [b]  # noqa: F841
+        n += 1
+    return out
+
+
+def _taking_turns(x: pulse.Bits) -> pulse.Bits:
+    a, c = [0], [0]
+    b = a
+    for _ in x:
+        a.append(1)
+        a, b, c = b, c, a
+    return c
+
+
 def test_loops_that_move_by_the_same_amount_each_pass():
     assert _lengths(_append, data=7) == (7,)
     assert _lengths(_corrections, syndrome=4) == (5,)
     assert _lengths(_nested, a=3, b=2) == (6,)
     assert _lengths(_counted_while, x=4) == (4,)
     assert _lengths(_break, x=3) == (2,)  # a bit is never above 5
+
+
+def test_a_pass_that_changes_which_names_hold_a_list():
+    for fn in (_then_the_other, _last_kept, _in_a_tuple, _no_longer_a_tuple, _taking_turns):
+        for n in range(1, 6):
+            assert _lengths(fn, x=n) == (len(fn([0] * n)),), (fn.__name__, n)
+    _rejected(_taking_turns, "can't follow its control flow", x=20)
+    _rejected(_then_the_other_while, "`out` changes inside the `while` loop", x=3)
+
+
+def test_a_name_an_earlier_pass_binds():
+    line = _line(_previous, "if i:")
+    assert f"depending on the if at line {line}" in _rejected(_previous, "`out` has length", x=3)
+    _rejected(_counted_previous, "`out` changes inside the `for` loop", x=3)
 
 
 def test_loops_the_values_decide_are_rejected_at_their_line():
