@@ -858,8 +858,8 @@ public:
     return unsure;
   }
   /// The changes that ask for their loops' first rounds taken off
-  /// (askFirstRounds).
-  const llvm::SmallPtrSetImpl<mlir::Operation *> &firstRoundsAsked() const {
+  /// (askFirstRounds), a change listed once per ask.
+  llvm::ArrayRef<mlir::Operation *> firstRoundsAsked() const {
     return firstRoundsFor;
   }
   static bool hasChosenValue(mlir::Operation *change) {
@@ -1196,11 +1196,15 @@ private:
   /// of the innermost of them to a pulse, none of its round playing with
   /// it, and is made in the last round later than that pulse starts (both
   /// in the first round of the loops around). Only a change no pulse plays
-  /// with in its round is followed, so that this costs the others one
-  /// lookup of firstPulse's.
-  bool startsPastItsLoop(mlir::Operation *change, const Time &time,
-                         size_t depth) {
+  /// with in its round is followed; one a pulse plays right after costs a
+  /// look at its uses.
+  [[gnu::noinline]] bool startsPastItsLoop(mlir::Operation *change,
+                                          const Time &time, size_t depth) {
     mlir::Value tone = change->getResult(0);
+    // A pulse that plays the changed tone itself, found without a lookup.
+    for (mlir::OpOperand &use : tone.getUses())
+      if (isPulse(use.getOwner()) && toneOf(use.getOwner()) == tone)
+        return false;
     if (firstPulse(tone, /*intoLoops=*/true))
       return false;
     mlir::scf::ForOp loop;
@@ -3649,7 +3653,7 @@ private:
   void askFirstRounds(mlir::Operation *change,
                       llvm::ArrayRef<mlir::scf::ForOp> peeled) {
     if (!peeled.empty())
-      firstRoundsFor.insert(change);
+      firstRoundsFor.push_back(change);
     for (mlir::scf::ForOp loop : peeled) {
       crossed(change, loop, /*front=*/1);
       // Ask the scheduler even for a stated period. It must diagnose a
@@ -5177,7 +5181,7 @@ private:
   /// placedUnsure.
   llvm::SmallPtrSet<mlir::Operation *, 4> unsure;
   /// firstRoundsAsked.
-  llvm::SmallPtrSet<mlir::Operation *, 4> firstRoundsFor;
+  llvm::SmallVector<mlir::Operation *, 4> firstRoundsFor;
   /// beforeChanges's value by value, and handsOnAlone's answer by loop and
   /// value; found once.
   llvm::DenseMap<mlir::Value, mlir::Value> bare;
@@ -5541,9 +5545,6 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
   // Whether a change asks the schedule passes for a loop's first round
   // taken off (FramePlacement::wantsFirstRounds).
   bool firstRounds = false;
-  // Whether this is the run the schedule passes make again, as asked: asks
-  // made in it are not taken up.
-  const bool again = module->hasAttr(kFirstRoundsWantedAttr);
   for (auto function : module.getOps<mlir::func::FuncOp>()) {
     FramePlacement placement(context, names, outcomes);
 #if PULSE_COUPLED
@@ -5613,9 +5614,12 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
           WrittenOutPlacement::applies(function)) {
         // A change whose loop's first round is taken off is placed again
         // once it is (not in the run made again, which takes no ask).
-        llvm::SmallPtrSet<mlir::Operation *, 4> none;
-        const llvm::SmallPtrSetImpl<mlir::Operation *> &asked =
-            again ? none : placement.firstRoundsAsked();
+        // Whether this is the run the schedule passes make again, as
+        // asked: asks made in it are not taken up.
+        llvm::SmallPtrSet<mlir::Operation *, 4> asked;
+        if (!module->hasAttr(kFirstRoundsWantedAttr))
+          asked.insert(placement.firstRoundsAsked().begin(),
+                       placement.firstRoundsAsked().end());
         llvm::SmallPtrSet<mlir::Operation *, 4> doubted;
         for (mlir::Operation *unsure : placement.placedUnsure())
           if (!asked.contains(unsure))
@@ -5892,8 +5896,9 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   if (!placement.placedUnsure().empty() &&
       !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
-    const llvm::SmallPtrSetImpl<mlir::Operation *> &asked =
-        placement.firstRoundsAsked();
+    llvm::SmallPtrSet<mlir::Operation *, 4> asked(
+        placement.firstRoundsAsked().begin(),
+        placement.firstRoundsAsked().end());
     llvm::SmallPtrSet<mlir::Operation *, 4> doubted;
     for (mlir::Operation *unsure : placement.placedUnsure())
       if (!asked.contains(unsure))
