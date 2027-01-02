@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { layoutSchedule, hitInstruction } from "./scheduleLayout";
 import ScheduleGantt from "./ScheduleGantt";
@@ -131,8 +131,11 @@ describe("schedule keyboard and overview", () => {
     expect(bars[0]).toHaveFocus();
     fireEvent.keyDown(bars[0], { key: "End" });
     expect(bars[2]).toHaveFocus();
+    // The next stops resize the pane.
     await act(async () => { await user.tab(); });
-    expect(document.body).toHaveFocus();
+    expect(screen.getByRole("separator", { name: "Resize the schedule" })).toHaveFocus();
+    await act(async () => { await user.tab(); });
+    expect(screen.getByRole("button", { name: "Fit rows" })).toHaveFocus();
   });
 
   it("bounds per-instruction DOM work for 50,000 events and keeps keyboard picking", async () => {
@@ -194,5 +197,89 @@ describe("schedule keyboard and overview", () => {
     expect(hitInstruction(row, 6, 0.25)).toBeUndefined();
     expect(hitInstruction(row, 8.9, 0.25)?.index).toBe(1);
     expect(hitInstruction(row, 14, 0.25)?.index).toBe(2);
+  });
+});
+
+describe("schedule height", () => {
+  // Seventeen qudits, one drive line each.
+  const lanes = Array.from({ length: 17 }, (_, qudit) => ({ operation: "drive", channel: `line.${qudit}`,
+    start_cycles: 0, duration_cycles: 8, start_ns: 0, duration_ns: 4 }));
+  const key = "pulse-lab.schedule-height.default";
+  const body = () => screen.getByRole("toolbar", { name: "Scheduled instructions" });
+  const handle = () => screen.getByRole("separator", { name: "Resize the schedule" });
+
+  afterEach(() => {
+    localStorage.removeItem(key);
+    location.hash = "";
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("fits all seventeen rows without an inner scroll and remembers it", async () => {
+    render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    expect(body().style.maxHeight).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "Fit rows" }));
+    expect(body().style.maxHeight).toBe("none");
+    expect(body().style.height).toBe("");
+    expect(screen.getByRole("button", { name: "Fit rows" })).toHaveAttribute("aria-pressed", "true");
+    expect(handle()).toHaveAttribute("aria-valuetext", "All rows");
+    expect(localStorage.getItem(key)).toBe("fit");
+  });
+
+  it("resizes from the keyboard", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 144 } as DOMRect);
+    render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    handle().focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(body().style.height).toBe("160px");
+    await userEvent.keyboard("{Shift>}{ArrowUp}{/Shift}");
+    expect(body().style.height).toBe("80px");
+    expect(handle()).toHaveAttribute("aria-valuenow", "80");
+    await userEvent.keyboard("{Home}");
+    expect(body().style.height).toBe("48px");
+    await userEvent.keyboard("{End}");
+    expect(body().style.maxHeight).toBe("none");
+    expect(localStorage.getItem(key)).toBe("fit");
+  });
+
+  it("resizes by dragging the handle with a mouse or a finger", () => {
+    // jsdom has no PointerEvent: give the handlers one with the pointer fields.
+    vi.stubGlobal("PointerEvent", class extends MouseEvent {
+      pointerId: number; pointerType: string;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 0;
+        this.pointerType = init.pointerType ?? "mouse";
+      }
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 144 } as DOMRect);
+    render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    for (const [pointerType, y, expected] of [["mouse", 80, "224px"], ["touch", -200, "48px"]] as const) {
+      fireEvent.pointerDown(handle(), { button: 0, pointerId: 1, pointerType, clientY: 100 });
+      fireEvent.pointerMove(handle(), { pointerId: 1, pointerType, clientY: 100 + y });
+      fireEvent.pointerUp(handle(), { pointerId: 1, pointerType, clientY: 100 + y });
+      expect(body().style.height).toBe(expected);
+      expect(localStorage.getItem(key)).toBe(expected.replace("px", ""));
+    }
+  });
+
+  it("takes the height from a link before the one remembered", () => {
+    localStorage.setItem(key, "200");
+    const { unmount } = render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    expect(body().style.height).toBe("200px");
+    unmount();
+    location.hash = "#/?gantt=fit";
+    render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    expect(body().style.maxHeight).toBe("none");
+  });
+
+  it("follows a link opened in the same page", () => {
+    render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    expect(body().style.height).toBe("");
+    act(() => {
+      location.hash = "#/?gantt=320";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(body().style.height).toBe("320px");
   });
 });

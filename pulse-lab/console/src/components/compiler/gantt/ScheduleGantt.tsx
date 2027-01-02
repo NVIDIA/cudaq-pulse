@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent,
+  type PointerEvent } from "react";
 import type { ScheduleEvent } from "../pulseCompiler";
 import { eventLabel, hitInstruction, layoutSchedule, nearestInstruction, type GanttItem, type GanttLane } from "./scheduleLayout";
+import { clampHeight, initialHeight, keepHeight, linkedHeight, MAX_SCHEDULE_HEIGHT, MIN_SCHEDULE_HEIGHT, type ScheduleHeight } from "./scheduleHeight";
 import "./gantt.css";
 
 const OVERVIEW_THRESHOLD = 2000;
 const OVERVIEW_WIDTH = 1000;
+const HEIGHT_STEP = 16;
+
 
 function barStyle(item: GanttItem, end: number) {
   const width = item.width / end * 100;
@@ -74,6 +78,18 @@ function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
   const pendingFocus = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const pointerPick = useRef<{ lane: number; index: number | null } | null>(null);
+  const [height, setHeight] = useState<ScheduleHeight | undefined>(initialHeight);
+  const drag = useRef<{ pointer: number; y: number; height: number } | null>(null);
+  const bodyId = useId();
+  // A link opened in this page (a hash change) may ask for another height.
+  useEffect(() => {
+    const follow = () => {
+      const height = linkedHeight();
+      if (height !== undefined) setHeight(height);
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   const { lanes, count, end, positions } = useMemo(() => layoutSchedule(events), [events]);
   const activeIndex = active !== null && positions.has(active) ? active : lanes[0]?.chronological[0]?.index;
   const activePosition = activeIndex === undefined ? undefined : positions.get(activeIndex);
@@ -128,6 +144,46 @@ function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
     if (next) focusItem(next.index);
   }
 
+  function resize(next: ScheduleHeight) {
+    setHeight(next);
+    keepHeight(next);
+  }
+
+  const shownHeight = () => body.current?.getBoundingClientRect().height ?? MIN_SCHEDULE_HEIGHT;
+
+  function resizeByKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.shiftKey ? HEIGHT_STEP * 4 : HEIGHT_STEP;
+    switch (event.key) {
+      case "ArrowUp": resize(clampHeight(shownHeight() - step)); break;
+      case "ArrowDown": resize(clampHeight(shownHeight() + step)); break;
+      case "Home": resize(MIN_SCHEDULE_HEIGHT); break;
+      case "End": resize("fit"); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
+  function startResize(event: PointerEvent<HTMLDivElement>) {
+    if (event.button > 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    drag.current = { pointer: event.pointerId, y: event.clientY, height: shownHeight() };
+  }
+
+  function moveResize(event: PointerEvent<HTMLDivElement>) {
+    const start = drag.current;
+    if (start?.pointer === event.pointerId) setHeight(clampHeight(start.height + event.clientY - start.y));
+  }
+
+  function endResize(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = null;
+    if (typeof height === "number") keepHeight(height);
+  }
+
+  const bodyStyle: CSSProperties | undefined = height === "fit" ? { maxHeight: "none" }
+    : height === undefined ? undefined : { height, maxHeight: "none" };
+
   function renderBar(item: GanttItem) {
     return <button key={item.index} type="button" data-gantt-index={item.index}
       tabIndex={item.index === activeIndex ? 0 : -1}
@@ -148,7 +204,7 @@ function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
         : instructionPicker ? "" : "Inspect a scheduled instruction"}</span>
     </header>
     <span id={helpId} className="sr-only">Use the arrow keys to move between instructions and channels, Home and End to jump, and Enter to select.</span>
-    {open && <div ref={body} className="pl-gantt__body" role="toolbar" aria-label="Scheduled instructions" aria-describedby={helpId}
+    {open && <div ref={body} id={bodyId} className="pl-gantt__body" style={bodyStyle} role="toolbar" aria-label="Scheduled instructions" aria-describedby={helpId}
       onKeyDown={navigate}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onLink(null); }}
       onPointerLeave={() => onLink(body.current?.contains(document.activeElement) ? activeIndex ?? null : null)}>
@@ -190,6 +246,15 @@ function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
           </div>
         </div>;
       })}
+    </div>}
+    {open && <div className="pl-gantt__foot">
+      <div className="pl-gantt__resize" role="separator" aria-orientation="horizontal" tabIndex={0}
+        aria-label="Resize the schedule" aria-controls={bodyId} aria-valuemin={MIN_SCHEDULE_HEIGHT} aria-valuemax={MAX_SCHEDULE_HEIGHT}
+        aria-valuenow={typeof height === "number" ? height : undefined}
+        aria-valuetext={height === "fit" ? "All rows" : typeof height === "number" ? `${height} pixels` : "Default height"}
+        onKeyDown={resizeByKey} onPointerDown={startResize} onPointerMove={moveResize}
+        onPointerUp={endResize} onPointerCancel={endResize} onDoubleClick={() => resize("fit")} />
+      <button type="button" className="pl-gantt__fit" aria-pressed={height === "fit"} onClick={() => resize("fit")}>Fit rows</button>
     </div>}
     {open && instructionPicker && <div className="pl-gantt__picker">
       <select aria-label="Scheduled instruction" value={linked ?? ""} onChange={event => onPick(Number(event.currentTarget.value))}>
