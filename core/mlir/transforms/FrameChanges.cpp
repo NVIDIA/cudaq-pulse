@@ -901,7 +901,8 @@ public:
       if (mlir::Operation *def = change->getOperand(0).getDefiningOp();
           def && def->getBlock() == change->getBlock())
         if (auto with = carriedLines.find(def);
-            with != carriedLines.end() && with->second == line &&
+            with != carriedLines.end() &&
+            throughSyncs(line, with->second, change->getBlock()) &&
             !retimes(change) && !chosenHere(change)) {
           finish(change, timeOf(def, 0), nullptr, opener, depth);
           carriedLines[change] = line;
@@ -4341,6 +4342,23 @@ private:
     else if (!at)
       askFirstRounds(change, entries, fronts);
     return at;
+  }
+
+  /// Whether `line` is `before`, or `before` after syncs in `block` only:
+  /// a sync takes no time, and a change that does not retime is made where
+  /// its tone is free, whichever version of its line it is given.
+  static bool throughSyncs(mlir::Value line, mlir::Value before,
+                           mlir::Block *block) {
+    while (line != before) {
+      if (!line)
+        return false;
+      auto sync = line.getDefiningOp<pulse::SyncOp>();
+      if (!sync || sync->getBlock() != block)
+        return false;
+      line =
+          sync->getOperand(mlir::cast<mlir::OpResult>(line).getResultNumber());
+    }
+    return true;
   }
 
   /// Whether `next`, the pulse after `change`, is at or after `at` in every
