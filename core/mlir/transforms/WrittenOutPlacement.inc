@@ -127,6 +127,66 @@ public:
     return found;
   }
 
+  /// Whether a change in a kept loop that moves the phase of later drives
+  /// starts, in the last round of its innermost loop (the rounds of the
+  /// loops outside it the first), after a drive or readout that plays its
+  /// tone next: in that round, or after the loop, through the changes,
+  /// branches and loops that hand the tone on. The rounds written out make
+  /// each change before the pulse that plays with it.
+  static bool startsPastItsPulse(mlir::func::FuncOp function) {
+    bool found = false;
+    function.walk([&](mlir::Operation *op) {
+      if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
+          !pulse::hasStart(op))
+        return mlir::WalkResult::advance();
+      llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(op);
+      if (loops.empty() || loops.size() > 4)
+        return mlir::WalkResult::advance();
+      llvm::SmallVector<int64_t, 4> at(loops.size(), 0);
+      int64_t trips = pulse::constantTripCount(loops.back()).value_or(0);
+      if (trips < 1)
+        return mlir::WalkResult::advance();
+      at.back() = trips - 1;
+      std::optional<int64_t> start = pulse::scheduledStart(op, at);
+      if (!start)
+        return mlir::WalkResult::advance();
+      // The values the change's tone is handed on as, each with the loops
+      // around where it is made.
+      llvm::SmallVector<std::pair<mlir::Value, size_t>, 8> next{
+          {op->getResult(0), loops.size()}};
+      for (int64_t steps = 0; !next.empty() && !found && steps < 64; ++steps) {
+        auto [tone, depth] = next.pop_back_val();
+        for (mlir::OpOperand &use : tone.getUses()) {
+          mlir::Operation *user = use.getOwner();
+          if (isFrameChange(user)) {
+            if (use.getOperandNumber() == 0)
+              next.push_back({user->getResult(0), depth});
+          } else if (mlir::isa<mlir::scf::YieldOp>(user)) {
+            mlir::Operation *parent = user->getParentOp();
+            unsigned index = use.getOperandNumber();
+            if (mlir::isa<mlir::scf::IfOp>(parent))
+              next.push_back({parent->getResult(index), depth});
+            else if (depth && parent == loops[depth - 1].getOperation())
+              next.push_back({parent->getResult(index), depth - 1});
+          } else if (pulse::hasStart(user)) {
+            size_t around = pulse::enclosingLoops(user).size();
+            if (around > depth)
+              continue;
+            std::optional<int64_t> played = pulse::scheduledStart(
+                user, llvm::ArrayRef<int64_t>(at).take_front(around));
+            if (played && *played < *start) {
+              found = true;
+              break;
+            }
+          }
+        }
+      }
+      return found ? mlir::WalkResult::interrupt()
+                   : mlir::WalkResult::advance();
+    });
+    return found;
+  }
+
   WrittenOutPlacement(mlir::func::FuncOp function, int64_t latency)
       : function(function), latency(latency) {}
 

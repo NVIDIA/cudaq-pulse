@@ -5503,7 +5503,8 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
     if constexpr (Place)
       if (changes && !*segments &&
           (placement.placedUnsure() ||
-           WrittenOutPlacement::startsInAPulse(function)) &&
+           WrittenOutPlacement::startsInAPulse(function) ||
+           WrittenOutPlacement::startsPastItsPulse(function)) &&
           !module->hasAttr(kCallsStoodInAttr) &&
           WrittenOutPlacement::applies(function)) {
         llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
@@ -5772,7 +5773,8 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   // is placed again, and WrittenOutPlacement gives its changes their
   // patterns then.
   if ((placement.placedUnsure() ||
-       WrittenOutPlacement::startsInAPulse(function)) &&
+       WrittenOutPlacement::startsInAPulse(function) ||
+       WrittenOutPlacement::startsPastItsPulse(function)) &&
       !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
     llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
