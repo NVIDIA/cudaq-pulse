@@ -433,12 +433,14 @@ def _nested_drive(d, duration):
 
 
 @pytest.mark.parametrize(
-    "play", [_drive, _nested_drive, pulse.kernel(_drive)], ids=["helper", "nested helper", "kernel"]
+    "helper",
+    [_drive, _nested_drive, pulse.kernel(_drive)],
+    ids=["helper", "nested helper", "kernel"],
 )
-def test_cache_tracks_globals_read_by_a_helper_or_called_kernel(play, monkeypatch):
+def test_cache_tracks_globals_read_by_a_helper_or_called_kernel(helper, monkeypatch):
     @pulse.kernel
     def k(q):
-        play(get_drive_line(q), 16)
+        helper(get_drive_line(q), 16)
 
     q = _device().qudits[0]
     first = k.lower(q)
