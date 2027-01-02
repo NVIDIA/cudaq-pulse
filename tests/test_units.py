@@ -108,6 +108,7 @@ def test_arithmetic_keeps_the_unit_where_it_means_a_time():
         assert value.__class__ is pulse.Time and value.exact_ns == want
     assert t / (4 * ns) == 5.0 and (t / (4 * ns)).__class__ is float
     assert t // (3 * ns) == 6 and (t % (3 * ns)).exact_ns == 2
+    assert ((0.75 * ns) % (0.5 * ns)).exact_ns == Fraction(1, 4)
     assert 4 * ns < t <= 20 * ns and t > 0 * ns and t == 20 * ns and t != 4 * ns
     assert float(t) == 20.0 and float(2 * us) == 2000.0
 
