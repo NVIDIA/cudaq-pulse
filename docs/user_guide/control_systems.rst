@@ -247,8 +247,8 @@ The controllers of one QPU and what connects them.
        once, and nothing else checks them.
    * - ``max_concurrent_readouts``
      - ``None``
-     - The most readouts the system plays at once, counted on every
-       controller. ``None``: the ``rcp`` schedules play at most 2 at
+     - The most readouts and probes the system plays at once, counted on
+       every controller. ``None``: the ``rcp`` schedules play at most 2 at
        once, and nothing else checks them.
    * - ``line_switch_penalty_cycles``
      - 0

@@ -13986,14 +13986,15 @@ private:
         end = std::min(end, ceilings[t]);
       if (holding())
         end = std::min(end, heldCeilingOf(op));
-      bool isReadout = mlir::isa<pulse::ReadoutOp>(op);
+      // A probe takes a readout's lane, as in the forward pass.
+      bool isReadout = pulse::isOneOf<pulse::ReadoutOp, pulse::ProbeOp>(op);
       int64_t owner = several() ? controllerOf(op) : kAnyOwner;
-      if (isReadout) {
+      if (auto readout = mlir::dyn_cast<pulse::ReadoutOp>(op)) {
         int64_t latency =
             several() ? controllers.own(owner) : resources.readoutLatency;
         if (resources.enabled)
           end -= latency;
-        int64_t needed = late(mlir::cast<pulse::ReadoutOp>(op).getResult());
+        int64_t needed = late(readout.getResult());
         if (needed != kNever)
           end = std::min(end, needed - latency - readoutDelayOf(op));
       } else if (auto probe = mlir::dyn_cast<pulse::ProbeOp>(op)) {
