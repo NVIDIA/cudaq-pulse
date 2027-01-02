@@ -3510,6 +3510,7 @@ private:
 
   /// `time` in round `round` of the innermost of its loops.
   static Time inRound(Time time, int64_t round) {
+    assert(!time.periods.empty() && "a round of no loop");
     time.base += round * time.periods.back();
     time.periods.pop_back();
     return time;
@@ -3544,6 +3545,8 @@ private:
   /// every round of `loops`, the loops around both.
   static bool holdsAfter(const Left &later, const Left &left,
                          llvm::ArrayRef<mlir::scf::ForOp> loops) {
+    assert((!loops.empty() || (later.firsts.empty() && left.firsts.empty())) &&
+           "first rounds of no loop");
     int64_t firsts = std::max(later.firsts.size(), left.firsts.size());
     Rounds from(loops.size(), 0);
     takeFrom(from, left, loops);
@@ -3685,6 +3688,7 @@ private:
       return std::nullopt;
     Left found{std::move(*at), {}, {}};
     if (firsts) {
+      assert(!loops.empty() && "first rounds of no loop");
       Rounds outside(from.begin(), from.end() - 1);
       for (size_t round = 0; round < firsts; ++round) {
         times.clear();
@@ -3722,6 +3726,8 @@ private:
   /// of the innermost it was found over are then those of an outer loop.
   static Left deepened(Left left, llvm::ArrayRef<mlir::scf::ForOp> loops) {
     size_t level = left.at.periods.size();
+    assert((left.firsts.empty() || (level && level <= loops.size())) &&
+           "first rounds of no loop");
     if (level == loops.size())
       return left;
     if (!left.firsts.empty()) {
