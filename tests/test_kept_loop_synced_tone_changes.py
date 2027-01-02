@@ -213,3 +213,66 @@ def test_a_line_synced_with_one_driven_after_the_sync_is_retuned_where_it_is(rou
     assert _kept_loops(kept) >= 1
     assert _said(kept) == _said(written)
     np.testing.assert_allclose(_state(kept), _state(written), rtol=0, atol=ATOL)
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("where", ("inside", "nested", "before"))
+def test_phase_on_a_drive_line_synced_with_readout(policy, where):
+    """#1413: the first round inherits the entry sync, later ones the final sync."""
+    from tests._exports import written_out_differs
+
+    @pulse.kernel
+    def program(a, b):
+        d0 = get_drive_line(a)
+        d1 = get_drive_line(b)
+        r0 = get_readout_line(a)
+        r1 = get_readout_line(b)
+        x0 = d0.get_calibration(pulse.gates.X)
+        h1 = d1.get_calibration(pulse.gates.X90)
+        ro1 = r1.get_calibration(pulse.gates.READOUT)
+        set_frequency(d1.tone, 3992948484.9568615)
+        drive(d0, x0)
+        sync(d0, r0, d1)
+        if where == "before":
+            set_phase(d1.tone, 1.0)
+        if where == "nested":
+            for _ in range(3):
+                for _ in range(3):
+                    set_phase(d1.tone, 1.0)
+                    readout(r1, ro1)
+                    sync(d1, r1)
+                    drive(d1, h1)
+                    sync(d1, r1)
+        else:
+            for _ in range(3):
+                if where == "inside":
+                    set_phase(d1.tone, 1.0)
+                readout(r1, ro1)
+                sync(d1, r1)
+                drive(d1, h1)
+                sync(d1, r1)
+        drive(d1, h1)
+
+    def pulses(threshold):
+        lowered = pulse.compile(program, schedule=policy, unroll_threshold=threshold).lower(
+            *QS.qudits[:2]
+        )
+        assert bool(_kept_loops(lowered)) == (threshold == 0)
+        fields = ("start_cycles", "line", "kind", "phase_rad")
+        return sorted(
+            [
+                {key: event[key] for key in fields}
+                for event in lowered.export_to_controller()["events"]
+                if event["kind"] in ("drive", "readout")
+            ],
+            key=lambda event: (event["start_cycles"], event["line"], event["kind"]),
+        )
+
+    kept, written = pulses(0), pulses(UNROLL_ALL)
+    assert written_out_differs(kept, written) == []
+    if where == "inside" and policy == "asap":
+        drives = [e for e in kept if e["kind"] == "drive"][1:]
+        assert [e["start_cycles"] for e in drives] == [600, 1280, 1960, 2040]
+        assert [e["phase_rad"] for e in drives[:3]] == pytest.approx(
+            [-0.6336281798666925, -0.884955592153876, -0.884955592153876], abs=ATOL
+        )

@@ -901,7 +901,7 @@ _OF_ONE_NUMBER = (int, float, complex, abs, round, len)
 def call_error(
     fn: Any, fname: str, args: list[Any], kwargs: Any, error: Exception
 ) -> CompilationError:
-    """The error for the Python call ``fname(*args)`` that raised *error*
+    """The error for the Python call ``fname(*args, **kwargs)`` that raised *error*
     while the kernel traced. A pulse value among *args* is named by what it
     is. The message is Python's own unless the error is that value's: a
     measurement result passed as an argument or in a list or tuple, or a pulse value
@@ -952,8 +952,11 @@ def call_error(
     for a in args:
         if pulse_value((a,)) is not None:
             said = said.replace(repr(a), quoted(a))
+    arguments = [quoted(a) for a in args]
+    if kwargs:
+        arguments.extend(f"{name}={quoted(value)}" for name, value in kwargs.items())
     return CompilationError(
-        f"failed to evaluate {fname}({quoted(args)}): {said}", code="python_error"
+        f"failed to evaluate {fname}({', '.join(arguments)}): {said}", code="python_error"
     )
 
 

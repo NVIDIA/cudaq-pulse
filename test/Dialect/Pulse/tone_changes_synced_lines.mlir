@@ -113,8 +113,10 @@ func.func @nested() {
 
 // Where the line is free later before the loop than where the sync first
 // meets (a drive on it to cycle 60, the first meeting at 40), the meeting is
-// not where the other line is free in every round, and is not known: the
-// change stays where its tone is free, at the end of that drive.
+// not where the other line is free in every round. The rounds are followed
+// one by one: the sync meets at 60, 80 and 120, so the line is free at 120
+// after the loop, and the change is made there, as the rounds written out
+// at these times make it.
 
 // CHECK-LABEL: func.func @later_before_the_loop
 func.func @later_before_the_loop() {
@@ -139,7 +141,7 @@ func.func @later_before_the_loop() {
     scf.yield %s#0, %t1, %s#1 : !pulse.drive_line, !pulse.tone, !pulse.drive_line
   }
   // CHECK: pulse.shift_frequency
-  // CHECK-SAME: <{duration_cycles = 0 : i64, start_cycles = 60 : i64}>
+  // CHECK-SAME: <{duration_cycles = 0 : i64, start_cycles = 120 : i64}>
   %tb1 = pulse.shift_frequency %tb0, %f : !pulse.tone, f64 -> !pulse.tone
   %lb, %tb2 = pulse.drive %r#2, %wf, %tb1 <{duration_cycles = 40 : i64, start_cycles = 140 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
   return
