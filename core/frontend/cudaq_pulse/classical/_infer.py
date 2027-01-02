@@ -1545,18 +1545,22 @@ class _Run:
         def how() -> str:
             if endless:
                 return "which runs a number of times only the values decide"
-            if trips is None:
-                if trips_why is None:
-                    return "whose number of passes isn't known"
+            if trips_why is not None:
                 return "whose number of passes isn't known ({})"
+            if trips is None:
+                return "whose number of passes isn't known"
             return "by a different amount each pass"
 
         def reason(k: Any, early: bool = False) -> Any:
             if comp is not None and k.__class__ is not str:
-                return self.fork_reason("length", None, "?", (h, True, None), dec, comp)
+                return trips_why or self.fork_reason(
+                    "length", None, "?", (h, True, None), dec, comp
+                )
             name = k if k.__class__ is str else "a list"
             if comp is not None:
-                return _why(line, "`{}` changes inside the comprehension at line {}", name, line)
+                return trips_why or _why(
+                    line, "`{}` changes inside the comprehension at line {}", name, line
+                )
             words = (
                 "which can exit early (break/continue/return)" if early and not endless else how()
             )
@@ -1635,6 +1639,8 @@ class _Run:
                 times = _mul(_add(trips, -1), step)
                 if times is not None:
                     subst[s_] = _add(start[s_], times)
+                    if trips_why is not None:
+                        lost[s_] = reason(k)
                     continue
             elif trips.__class__ in _INT:
                 finals[k] = _add(start[s_], self.passes(step, trips, mark, src))
@@ -1651,8 +1657,9 @@ class _Run:
         for k, s_ in syms.items():
             if s_ in lost and k not in finals:
                 seen = _slot(one, k)
-                if seen.__class__ in (Seq, Const) and seen.why is not None:
-                    lost[s_] = seen.why
+                why = seen.why if seen.__class__ in (Seq, Const) else None
+                if why is not None and id(why) not in self.placeholders:
+                    lost[s_] = why
         self.settle(two, subst, lost, mark, loop_syms)
         if may_skip:
             zero = after_none()
@@ -1745,12 +1752,12 @@ class _Run:
             why = None
             out: Any = n.k
             for s, c in n.t.items():
+                if s in lost and why is None:
+                    why = lost[s]
                 if s in subst:
                     out = _add(out, _mul(c, subst[s]))
                     continue
                 if s in loop_syms or s > mark:
-                    if s in lost and why is None:
-                        why = lost[s]
                     if s not in fresh:
                         fresh[s] = self.sym(self.lo[s], self.hi[s])
                     s = fresh[s]

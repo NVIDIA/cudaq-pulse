@@ -7,6 +7,7 @@ reason a version is rejected (with the line it points at)."""
 import contextlib
 import importlib
 import inspect
+import re
 import sys
 
 import cudaq_pulse as pulse
@@ -275,6 +276,51 @@ def test_a_condition_on_the_values_is_rejected_with_the_comprehension():
     assert "`[b for b in x if b]` is a comprehension with a condition (`if b`)" in message
     assert f"(line {_line(_ones, 'return')})" in message
     _rejected(_filter, r"`filter\(None, x\)` keeps only some items", x=4)
+
+
+def _over_a_set(x: pulse.Bits) -> pulse.Bits:
+    return [b ^ 1 for b in set(x)]
+
+
+def _generator_over_a_set(x: pulse.Bits) -> pulse.Bits:
+    return list(b ^ 1 for b in set(x))
+
+
+def _nested_ranges(x: pulse.Bits) -> pulse.Bits:
+    return [0 for i in range(len(x)) for _ in range(i)]
+
+
+def _for_ranges(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    for i in range(len(x)):
+        for _ in range(i):
+            out.append(0)
+    return out
+
+
+def _over_the_set_bits(x: pulse.Bits) -> pulse.Bits:
+    fired = [b for b in x if b]
+    return [b for _ in fired for b in x]
+
+
+def _for_the_sum(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    for _ in range(sum(x)):
+        out.append(0)
+    return out
+
+
+def test_what_a_loop_runs_over_is_named_when_it_has_no_length():
+    for fn, text, reason in (
+        (_over_a_set, "set(x)", "`set(x)` returns something whose length"),
+        (_generator_over_a_set, "set(x)", "`set(x)` returns something whose length"),
+        (_nested_ranges, "range(i)", "`i` depends on values"),
+        (_for_ranges, "range(i)", "whose number of passes isn't known (`i` depends on values"),
+        (_over_the_set_bits, "if b", "`[b for b in x if b]` is a comprehension with a condition"),
+        (_for_the_sum, "range", "whose number of passes isn't known (`sum(x)` depends on values"),
+    ):
+        message = _rejected(fn, re.escape(reason), x=4)
+        assert f"(line {_line(fn, text)})" in message
 
 
 def test_a_number_a_generator_expression_assigns_is_not_followed():
