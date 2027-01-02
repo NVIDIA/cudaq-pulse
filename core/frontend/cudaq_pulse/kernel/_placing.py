@@ -136,10 +136,14 @@ class _Placing(_Dispatcher):
         entry = self._entries.get(key)
         if entry is not None and entry.guard.check():
             entry.tick = next(_ticks)
+            if entry.lowered.quantum_system is target:
+                return entry
             return entry.for_system(target)
         with self._lock:
             entry = self._entries.get(key)
             if entry is not None and entry.guard.check():
+                if entry.lowered.quantum_system is target:
+                    return entry
                 return entry.for_system(target)
             if kernel._capture is not None:
                 # Only a kernel that read its quantum system pays for this.
@@ -149,6 +153,8 @@ class _Placing(_Dispatcher):
                     key = self._key(target, values)
                     entry = self._entries.get(key)
                     if entry is not None and entry.guard.check():
+                        if entry.lowered.quantum_system is target:
+                            return entry
                         return entry.for_system(target)
             entry = kernel._specialize(values, target, self.options)
             self.misses += 1
