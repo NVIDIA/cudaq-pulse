@@ -5501,7 +5501,9 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
     // pattern of the places its rounds written out give it; the loops
     // whose rounds follow none asked to be reshaped.
     if constexpr (Place)
-      if (changes && !*segments && placement.placedUnsure() &&
+      if (changes && !*segments &&
+          (placement.placedUnsure() ||
+           WrittenOutPlacement::startsInAPulse(function)) &&
           !module->hasAttr(kCallsStoodInAttr) &&
           WrittenOutPlacement::applies(function)) {
         llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
@@ -5766,13 +5768,16 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   });
 #if PULSE_COUPLED == 0
   // The loops WrittenOutPlacement asks for, as placeAndMark finds them,
-  // where the placement asks for none: a loop it reshapes is placed again
-  // after, and WrittenOutPlacement gives its changes their patterns then.
-  if (loops.empty() && placement.placedUnsure() &&
+  // past the rounds the placement's own asks take off: the loop reshaped
+  // is placed again, and WrittenOutPlacement gives its changes their
+  // patterns then.
+  if ((placement.placedUnsure() ||
+       WrittenOutPlacement::startsInAPulse(function)) &&
       !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
     llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
-    WrittenOutPlacement(function, latency).run(asks);
+    llvm::SmallVector<pulse::AnswerCrossing> taken(loops);
+    WrittenOutPlacement(function, latency).run(asks, taken);
     for (const WrittenOutPlacement::Ask &ask : asks)
       noteAsk(loops, ask);
   }

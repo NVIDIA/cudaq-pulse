@@ -79,13 +79,65 @@ public:
     return moves && !unfit;
   }
 
+  /// Whether a change in a kept loop that moves the phase of later drives
+  /// starts, in some round, before the drive or readout on its tone just
+  /// before it ends: there the kept loop's pattern holds it back where the
+  /// rounds written out make it later. Rounds 0, 1 and the last of each
+  /// loop around it are looked at: the two are linear in the rounds.
+  static bool startsInAPulse(mlir::func::FuncOp function) {
+    bool found = false;
+    function.walk([&](mlir::Operation *op) {
+      if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
+          !pulse::hasStart(op))
+        return mlir::WalkResult::advance();
+      llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(op);
+      if (loops.empty() || loops.size() > 4)
+        return mlir::WalkResult::advance();
+      llvm::SmallVector<llvm::SmallVector<int64_t, 3>, 4> choices;
+      for (mlir::scf::ForOp loop : loops) {
+        int64_t trips = pulse::constantTripCount(loop).value_or(0);
+        if (trips < 1)
+          return mlir::WalkResult::advance();
+        llvm::SmallVector<int64_t, 3> rounds{0};
+        if (trips > 1)
+          rounds.push_back(1);
+        if (trips > 2)
+          rounds.push_back(trips - 1);
+        choices.push_back(rounds);
+      }
+      llvm::SmallVector<int64_t, 4> at(loops.size(), 0);
+      std::function<bool(size_t)> corner = [&](size_t level) {
+        if (level == loops.size()) {
+          std::optional<int64_t> start = pulse::scheduledStart(op, at);
+          int64_t steps = 0;
+          std::optional<int64_t> end = toneFree(op->getOperand(0), at, steps);
+          return start && end && *start < *end;
+        }
+        for (int64_t k : choices[level]) {
+          at[level] = k;
+          if (corner(level + 1))
+            return true;
+        }
+        return false;
+      };
+      found = corner(0);
+      return found ? mlir::WalkResult::interrupt()
+                   : mlir::WalkResult::advance();
+    });
+    return found;
+  }
+
   WrittenOutPlacement(mlir::func::FuncOp function, int64_t latency)
       : function(function), latency(latency) {}
 
   /// Gives each change of the function the pattern the rounds written out
   /// place it at, and notes in `asks` the loops to reshape for the rest.
   /// Whether a change moved.
-  bool run(llvm::SmallVectorImpl<Ask> &asks) {
+  /// `taken`, where known, lists the loops the placement asks the schedule
+  /// passes to reshape: the rounds they take off are left out.
+  bool run(llvm::SmallVectorImpl<Ask> &asks,
+           llvm::ArrayRef<pulse::AnswerCrossing> taken = {}) {
+    this->taken = taken;
     mlir::MLIRContext *context = function.getContext();
     mlir::OpBuilder builder(context);
     mlir::OwningOpRef<mlir::ModuleOp> copy =
@@ -161,6 +213,64 @@ public:
   }
 
 private:
+  /// Where the last drive or readout on `tone` (a value at `at`, the rounds
+  /// of the loops around it) ends, back through tone changes, branches
+  /// (the later arm), loops and the rounds before: none where no pulse
+  /// plays it, or past 64 steps back.
+  static std::optional<int64_t>
+  toneFree(mlir::Value tone, llvm::ArrayRef<int64_t> at, int64_t &steps) {
+    if (++steps > 64)
+      return std::nullopt;
+    if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(tone)) {
+      auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
+          argument.getOwner()->getParentOp());
+      if (!loop || argument.getArgNumber() == 0)
+        return std::nullopt;
+      unsigned index = argument.getArgNumber() - 1;
+      size_t level = pulse::enclosingLoops(loop).size();
+      if (level >= at.size())
+        return std::nullopt;
+      if (at[level] == 0)
+        return toneFree(loop.getInitArgs()[index], at.take_front(level), steps);
+      llvm::SmallVector<int64_t, 4> before(at.take_front(level + 1));
+      --before[level];
+      return toneFree(loop.getBody()->getTerminator()->getOperand(index),
+                      before, steps);
+    }
+    mlir::Operation *def = tone.getDefiningOp();
+    unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
+    if (isFrameChange(def))
+      return toneFree(def->getOperand(0), at, steps);
+    if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(def)) {
+      std::optional<int64_t> start = pulse::scheduledStart(def, at);
+      std::optional<int64_t> length = pulse::durationCycles(def);
+      if (!start || !length)
+        return std::nullopt;
+      return *start + *length;
+    }
+    if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(def)) {
+      if (branch.getElseRegion().empty())
+        return std::nullopt;
+      std::optional<int64_t> a =
+          toneFree(branch.thenYield().getOperand(index), at, steps);
+      std::optional<int64_t> b =
+          toneFree(branch.elseYield().getOperand(index), at, steps);
+      if (a && b)
+        return std::max(*a, *b);
+      return a ? a : b;
+    }
+    if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
+      int64_t trips = pulse::constantTripCount(loop).value_or(0);
+      if (trips < 1)
+        return toneFree(loop.getInitArgs()[index], at, steps);
+      llvm::SmallVector<int64_t, 4> last(at);
+      last.push_back(trips - 1);
+      return toneFree(loop.getBody()->getTerminator()->getOperand(index), last,
+                      steps);
+    }
+    return std::nullopt;
+  }
+
   struct Point {
     llvm::SmallVector<int64_t, 4> at;
     int64_t start;
@@ -260,12 +370,23 @@ private:
       return false;
     if (depth == 0)
       return false;
+    // The rounds the placement's own asks take off each loop: a loop it
+    // writes out is placed again written out.
+    llvm::SmallVector<std::pair<int64_t, int64_t>, 4> off(depth, {0, 0});
+    for (size_t l = 0; l < depth; ++l)
+      for (const auto &[loop, front, back, by] : taken)
+        if (loop == loops[l].getOperation()) {
+          if (front <= 0 && back <= 0)
+            return false;
+          off[l] = {front, back};
+        }
     std::vector<Point> kept;
     for (Point &p : list) {
       bool stands = true;
       for (size_t l = 0; l < depth && stands; ++l) {
         int64_t trips = *pulse::constantTripCount(loops[l]);
-        stands = p.at[l] >= 0 && !(trips > 10 && p.at[l] == trips - 3);
+        stands = p.at[l] >= 0 && !(trips > 10 && p.at[l] == trips - 3) &&
+                 p.at[l] >= off[l].first && p.at[l] < trips - off[l].second;
       }
       if (stands)
         kept.push_back(std::move(p));
@@ -374,6 +495,7 @@ private:
 
   mlir::func::FuncOp function;
   int64_t latency;
+  llvm::ArrayRef<pulse::AnswerCrossing> taken;
   /// Each change of the copy: its change in the function, and its round
   /// in each loop around that one.
   llvm::DenseMap<mlir::Operation *,
