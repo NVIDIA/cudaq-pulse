@@ -14,6 +14,8 @@ export interface Workspace {
   default_recipe?: string;
   default_calibration_recipe?: string;
   share_error?: string;
+  /** The sender's failed compile or run of the shared experiment, reproduced for the reader. */
+  shared_failure?: { stage: "compile" | "run"; message: string };
   environment: Record<string, unknown>;
   hardware_backends?: Record<string, {
     host_environment?: string[];

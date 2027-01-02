@@ -8,7 +8,7 @@ import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
 import { workspaceRecordingUrl, type WorkspaceEntry } from "../Workspace";
 import { readWorkspaceBundle, recordedRunTransferLimit, workspaceFormat } from "../workspaceTransfer";
-import { encodeShare, shareLinkLimit, starterExampleShare, type PortableExperiment } from "./portable";
+import { encodeShare, shareLinkLimit, starterExampleShare, type SharedExperiment, type SharedFailure } from "./portable";
 
 const button = "min-h-8 rounded border border-[var(--border)] px-3 text-xs hover:border-[var(--accent)]";
 
@@ -19,6 +19,8 @@ export default function ShareExperiment({ path }: { path?: string }) {
   const [starterWorkspace, setStarterWorkspace] = useState<string>();
   const [download, setDownload] = useState("");
   const [error, setError] = useState("");
+  const [failure, setFailure] = useState<SharedFailure>();
+  const [python, setPython] = useState(false);
   const link = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -43,14 +45,18 @@ export default function ShareExperiment({ path }: { path?: string }) {
     setStarterWorkspace(undefined);
     setDownload("");
     setError("");
+    setFailure(undefined);
+    setPython(false);
     dialog.current?.showModal();
     if (!path) return;
     setPending(true);
     try {
-      const { starter_workspace, ...exported } = await rpc<PortableExperiment & { starter_workspace?: string }>(
-        "export_browser_experiment", { path, include_starter: true });
+      const { document, starter_workspace } = await rpc<{ document: SharedExperiment; starter_workspace?: string }>(
+        "share_browser_experiment", { path });
       setStarterWorkspace(starter_workspace);
-      setBundle(JSON.stringify(exported));
+      setFailure(document.failure);
+      setPython(document.python !== undefined);
+      setBundle(JSON.stringify(document));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally { setPending(false); }
@@ -59,6 +65,7 @@ export default function ShareExperiment({ path }: { path?: string }) {
   async function load(input: File | undefined) {
     if (!input) return;
     setError("");
+    setFailure(undefined);
     setPending(true);
     try {
       if (input.size > recordedRunTransferLimit) throw new Error("Choose a Pulse Lab bundle under 32 MiB.");
@@ -73,8 +80,11 @@ export default function ShareExperiment({ path }: { path?: string }) {
         return;
       }
       if (input.size > 5 * 1024 * 1024) throw new Error("Choose an experiment or I/Q bundle under 5 MiB.");
-      const imported = await rpc<{ path: string } | { id: string; point: number }>("import_browser_experiment", { payload });
-      dialog.current?.close();
+      const imported = await rpc<{ path: string; failure?: SharedFailure } | { id: string; point: number }>(
+        "import_browser_experiment", { payload });
+      // A shared failure stays in view next to the opened experiment.
+      if ("path" in imported && imported.failure) setFailure(imported.failure);
+      else dialog.current?.close();
       if ("id" in imported) {
         navigate({ pathname: "/run", search: new URLSearchParams({ run: imported.id, point: String(imported.point), view: "measurements" }).toString(),
           hash: "measurements" });
@@ -94,7 +104,14 @@ export default function ShareExperiment({ path }: { path?: string }) {
         <h2 className="text-sm font-semibold">Share experiment</h2>
         <button type="button" className={button} onClick={() => dialog.current?.close()}>Close</button>
       </div>
-      {bundle && <p className="text-xs text-[var(--muted)]">The bundle includes the saved pulse program, recipe, and any attached device profile or control composition.</p>}
+      {bundle && <p className="text-xs text-[var(--muted)]">
+        The bundle includes the {python ? "Python source the pulse program was captured from" : "saved pulse program"}, recipe,
+        and any attached device profile or control composition{failure ? `, and the ${failure.stage} failure below` : ""}.
+      </p>}
+      {failure && <div className="text-xs" aria-label="Shared failure">
+        <p className="font-semibold">{bundle ? `The latest ${failure.stage} failed with:` : `The sender's ${failure.stage} failed with:`}</p>
+        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[var(--danger)]">{failure.message}</pre>
+      </div>}
       {starterWorkspace && <p className="text-xs text-[var(--muted)]">
         The short link opens the published starter experiment. The bundle pins these saved inputs for later.
       </p>}

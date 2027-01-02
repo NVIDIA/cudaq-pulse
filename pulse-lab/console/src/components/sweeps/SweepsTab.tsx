@@ -89,6 +89,7 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
       try {
         const capturedRecipe = compilerCapture && await rpc<{ path: string }>("import_browser_experiment", {
           payload: compilerCapture.payload, captured_sources: compilerCapture.captured_sources,
+          capture_settings: compilerCapture.capture_settings,
         });
         if (!current) return;
         const [workspace, registered, allRuns] = await Promise.all([

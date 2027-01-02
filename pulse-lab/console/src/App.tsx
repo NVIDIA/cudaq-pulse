@@ -553,6 +553,13 @@ const AppShell = () => {
           className="mx-3 my-2 break-words rounded border border-[var(--border)] p-2 text-xs text-[var(--danger)]">
           Could not open the shared experiment. {workspace.share_error}
         </p>}
+        {routeParams.has("share") && workspace.shared_failure && <div role="note" aria-label="Shared failure"
+          className="mx-3 my-2 rounded border border-[var(--border)] p-2 text-xs">
+          <p className="font-semibold">
+            The sender's {workspace.shared_failure.stage === "compile" ? "compile" : "run"} of this experiment failed with:
+          </p>
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[var(--danger)]">{workspace.shared_failure.message}</pre>
+        </div>}
         <Suspense
           fallback={
             <div className="space-y-4 p-2" role="status" aria-label="Loading view">

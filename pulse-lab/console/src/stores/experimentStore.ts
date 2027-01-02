@@ -1,3 +1,4 @@
+import type { PythonCaptureSettings } from "../pulse/browser/portable";
 import { create } from "zustand";
 import { readTheme, saveTheme, type Theme } from "../../../web/theme.js";
 import type {
@@ -47,7 +48,7 @@ export interface CudaqExperimentResult {
 type CompilerExperiment = {
   path: string;
   dirty: boolean;
-  capture?: { payload: string; captured_sources: Array<{ path: string; text: string }> };
+  capture?: { payload: string; captured_sources: Array<{ path: string; text: string }>; capture_settings?: PythonCaptureSettings };
 };
 
 interface ExperimentState {

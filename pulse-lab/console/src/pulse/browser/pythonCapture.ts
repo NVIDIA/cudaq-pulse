@@ -84,34 +84,47 @@ export function prepareBrowserPython(signal: AbortSignal) {
   }
 }
 
-async function readModules(names: string[], path: string) {
+/** Reads a workspace file's text, or undefined when the workspace has no such file. */
+type ModuleReader = (path: string) => Promise<string | undefined>;
+
+const readWorkspaceFile: ModuleReader = async path => {
+  try { return (await rpc<{ text: string }>("read_file", { path })).text; }
+  catch (error) {
+    if (error instanceof PulseRpcError && error.code === "not_found") return undefined;
+    throw error;
+  }
+};
+
+async function readModules(names: string[], path: string, read: ModuleReader) {
   const directory = path.slice(0, path.lastIndexOf("/") + 1);
-  const reads = new Map<string, Promise<{ text: string }>>();
+  const reads = new Map<string, Promise<string | undefined>>();
   const modules = await Promise.all(names.map(async name => {
     const relative = name.split(".").join("/") + ".py";
     for (const modulePath of new Set([directory + relative, relative])) {
       if (modulePath === path) break;
-      try {
-        let reading = reads.get(modulePath);
-        if (!reading) {
-          reading = rpc<{ text: string }>("read_file", { path: modulePath });
-          reads.set(modulePath, reading);
-        }
-        const { text } = await reading;
-        if (utf8ByteLength(text) > maxSourceBytes) {
-          throw new Error(`Choose a Python calibration module under 16 KiB. ${modulePath} exceeds that limit.`);
-        }
-        return [name, { path: modulePath, source: text }] as const;
-      } catch (error) {
-        if (!(error instanceof PulseRpcError) || error.code !== "not_found") throw error;
+      let reading = reads.get(modulePath);
+      if (!reading) {
+        reading = read(modulePath);
+        reads.set(modulePath, reading);
       }
+      const text = await reading;
+      if (text === undefined) continue;
+      if (utf8ByteLength(text) > maxSourceBytes) {
+        throw new Error(`Choose a Python calibration module under 16 KiB. ${modulePath} exceeds that limit.`);
+      }
+      return [name, { path: modulePath, source: text }] as const;
     }
     throw new Error(`Save the Python calibration module "${name}" in this workspace.`);
   }));
   return Object.fromEntries(modules);
 }
 
-export function captureBrowserPython(inputs: PythonCaptureInputs, signal: AbortSignal): Promise<CapturedPython> {
+/**
+ * Capture a Python kernel in browser Python. Its calibration modules are read
+ * from the workspace, or from *files* (path to text) when given.
+ */
+export function captureBrowserPython(inputs: PythonCaptureInputs, signal: AbortSignal,
+  files?: ReadonlyMap<string, string>): Promise<CapturedPython> {
   const { source, path, device } = inputs;
   const size = utf8ByteLength(source);
   if (!size || size > maxSourceBytes) return Promise.reject(new Error("Choose a Python kernel under 16 KiB."));
@@ -162,7 +175,8 @@ export function captureBrowserPython(inputs: PythonCaptureInputs, signal: AbortS
       if ("imports" in data) {
         let reply: WorkspacePythonImports;
         try {
-          reply = { modules: await readModules(data.imports, path) };
+          reply = { modules: await readModules(data.imports, path,
+            files ? async modulePath => files.get(modulePath) : readWorkspaceFile) };
         } catch (error) {
           reply = { error: error instanceof Error ? error.message : String(error) };
         }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Recipe } from "../../components/sweeps/sweepData";
+import type { Recipe, SweepAxis } from "../../components/sweeps/sweepData";
 
 export interface PythonCaptureProvenance {
   source_revision: string;
@@ -49,6 +49,77 @@ export function portableExperiment(value: unknown): PortableExperiment {
     throw new Error("Choose a Pulse Lab bundle containing a visual or Pulse MLIR program and its simulation recipe.");
   }
   return document as PortableExperiment;
+}
+
+/** What a browser Python capture was made from, so that it can be made again. */
+export interface PythonCaptureSettings {
+  /** The kernel's workspace path. */
+  path: string;
+  /** The workspace paths of the Python device profile and inventory, when used. */
+  device?: string;
+  inventory?: string;
+  bindings?: Record<string, number>;
+  recipe?: { target: string; axes: SweepAxis[]; projection?: "transmon" | "cat" | "neutral_atom"; metricLevel: number; dt: number };
+}
+
+export interface SharedFailure {
+  stage: "compile" | "run";
+  message: string;
+}
+
+/**
+ * A shared experiment: the Python source a capture was made from, when there
+ * is one, or else the Pulse MLIR; the recipe and device documents; and, when
+ * the sender's last compile or run of it failed, that failure.
+ */
+export interface SharedExperiment {
+  format: "cudaq-pulse.lab.share/2";
+  experiment: Omit<PortableExperiment, "source"> & { source?: string };
+  python?: { settings: PythonCaptureSettings; files: { path: string; text: string }[] };
+  failure?: SharedFailure;
+}
+
+const sharedFileLimit = 36;
+const failureLimit = 8 * 1024;
+const projections = new Set(["transmon", "cat", "neutral_atom"]);
+
+/** Whether *value* is a Python capture's settings whose files are all among *files*. */
+export function validCaptureSettings(value: unknown, files: ReadonlySet<string>): value is PythonCaptureSettings {
+  const settings = value as Partial<PythonCaptureSettings> | null;
+  const inFiles = (path: unknown) => path === undefined || typeof path === "string" && files.has(path);
+  const recipe = settings?.recipe;
+  return Boolean(settings && typeof settings.path === "string" && files.has(settings.path) &&
+    inFiles(settings.device) && inFiles(settings.inventory) &&
+    (settings.bindings === undefined || typeof settings.bindings === "object" && settings.bindings !== null &&
+      !Array.isArray(settings.bindings) &&
+      Object.values(settings.bindings).every(number => typeof number === "number" && Number.isFinite(number))) &&
+    (recipe === undefined || typeof recipe === "object" && recipe !== null && typeof recipe.target === "string" &&
+      Array.isArray(recipe.axes) && Number.isFinite(recipe.metricLevel) && Number.isFinite(recipe.dt) &&
+      (recipe.projection === undefined || projections.has(recipe.projection))));
+}
+
+/** The shared experiment in *value*, a `cudaq-pulse.lab.share/2` document, checked. */
+export function sharedExperiment(value: unknown): SharedExperiment {
+  const document = value as Partial<SharedExperiment> | null;
+  const invalid = () => new Error("Choose a Pulse Lab share containing a Python or Pulse MLIR program and its recipe.");
+  if (!document || document.format !== "cudaq-pulse.lab.share/2" || !document.experiment) throw invalid();
+  const { python, failure } = document;
+  const files = Array.isArray(python?.files) ? python.files : undefined;
+  if (python !== undefined && (!files?.length || files.length > sharedFileLimit ||
+      !files.every(file => file && typeof file.path === "string" && file.path.length <= 512 && typeof file.text === "string") ||
+      new Set(files.map(file => file.path)).size !== files.length ||
+      !validCaptureSettings(python.settings, new Set(files.map(file => file.path))))) {
+    throw invalid();
+  }
+  if (python === undefined && typeof document.experiment.source !== "string") throw invalid();
+  if (document.experiment.source !== undefined && typeof document.experiment.source !== "string") throw invalid();
+  // The recipe and device documents are checked as those of an experiment bundle.
+  portableExperiment({ ...document.experiment, source: document.experiment.source ?? "" });
+  if (failure !== undefined && (!failure || (failure.stage !== "compile" && failure.stage !== "run") ||
+      typeof failure.message !== "string" || failure.message.length > failureLimit)) {
+    throw invalid();
+  }
+  return document as SharedExperiment;
 }
 
 export const shareLinkLimit = 6000;

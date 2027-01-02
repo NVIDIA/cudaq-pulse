@@ -7,6 +7,8 @@ import source from "../../../../browser-starter/routines/chevron.mlir?raw";
 import target from "../../../../browser-starter/devices/chevron-target.json?raw";
 import device from "../../../../examples/starters/transmons/devices/surface17-system.json?raw";
 import { runEngine } from "./engine";
+import { captureBrowserPython } from "./pythonCapture";
+import type { PortableExperiment, SharedExperiment } from "./portable";
 import { browserRpc } from "./workspace";
 import { readWorkspaceBundle } from "../workspaceTransfer";
 
@@ -45,8 +47,9 @@ vi.mock("./storage", () => ({
       });
       return this.update(key, change);
     }
-    async seedFiles(files: SavedFile[]) {
+    async seedFiles(files: SavedFile[], options?: { capture?: { key: string; value: unknown } }) {
       files.forEach(file => mock.stored.set("file/" + file.path, file));
+      if (options?.capture && !mock.stored.has(options.capture.key)) mock.stored.set(options.capture.key, options.capture.value);
       return true;
     }
     async runSummaries() { return this.list("job-summary/1/"); }
@@ -56,6 +59,7 @@ vi.mock("./storage", () => ({
   },
 }));
 vi.mock("./engine", () => ({ runEngine: vi.fn() }));
+vi.mock("./pythonCapture", () => ({ captureBrowserPython: vi.fn() }));
 
 const starterFiles = new Map([
   ["experiments/surface17-chevron.lab.json", recipe],
@@ -414,4 +418,66 @@ it("lists paths without including the retired bundled Python example or changing
   } finally {
     mock.stored.delete(key);
   }
+});
+
+async function hex(text: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+}
+
+type Shared = { document: SharedExperiment; starter_workspace?: string };
+
+it("shares the failure of the latest run and shows it to whoever opens the share", async () => {
+  const path = "experiments/surface17-chevron.lab.json";
+  vi.mocked(runEngine).mockRejectedValueOnce(new Error("Engine unavailable"));
+  const { id } = await initialRun();
+  await vi.waitFor(async () => {
+    await expect(initialRun()).resolves.toEqual({ id, status: "failed" });
+  });
+  const { document, starter_workspace } = await browserRpc("share_browser_experiment", { path }) as Shared;
+  expect(starter_workspace).toBeUndefined();
+  expect(document).toMatchObject({ format: "cudaq-pulse.lab.share/2", experiment: { source },
+    failure: { stage: "run", message: expect.stringContaining("Engine unavailable") } });
+  expect(document.python).toBeUndefined();
+
+  const opened = await browserRpc("import_browser_experiment", { payload: JSON.stringify(document) }) as
+    { path: string; failure?: SharedExperiment["failure"] };
+  expect(opened).toEqual({ path: expect.stringMatching(/^experiments\/shared-/), failure: document.failure });
+  const { recipe: imported } = await browserRpc("read_recipe", { path: opened.path }) as { recipe: PortableExperiment["recipe"] };
+  expect((await browserRpc("read_file", { path: imported.routine.source }) as SavedFile).text).toBe(source);
+});
+
+it("shares a Python capture as its source and captures it again when the share is opened", async () => {
+  const kernel = { path: "routines/shared-rabi.py", text: "from calibration import amplitude\n\ndef rabi():\n    ...\n" };
+  const module = { path: "routines/calibration.py", text: "amplitude = 0.5\n" };
+  const settings = { path: kernel.path, bindings: { amplitude: 0.25 } };
+  const mlir = "module {\n  func.func @rabi() {\n    return\n  }\n}\n";
+  const { recipe } = JSON.parse(JSON.stringify(await browserRpc("read_recipe", { path: "experiments/surface17-chevron.lab.json" })));
+  const experiment = { format: "cudaq-pulse.lab.experiment/1" as const,
+    recipe: { ...recipe, name: "Shared Python Rabi", routine: { ...recipe.routine, entry: "rabi" } },
+    python_capture: { source_revision: await hex(kernel.text) } };
+  let capturedText = kernel.text;
+  vi.mocked(captureBrowserPython).mockReset().mockImplementation(async () => ({
+    experiment: { ...experiment, source: mlir, python_capture: { source_revision: await hex(capturedText) } },
+    sources: [], locations: [],
+  }) as unknown as Awaited<ReturnType<typeof captureBrowserPython>>);
+  const shared: SharedExperiment = { format: "cudaq-pulse.lab.share/2", experiment,
+    python: { settings, files: [kernel, module] } };
+
+  const opened = await browserRpc("import_browser_experiment", { payload: JSON.stringify(shared) }) as { path: string };
+  expect(captureBrowserPython).toHaveBeenCalledWith(expect.objectContaining({ source: kernel.text, path: kernel.path,
+    bindings: settings.bindings }), expect.any(AbortSignal), new Map([[kernel.path, kernel.text], [module.path, module.text]]));
+  const saved = (await browserRpc("read_recipe", { path: opened.path }) as { recipe: PortableExperiment["recipe"] & {
+    python_capture: { settings: unknown } } }).recipe;
+  expect((await browserRpc("read_file", { path: saved.routine.source }) as SavedFile).text).toBe(mlir);
+  expect(saved.python_capture.settings).toEqual(settings);
+
+  const { document } = await browserRpc("share_browser_experiment", { path: opened.path }) as Shared;
+  expect(document.experiment.source).toBeUndefined();
+  expect(document.python).toEqual({ settings, files: [kernel, module] });
+  expect(document.failure).toBeUndefined();
+
+  capturedText = kernel.text + "# edited\n";
+  await expect(browserRpc("import_browser_experiment", { payload: JSON.stringify(shared) }))
+    .rejects.toThrow(/does not match the capture/);
 });

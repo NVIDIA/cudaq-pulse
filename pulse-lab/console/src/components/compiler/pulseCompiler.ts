@@ -7,6 +7,7 @@ import { rpc } from "../../pulse/rpc";
 import { waitForRunUpdate } from "../../pulse/runUpdates";
 import { pythonStarters } from "../../pulse/browser/pythonStarters";
 import type { PythonMlirLocation } from "../../pulse/browser/pythonMlirLocations";
+import type { PythonCaptureSettings } from "../../pulse/browser/portable";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import type { RecipeDocument } from "./authoring";
 import { dropDraft, draftPaths, hasDrafts, keepDraft, readDraft } from "./compilerDrafts";
@@ -76,6 +77,8 @@ export type PythonCompiler = {
 export type PythonCapture = {
   payload: string;
   captured_sources: Array<{ path: string; text: string }>;
+  /** What the capture was made from, kept with the experiment so a share can make it again. */
+  capture_settings?: PythonCaptureSettings;
   point_index: number;
   source_locations?: PythonMlirLocation[];
 };

@@ -1,0 +1,35 @@
+{
+  "link": "#/run?share=eyJmb3JtYXQiOiJjdWRhcS1wdWxzZS5sYWIuc2hhcmUvMiIsImV4cGVyaW1lbnQiOnsiZm9ybWF0IjoiY3VkYXEtcHVsc2UubGFiLmV4cGVyaW1lbnQvMSIsInJlY2lwZSI6eyJuYW1lIjoiUmFiaSB3aXRoIGEgbG9uZyBkcml2ZSIsInRhcmdldCI6IlRyYW5zbW9ucyIsImF4ZXMiOltdLCJwYXJhbWV0ZXJzIjp7ImFtcGxpdHVkZSI6MC41fSwic2hvdHMiOjAsInJvdXRpbmUiOnsia2luZCI6Im1saXIiLCJzb3VyY2UiOiJyb3V0aW5lcy9yYWJpLm1saXIiLCJlbnRyeSI6InJhYmkiLCJvcHRpb25zIjp7ImNvbXBpbGVfb25seSI6ZmFsc2UsImNvbmNyZXRlIjp0cnVlLCJwbGFjZV9xdWRpdHMiOmZhbHNlLCJiaW5kaW5ncyI6e30sImNsb2NrX2doeiI6Mn19fSwic291cmNlIjoibW9kdWxlIHtcbiAgZnVuYy5mdW5jIEByYWJpKCVhbXBsaXR1ZGU6IGY2NCkge1xuICAgIHJldHVyblxuICB9XG59XG4ifSwiZmFpbHVyZSI6eyJzdGFnZSI6InJ1biIsIm1lc3NhZ2UiOiJUaGUgZHJpdmUgb24gcG9ydCAwIGV4Y2VlZHMgdGhlIDQwOTYtY3ljbGUgd2F2ZWZvcm0gbWVtb3J5LiJ9fQ",
+  "document": {
+    "format": "cudaq-pulse.lab.share/2",
+    "experiment": {
+      "format": "cudaq-pulse.lab.experiment/1",
+      "recipe": {
+        "name": "Rabi with a long drive",
+        "target": "Transmons",
+        "axes": [],
+        "parameters": {
+          "amplitude": 0.5
+        },
+        "shots": 0,
+        "routine": {
+          "kind": "mlir",
+          "source": "routines/rabi.mlir",
+          "entry": "rabi",
+          "options": {
+            "compile_only": false,
+            "concrete": true,
+            "place_qudits": false,
+            "bindings": {},
+            "clock_ghz": 2
+          }
+        }
+      },
+      "source": "module {\n  func.func @rabi(%amplitude: f64) {\n    return\n  }\n}\n"
+    },
+    "failure": {
+      "stage": "run",
+      "message": "The drive on port 0 exceeds the 4096-cycle waveform memory."
+    }
+  }
+}

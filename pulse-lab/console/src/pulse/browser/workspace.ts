@@ -17,8 +17,9 @@ import { browserPythonExampleAssets } from "./pythonExamples";
 import { annotateCapturedPythonMlir } from "./pythonMlirLocations";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
-import { decodeShare, portableExperiment, starterExampleShare, validPythonCapture,
-  type PortableExperiment, type PythonCaptureProvenance } from "./portable";
+import { decodeShare, portableExperiment, sharedExperiment, starterExampleShare, validCaptureSettings, validPythonCapture,
+  type PortableExperiment, type PythonCaptureProvenance, type PythonCaptureSettings, type SharedExperiment,
+  type SharedFailure } from "./portable";
 import { compositionExtension, starterCompositionFile, starterCompositionPath } from "../../components/topology/controlComposition";
 import { parseTargetProfile, parseVisualChannels } from "../../components/topology/workspaceHardware";
 import type { WorkspaceEntry } from "../Workspace";
@@ -143,7 +144,9 @@ interface BrowserRun {
 type ArchivedIq = Omit<IqRecording, "artifact"> & { id: string; artifact_size: number; artifact_revision: string };
 
 type BrowserStatus = SweepRun & { point_index?: number; editor_draft?: boolean };
-type BrowserRecipe = Recipe & { python_capture?: PythonCaptureProvenance & { mlir_revision: string } };
+type BrowserRecipe = Recipe & {
+  python_capture?: PythonCaptureProvenance & { mlir_revision: string; settings?: PythonCaptureSettings };
+};
 export interface BrowserDeviceProfile {
   path: string;
   name?: string;
@@ -227,7 +230,8 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
 
 let seeded: Promise<void> | undefined;
 const unavailableStarterFiles = new Set<string>();
-let sharedOpening: { link: string; result: Promise<{ shared?: string; share_error?: string }> } | undefined;
+type SharedOpening = { shared?: string; share_error?: string; shared_failure?: SharedFailure };
+let sharedOpening: { link: string; result: Promise<SharedOpening> } | undefined;
 const starterPacks = new Map<string, Promise<Record<string, string> | undefined>>();
 
 function starterFiles(project: typeof catalog[number]) {
@@ -315,8 +319,10 @@ async function openSharedExperiment(link: string | null) {
     return {};
   }
   if (sharedOpening?.link !== link) {
-    const opened = link === starterExampleShare ? openBundledStarter() : Promise.resolve().then(() => importBundle(decodeShare(link)));
-    const result = opened.then(shared => ({ shared }))
+    const opened = link === starterExampleShare ? openBundledStarter().then(shared => ({ shared }))
+      : Promise.resolve().then(() => importDocument(decodeShare(link)));
+    const result = opened.then(({ shared, failure }: { shared: string; failure?: SharedFailure }) =>
+      ({ shared, ...(failure && { shared_failure: failure }) }))
       .catch(error => ({ share_error: error instanceof Error ? error.message : "Unable to open the shared experiment." }));
     sharedOpening = { link, result };
   }
@@ -633,7 +639,7 @@ async function configureDevice(params: Record<string, unknown>) {
   return { ...await write(saved.path, JSON.stringify(updated, null, 2) + "\n", saved.revision), recipe: updated };
 }
 
-async function prepareBundle(payload: string, capture?: SourceFile[], suffix = "") {
+async function prepareBundle(payload: string, capture?: SourceFile[], suffix = "", settings?: PythonCaptureSettings) {
   const portable = portableExperiment(JSON.parse(payload));
   const inputs = capture?.length ? JSON.stringify(capture.map(({ path, revision }) => [path, revision])) : "";
   const hash = (await revision(inputs || suffix ? `${payload}\0${inputs}${suffix}` : payload)).slice(0, 16);
@@ -654,7 +660,8 @@ async function prepareBundle(payload: string, capture?: SourceFile[], suffix = "
   const source = await file(sourcePath, portable.source);
   const recipe: BrowserRecipe = {
     ...portable.recipe, routine: { ...portable.recipe.routine, source: sourcePath, options },
-    python_capture: portable.python_capture && { ...portable.python_capture, mlir_revision: source.revision },
+    python_capture: portable.python_capture && { ...portable.python_capture, mlir_revision: source.revision,
+      ...(settings && { settings }) },
   };
   const target = portable.target === undefined ? undefined : await file(targetPath, portable.target);
   const inventory = portable.inventory === undefined ? undefined : await file(inventoryPath, portable.inventory);
@@ -665,17 +672,103 @@ async function prepareBundle(payload: string, capture?: SourceFile[], suffix = "
     files: [source, target, inventory, composition, saved].filter((input): input is SourceFile => !!input) };
 }
 
-async function importBundle(payload: string, sources?: unknown) {
+async function importBundle(payload: string, sources?: unknown, settings?: unknown) {
   const captured = await capturedSources(sources);
+  const checked = settings === undefined ? undefined : captureSettings(settings, captured);
   // Preserve local edits, while reusing an unedited copy of this bundle when one exists.
   for (let attempt = 0; ; attempt++) {
-    const prepared = await prepareBundle(payload, captured, attempt ? `\0${attempt}` : "");
+    const prepared = await prepareBundle(payload, captured, attempt ? `\0${attempt}` : "", checked);
     const saved = await store.seedFiles(prepared.files, {
       requireMatch: true,
       capture: captured.length ? { key: captureKey(prepared.source), value: captured } : undefined,
     });
     if (saved) return prepared.recipePath;
   }
+}
+
+function captureSettings(value: unknown, captured: SourceFile[]): PythonCaptureSettings {
+  if (!validCaptureSettings(value, new Set(captured.map(({ path }) => path)))) {
+    fail("The Python capture settings must name the captured sources.");
+  }
+  return value;
+}
+
+/**
+ * Import an experiment bundle or a shared experiment. A shared Python
+ * experiment is captured again here from its source, so it opens with the
+ * Pulse MLIR this Lab makes of it.
+ */
+async function importDocument(payload: string): Promise<{ shared: string; failure?: SharedFailure }> {
+  const document = JSON.parse(payload);
+  if (document?.format !== "cudaq-pulse.lab.share/2") return { shared: await importBundle(payload) };
+  const shared = sharedExperiment(document);
+  const { experiment, python, failure } = shared;
+  if (!python) return { shared: await importBundle(JSON.stringify(experiment)), failure };
+  const files = new Map(python.files.map(({ path, text }) => [path, text]));
+  const { settings } = python;
+  const { captureBrowserPython } = await import("./pythonCapture");
+  const captured = await captureBrowserPython({
+    source: files.get(settings.path)!, path: settings.path,
+    device: settings.device === undefined ? undefined : files.get(settings.device),
+    inventory: settings.inventory === undefined ? undefined : files.get(settings.inventory),
+    bindings: settings.bindings, recipe: settings.recipe,
+  }, AbortSignal.timeout(60_000), files);
+  const sent = experiment.python_capture?.source_revision;
+  if (sent && captured.experiment.python_capture?.source_revision !== sent) {
+    fail("The shared Python source does not match the capture it was shared from.");
+  }
+  const reopened: PortableExperiment = { ...experiment, source: captured.experiment.source,
+    python_capture: captured.experiment.python_capture };
+  return { shared: await importBundle(JSON.stringify(reopened), python.files, settings), failure };
+}
+
+async function exportExperiment(path: unknown, includeStarter: boolean) {
+  const saved = await read(path);
+  const { python_capture: recorded, ...recipe } = recipeFrom(saved);
+  const validated = await plan(recipe);
+  const python_capture = pythonRevision(recorded, validated.source);
+  let starter_workspace: string | undefined;
+  if (includeStarter && starter?.default_recipe === saved.path && !recorded) {
+    try {
+      const { inputs } = await bundledStarterInputs(starter);
+      if (matchesStarterInputs(inputs, [saved, validated.source, validated.profile, validated.inventory])) {
+        starter_workspace = starter.id;
+      }
+    } catch { /* The complete experiment bundle remains available. */ }
+  }
+  const experiment: PortableExperiment = { format: "cudaq-pulse.lab.experiment/1", recipe,
+    source: validated.source.text, target: validated.profile?.text, inventory: validated.inventory?.text,
+    electronics: validated.composition?.text, ...(python_capture && { python_capture }) };
+  return { saved, experiment, validated, recorded, starter_workspace };
+}
+
+/**
+ * The shared form of the experiment at *path*: its Python source and capture
+ * settings in place of its Pulse MLIR when it was captured from Python and the
+ * source is kept, and the failure of its latest compile or run when that failed.
+ */
+async function shareExperiment(path: unknown) {
+  const { saved, experiment, validated, recorded, starter_workspace } = await exportExperiment(path, true);
+  const document: SharedExperiment = { format: "cudaq-pulse.lab.share/2", experiment };
+  const settings = recorded?.settings;
+  if (experiment.python_capture && settings) {
+    const captured = await store.get<SourceFile[]>(captureKey(validated.source));
+    const kernel = captured?.find(input => input.path === settings.path);
+    if (captured && kernel && validCaptureSettings(settings, new Set(captured.map(input => input.path))) &&
+        await revision(kernel.text) === experiment.python_capture.source_revision) {
+      const recipeAndDevices: SharedExperiment["experiment"] = { ...experiment };
+      delete recipeAndDevices.source;
+      document.experiment = recipeAndDevices;
+      document.python = { settings, files: captured.map(({ path, text }) => ({ path, text })) };
+    }
+  }
+  const runs = (await listRunSummaries()).filter(run => run.recipe_path === saved.path)
+    .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
+  const latest = runs[0];
+  if (latest?.status === "failed" && latest.error) {
+    document.failure = { stage: latest.action === "compile" ? "compile" : "run", message: latest.error.slice(0, 8 * 1024) };
+  }
+  return { document, ...(starter_workspace && !document.failure && { starter_workspace }) };
 }
 
 function checkedBundle(payload: unknown): string {
@@ -1612,11 +1705,11 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     const loading = seed();
     if (link) await loading;
     else void loading.catch(() => undefined);
-    const { shared, share_error } = await openSharedExperiment(link);
+    const { shared, share_error, shared_failure } = await openSharedExperiment(link);
     return { id: workspace.id, name: workspace.name, root: workspace.root,
       default_recipe: shared ?? workspace.default_recipe,
       default_calibration_recipe: starter?.default_calibration_recipe,
-      share_error, environment: {}, hardware_backends: {} };
+      share_error, ...(shared_failure && { shared_failure }), environment: {}, hardware_backends: {} };
   }
   await seed();
   const { shared, share_error } = await openSharedExperiment(link);
@@ -1669,30 +1762,20 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     case "preview_control_composition": return previewComposition(params);
     case "attach_control_composition": return attachComposition(params);
     case "export_browser_experiment": {
-      const saved = await read(params.path);
-      const { python_capture: recorded, ...recipe } = recipeFrom(saved);
-      const validated = await plan(recipe);
-      const python_capture = pythonRevision(recorded, validated.source);
-      let starter_workspace: string | undefined;
-      if (params.include_starter && starter?.default_recipe === saved.path && !recorded) {
-        try {
-          const { inputs } = await bundledStarterInputs(starter);
-          if (matchesStarterInputs(inputs, [saved, validated.source, validated.profile, validated.inventory])) {
-            starter_workspace = starter.id;
-          }
-        } catch { /* The complete experiment bundle remains available. */ }
-      }
-      return { format: "cudaq-pulse.lab.experiment/1", recipe,
-        source: validated.source.text, target: validated.profile?.text, inventory: validated.inventory?.text,
-        electronics: validated.composition?.text, ...(python_capture && { python_capture }),
-        ...(starter_workspace && { starter_workspace }) };
+      const { experiment, starter_workspace } = await exportExperiment(params.path, params.include_starter === true);
+      return { ...experiment, ...(starter_workspace && { starter_workspace }) };
     }
+    case "share_browser_experiment": return shareExperiment(params.path);
     case "export_browser_recording": return exportRecordedRun(params.id, params.index);
     case "import_browser_experiment": {
       const payload = checkedBundle(params.payload);
       const document = JSON.parse(payload);
-      return document?.format === "cudaq-pulse.lab.iq-recording/1" ? importIqRecording(document)
-        : { path: await importBundle(payload, params.captured_sources) };
+      if (document?.format === "cudaq-pulse.lab.iq-recording/1") return importIqRecording(document);
+      if (document?.format === "cudaq-pulse.lab.share/2") {
+        const { shared, failure } = await importDocument(payload);
+        return { path: shared, ...(failure && { failure }) };
+      }
+      return { path: await importBundle(payload, params.captured_sources, params.capture_settings) };
     }
     case "open_starter_iq_recording": {
       if (starter?.starter !== "transmons") fail("Open the Transmons starter to inspect this recording.");

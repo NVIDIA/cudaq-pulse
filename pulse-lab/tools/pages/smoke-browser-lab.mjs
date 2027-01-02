@@ -918,10 +918,11 @@ try {
       "a share link for the composed experiment");
     const sharedLocation = new URL(sharedRack);
     const sharedPayload = new URLSearchParams(sharedLocation.hash.split("?")[1]).get("share");
-    const sharedBytes = Buffer.from(sharedPayload, "base64url");
-    const sharedBundle = JSON.parse(sharedBytes);
-    assert.equal(sharedBundle.electronics, rack.text);
-    const importedPath = `experiments/shared-${sha256(sharedBytes).slice(0, 16)}.lab.json`;
+    const sharedBundle = JSON.parse(Buffer.from(sharedPayload, "base64url"));
+    assert.equal(sharedBundle.format, "cudaq-pulse.lab.share/2");
+    assert.equal(sharedBundle.experiment.electronics, rack.text);
+    assert.equal(sharedBundle.python, undefined);
+    const importedPath = `experiments/shared-${sha256(JSON.stringify(sharedBundle.experiment)).slice(0, 16)}.lab.json`;
     await clickButton("Close");
     await navigate(sharedLocation.href);
     await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(importedPath)}`),
@@ -1793,6 +1794,19 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     const profile = (await rpc("read_file", { path: devicePath })).text;
     assert.equal((await rpc("read_file", { path: pairOptions.target_profile })).text, profile);
     assert.equal(capturedPair.provenance.device_revision, sha256(profile));
+    // A share carries the Python source and device, not the MLIR; opening it captures the same program again.
+    const { document: sharedPair } = await rpc("share_browser_experiment", { path: capturedPair.path });
+    assert.equal(sharedPair.format, "cudaq-pulse.lab.share/2");
+    assert.equal(sharedPair.experiment.source, undefined);
+    assert.equal(sharedPair.python.settings.path, pairPath);
+    assert.equal(sharedPair.python.settings.device, devicePath);
+    assert.deepEqual(sharedPair.python.files.find(file => file.path === pairPath)?.text, editedPair);
+    const reopenedPair = await rpc("import_browser_experiment", { payload: JSON.stringify(sharedPair) });
+    assert.equal(reopenedPair.failure, undefined);
+    const reopenedRecipe = (await rpc("read_recipe", { path: reopenedPair.path })).recipe;
+    assert.equal((await rpc("read_file", { path: reopenedRecipe.routine.source })).text, capturedPair.mlir);
+    assert.deepEqual(reopenedRecipe.python_capture.settings, sharedPair.python.settings);
+    console.log("Chrome shared a Python experiment as its source and device and captured the same Pulse MLIR when it was opened.");
     assert.deepEqual(pairOptions.drive_frequencies_hz, [4.8e9, 5.3e9]);
     assert.deepEqual(pairOptions.drive_scale_rad_per_ns, [0.9, 1.35]);
     assert.deepEqual(pairOptions.modes, [0, 1]);

@@ -9,6 +9,7 @@ import { captureBrowserPython, MAX_BROWSER_PYTHON_CARRIERS, prepareBrowserPython
 import { browserPythonExampleDevices, browserPythonExampleKernels } from "../../pulse/browser/pythonExamples";
 import { pythonStarters } from "../../pulse/browser/pythonStarters";
 import type { BrowserDeviceProfile } from "../../pulse/browser/workspace";
+import type { PythonCaptureSettings } from "../../pulse/browser/portable";
 import LearnButton from "../common/LearnButton";
 import { describeError, type ProjectFile, type PythonCapture, type PythonCompiler } from "./pulseCompiler";
 import BrowserPythonRun from "./BrowserPythonRun";
@@ -82,7 +83,14 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
       const count = axis.values?.length || axis.samples?.length || axis.count || 1;
       return index * count + Math.floor(count / 2);
     }, 0);
-    const inputs = { payload: JSON.stringify(experiment), point_index, source_locations: locations,
+    const capture_settings: PythonCaptureSettings = {
+      path, device: devicePath || undefined, inventory: preset?.inventory, bindings,
+      recipe: preset && {
+        target: preset.target, projection: preset.projection, metricLevel: preset.metricLevel, dt: preset.dt,
+        axes: preset.axes.filter(axis => !Object.prototype.hasOwnProperty.call(overrides, axis.name)),
+      },
+    };
+    const inputs = { payload: JSON.stringify(experiment), point_index, source_locations: locations, capture_settings,
       captured_sources: [...new Map([...sources, ...[device, inventory].flatMap(input =>
         input ? [{ path: input.path, text: input.text }] : [])].map(input => [input.path, input])).values()] };
     setLatestCapture({ path, draft, inputs });
@@ -101,7 +109,7 @@ const BrowserPythonCompile = forwardRef<PythonCompiler, BrowserPythonProps>(func
     setError("");
     try {
       const { path } = await rpc<{ path: string }>("import_browser_experiment", {
-        payload: current.payload, captured_sources: current.captured_sources,
+        payload: current.payload, captured_sources: current.captured_sources, capture_settings: current.capture_settings,
       });
       navigate({ pathname: "/run", search: new URLSearchParams({ recipe: path }).toString() });
     } catch (cause) {
