@@ -207,6 +207,17 @@ class VisualExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkspaceError, "Choose python or mlir"):
             self.workspace.validate(self.recipe)
 
+    def test_only_visual_python_uses_the_nested_simulation_shot_count(self):
+        options = self.recipe["routine"]["options"]
+        options["simulation"] = {"shots_count": 7}
+        self.workspace.write_recipe(self.recipe_path, self.recipe)
+        plan = self.workspace.preflight(self.recipe_path)
+        self.assertEqual(plan["recipe"]["shots"], 7)
+        self.assertEqual(plan["execution"]["shots"], 7)
+        self.assertNotIn("shots", self.recipe)
+        options["language"] = "mlir"
+        self.assertEqual(self.workspace.validate(self.recipe)["execution"]["shots"], 1)
+
     def test_visual_mlir_uses_the_experiment_clock_and_captures_the_graph(self):
         self.recipe["routine"]["options"] = {"language": "mlir", "clock_ghz": 1.0}
         saved = self.workspace.write_recipe(self.recipe_path, self.recipe)

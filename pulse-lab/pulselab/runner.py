@@ -42,6 +42,7 @@ from .workspace import (
     integer,
     json_object,
     mapping,
+    normalize_simulation_shots,
     read_verified_snapshot,
     resolved_points,
     routine_dependencies,
@@ -505,6 +506,9 @@ class RunManager:
                 raise WorkspaceError(
                     "The recorded recipe does not select a simulator.", "unsupported_action"
                 )
+            selected = record.get("lowered_routine", routine)
+            if "shots" in recipe and "shots" not in original:
+                original = normalize_simulation_shots(original, selected)
             derived = {"axes", "parameters"} if routine["kind"] == "visual" else {"axes"}
             if (
                 {key: value for key, value in recipe.items() if key not in derived}
@@ -516,7 +520,6 @@ class RunManager:
                     "The recorded recipe or source revision does not match its snapshot.",
                     "conflict",
                 )
-            selected = record.get("lowered_routine", routine)
             if routine["kind"] == "visual":
                 visual_source = record["visual_source"]
                 link = json_object(

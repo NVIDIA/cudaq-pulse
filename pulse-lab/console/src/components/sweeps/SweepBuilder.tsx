@@ -5,7 +5,7 @@ import Panel from "../common/Panel";
 import ScrubNumber, { formatScrub } from "../../design/ScrubNumber";
 import { recordChange } from "../../design/history";
 import AxisRuler from "./AxisRuler";
-import { activeRun, type AxisKind, type AxisValue, type Execution, type Recipe, type RecipeFile, type Spacing, type SweepAxis, type SweepRun } from "./sweepData";
+import { activeRun, shotsPerPoint, type AxisKind, type AxisValue, type Execution, type Recipe, type RecipeFile, type Spacing, type SweepAxis, type SweepRun } from "./sweepData";
 import type { SweepDraft, AxisDraft } from "./sweepDrafts";
 import "./sweeps.css";
 
@@ -356,7 +356,7 @@ const SweepBuilder = ({
               {executionOnly && <LearnButton topic="pulse_lab_run_backend" compact />}
             </div>
           </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>Shots per point</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{recipe.shots ?? 1}</span></div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>Shots per point</span><span className="min-w-0 break-words font-mono text-[var(--text)]">{shotsPerPoint(recipe)}</span></div>
           {run && (
             <div className="mt-2 space-y-2 border-t border-[var(--border)] pt-2">
               {earlierRun && <p className="text-[var(--muted)]" role="status">The recorded run used an earlier saved recipe.</p>}

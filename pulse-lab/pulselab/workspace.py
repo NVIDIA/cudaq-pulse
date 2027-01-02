@@ -294,6 +294,24 @@ def normalize_axis_values(axis):
     return normalized
 
 
+def normalize_simulation_shots(recipe: dict, routine: dict) -> dict:
+    if recipe.get("backend", "simulator") != "simulator" or routine["kind"] != "python":
+        return recipe
+    options = routine.get("options", {})
+    if options.get("mode") == "protocol":
+        return recipe
+    simulation = mapping(options.get("simulation", {}), "Simulation options")
+    nested = simulation.get("shots_count")
+    if nested is None:
+        return recipe
+    shots = integer(nested, "simulation.shots_count", 1, 1_000_000)
+    if "shots" in recipe:
+        if recipe["shots"] != shots:
+            raise WorkspaceError("Experiment shots and simulation.shots_count must agree.")
+        return recipe
+    return {**recipe, "shots": shots}
+
+
 class Workspace:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).expanduser().resolve()
@@ -513,7 +531,6 @@ class Workspace:
             )
         if recipe.get("calibration") is not None:
             string(recipe["calibration"], "Calibration revision")
-        shots = integer(recipe.get("shots", 1), "Shots per point", 1, 1_000_000)
 
         routine = mapping(recipe.get("routine"), "Routine")
         kind = string(routine.get("kind"), "Routine kind")
@@ -535,6 +552,8 @@ class Workspace:
             string(routine.get("entry"), "Routine entry")
         from .observations import simulation_observations
 
+        recipe = normalize_simulation_shots(recipe, visual.routine if visual else routine)
+        shots = integer(recipe.get("shots", 1), "Shots per point", 1, 1_000_000)
         observation_options = visual.routine["options"] if visual else routine_options
         adapter_kind = visual.routine["kind"] if visual else kind
         if "control_composition" in observation_options and (

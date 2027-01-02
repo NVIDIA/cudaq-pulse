@@ -6,6 +6,7 @@ import { rpc } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import SimulationTerms from "../../pulse/SimulationTerms";
 import LearnButton from "../common/LearnButton";
+import { shotsPerPoint } from "../sweeps/sweepData";
 import MeasuredDriveFields from "./MeasuredDriveFields";
 import { describeError, type ProjectFile, type Recipe, type RecipeItem } from "./pulseCompiler";
 import {
@@ -380,6 +381,7 @@ type ExperimentProps = {
 export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardware, existing, generated, close, onSaved }: ExperimentProps) {
   const original = existing?.recipe;
   const initialKind = original?.routine.kind ?? routineKind(sourcePath);
+  const initialShots = original ? shotsPerPoint(original) : 1;
   const [source, setSource] = useState(original?.routine.source ?? sourcePath);
   const [kind, setKind] = useState<RoutineKind>(initialKind);
   const [entry, setEntry] = useState(original?.routine.entry ?? generated?.entry ?? (inferredEntry(initialKind, sourceText) || "main"));
@@ -566,8 +568,14 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
         dependencies: strings(dependenciesText, "Dependencies"),
       };
       if (adapter === "mlir") validateClassicalLookups(routine.options.classical_handlers);
+      const shots = Number(field("shots"));
       if (sdkSimulation) {
-        const step = objectValue(routine.options.simulation).dt_ns;
+        const simulation = objectValue(routine.options.simulation);
+        if (field("backend") === "simulator" && simulation.shots_count === initialShots &&
+            objectValue(original?.routine.options?.simulation).shots_count === initialShots) {
+          simulation.shots_count = shots;
+        }
+        const step = simulation.dt_ns;
         if (step != null && (typeof step !== "number" || !Number.isFinite(step) || step <= 0)) {
           throw new Error("The maximum integration step must be finite and positive.");
         }
@@ -581,7 +589,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
         name: duplicate && field("name") === original?.name ? `${original.name} copy` : field("name"),
         target: field("target"),
         backend: field("backend"),
-        shots: Number(field("shots")),
+        shots,
         routine,
         parameters: jsonObject(parameters.text, "Fixed parameters"),
         axes: jsonArray(field("axes"), "Sweep axes") as RecipeDocument["axes"],
@@ -698,7 +706,7 @@ export function ExperimentDialog({ sourcePath, sourceText, paths, recipes, hardw
         </Field>
         <Field label="Shots per point">
           <input className={control} name="shots" type="number" min={browserRuntime && adapter === "mlir" ? 0 : 1}
-            max={1000000} required defaultValue={original?.shots ?? 1} />
+            max={1000000} required defaultValue={initialShots} />
         </Field>
         {kind === "command" && <Field label="Worker command (JSON array)" className="sm:col-span-2">
           <textarea className={control + " font-mono"} name="command" rows={2} required

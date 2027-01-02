@@ -33,6 +33,16 @@ export interface Recipe {
   parameters?: Record<string, unknown>;
 }
 
+export function shotsPerPoint(recipe: { shots?: number; backend?: string; routine: Pick<Recipe["routine"], "kind" | "options"> }) {
+  const { kind, options } = recipe.routine;
+  const adapter = kind === "visual" ? options?.language : kind;
+  if ((recipe.backend ?? "simulator") === "simulator" && adapter === "python" && options?.mode !== "protocol") {
+    const simulation = options?.simulation as { shots_count?: unknown } | undefined;
+    if (typeof simulation?.shots_count === "number") return recipe.shots ?? simulation.shots_count;
+  }
+  return recipe.shots ?? 1;
+}
+
 export interface RecipeSummary {
   path: string;
   name: string;
