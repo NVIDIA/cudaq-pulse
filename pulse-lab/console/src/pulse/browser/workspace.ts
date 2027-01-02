@@ -934,6 +934,18 @@ function axisSamples(axis: SweepAxis): AxisValue[] {
   if (typeof start !== "number" || typeof stop !== "number" || !Number.isFinite(start) || !Number.isFinite(stop) ||
       count === undefined || !Number.isInteger(count) || count < 1 || count > 10_000 ||
       (count === 1 ? start !== stop : start === stop)) fail(`Enter valid sweep bounds for ${axis.name}.`);
+  if (axis.type === "integer") {
+    if (axis.spacing === "log") fail(`Choose linear spacing or explicit values for ${axis.name}.`);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(stop)) fail(`Choose safe integer bounds for ${axis.name}.`);
+    if (count === 1) return [start];
+    // Two safe integer endpoints can span more than Number.MAX_SAFE_INTEGER.
+    const first = BigInt(start);
+    const span = BigInt(stop) - first;
+    const intervals = BigInt(count - 1);
+    if (span % intervals !== 0n) fail(`Choose a point count that gives ${axis.name} an integer step.`);
+    const step = span / intervals;
+    return Array.from({ length: count }, (_, index) => Number(first + BigInt(index) * step));
+  }
   if (axis.spacing === "log" && (start <= 0 || stop <= 0)) fail(`Choose positive log bounds for ${axis.name}.`);
   return Array.from({ length: count }, (_, index) => {
     if (index === 0) return start;
@@ -1045,6 +1057,9 @@ async function plan(
       const value = axis.samples[j];
       if (typeof value !== "number" || !Number.isFinite(value)) fail("Pulse MLIR parameters must be numeric.");
       if (!scale || !Number.isFinite(value * scale)) fail(`Unsupported units for ${axis.name}.`);
+      if (axis.type === "integer" && (!Number.isSafeInteger(value) || !Number.isSafeInteger(value * scale))) {
+        fail(`Choose safe integers for ${axis.name} before and after unit conversion.`);
+      }
     }
     axisScales[i] = scale;
   }
