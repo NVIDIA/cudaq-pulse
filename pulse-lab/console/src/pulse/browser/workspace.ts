@@ -1559,16 +1559,15 @@ async function runStarterShowcase(project: typeof catalog[number]): Promise<Star
     const current = await Promise.all(bundled.map(input => store.get<SourceFile>("file/" + input.path)));
     if (current.some(input => !input)) return { skipped: "unavailable" };
     if (!matchesStarterInputs(bundled, current)) return { skipped: "modified" };
-    const runs = await store.list<BrowserRun>("job/");
-    const latest = runs.filter(run => {
+    const candidates = (await listRunSummaries()).filter(run => run.action === "run" &&
+      bundled.every(({ path, revision }) => run.files[path]?.revision === revision))
+      .sort((left, right) => (right.created_at ?? "").localeCompare(left.created_at ?? ""));
+    for (const { id } of candidates) {
+      const run = await getRun(id);
       const inputs = [run.recipe, run.source, run.profile, run.inventory];
-      return run.status.action === "run" && !run.composition && !run.pythonScript && bundled.every(
+      if (run.status.action === "run" && !run.composition && !run.pythonScript && bundled.every(
         ({ path, revision }, index) => inputs[index]?.path === path && inputs[index]?.revision === revision,
-      );
-    }).sort((left, right) => (right.status.created_at ?? "").localeCompare(left.status.created_at ?? ""))[0];
-    if (latest) {
-      const { status } = await reconcileRun(latest);
-      return { id: status.id, status: status.status };
+      )) return { id, status: run.status.status };
     }
 
     try {
