@@ -87,7 +87,8 @@ class Proposals:
             axis["start"], axis["stop"] = map(float, requested_range.groups())
         elif re.search(r"\b(?:narrow|refine|zoom)\b", prompt, re.I):
             start, stop = axis["start"], axis["stop"]
-            center = (start + stop) / 2
+            minimum, maximum = min(start, stop), max(start, stop)
+            center = minimum / 2 + maximum / 2
             if run_id and point_index is not None:
                 selected_run = self.runner.get(run_id)
                 if selected_run["recipe_path"] != path:
@@ -95,11 +96,14 @@ class Proposals:
                 point = self.runner.point(run_id, point_index)
                 coordinate = point.get("display_point", {}).get(axis["name"])
                 if isinstance(coordinate, (int, float)) and math.isfinite(coordinate):
-                    center = min(max(coordinate, start), stop)
-            span = (stop - start) / 4
-            new_start = min(max(center - span / 2, start), stop - span)
-            axis["start"] = round(new_start, 12)
-            axis["stop"] = round(new_start + span, 12)
+                    center = min(max(coordinate, minimum), maximum)
+            span = maximum / 4 - minimum / 4
+            low = min(max(center - span / 2, minimum), maximum - span)
+            bounds = [low, low + span]
+            rounded = [float(f"{value:.15g}") for value in bounds]
+            if rounded[0] != rounded[1] and rounded[0] >= minimum and rounded[1] <= maximum:
+                bounds = rounded
+            axis["start"], axis["stop"] = bounds if start <= stop else bounds[::-1]
         elif not requested_count:
             raise ValueError(
                 "Try ‘narrow the detuning sweep’ or ‘set detuning from -5 to 5 with 7 points’"
