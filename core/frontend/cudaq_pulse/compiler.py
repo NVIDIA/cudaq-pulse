@@ -3846,7 +3846,7 @@ def compile[**P](
         way the program, its schedule and its simulation are the same.
     unit_warnings:
         Issue a ``UnitWarning`` at each kernel line that gives a time
-        without units (a bare number as a duration, a wait, or a pulse's
+        without units (a bare number as a duration, a wait bound, or a pulse's
         ``sigma``, ``beta`` or ``width``, which counts clock cycles) or a
         frequency far below the quantum system's carriers (one probably in
         MHz or kHz rather than Hz). Off by default. The warnings are

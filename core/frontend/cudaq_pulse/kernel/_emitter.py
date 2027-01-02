@@ -128,6 +128,9 @@ _CONTAINERS = frozenset({list, dict, set})
 # they found them. Concrete types, which isinstance tests without running
 # Python (an ABC's isinstance runs its __instancecheck__).
 _MUTABLE = (list, dict, set, collections.deque, bytearray)
+# What an if looks for among the values its names hold: those, and a NumPy
+# array where NumPy is imported when a trace first comes to a measured if.
+_HELD: tuple[type, ...] = _MUTABLE
 _READ_METHODS = frozenset({"copy", "count", "index", "get", "keys", "values", "items"})
 # List methods after which the list slots holding lines and tones are found again.
 _MOVES_SLOTS = frozenset({"append", "extend", "insert", "pop", "remove", "reverse", "sort"})
@@ -976,6 +979,13 @@ def tracing_frames() -> list[tuple[bc.DecodedCode, int]]:
     return frames
 
 
+# Raise if an arm changed one of *arrays*.
+def _check_arrays(arrays: list[tuple[Any, Any]]) -> None:
+    from ._host_state import check_arrays
+
+    check_arrays(arrays)
+
+
 # The error for ``obj.attr`` when *obj* has no attribute *attr*.
 def _attribute_error(obj: Any, attr: str) -> CompilationError:
     from ._emit_errors import attribute_error
@@ -1580,6 +1590,11 @@ def _load_journal_lines() -> type[_Lines]:
 
     _journal_lines = JournalLines
     return JournalLines
+
+
+def _hold_arrays() -> None:
+    global _HELD
+    _HELD = (*_MUTABLE, sys.modules["numpy"].ndarray)
 
 
 # The native identity scan, imported on first use.
@@ -2451,6 +2466,8 @@ class PulseIREmitter:
                 h.seq = seq
             lines.__class__ = _journal_lines or _load_journal_lines()
             lines.journal = outer = None
+            if _HELD is _MUTABLE and "numpy" in sys.modules:
+                _hold_arrays()
         else:
             # The journal of the if whose arm this one is in: None outside
             # every arm.
@@ -2478,7 +2495,10 @@ class PulseIREmitter:
         # not copied at every branch. A list holding lines or tones, whose
         # slots the trace rebinds, is copied now, and its slots tracked again
         # after the first arm.
-        containers: list[Any] = [v for v in saved_locals.values() if isinstance(v, _MUTABLE)]
+        containers: list[Any] = [v for v in saved_locals.values() if isinstance(v, _HELD)]
+        # The arrays, with their copies: ``+=`` on a name changes one, and so
+        # may a helper, and nothing notes it.
+        arrays: list[tuple[Any, Any]] = []
         # A _branch_journal.Logged at an if holding lists of lines.
         lazy: Any = []
         if containers:
@@ -2505,7 +2525,10 @@ class PulseIREmitter:
                     containers.append((v, list(v)))
                     continue
                 if v.__class__ is dict or v.__class__ is not list and not isinstance(v, list):
-                    lazy.append((v, len(v)))
+                    if isinstance(v, _MUTABLE):
+                        lazy.append((v, len(v)))
+                    else:
+                        arrays.append((v, v.copy()))
                     continue
                 ident = id(v)
                 seen = plain.get(ident)
@@ -2568,6 +2591,8 @@ class PulseIREmitter:
             then_locals, then_slots, then_copies = self._trace_arm(
                 view, index, join, then_start, (containers, lazy)
             )
+            if arrays:
+                _check_arrays(arrays)
             then_stack = list(stack)
             stack[:] = saved_stack
             local_vars.clear()
@@ -2684,6 +2709,8 @@ class PulseIREmitter:
                 else_locals, else_slots, else_copies = self._trace_arm(
                     view, index, join, else_start, (containers, lazy)
                 )
+            if arrays:
+                _check_arrays(arrays)
             # Names, and stack slots (ints), the arms leave different numbers,
             # waveforms or conditions on.
             chosen: list[tuple[str | int, Any, Any]] = []
@@ -3975,7 +4002,7 @@ class PulseIREmitter:
 
                     items = call_args[0]
                     generated = isinstance(items, _Unrolled)
-                    self.stack.append(any_or_all(callable_val is any, items, e, generated))
+                    self.stack.append(any_or_all(self.b, callable_val is any, items, e, generated))
                     return
                 raise
             self.stack.append(result)

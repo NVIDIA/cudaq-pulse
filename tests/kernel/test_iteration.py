@@ -438,6 +438,22 @@ def test_a_loop_over_an_iterable_past_the_trace_limit_names_the_loop():
     assert "for n in [4, 8] * 10**4:" in "\n".join(info.value.__notes__)
 
 
+def test_the_trace_limit_names_the_inner_loop_when_a_measured_if_ends_the_outer_body():
+    @pulse.kernel
+    def nested(a, b):
+        d = get_drive_line(a)
+        m = readout(get_readout_line(b), square(40, 0.05))
+        for _ in [8] * 10:
+            if m:
+                for w in [8] * 10_000:
+                    drive(d, square(w, 0.1))
+
+    with pytest.raises(CompilationError) as info:
+        pulse.compile(nested, max_traced_operations=4096).lower(Q[0], Q[1])
+    assert "10,000 iterations of about 2" in str(info.value)
+    assert "for w in [8] * 10_000:" in "\n".join(info.value.__notes__)
+
+
 def test_the_trace_limit_error_names_the_unrolled_loop_in_a_helper_and_its_caller():
     @pulse.kernel
     def calls(q):

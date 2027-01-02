@@ -443,5 +443,5 @@ def test_a_numpy_call_that_refuses_the_values_says_so_with_them():
         "def k(q, amp: float):\n    drive(get_drive_line(q), square(40, np.mean([amp, None])))\n"
     )
     k = _exec_kernel(source, np=np)
-    with pytest.raises(pulse.CompilationError, match=r"evaluate mean\(\[\[0\.3, None\]\]\)"):
+    with pytest.raises(pulse.CompilationError, match=r"evaluate mean\(\[0\.3, None\]\)"):
         k.lower(Q[0], 0.3)

@@ -446,7 +446,7 @@ export default function ControlWiringCanvas({
         role="region" aria-label="Wiring canvas" onKeyDown={handleCanvasKey}
         onTouchStartCapture={scrollPastCanvas} onTouchMoveCapture={scrollPastCanvas}
         onDragOver={event => { if (!busy && event.dataTransfer.types.includes(dragType)) event.preventDefault(); }} onDrop={drop}>
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onInit={instance => { flow.current = instance; }}
+        <ReactFlow id="control-wiring" nodes={nodes} edges={edges} nodeTypes={nodeTypes} onInit={instance => { flow.current = instance; }}
           fitView fitViewOptions={fitOptions} connectOnClick={false} zoomOnScroll={false} nodeDragThreshold={4} deleteKeyCode={null} minZoom={0.18} maxZoom={2}
           panOnDrag={panEnabled} zoomOnPinch={panEnabled} zoomOnDoubleClick={panEnabled} preventScrolling={false}
           onMoveStart={event => { if (event) manualView.current = true; }}

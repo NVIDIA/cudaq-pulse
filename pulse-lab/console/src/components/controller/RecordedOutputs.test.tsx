@@ -120,3 +120,67 @@ it("reports an unavailable historical point without loading another point's outp
   await waitFor(() => expect(rpc).not.toHaveBeenCalled());
   expect(screen.getByRole("link", { name: "Download telemetry.csv (whole run)" })).toBeInTheDocument();
 });
+
+it("previews text and formatted JSON literally, keeps downloads, and closes with Escape", async () => {
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
+    if (method === "get_point") return {
+      ...points.find(({ index }) => index === params?.index),
+      artifacts: ["counts.csv", "data.json", "page.html", "broken.json", "blob.bin"],
+    } as never;
+    if (method === "read_artifact") {
+      const contents: Record<string, string> = {
+        "counts.csv": "first,second\n1,2\n",
+        "data.json": "{\"outer\":{\"value\":3}}",
+        "page.html": "<script>window.bad = true</script>",
+        "broken.json": "{invalid json",
+      };
+      return { name: params?.name, encoding: "utf-8", size: 2, text: contents[String(params?.name)] } as never;
+    }
+    throw new Error(String(method));
+  });
+  const testRun = { ...run, results: [{ ...points[0], artifacts: ["counts.csv", "data.json", "page.html", "broken.json", "blob.bin"] }] };
+  render(<MemoryRouter initialEntries={["/run?run=saved-results&point=1"]}>
+    <RecordedController run={testRun} runs={[testRun]} loading={false} selectRun={vi.fn()} refresh={vi.fn()} />
+  </MemoryRouter>);
+  const openPreview = async (name: string) => {
+    const button = await screen.findByRole("button", { name: `Preview ${name}` });
+    fireEvent.click(button);
+  };
+  await openPreview("counts.csv");
+  expect((await screen.findByText(/first,second/)).textContent).toBe("first,second\n1,2\n");
+  expect(within(screen.getByRole("dialog", { name: "Preview counts.csv" }))
+    .getByRole("link", { name: "Download counts.csv" })).toHaveAttribute("download");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  await openPreview("data.json");
+  expect(await screen.findByText(/"outer": \{/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+  await openPreview("page.html");
+  expect(await screen.findByText("<script>window.bad = true</script>")).toBeInTheDocument();
+  expect(screen.queryByText("window.bad", { selector: "script" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+  await openPreview("broken.json");
+  expect(await screen.findByText("{invalid json")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Preview blob.bin" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download counts.csv" })).toBeInTheDocument();
+});
+
+it("does not render an oversized UTF-8 artifact and reports retrieval errors", async () => {
+  vi.mocked(rpc).mockImplementation(async (method, params) => {
+    if (method === "get_point") return { ...points[0], artifacts: ["counts.csv", "error.txt"] } as never;
+    if (params?.name === "counts.csv") return { name: "counts.csv", encoding: "utf-8", size: 0, text: "é".repeat(131073) } as never;
+    if (params?.name === "error.txt") throw new Error("read failed");
+    throw new Error(String(method));
+  });
+  const testRun = { ...run, results: [{ ...points[0], artifacts: ["counts.csv", "error.txt"] }] };
+  render(<MemoryRouter initialEntries={["/run?run=saved-results&point=1"]}>
+    <RecordedController run={testRun} runs={[testRun]} loading={false} selectRun={vi.fn()} refresh={vi.fn()} />
+  </MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Preview counts.csv" }));
+  expect(await screen.findByText(/larger than 256 KiB/)).toBeInTheDocument();
+  expect(screen.queryByText("é".repeat(100))).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview error.txt" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load artifact: read failed");
+});

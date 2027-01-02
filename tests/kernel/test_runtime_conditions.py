@@ -152,6 +152,8 @@ _SIMULATED = [
     "n in range(3, 7)",
     "n in range(9, 0, -4)",
     "n in range(1, 10, 4)",
+    "n in range(0, 9, 3)",
+    "n in range(9, 0, -3)",
     "n not in range(5, 5)",
     "n in ('five', 5)",
     "5 in [n, 3]",

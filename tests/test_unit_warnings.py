@@ -84,6 +84,21 @@ def test_nothing_is_checked_by_default():
     assert caught == []
 
 
+def test_each_wait_bound_without_units_is_warned_at_its_line():
+    @pulse.kernel
+    def k(q, tau: float):
+        d = get_drive_line(q)
+        wait(d, tau * pulse.ns, bounds=(0, 400))
+        wait(d, tau * pulse.ns, bounds=[20, None])
+        wait(d, tau * pulse.ns, bounds=(0, 400 * pulse.ns))
+
+    _, (upper, lower) = _warned(k, Q[0], 100.0, unit_warnings=True)
+    assert upper.lineno == _line_of(k.__wrapped__, "bounds=(0, 400)")
+    assert str(upper.message).startswith("wait(): bounds[1] 400 has no units")
+    assert lower.lineno == _line_of(k.__wrapped__, "bounds=[20, None]")
+    assert str(lower.message).startswith("wait(): bounds[0] 20 has no units")
+
+
 def test_times_with_units_zero_rounded_cycles_and_calibrations_are_not_warned():
     qs = pulse.quantum_system("transmon_surface17")
 
@@ -93,7 +108,8 @@ def test_times_with_units_zero_rounded_cycles_and_calibrations_are_not_warned():
         drive(d, square(20 * pulse.ns, 0.1))
         wait(d, 0)
         wait(d, pulse.round_duration(d, 10.3 * pulse.ns))
-        wait(d, t)
+        wait(d, t * pulse.ns)
+        wait(d, t / 2 * pulse.ns)
         drive(d, d.get_calibration(pulse.gates.X))
         shift_frequency(d.tone, 5e6)
         shift_frequency(d.tone, 0)
@@ -101,6 +117,35 @@ def test_times_with_units_zero_rounded_cycles_and_calibrations_are_not_warned():
 
     _, caught = _warned(k, qs.qudits[0], 8.0, unit_warnings=True)
     assert caught == []
+
+
+@pytest.mark.parametrize("specialize", [False, True])
+def test_a_float_wait_without_units_names_the_parameter(specialize):
+    @pulse.kernel
+    def k(q, gap_ns: float):
+        if specialize and gap_ns < 0:
+            return
+        wait(get_drive_line(q), gap_ns)
+
+    low, (warning,) = _warned(k, Q[0], 30.0, unit_warnings=True)
+    assert warning.lineno == _line_of(k.__wrapped__, "wait(")
+    assert str(warning.message) == (
+        "wait(): duration gap_ns has no units, so it counts clock cycles. "
+        "For nanoseconds, write gap_ns * pulse.ns"
+    )
+    assert low.schedule[0].duration_cycles == 30
+
+
+def test_a_float_expression_without_units_stays_a_runtime_parameter():
+    @pulse.kernel
+    def k(q, gap: float):
+        d = get_drive_line(q)
+        wait(d, pulse.round_duration(d, 10 * pulse.ns))
+        wait(d, gap + 4)
+
+    low, (warning,) = _warned(k, Q[0], 10.0, unit_warnings=True)
+    assert "duration gap + 4 has no units" in str(warning.message)
+    assert low.arguments == (10.0,)
 
 
 def test_a_helper_is_warned_at_its_own_line():

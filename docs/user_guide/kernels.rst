@@ -253,7 +253,7 @@ A bare ``int`` in a duration is a number of cycles, and a bare number in
 ``shift_frequency`` or ``set_frequency`` is in Hz, so ``square(20, a)``
 lasts 10 ns at 2 GHz and ``shift_frequency(tone, 5)`` shifts by 5 Hz.
 Neither is an error. To catch them, compile with
-``pulse.compile(k, unit_warnings=True)``: each duration, wait, ``sigma``,
+``pulse.compile(k, unit_warnings=True)``: each duration, wait bound, ``sigma``,
 DRAG ``beta`` or flat-top ``width`` given as a bare nonzero number, and
 each frequency below a millionth of the quantum system's lowest carrier
 (a shift) or a thousandth of it (``set_frequency``), is a
@@ -261,6 +261,10 @@ each frequency below a millionth of the quantum system's lowest carrier
 
    kernels.py:7: UnitWarning: square(): duration 20 has no units, so it is 20 clock
    cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns
+
+The check also covers lengths computed from ``float`` parameters.
+For example, ``wait(d, gap_ns)`` counts clock cycles and gets a warning.
+Write ``wait(d, gap_ns * pulse.ns)`` if the argument is in nanoseconds.
 
 A time with units, ``0``, a count from ``pulse.round_duration`` and a
 calibrated pulse are never warned. The warnings are issued while the kernel
@@ -674,7 +678,10 @@ has at most 1,024 rounds, and refused otherwise. Compiling keeps the
 branch as an ``scf.if`` on ``pulse.is_set`` (whether the readout
 observed a nonzero level), whose arms yield the lines and tones they
 advance; both arms start once the measurement completes, and the code after
-the ``if`` waits for the longer arm.
+the ``if`` waits for the longer arm. An arm cannot change a number in a list,
+or a NumPy array, made before the ``if``: the code after it would read the
+change for every outcome. Make the arm an array of its own
+(``scaled = amps * 2``).
 
 A condition on measurement results can be kept in a name and tested later,
 once or in several ``if`` statements:

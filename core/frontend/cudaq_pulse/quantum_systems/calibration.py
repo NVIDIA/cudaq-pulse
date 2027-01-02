@@ -363,7 +363,13 @@ class Calibration:
             ):
                 return target
         from ._from_calibration import made_by, mark, marked
-        from .base import Coupling, DispersiveReadout, _Calibrations, _two_state_confusion
+        from .base import (
+            Coupling,
+            DispersiveReadout,
+            PhysicalQudit,
+            _Calibrations,
+            _two_state_confusion,
+        )
         from .transmon import _calibrated_pulses
 
         made_here = made_by(self)
@@ -413,7 +419,9 @@ class Calibration:
                 if errors is not None and readout.__class__ is DispersiveReadout:
                     changes["readout"] = readout.replace(confusion=_two_state_confusion(*errors))
                 if changes:
-                    q = q.replace(**changes)
+                    # Not replace() on a plain qudit: this also builds the
+                    # shipped system, which a calibrated tuning is read from.
+                    q = q._copy(changes) if q.__class__ is PhysicalQudit else q.replace(**changes)
             calibrated[i] = q
         applied = target.replace(qudits=calibrated, couplings=couplings)
         made_here[2][None] = (target, applied)

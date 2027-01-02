@@ -868,7 +868,14 @@ _FIRST_COMPILE = {
     # And 21 nodes (30,947 -> 30,968): once a loop is remembered for writing
     # out or retrying, a loop's trace asks kernel/_round_joins.waveform_retry,
     # loaded there, for the names a body reads before it rebinds them.
-    "cudaq_pulse.kernel._emitter": 30_968,
+    # And 142 nodes (30,957 -> 31,099): an if on a measurement finds the NumPy
+    # arrays its names hold in the pass that finds their containers, and after
+    # each arm has kernel/_host_state.py compare them with their copies. With
+    # no array held it runs two tests and makes an empty list.
+    # And 4 nodes (31,099 -> 31,103): any() and all() over measured items
+    # hand the builder to kernel/_conditions, which keeps each folded
+    # condition under the value limit (``self.b``, one argument more).
+    "cudaq_pulse.kernel._emitter": 31_103,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if

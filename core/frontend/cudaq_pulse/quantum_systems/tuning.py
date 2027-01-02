@@ -686,6 +686,67 @@ def _rebuilt_qudit(values: dict[str, Any]) -> PhysicalQudit:
     return PhysicalQudit(**values)
 
 
+class _Carried:
+    """A qudit with the calibrated tuning replace() carried over to it: a
+    qudit given that tuning, except that replace() resets it as it resets a
+    calibrated one (``_keeping_tuning``)."""
+
+    __slots__ = ()
+
+    def replace(self, **changes: Any) -> PhysicalQudit:
+        """``PhysicalQudit.replace``; ``tuning=`` gives the one it names."""
+        if "tuning" in changes:
+            return _Tuned.replace(self, **changes)  # type: ignore[arg-type]
+        return _keeping_tuning(self, _Tuned.replace(self, tuning=None, **changes))  # type: ignore[arg-type]
+
+    __replace__ = replace
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_rebuilt_carried, _Tuned.__reduce__(self)[1])  # type: ignore[arg-type]
+
+
+def _keeping_tuning(qudit: PhysicalQudit, made: PhysicalQudit) -> PhysicalQudit:
+    """*made*, the copy replace() makes of *qudit* without a tuning, with the
+    tuning of *qudit* if its index and neither field of the tuning changed and
+    *made* has none of its own: the tuning is the qudit's at its index."""
+    if (
+        made.index != qudit.index
+        or made.frequency_hz != qudit.frequency_hz
+        or made.anharmonicity_hz != qudit.anharmonicity_hz
+        or (tuning := qudit.tuning) is None
+        or made.tuning is not None
+    ):
+        return made
+    values = {n: getattr(made, n) for n in _QuditFields.__slots__}
+    values["calibrations"] = dict(values.pop("_calibrations"))
+    return _carried(PhysicalQudit(**values, tuning=tuning))
+
+
+def _rebuilt_carried(values: dict[str, Any]) -> PhysicalQudit:
+    return _carried(PhysicalQudit(**values))
+
+
+def _carried(qudit: PhysicalQudit) -> PhysicalQudit:
+    """*qudit*, given a tuning, as one whose tuning replace() carried over."""
+    base = qudit.__class__
+    key = (base, "carried")
+    made = _CLASSES.get(key)
+    if made is None:
+        made = type(
+            base.__name__,
+            (_Carried, base),
+            {
+                "__slots__": (),
+                "__module__": base.__module__,
+                "__qualname__": base.__qualname__,
+                "__hash__": PhysicalQudit.__hash__,
+            },
+        )
+        made = _CLASSES.setdefault(key, made)
+    object.__setattr__(qudit, "__class__", made)
+    return qudit
+
+
 def _tuned_class(base: type, tuning: Any) -> type:
     """The class of a qudit of class *base* given *tuning*."""
     key = (base, "tuning", _key(tuning))
@@ -1029,7 +1090,7 @@ def _calibrated_tuning(qudit: PhysicalQudit) -> FluxTuning | None:
             == (
                 qudit
                 if qudit.label == label and qudit.metadata == built.metadata
-                else qudit.replace(label=label, metadata=built.metadata)
+                else qudit._copy({"label": label, "metadata": built.metadata})
             )
         ):
             continue

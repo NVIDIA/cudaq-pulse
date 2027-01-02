@@ -518,6 +518,10 @@ step tab with no code that runs, and a target index that does not link the
 page's tab. A link to an old address of a step may lead to it with
 `page.html?target=<id>#anchor` in `docs/_redirects/moved.json`.
 
+## Working on the Pulse Lab UI
+
+Pulse Lab's browser interface in `pulse-lab/console/` is a React and TypeScript app with its own setup: it needs Node.js, not the C++ build or the CUDA-Q Pulse toolchain. [Working on the Pulse Lab UI](pulse-lab/README.md#working-on-the-pulse-lab-ui) covers running it, where its code lives, its checks and conventions, and the words it uses on screen. Taking an issue, signing off commits and opening a pull request work as described in this file.
+
 ## Sanitizers
 
 `-DCUDAQ_PULSE_SANITIZERS="address;undefined"` (or `thread`) instruments
