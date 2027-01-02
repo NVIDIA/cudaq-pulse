@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import golden from "./__fixtures__/share-links.json";
+import plaquette from "./__fixtures__/plaquette-share.json";
 import { decodeShare, encodeShare, portableExperiment, shareLinkLimit, shareRoute, sharedRunHash,
   starterExampleShare } from "./portable";
 
@@ -40,6 +41,15 @@ describe("share links", () => {
     expect(sharedRunHash(`#${shareRoute(link)}`)).toBe(`#/run?share=${link}`);
   });
 
+  it("links a 5.3 KB plaquette document in under 1,600 characters", async () => {
+    const document = JSON.stringify(plaquette.document);
+    expect(document.length).toBeGreaterThan(5_200);
+    expect(document.length).toBeLessThan(5_500);
+    const link = (await encodeShare(document))!;
+    expect(link.length).toBeLessThan(1_600);
+    expect(await decodeShare(link)).toBe(document);
+  });
+
   it("keeps non-ASCII text exact", async () => {
     const document = JSON.stringify({ note: "Ω · 50 µs · ✓" });
     expect(await decodeShare((await encodeShare(document))!)).toBe(document);
@@ -62,6 +72,14 @@ describe("share links", () => {
     await expect(decodeShare("3.AAAA")).rejects.toThrow("uses link format 3. Open it in a newer Pulse Lab.");
   });
 
+  it("checks the length before reading a version, and never echoes a long one", async () => {
+    const huge = `${"9".repeat(shareLinkLimit)}.AAAA`;
+    const error = await decodeShare(huge).catch((reason: Error) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("The Pulse Lab share link is invalid.");
+    await expect(decodeShare("99999.AAAA")).rejects.toThrow("The Pulse Lab share link is invalid.");
+  });
+
   it.each([
     ["characters outside base64url", async () => "2.abc+def"],
     ["a truncated stream", async () =>
@@ -69,6 +87,9 @@ describe("share links", () => {
     ["invalid UTF-8", async () => "2." + base64url(await deflate(new Uint8Array([0xff, 0xfe])))],
     ["an old link that is too long", async () => "A".repeat(8001)],
     ["an old link that is not base64url", async () => "not/base64"],
+    ["a version before the first versioned format", async () => "1.AAAA"],
+    ["a version number of more than three digits", async () => "0002.AAAA"],
+    ["a dotted value that is not a version", async () => "abc.def"],
   ])("refuses %s", async (_, payload) => {
     await expect(decodeShare(await payload())).rejects.toThrow("The Pulse Lab share link is invalid.");
   });

@@ -15,7 +15,7 @@ module @rabi attributes {pulse.param_names = ["amplitude", "detuning_hz"]} {
     %sigma = arith.constant 16.0 : f64
     %shape = pulse.gaussian %duration, %amplitude, %sigma
         : i64, f64, f64 -> !pulse.waveform
-    %out, %frame = pulse.drive %line, %shape, %shifted
+    %out, %driven = pulse.drive %line, %shape, %shifted
         : !pulse.drive_line, !pulse.waveform, !pulse.tone
           -> !pulse.drive_line, !pulse.tone
     return

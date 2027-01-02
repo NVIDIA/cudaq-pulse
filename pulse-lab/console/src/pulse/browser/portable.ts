@@ -114,16 +114,20 @@ export async function encodeShare(value: string) {
 
 /** The document of a share link payload, versioned or from a link made before versions. */
 export async function decodeShare(value: string) {
-  const versioned = /^(\d+)\.(.*)$/s.exec(value);
+  // Check the length first, so an oversized value is never parsed or echoed back.
+  if (value.length > shareLinkLimit) throw invalidShare();
+  const versioned = /^(\d{1,3})\.(.*)$/s.exec(value);
   if (!versioned) {
-    // Links made before versions hold the document's plain UTF-8 bytes.
-    if (value.length > Math.ceil(legacyShareLimit * 4 / 3)) throw invalidShare();
+    // Links made before versions hold the document's plain UTF-8 bytes, in base64url, which has no ".".
+    if (value.includes(".") || value.length > Math.ceil(legacyShareLimit * 4 / 3)) throw invalidShare();
     return decodeText(fromBase64Url(value));
   }
-  if (Number(versioned[1]) !== shareVersion) {
-    throw new Error(`This Pulse Lab share link uses link format ${versioned[1]}. Open it in a newer Pulse Lab.`);
+  const version = Number(versioned[1]);
+  // Version 1 links were never written with a version prefix.
+  if (version < shareVersion) throw invalidShare();
+  if (version > shareVersion) {
+    throw new Error(`This Pulse Lab share link uses link format ${version}. Open it in a newer Pulse Lab.`);
   }
-  if (value.length > shareLinkLimit) throw invalidShare();
   const compressed = fromBase64Url(versioned[2]);
   let bytes: Uint8Array;
   try {
