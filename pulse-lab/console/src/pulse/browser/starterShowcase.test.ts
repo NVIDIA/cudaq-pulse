@@ -227,6 +227,51 @@ it("binds prototype-named axes and preserves Cartesian point order and display u
   }
 });
 
+function integerSweep(axis: object) {
+  return {
+    ...JSON.parse(recipe), parameters: { amplitude: 0.1 },
+    axes: [{ name: "detuning_hz", unit: "MHz", type: "integer", ...axis }],
+  };
+}
+
+it("matches integer ranges with explicit values after scaling to Hz", async () => {
+  const path = "experiments/integer-sweep.lab.json";
+  const detunings = () => vi.mocked(runEngine).mock.lastCall?.[0].points.map(point => point.detuning_hz);
+  const run = async (axis: object) => {
+    const text = JSON.stringify(integerSweep(axis));
+    mock.stored.set("file/" + path, { path, text, revision: text });
+    const { id } = await browserRpc("submit", { path }) as { id: string };
+    await vi.waitFor(async () => {
+      await expect(browserRpc("get_run", { id })).resolves.toMatchObject({ status: "succeeded" });
+    });
+    return id;
+  };
+  try {
+    const first = await run({ start: 1, stop: 6, count: 6 });
+    expect(detunings()).toEqual([1e6, 2e6, 3e6, 4e6, 5e6, 6e6]);
+    const second = await run({ spacing: "values", values: [1, 2, 3, 4, 5, 6] });
+    await expect(browserRpc("compare_runs", { first, second })).resolves.toMatchObject({ matched_points: 6 });
+    await run({ start: 6, stop: 1, count: 6 });
+    expect(detunings()).toEqual([6e6, 5e6, 4e6, 3e6, 2e6, 1e6]);
+    await run({ start: 2, stop: 2, count: 1 });
+    expect(detunings()).toEqual([2e6]);
+  } finally {
+    mock.stored.delete("file/" + path);
+  }
+});
+
+it.each([
+  { start: 1, stop: 4, count: 3 },
+  { start: 1.5, stop: 2.5, count: 2 },
+  { start: 1, stop: 4, count: 3, spacing: "log" },
+  { spacing: "values", values: [1, 2.5] },
+  { spacing: "values", values: [1e10] },
+  { unit: "Hz", start: Number.MIN_SAFE_INTEGER, stop: Number.MAX_SAFE_INTEGER - 1, count: 3 },
+])("rejects invalid integer sweep %j before compilation", async axis => {
+  await expect(browserRpc("validate", { recipe: integerSweep(axis) })).rejects.toThrow("detuning_hz");
+  expect(runEngine).not.toHaveBeenCalled();
+});
+
 it("suppresses population deltas for different recorded levels and keeps other comparable metrics", async () => {
   const path = "experiments/population-comparison.lab.json";
   const key = "file/" + path;
