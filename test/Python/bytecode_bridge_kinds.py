@@ -29,7 +29,15 @@ import cudaq_pulse
 import numpy as np
 from cudaq_pulse.kernel.bytecode_bridge import compile_kernel_bytecode
 from cudaq_pulse.kernel.decorator import kernel
-from cudaq_pulse.ops import cosine, drive, gaussian, get_drive_line, square
+from cudaq_pulse.ops import (
+    cosine,
+    drive,
+    gaussian,
+    get_drive_line,
+    get_readout_line,
+    readout,
+    square,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests._handles import Q  # noqa: E402
@@ -198,6 +206,28 @@ show("calls_amplitudes", f"square amplitudes: {squares(ir)!r}")
 # CHECK-NOT:   {{^}}scf.for{{$}}
 # CHECK-LABEL: // CASE: calls_amplitudes{{$}}
 # CHECK-NEXT:  {{^}}square amplitudes: [0.5]{{$}}
+
+
+# An iterator the body makes itself keeps the loop, also read in an arm.
+def iterator_of_the_body(q0):
+    d0 = get_drive_line(q0)
+    r0 = get_readout_line(q0)
+    for _ in range(3):
+        amps = iter([0.25, 0.5])
+        if readout(r0, square(40, 0.1)):
+            for amp in amps:
+                drive(d0, square(10, amp))
+
+
+ir = _rolled(iterator_of_the_body)(Q[0])
+case("iterator_loops", ir)
+case("iterator_drives", ir)
+# CHECK-LABEL: // CASE: iterator_loops{{$}}
+# CHECK:       {{^}}scf.for{{$}}
+# CHECK-NOT:   {{^}}scf.for{{$}}
+# CHECK-LABEL: // CASE: iterator_drives{{$}}
+# CHECK-COUNT-2: {{^}}pulse.drive{{$}}
+# CHECK-NOT:   {{^}}pulse.drive{{$}}
 
 
 # test_list_mutation_in_loop_unrolls

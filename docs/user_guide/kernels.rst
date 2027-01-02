@@ -277,7 +277,9 @@ them from a calibration the kernel closes over.
 
 - A time that is not a whole number of cycles is an error that names its
   cycles; ``pulse.round_duration(line, 10.3 * pulse.ns)`` rounds it to whole
-  :ref:`timesteps <timestep>` of the line instead.
+  :ref:`timesteps <timestep>` of the line instead. The rounding of a float
+  does not count: a program's ``duration``, or ``7 / clock_ghz * pulse.ns``,
+  is whole cycles at every clock.
 - A time times a number, a time plus a time, a time over a number and minus
   a time are times. A time plus a number of cycles, and a time times a
   time, are errors. ``0.1 * pulse.us`` is exactly 100 ns: a time holds its
@@ -307,7 +309,7 @@ A bare ``int`` in a duration is a number of cycles, and a bare number in
 ``shift_frequency`` or ``set_frequency`` is in Hz, so ``square(20, a)``
 lasts 10 ns at 2 GHz and ``shift_frequency(tone, 5)`` shifts by 5 Hz.
 Neither is an error. To catch them, compile with
-``pulse.compile(k, unit_warnings=True)``: each duration, wait, ``sigma``,
+``pulse.compile(k, unit_warnings=True)``: each duration, wait bound, ``sigma``,
 DRAG ``beta`` or flat-top ``width`` given as a bare nonzero number, and
 each frequency below a millionth of the quantum system's lowest carrier
 (a shift) or a thousandth of it (``set_frequency``), is a
@@ -315,6 +317,10 @@ each frequency below a millionth of the quantum system's lowest carrier
 
    kernels.py:7: UnitWarning: square(): duration 20 has no units, so it is 20 clock
    cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns
+
+The check also covers lengths computed from ``float`` parameters.
+For example, ``wait(d, gap_ns)`` counts clock cycles and gets a warning.
+Write ``wait(d, gap_ns * pulse.ns)`` if the argument is in nanoseconds.
 
 A time with units, ``0``, a count from ``pulse.round_duration`` and a
 calibrated pulse are never warned. The warnings are issued while the kernel
@@ -394,6 +400,12 @@ the most rounds the loop runs.
 
 .. rust-code:: user_guide/kernels.rs
    :region: loop_exit
+
+Two measurement results already stored in local variables can control
+one exit. For example, ``if m0 and m1: break`` stops on the first round
+where both results are set. You can also use ``or``, negate either result
+with ``not``, or nest the second test directly inside the first. Take both
+readouts before the tests so neither depends on the other.
 
 The ``break`` may be anywhere directly in the round. The loop stays one
 loop, at any budget: a compilation with ``loop_exit=`` keeps every loop of
@@ -517,8 +529,8 @@ say which.
 
 Not supported, each with an error that names it: an arm that does more than
 ``break``; a ``return`` that skips code after the loop (one that nothing
-follows is the same as ``break``); ``for ... else``; a condition of several
-values (``and``, ``or``, an ``if`` inside an ``if``); a second ``break``; a
+follows is the same as ``break``); ``for ... else``; a second readout taken
+only inside the first test; a second ``break``; a
 loop that reads its variable or changes a Python value from round to round;
 reading the loop variable after the loop (how many rounds ran is known only
 when the program runs), or a name first assigned after the ``break``.
@@ -781,7 +793,10 @@ has at most 1,024 rounds, and refused otherwise. Compiling keeps the
 branch as an ``scf.if`` on ``pulse.is_set`` (whether the readout
 observed a nonzero level), whose arms yield the lines and tones they
 advance; both arms start once the measurement completes, and the code after
-the ``if`` waits for the longer arm.
+the ``if`` waits for the longer arm. An arm cannot change a number in a list,
+or a NumPy array, made before the ``if``: the code after it would read the
+change for every outcome. Make the arm an array of its own
+(``scaled = amps * 2``).
 
 A condition on measurement results can be kept in a name and tested later,
 once or in several ``if`` statements:
@@ -975,7 +990,8 @@ Besides the control flow above, a kernel body may use:
   tracing like the ``for`` loop it stands for, so
   ``[get_drive_line(q) for q in qubits]`` builds a list of lines and
   ``[readout(r, wf) for _ in range(12)]`` a list of results.
-- generator expressions, such as ``sum(a for a in amps)`` or
+- generator expressions, such as ``sum(a for a in amps)``,
+  ``next(a for a in amps if a > 0.1)`` or
   ``sync(*(lines[i] for i in active))``. A generator expression runs to
   the end where it is written, as a list comprehension would, so pulses
   it emits are emitted there, in order, even if what consumes it stops
@@ -1015,9 +1031,10 @@ value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and
 :ref:`waveform-lengths`). Any other use that needs its value while tracing,
 such as ``abs``, ``min``, ``math.sin``, ``//``, ``%``, ``**``, a comparison, a
-``range`` bound or the length of a ``custom`` waveform, makes it static, so each
-new value compiles the kernel again. The first such use warns once per kernel and
-argument with a ``cudaq_pulse.PulseWarning`` (also a ``RuntimeWarning``)
+``range`` bound, a set member, a dict key or the length of a ``custom``
+waveform, makes it static, so each new value compiles the kernel again. The
+first such use warns once per kernel and argument with a
+``cudaq_pulse.PulseWarning`` (also a ``RuntimeWarning``)
 that names the argument, the operation and the kernel line, and suggests
 computing the value on the host, annotating the argument as ``int``, or
 giving it a fixed value;
@@ -1169,9 +1186,9 @@ program again, as a wait's does:
   two edges are equal. A call's length is computed in floats, so a length
   within 1e-9 of a cycle of a whole number of cycles (and, past a million
   cycles, within the float's own rounding) is that number, where a compile
-  with the length written in converts it exactly. A call that breaks one
-  raises ``InvalidValueError`` naming the kernel, the waveform and the
-  value, before anything runs.
+  with the length written in allows only the float's rounding. A call that
+  breaks one raises ``InvalidValueError`` naming the kernel, the waveform
+  and the value, before anything runs.
 - A length that needs more than arithmetic (``length // 2``,
   ``int(length)``) still makes the parameter static, with the warning; so
   does the length of ``custom``, whose samples are made while tracing.

@@ -136,6 +136,8 @@ def _plot_schedule(
         events = schedule.schedule
         names = dict(schedule.options.machine.link_names)
         line_labels = _line_labels(schedule)
+    if title is not None and not isinstance(title, str):
+        raise InvalidTypeError(f"title must be a string or None, got {type(title).__name__}")
     if not _is_figsize(figsize):
         raise InvalidValueError(
             f"figsize is (width, height) in inches, two numbers greater than 0; got {figsize!r}"

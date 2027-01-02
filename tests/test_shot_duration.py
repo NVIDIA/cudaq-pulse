@@ -14,6 +14,7 @@ import time
 from fractions import Fraction
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 from cudaq_pulse import Controller, ControlSystem
 from cudaq_pulse.controller import Shot
@@ -22,7 +23,7 @@ from cudaq_pulse.quantum_systems import DispersiveReadout, PhysicalQudit
 PI_AMP = math.pi / 20
 
 
-def _system(controllers=None, t1_us=30.0, thermal=0.0, count=1, readout=None):
+def _system(controllers=None, t1_us=30.0, thermal=0.0, count=1, readout=None, clock_ghz=None):
     qudits = {
         i: PhysicalQudit(
             index=i,
@@ -36,7 +37,7 @@ def _system(controllers=None, t1_us=30.0, thermal=0.0, count=1, readout=None):
         for i in range(count)
     }
     cs = None if controllers is None else ControlSystem(controllers=controllers)
-    return pulse.quantum_system(name="shots", qudits=qudits, control_system=cs)
+    return pulse.quantum_system(name="shots", qudits=qudits, control_system=cs, clock_ghz=clock_ghz)
 
 
 @pulse.kernel
@@ -138,7 +139,7 @@ def test_relax_waits_for_the_slowest_qudit_to_reach_the_residual():
     qs = _system([Controller()], t1_us=30.0, thermal=0.01)
     low = pulse.compile(measured_reset, quantum_system=qs).lower(qs.qudits[0])
     wait = 30e3 * math.log(0.99 / 1e-3)
-    expected = Fraction(float(low.timing.latest_end_cycles)) / Fraction(2) + Fraction(wait)
+    expected = Fraction(float(low.timing.latest_end_cycles)) / Fraction(2) + Fraction(repr(wait))
     assert low.shot_duration(reset="relax", residual=1e-3) == pulse.Time(expected)
     # A residual above the excited population left needs no wait.
     assert low.shot_duration(reset="relax", residual=0.995) == low.shot_duration()
@@ -180,6 +181,12 @@ def test_relax_refuses_a_qudit_that_states_no_t1_by_name():
         low.shot_duration(reset="relax", residual=1e-3)
     # A reset given as a time needs no T1.
     assert low.shot_duration(reset=5 * pulse.us) == low.duration + 5 * pulse.us
+
+
+def test_a_numpy_integer_reset_matches_an_int_reset():
+    qs = _system([Controller()])
+    low = pulse.compile(measured_reset, quantum_system=qs).lower(qs.qudits[0])
+    assert low.shot_duration(reset=np.int64(1000)) == low.shot_duration(reset=1000)
 
 
 def test_a_wait_known_only_when_it_runs_counts_at_its_highest():
@@ -238,6 +245,31 @@ def test_of_several_controllers_the_slowest_counts_and_the_periods_meet():
     )
     low = pulse.compile(both, quantum_system=paced).lower(paced.qudits[0], paced.qudits[1])
     assert float(low.shot_duration()) == math.ceil(total / 600.0) * 600.0
+
+
+@pytest.mark.parametrize(
+    ("clock_ghz", "cycles", "stated", "expected"),
+    [
+        # 2400 cycles at 2.4 GHz, a clock no float holds, are 1 us.
+        (2.4, 2400, Shot(period=1000.0), 1000),
+        (2.4, 24_000, Shot(period=100.0), 10_000),
+        (2.4, 2400, Shot(period=1000.0, overhead=400.0, result_transfer=600.0), 2000),
+        # 250 periods of 4.8 ns, whose float is a little less.
+        (2.0, 2400, Shot(period=4.8), 1200),
+        # A cycle past them, a shot waits for the end of the next period.
+        (2.4, 2401, Shot(period=1000.0), 2000),
+        (2.4, 24_001, Shot(period=100.0), 10_100),
+        (2.0, 2401, Shot(period=4.8), 1204.8),
+    ],
+)
+def test_a_shot_of_whole_periods_ends_with_the_last_of_them(clock_ghz, cycles, stated, expected):
+    @pulse.kernel
+    def one_readout(q):
+        readout(get_readout_line(q), square(cycles, 0.05))
+
+    qs = _system([Controller(shot=stated)], clock_ghz=clock_ghz)
+    low = pulse.compile(one_readout, quantum_system=qs).lower(qs.qudits[0])
+    assert low.shot_duration() == pulse.Time(expected)
 
 
 def test_the_timing_report_shows_a_shot_only_where_a_controller_states_one():
@@ -458,10 +490,22 @@ def test_the_shot_is_the_sum_written_out_for_random_controllers(seed):
     low = pulse.compile(rounds, quantum_system=qs).lower(qs.qudits[0], n)
     total = (
         Fraction(low.timing.latest_end_cycles, 2)
-        + Fraction(reset)
+        + Fraction(repr(reset))
         + Fraction(overhead)
         + Fraction(transfer) * n
     )
     if period is not None:
         total = math.ceil(total / Fraction(period)) * Fraction(period)
     assert low.shot_duration(reset=reset) == pulse.Time(total)
+
+
+def test_shot_duration_accepts_numpy_integers_and_refuses_bool():
+    import numpy as np
+
+    qs = _system([Controller()])
+    low = pulse.compile(rounds, quantum_system=qs).lower(qs.qudits[0], 1)
+    expected = low.shot_duration(reset=1000)
+    assert low.shot_duration(reset=np.int64(1000)) == expected
+    assert low.shot_duration(reset=np.int32(1000)) == expected
+    with pytest.raises(pulse.InvalidTypeError):
+        low.shot_duration(reset=np.bool_(True))

@@ -15,7 +15,7 @@
     1
   ],
   "isolated_coupling": "qudits 0 and 1 of inline_atom_array are not coupled; qudit 0 has no couplings",
-  "missing_coupling": "qudits 0 and 0 of oscillator are not coupled; qudit 0 couples to 1",
+  "missing_coupling": "QuantumSystem.coupling takes two different qudits, got qudit 0 twice; qudit 0 couples to 1",
   "missing_drive": "qudit 7 is not in quantum system 'oscillator'",
   "neutral-atom.system.json": {
     "anharmonicities": {

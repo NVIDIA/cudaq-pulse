@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, path::Path};
 
-use cudaq_pulse::system::QuantumSystem;
+use cudaq_pulse::{ErrorKind, system::QuantumSystem};
 use serde_json::{Value, json};
 
 const OSCILLATOR: &str = include_str!("../../../tests/parity/systems/oscillator.system.json");
@@ -64,10 +64,9 @@ fn system_description_accessors_match_python() {
     ))
     .unwrap();
     let atoms = QuantumSystem::from_dict(&atom_source).unwrap();
-    assert_eq!(
-        system.require_coupling(0, 0).unwrap_err().to_string(),
-        expected["missing_coupling"],
-    );
+    let same_qudit = system.require_coupling(0, 0).unwrap_err();
+    assert_eq!(same_qudit.kind(), ErrorKind::InvalidValue);
+    assert_eq!(same_qudit.to_string(), expected["missing_coupling"]);
     assert_eq!(
         atoms.require_coupling(0, 1).unwrap_err().to_string(),
         expected["isolated_coupling"],

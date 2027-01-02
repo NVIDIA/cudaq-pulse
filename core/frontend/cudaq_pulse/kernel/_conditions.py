@@ -15,10 +15,11 @@ import threading
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from .._errors import _hide
-from ._bytecode_normalize import FOR_ITER, LOAD_CONST, POP_TOP
+from ._bytecode_normalize import FOR_ITER, ITER_SLOTS, LOAD_CONST, POP_TOP
 from ._emitter import (
     _CHOICE_COMPARE,
     _CHOICE_OPS,
+    _MAX_CHOICE_VALUES,
     _REJOIN_MESSAGE,
     _TYPE_WORDS,
     _Choice,
@@ -28,6 +29,7 @@ from ._emitter import (
     _ChosenOperandError,
     _describe,
     _find_choice,
+    _iterate,
     _NotMeasurement,
 )
 from .ir_builder import (
@@ -948,13 +950,16 @@ def contains(left: Any, right: Any, error: CompilationError) -> Any:
     return found
 
 
-def any_or_all(either: bool, items: Any, error: CompilationError, generated: bool) -> Any:
+def any_or_all(
+    builder: Any, either: bool, items: Any, error: CompilationError, generated: bool
+) -> Any:
     """``any(items)`` if *either*, else ``all(items)``, whose evaluation
     raised *error* because the truth of an item is known only when the
     program runs: for a list or tuple, an ``or`` (an ``and``) of the items'
     truth; *generated* items, a generator expression's, raise."""
     if items.__class__ is not list and items.__class__ is not tuple:
-        if not generated:
+        # A float argument's value is known once the kernel compiles for it.
+        if not generated or error.__class__ is SymbolicValueError:
             raise error
         name, word = ("any", "or") if either else ("all", "and")
         raise CompilationError(
@@ -971,6 +976,16 @@ def any_or_all(either: bool, items: Any, error: CompilationError, generated: boo
             if kept.__class__ is _Choice and (
                 found.__class__ is bool or found.__class__ is _Choice
             ):
+                if _joined_size(found, kept, either) > _MAX_CHOICE_VALUES:
+                    # Keep the truth of the group so far, and if need be of
+                    # this item, as one bit before joining them.
+                    from ._kept import tree_bit
+
+                    note_builder(builder)
+                    if found.__class__ is _Choice:
+                        found = _leaf(tree_bit(found, found), True, found.scope)
+                    if _joined_size(found, kept, either) > _MAX_CHOICE_VALUES:
+                        kept = _leaf(tree_bit(kept, kept), True, kept.scope)
                 found = _choice_map(operator.or_ if either else operator.and_, found, kept)
                 continue
             if measured(item) or item.__class__ is IRValue:
@@ -980,6 +995,14 @@ def any_or_all(either: bool, items: Any, error: CompilationError, generated: boo
             continue
         found = bit_logic("|" if either else "&", found, item)
     return found
+
+
+def _joined_size(found: Any, kept: _Choice, either: bool) -> int:
+    """At most how many values ``found or kept`` (if *either*, else ``and``)
+    has: a value of *found* that does not decide it becomes *kept*."""
+    if found.__class__ is not _Choice:
+        return 1 if found is either else kept.size
+    return _joined_size(found.then, kept, either) + _joined_size(found.other, kept, either)
 
 
 def bits_chosen(cond: IRValue, a: Any, b: Any) -> bool:
@@ -1002,14 +1025,21 @@ def add_built(stack: list[Any], containers: list[tuple[Any, Any]]) -> None:
             containers.append((value, value.copy()))
 
 
-def hashed_operand(emitter: PulseIREmitter, left: Any, right: Any) -> Any:
-    """What ``left in right`` tests for a set or dict *right*: its items
-    compared one by one when *left* is known only at run time, as such a
-    value has no hash to look up."""
+# The containers `in` looks a value up in by its hash.
+_HASHED = frozenset({dict, set, frozenset, type({}.keys())})
+
+
+def searched_operand(emitter: PulseIREmitter, left: Any, right: Any) -> Any:
+    """What ``left in right`` tests for a *right* other than a sequence. For
+    a set or dict, its items compared one by one when *left* is known only at
+    run time, as such a value has no hash to look up. An iterator is read."""
     if right.__class__ is dict and emitter._dict_items is not None:
         emitter.b.dict_whole.add(id(right))
-    if runtime_value(left):
-        return tuple(right)
+    if right.__class__ in _HASHED:
+        if runtime_value(left):
+            return tuple(right)
+    elif hasattr(right.__class__, "__next__"):
+        return _iterate(right, emitter)
     return right
 
 
@@ -1165,12 +1195,12 @@ def rejoin_error(view: DecodedCode, branch: int) -> CompilationError:
         branch > 0
         and instrs[branch - 1][0] is FOR_ITER
         and target.__class__ is int
-        and target + 1 < len(instrs)
+        and (after := target + ITER_SLOTS) < len(instrs)
         and instrs[target][0] is POP_TOP
-        and instrs[target + 1][0] is LOAD_CONST
-        and instrs[target + 1][1].__class__ is bool
+        and instrs[after][0] is LOAD_CONST
+        and instrs[after][1].__class__ is bool
     ):
-        name, word = ("any", "or") if instrs[target + 1][1] else ("all", "and")
+        name, word = ("any", "or") if instrs[after][1] else ("all", "and")
         return CompilationError(
             f"{name}() of a generator of conditions known only when the program runs is "
             f"not traced; give it a list, {name}([...]), or combine them with `{word}`",

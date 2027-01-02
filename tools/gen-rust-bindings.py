@@ -182,16 +182,52 @@ def compare_stable_layouts(
             raise ValueError(f"new fields of {record} overlap the released prefix")
 
 
-def check_stable_baseline(baseline: str, current: str, work: Path) -> None:
-    def major(header: str) -> int:
-        match = re.search(r"^#define CQP_ABI_MAJOR (\d+)$", header, re.M)
+def abi_version(header: str) -> tuple[int, int]:
+    """The ``CQP_ABI_MAJOR`` and ``CQP_ABI_MINOR`` of a public header."""
+    version = []
+    for field in ("MAJOR", "MINOR"):
+        match = re.search(rf"^#define CQP_ABI_{field} (\d+)$", header, re.M)
         if not match:
-            raise ValueError("CQP_ABI_MAJOR is missing from the public header")
-        return int(match[1])
+            raise ValueError(f"CQP_ABI_{field} is missing from the public header")
+        version.append(int(match[1]))
+    return version[0], version[1]
 
-    target_major = major(HEADER.read_text(encoding="utf-8"))
-    if not target_major:
-        return
+
+def header_records(headers: str) -> dict[str, set[str]]:
+    """The field names of each ``typedef struct { ... } cqp_name;`` in *headers*."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", headers, flags=re.S)
+    records = {}
+    for body, name in re.findall(r"typedef\s+struct\s*\w*\s*\{([^{}]*)\}\s*(cqp_\w+)\s*;", text):
+        fields = set()
+        for declaration in body.split(";"):
+            declaration = re.sub(r"\[[^\]]*\]", "", declaration).strip()
+            if not declaration:
+                continue
+            first, *more = declaration.split(",")
+            fields.add(re.findall(r"\w+", first)[-1])
+            fields.update(re.findall(r"\w+", part)[-1] for part in more)
+        records[name] = fields
+    return records
+
+
+def layout_changes(baseline: str, current: str) -> list[str]:
+    """The records whose size, alignment or field layout differs."""
+
+    def rows(report: str) -> dict[str, str]:
+        return {line.split()[0]: line for line in report.splitlines()}
+
+    before, after = rows(baseline), rows(current)
+    return sorted({name.split(".")[0] for name, row in before.items() if after.get(name) != row})
+
+
+def check_stable_baseline(baseline: str, current: str, work: Path) -> None:
+    """Compare the layouts with those at *baseline*, normally ``main``.
+
+    From ABI 1.0 a record keeps its released layout, or its released prefix,
+    for the whole major. Before 1.0 each minor is its own ABI: a layout may
+    change, but only with a higher minor than the baseline's.
+    """
+    target_major, target_minor = abi_version(HEADER.read_text(encoding="utf-8"))
     commit = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", f"{baseline}^{{commit}}"],
         cwd=ROOT,
@@ -201,8 +237,9 @@ def check_stable_baseline(baseline: str, current: str, work: Path) -> None:
     def at_baseline(path: str) -> str:
         return subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT, text=True)
 
-    if major(at_baseline(str(HEADER.relative_to(ROOT)))) != target_major:
-        print("Skipped stable layout comparison across C ABI majors")
+    base_major, base_minor = abi_version(at_baseline(str(HEADER.relative_to(ROOT))))
+    if base_major != target_major:
+        print(f"Skipped layout comparison across C ABI majors ({base_major} and {target_major})")
         return
     include = work / "baseline-include"
     headers = subprocess.check_output(
@@ -210,15 +247,45 @@ def check_stable_baseline(baseline: str, current: str, work: Path) -> None:
         cwd=ROOT,
         text=True,
     ).splitlines()
+    texts = []
     for path in headers:
         destination = include / Path(path).relative_to("core/capi/include")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(at_baseline(path), encoding="utf-8")
-    bindings = at_baseline(str(BINDINGS.relative_to(ROOT)))
-    records = record_fields(bindings)
+        texts.append(at_baseline(path))
+        destination.write_text(texts[-1], encoding="utf-8")
+    binding_path = str(BINDINGS.relative_to(ROOT))
+    if subprocess.check_output(
+        ["git", "ls-tree", "--name-only", commit, "--", binding_path], cwd=ROOT, text=True
+    ):
+        bindings = at_baseline(binding_path)
+        records = record_fields(bindings)
+    else:
+        # A baseline without Rust bindings (main before the Rust frontend):
+        # compare the records and fields its headers already have.
+        bindings = BINDINGS.read_text(encoding="utf-8")
+        present = header_records("\n".join(texts))
+        records = {
+            name: {
+                field: kind
+                for field, kind in fields.items()
+                if C_FIELD_NAMES.get((name, field), field) in present[name]
+            }
+            for name, fields in record_fields(bindings).items()
+            if name in present
+        }
     fixed = fixed_records(bindings, records)
     c_source, _ = layout_sources(records)
     old = native_c_layout(c_source, include, work, "baseline-layout")
+    if target_major == 0:
+        changed = layout_changes(old, current)
+        described = f"{len(changed)} of {len(records)} records changed layout from {baseline}"
+        if changed and target_minor <= base_minor:
+            raise ValueError(
+                f"{described} ({', '.join(changed)}) at the same C ABI 0.{target_minor}; "
+                "raise CQP_ABI_MINOR"
+            )
+        print(f"{described} (C ABI 0.{base_minor} to 0.{target_minor})")
+        return
     compare_stable_layouts(old, current, records, fixed)
     print(f"Preserved {len(fixed)} fixed layouts and {len(records) - len(fixed)} stable prefixes")
 
@@ -304,7 +371,9 @@ def main() -> int:
         action="store_true",
         help="compare checked-in Rust layouts with native C compiler layouts",
     )
-    parser.add_argument("--baseline", help="compare against the layouts at this stable ABI Git ref")
+    parser.add_argument(
+        "--baseline", help="compare against the layouts at this Git ref, normally main"
+    )
     args = parser.parse_args()
     if args.baseline and not args.check_layouts:
         parser.error("--baseline requires --check-layouts")

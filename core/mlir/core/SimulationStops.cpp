@@ -194,11 +194,19 @@ readMeasurementStop(mlir::ModuleOp module, const SimulationPathEntries &path,
                     SimulationReadoutKey *kernelKey) {
   const auto readouts = simulationReadoutOps(module);
   const pulse::Path chosen = simulationPath(path, readouts);
+  return readMeasurementStopPath(module, chosen, readouts, kernelKey);
+}
+
+std::optional<SimulationMeasurement>
+readMeasurementStopPath(mlir::ModuleOp module, const pulse::Path &chosen,
+                        llvm::ArrayRef<mlir::Operation *> readouts,
+                        SimulationReadoutKey *kernelKey) {
   const double clockGHz = simulationClockGHz(module);
   std::optional<SimulationMeasurement> next;
   mlir::Operation *selected = nullptr;
   pulse::ExecutionWalker walker(clockGHz, chosen);
   walker.toneValues = false;
+  walker.jumpKind = pulse::ExecutionWalker::JumpKind::nextMeasurement;
   pulse::AllocationTracer trace;
   walker.onReadout = [&](const pulse::Occurrence &occurrence,
                          const pulse::MeasurementKey &key) {
@@ -438,7 +446,7 @@ readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
             "classical arguments do not match their descriptors");
       for (auto value : args.slice(operand, count)) {
         if (auto key = walker.measurementKeyOf(value)) {
-          const auto result = chosen.find(*key);
+          const auto result = chosen.listed.find(*key);
           if (result == chosen.end())
             return false;
           if (iq) {

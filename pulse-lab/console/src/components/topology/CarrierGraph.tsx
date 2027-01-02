@@ -1,16 +1,23 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ReactFlow, { Background, type Edge, type Node, type ReactFlowInstance, type XYPosition } from "reactflow";
 import "reactflow/dist/style.css";
+import { carrierGraphFitOptions, carrierGraphHeight, wideGraphQuery } from "./carrierGraphViewport";
 import type { HardwareCarrier, HardwareCoupling, HardwareId, HardwareSite } from "./workspaceHardware";
 
 const nodeId = (id: HardwareId) => JSON.stringify(id);
 const label = (id: HardwareId) => typeof id === "number" ? `q${id}` : id;
-const fitOptions = { maxZoom: 1.15, padding: 0.2 };
+const fitOptions = () => carrierGraphFitOptions(
+  typeof window.matchMedia === "function" && window.matchMedia(wideGraphQuery).matches,
+);
 const button = "pl-button pl-button--sm min-w-[1.625rem]";
 const proOptions = { hideAttribution: true };
+// Every qudit stays a button in the page, reachable by keyboard and screen
+// readers, even where the desktop zoom leaves it outside the visible pane.
+// Only very large graphs render just what is in view.
+const renderAllUpTo = 200;
 
 function surfaceLayout(carriers: HardwareCarrier[], pairs: HardwareCoupling[]) {
   if (carriers.length !== 17) return;
@@ -134,12 +141,12 @@ export default function CarrierGraph({
       data: { label: <div className="flex items-stretch">
         <span aria-hidden="true" title="Drag to arrange" className="pulse-carrier-grip flex cursor-grab items-center px-1 text-[var(--pl-fg-subtle)]">⠿</span>
         {onSelect
-          ? <button type="button" aria-label={`${carrierLabel(id)}, Qudit ${id}`} aria-pressed={active}
+          ? <button type="button" aria-label={`${carrierLabel(id)}${count ? ` ${count}` : ''}, Qudit ${id}`} aria-pressed={active}
               title={[inSweep ? "Used by this sweep" : "", count ? `${count} calibration records` : ""].filter(Boolean).join(" · ") || undefined}
               className="nodrag nopan flex min-h-8 min-w-0 flex-1 items-center justify-center gap-1 px-1 font-mono text-xs font-semibold tabular-nums hover:bg-[var(--pl-surface-3)]"
               onClick={() => onSelect([id])}>
                 {inSweep && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--pl-accent)]" aria-hidden="true" />}
-                {carrierLabel(id)}{count > 0 && <sup aria-hidden="true" className="text-[0.625rem]">{count}</sup>}
+                {carrierLabel(id)}{count > 0 && <>{' '}<sup aria-hidden="true" className="text-[0.625rem]">{count}</sup></>}
               </button>
           : <span className="flex min-h-8 min-w-0 flex-1 items-center justify-center font-mono text-xs">{carrierLabel(id)}</span>}
       </div> },
@@ -167,12 +174,19 @@ export default function CarrierGraph({
   useEffect(() => {
     if (!container.current || typeof ResizeObserver === "undefined") return;
     let frame = 0;
-    const observer = new ResizeObserver(() => {
+    const scheduleFit = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { void flow.current?.fitView(fitOptions); });
-    });
+      frame = requestAnimationFrame(() => { void flow.current?.fitView(fitOptions()); });
+    };
+    const observer = new ResizeObserver(scheduleFit);
+    const media = typeof window.matchMedia === "function" ? window.matchMedia(wideGraphQuery) : undefined;
     observer.observe(container.current);
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+    media?.addEventListener("change", scheduleFit);
+    return () => {
+      observer.disconnect();
+      media?.removeEventListener("change", scheduleFit);
+      cancelAnimationFrame(frame);
+    };
   }, [nodes.length]);
 
   if (!nodes.length) return null;
@@ -191,25 +205,27 @@ export default function CarrierGraph({
         </select>}
         <button type="button" className={button} aria-label="Zoom out" onClick={() => void flow.current?.zoomOut()}>−</button>
         <button type="button" className={button} aria-label="Zoom in" onClick={() => void flow.current?.zoomIn()}>+</button>
-        <button type="button" className={button} onClick={() => void flow.current?.fitView(fitOptions)}>Fit graph</button>
+        <button type="button" className={button} onClick={() => void flow.current?.fitView(fitOptions())}>Fit graph</button>
         {!!Object.keys(moved).length && <button type="button" className={button} onClick={() => {
-          setMoved({}); requestAnimationFrame(() => { void flow.current?.fitView(fitOptions); });
+          setMoved({}); requestAnimationFrame(() => { void flow.current?.fitView(fitOptions()); });
         }}>Reset arrangement</button>}
       </div>
     </div>
-    <div ref={container} className="h-56 overflow-hidden rounded-[var(--pl-radius-md)] border border-[var(--pl-line)] bg-[var(--pl-surface-0)]"
+    <div ref={container} className="h-56 xl:h-[var(--carrier-graph-height)] overflow-hidden rounded-[var(--pl-radius-md)] border border-[var(--pl-line)] bg-[var(--pl-surface-0)]"
+      style={{ "--carrier-graph-height": `${carrierGraphHeight(positions.points)}px` } as CSSProperties}
       role="region" aria-label={regionLabel}>
-      <ReactFlow nodes={nodes} edges={edges} minZoom={0.15} fitView fitViewOptions={fitOptions} proOptions={proOptions}
+      <ReactFlow id="carrier-graph" nodes={nodes} edges={edges} minZoom={0.15} fitView fitViewOptions={fitOptions()} proOptions={proOptions}
         onInit={instance => { flow.current = instance; }}
         onEdgeClick={(_event, edge) => { if (edge.data) onSelect?.(edge.data); }}
         onNodeDragStop={(_event, node) => setMoved(current => ({ ...current, [node.id]: node.position }))}
         nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
-        onlyRenderVisibleElements zoomOnScroll={false}>
+        onlyRenderVisibleElements={nodes.length > renderAllUpTo} zoomOnScroll={false}>
         <Background color="var(--pl-line-strong)" gap={16} />
       </ReactFlow>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--pl-fg-muted)]">
       {positions.physical && <p>Positions come from the device sites.</p>}
+      <p className="hidden xl:block">Drag the background to pan; zoom out to see more qudits.</p>
       <a href="https://reactflow.dev" target="_blank" rel="noopener noreferrer" aria-label="React Flow attribution"
         className="pl-graph-attribution ml-auto hover:underline">React Flow</a>
     </div>

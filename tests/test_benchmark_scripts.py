@@ -248,13 +248,13 @@ def test_a_size_the_sweeps_cannot_measure_is_refused(option: str, value: str) ->
     assert option in done.stderr
 
 
-# benchmarks/simulation/sweep_batching.py: its wait sweep runs, and gives
-# what the loop gives (the script checks).
+# The script checks each sweep against a loop of separate simulations.
 
 
-def test_the_sweep_benchmark_sweeps_a_wait() -> None:
+@pytest.mark.parametrize("register", ["2q-wait", "2q-expect"])
+def test_the_sweep_benchmark_matches_the_loop(register: str) -> None:
     script = _REPO_ROOT / "benchmarks" / "simulation" / "sweep_batching.py"
-    options = ("--registers", "2q-wait", "--members", "3", "--repeats", "1", "--json")
+    options = ("--registers", register, "--members", "3", "--repeats", "1", "--json")
     done = subprocess.run(
         [sys.executable, str(script), *options],
         capture_output=True,
@@ -264,4 +264,4 @@ def test_the_sweep_benchmark_sweeps_a_wait() -> None:
     )
     assert done.returncode == 0, done.stderr
     (row,) = json.loads(done.stdout)
-    assert (row["register"], row["dimension"], row["members"]) == ("2q-wait", 9, 3)
+    assert (row["register"], row["dimension"], row["members"]) == (register, 9, 3)

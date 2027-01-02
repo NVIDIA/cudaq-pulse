@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { rpc } from "../../../pulse/rpc";
 import { browserRuntime } from "../../../pulse/runtimeMode";
 import { recordChange } from "../../../design/history";
@@ -113,6 +113,13 @@ export default function VisualTimeline({ text, path, readOnly, onEdit }: {
     setPxPerNs(undefined);
   }, [path]);
 
+  // A drag belongs to the text it started on. After an outside change its block may be gone or its
+  // key may name another one, and a removed block never hears that it lost the pointer.
+  useLayoutEffect(() => {
+    drag.current = null;
+    setPreview(undefined);
+  }, [text]);
+
   useEffect(() => {
     let current = true;
     loadGrids().then(found => {
@@ -203,6 +210,12 @@ export default function VisualTimeline({ text, path, readOnly, onEdit }: {
     const block = blockFor(active.key);
     // A release can arrive before React has rendered the final preview.
     if (block && active.preview) applyPreview(block, active.preview);
+    setPreview(undefined);
+  }
+
+  function cancelDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = null;
     setPreview(undefined);
   }
 
@@ -314,7 +327,9 @@ export default function VisualTimeline({ text, path, readOnly, onEdit }: {
               aria-label={description + (readOnly ? "" : block.marker ? "" : ". Arrow keys move, Shift and arrows resize, Up and Down change amplitude.")}
               className={`pl-tl__block pl-tone-${tone}${block.marker ? " is-marker" : ""}${isSelected ? " is-selected" : ""}${values ? " is-dragging" : ""}${block.movable && !readOnly ? " is-movable" : ""}`}
               style={{ left, top: 24 + lane * LANE + 4, width: block.marker ? undefined : blockWidth, height: LANE - 8 }}
-              onPointerDown={event => startDrag(event, block)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
+              onPointerDown={event => startDrag(event, block)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={cancelDrag}
+              // A touch starts captured by the handle under it; only the block's own loss counts.
+              onLostPointerCapture={event => { if (event.target === event.currentTarget) cancelDrag(event); }}
               onFocus={() => setSelected(block.key)} onKeyDown={event => keyboard(event, block)}>
               {block.marker ? <span className="pl-tl__marker-label">{block.kind}</span> : <>
                 {block.kind !== "wait" && <svg className="pl-tl__envelope" width={blockWidth} height={LANE - 8} aria-hidden="true">

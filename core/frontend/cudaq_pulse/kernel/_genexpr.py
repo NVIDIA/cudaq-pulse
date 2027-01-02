@@ -12,6 +12,7 @@ read."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from operator import length_hint
 from types import CodeType
 from typing import Any
 
@@ -22,6 +23,23 @@ from .ir_builder import IRValue
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
+
+
+class Generated(_Unrolled):
+    """What a generator expression returns: an iterator, for ``next()`` and
+    Python's functions, over the items it yielded."""
+
+    __slots__ = ()
+
+    def __iter__(self) -> Generated:
+        return self
+
+    def __next__(self) -> Any:
+        return next(self.it)
+
+    def __length_hint__(self) -> Any:
+        left = length_hint(self.it, -1)
+        return NotImplemented if left < 0 else left
 
 
 class _Yielded(list[Any]):
@@ -65,9 +83,11 @@ def run(emitter: PulseIREmitter, code: CodeType, call_args: list[Any]) -> None:
     emitter._refresh_lines()
     if isinstance(yielded, _Yielded):
         yielded.note()
-        emitter.stack.append(_Unrolled(_assigning(emitter.locals, yielded, entered)))
+        made = Generated(_assigning(emitter.locals, yielded, entered))
     else:
-        emitter.stack.append(_Unrolled(iter(yielded)))
+        made = Generated(iter(yielded))
+    emitter._note_fresh(made)
+    emitter.stack.append(made)
 
 
 def _assigning(

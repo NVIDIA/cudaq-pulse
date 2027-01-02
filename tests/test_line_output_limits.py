@@ -623,6 +623,20 @@ def test_on_a_faster_clock_a_sample_per_cycle_steps_more_per_ns():
         ).lower(fast.qudits[0])
 
 
+def test_a_line_that_outputs_four_samples_in_three_cycles_has_a_slew_too():
+    system = ladder_target(4, clock_ghz=1.8)
+    _, node = _SHAPES["gaussian"]
+    # Every third of four samples per cycle is one of 2.4 GHz at 1.8 GHz.
+    z = sample_waveform({**node, "params": {**node["params"], "duration": 36.0}}, 36, 4)[::3]
+    slew = float(np.abs(np.diff(np.concatenate(([0.0], z, [0.0])))).max()) * 2.4
+    kernel = _one(lambda: gaussian(36, 0.3, 10.0))
+    _fits(kernel, _box(max_slew_per_ns=slew, sample_rate_ghz=2.4), system.qudits[0])
+    error = _refused(
+        kernel, _box(max_slew_per_ns=slew * (1 - 1e-6), sample_rate_ghz=2.4), system.qudits[0]
+    )
+    assert f"changes by {slew:.6g} per ns" in str(error)
+
+
 def test_the_export_lists_every_field_of_a_controller_but_these():
     import dataclasses
 

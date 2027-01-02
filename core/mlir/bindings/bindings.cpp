@@ -6362,9 +6362,68 @@ public:
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     auto readouts = readoutOps();
     pulse::Path chosen = toPath(path, readouts);
+    return outcome_reads(chosen, readouts);
+  }
+
+  /// A dense path of one readout: iterations [0, length) are outcome 0,
+  /// except `index` (none if negative), which is `outcome`.
+  pulse::Path densePath(int64_t length, int64_t index, int64_t outcome,
+                        llvm::ArrayRef<mlir::Operation *> readouts) {
+    if (readouts.empty() || length < 0)
+      throw std::invalid_argument(
+          "a dense path needs one readout and a length");
+    pulse::Path path;
+    path.denseReadout = readouts.front();
+    path.denseLength = length;
+    if (index >= 0)
+      path[{readouts.front(), std::vector<int64_t>{index}}] = outcome;
+    return path;
+  }
+
+  std::optional<Measurement>
+  next_measurement_dense(int64_t length, int64_t index, int64_t outcome) {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    if (simulation::loaded()) [[unlikely]]
+      if (!expectations().empty())
+        throw ExpectationsHeld("the program takes expectations");
+    auto readouts = readoutOps();
+    return cudaq_pulse::readMeasurementStopPath(
+        *module_, densePath(length, index, outcome, readouts), readouts);
+  }
+
+  /// outcome_reads for a dense path, listing only the one measurement whose
+  /// outcome is not 0 (if any): the process map reads no other entry.
+  OutcomeReads outcome_reads_dense(int64_t length, int64_t index,
+                                   int64_t outcome) {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    auto readouts = readoutOps();
+    OutcomeReads result =
+        outcome_reads(densePath(length, index, outcome, readouts), readouts);
+    if (index < 0) {
+      std::get<0>(result).clear();
+      std::get<1>(result).clear();
+      return result;
+    }
+    auto keep = [&](int64_t readout, const std::vector<int64_t> &iteration) {
+      return readout == 0 && iteration.size() == 1 && iteration[0] == index;
+    };
+    auto &ended = std::get<0>(result);
+    std::erase_if(ended, [&](const auto &e) {
+      return !keep(std::get<0>(e), std::get<1>(e));
+    });
+    auto &open = std::get<1>(result);
+    std::erase_if(open,
+                  [&](const auto &e) { return !keep(e.first, e.second); });
+    return result;
+  }
+
+  OutcomeReads outcome_reads(const pulse::Path &chosen,
+                             llvm::ArrayRef<mlir::Operation *> readouts) {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
     double clockGHz = clock();
     pulse::ExecutionWalker walker(clockGHz, chosen);
     walker.toneValues = false;
+    walker.jumpKind = pulse::ExecutionWalker::JumpKind::outcomeReads;
     pulse::ExecutionWalker::OutcomeReads found;
     walker.reads = &found;
     auto function = getFuncOp();
@@ -10465,7 +10524,15 @@ NB_MODULE(_cudaq_pulse_native, m) {
       .def("next_measurement", &PulseModule::next_measurement,
            nb::call_guard<nb::gil_scoped_release>(),
            "The next measurement without an outcome on a path", nb::arg("path"))
-      .def("outcome_reads", &PulseModule::outcome_reads,
+      .def("next_measurement_dense", &PulseModule::next_measurement_dense,
+           nb::call_guard<nb::gil_scoped_release>(),
+           "next_measurement for a dense path [length, index, outcome]")
+      .def("outcome_reads_dense", &PulseModule::outcome_reads_dense,
+           nb::call_guard<nb::gil_scoped_release>(),
+           "outcome_reads for a dense path [length, index, outcome]")
+      .def("outcome_reads",
+           nb::overload_cast<const std::vector<std::vector<int64_t>> &>(
+               &PulseModule::outcome_reads),
            nb::call_guard<nb::gil_scoped_release>(),
            "How the program uses the outcomes of its measurements along a "
            "path: (per measurement that a branch which ran tests: readout "

@@ -160,6 +160,14 @@ kbd, .pl-kbd {
 :focus-visible { outline: none; box-shadow: var(--pl-focus); border-radius: var(--pl-radius-xs); }
 :focus:not(:focus-visible) { outline: none; }
 
+@media (forced-colors: active) {
+  /* Shadows disappear in forced colors. Override component outline resets. */
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+}
+
 /* ------------------------------------------------------------------ Scrollbars */
 * { scrollbar-width: thin; scrollbar-color: var(--pl-line-strong) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -176,15 +184,6 @@ kbd, .pl-kbd {
 /* Legacy translucent accent fills render as the Phosphor soft accent. */
 .bg-\[var\(--accent\)\]\/10, .aria-\[current\=location\]\:bg-\[var\(--accent\)\]\/10[aria-current="location"] { background-color: var(--pl-accent-soft) !important; }
 .border-\[var\(--accent\)\] { border-color: var(--pl-accent-line) !important; }
-/* Status palette: the raw Tailwind hues fail AA on light surfaces (rose-400 2.7:1, amber-400 1.7:1). */
-.text-rose-400, .text-red-400, .text-red-500 { color: var(--pl-danger-fg) !important; }
-.text-emerald-400, .text-green-400, .text-green-500 { color: var(--pl-success-fg) !important; }
-.text-amber-400, .text-amber-500, .text-yellow-400 { color: var(--pl-warning-fg) !important; }
-.text-amber-500\/70 { color: var(--pl-warning-fg) !important; }
-.border-amber-500\/50, .border-amber-500\/40 { border-color: color-mix(in srgb, var(--pl-warning-fg) 45%, transparent) !important; }
-.bg-amber-500\/20 { background-color: var(--pl-warning-soft) !important; }
-.bg-amber-500 { background-color: var(--pl-warning-fill) !important; color: #111 !important; }
-.bg-red-600 { background-color: var(--pl-danger-fill) !important; }
 .text-black { color: var(--pl-on-accent); }
 .bg-\[var\(--accent\)\] { background-color: var(--pl-accent); }
 .bg-\[var\(--accent\)\]:not(:disabled):hover { background-color: var(--pl-accent-hover); }

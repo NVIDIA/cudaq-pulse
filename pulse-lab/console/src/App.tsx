@@ -460,8 +460,10 @@ const AppShell = () => {
           <h3 id="pulse-assistant-construction" className="text-sm font-semibold">Under construction</h3>
           <p className="text-xs text-[var(--muted)]">The experiment assistant is available in the local Pulse Lab.</p>
         </section> : <Suspense fallback={<p role="status" className="text-xs text-[var(--muted)]">Loading experiment assistant…</p>}>
-          <PulseAssistant defaultRecipe={currentRecipe || undefined} requestedProposal={proposalId}
-            onApplied={() => setRecipeRevision(revision => revision + 1)} onNavigate={() => setCopilotOpen(false)} />
+          <ErrorBoundary view="Experiment assistant" resetKey={pathname}>
+            <PulseAssistant defaultRecipe={currentRecipe || undefined} requestedProposal={proposalId}
+              onApplied={() => setRecipeRevision(revision => revision + 1)} onNavigate={() => setCopilotOpen(false)} />
+          </ErrorBoundary>
         </Suspense>}
       </div>
     </dialog>
@@ -495,20 +497,19 @@ const AppShell = () => {
     event.currentTarget.focus({ preventScroll: true });
     setPaletteOpen(true);
   }} aria-haspopup="dialog"
-    aria-label="Search or run a command" aria-keyshortcuts="Meta+K Control+K">
+    aria-label="Search workspace ⌘K" aria-keyshortcuts="Meta+K Control+K">
     <Icon name="search" size={15} />
     <span className="pl-search__text">Search workspace</span>
-    <span className="pl-search__keys" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd></span>
+    {' '}<span className="pl-search__keys" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd></span>
   </button>;
 
   const topbar = <header className="pl-topbar">
     {brand}
     {workspace && <button type="button" aria-haspopup="dialog" onClick={() => setWorkspaceDialogOpen(true)} className="pl-context"
-      aria-label={`Switch workspace (current: ${workspace.name})`}
-      aria-description={starter ? "Simulated workspace" : undefined}>
+      aria-label={`${workspace.name}${starter ? " Simulated" : ""}. Switch workspace`}>
       <Icon name="folder" size={15} />
       <span className="pl-context__text"><span className="pl-context__name">{workspace.name}</span>
-        {starter && <span className="pl-badge">Simulated</span>}</span>
+        {' '}{starter && <span className="pl-badge">Simulated</span>}</span>
       <Icon name="chevronDown" size={14} />
     </button>}
     <div className="pl-topbar__actions">
@@ -564,21 +565,31 @@ const AppShell = () => {
           }
         >
           {(compilerOpened || compilerActive) && <div hidden={!compilerActive}>
-            <CompilerTab active={compilerActive} toolchain={toolchain} savedRevision={recipeRevision} starter={starter} />
+            <ErrorBoundary view="Compiler" resetKey={pathname}>
+              <CompilerTab active={compilerActive} toolchain={toolchain} savedRevision={recipeRevision} starter={starter} />
+            </ErrorBoundary>
           </div>}
           <ControlDraftProvider key={workspace.root}>
             <Routes>
               <Route path="/" element={null} />
-              <Route path="/device" element={<DeviceWorkspace workspace={workspace} starter={starter}
-                recipeRevision={recipeRevision} refreshWorkspace={refresh} />} />
-              <Route path="/calibration" element={<CalibrationWorkspace workspace={workspace} toolchain={toolchain}
-                recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />} />
+              <Route path="/device" element={<ErrorBoundary view="Device" resetKey={pathname}>
+                <DeviceWorkspace workspace={workspace} starter={starter}
+                  recipeRevision={recipeRevision} refreshWorkspace={refresh} />
+              </ErrorBoundary>} />
+              <Route path="/calibration" element={<ErrorBoundary view="Calibration" resetKey={pathname}>
+                <CalibrationWorkspace workspace={workspace} toolchain={toolchain}
+                  recipeRevision={recipeRevision} onRecipeSaved={() => setRecipeRevision(revision => revision + 1)} />
+              </ErrorBoundary>} />
               <Route path="/run" element={deviceAnchors.has(hash) ? <LegacyRoute to="/device" />
                 : legacyRunAnchors.has(hash)
                   ? <Navigate replace to={{ pathname, search, hash: hash === "#readout" ? "measurements" : "recorded-run" }} />
-                  : <RunWorkspace key={sharedLink} toolchain={toolchain} recipeRevision={recipeRevision}
-                    starter={starter} workspaceId={workspaceEntry?.id} />} />
-              {browserRuntime && <Route path="/artifact" element={<BrowserArtifact />} />}
+                  : <ErrorBoundary key={sharedLink} view="Run" resetKey={pathname}>
+                    <RunWorkspace toolchain={toolchain} recipeRevision={recipeRevision}
+                      starter={starter} workspaceId={workspaceEntry?.id} />
+                  </ErrorBoundary>} />
+              {browserRuntime && <Route path="/artifact" element={<ErrorBoundary view="Artifact" resetKey={pathname}>
+                <BrowserArtifact />
+              </ErrorBoundary>} />}
               {/* Legacy redirects */}
               <Route path="/qec/*" element={<Navigate to={legacyQecLocation(search)} replace />} />
               <Route path="/compiler" element={<LegacyRoute to="/" />} />
@@ -609,8 +620,8 @@ const AppShell = () => {
               {[0, 1, 2].map(index => <div key={index} className="pl-skeleton h-44" />)}
             </div> : (
               <>
-                {error && <p className="mb-4 break-words text-sm text-rose-400" role="alert">{error}</p>}
-                <WorkspacePicker entries={entries} onChanged={refresh} />
+                {error && <p className="mb-4 break-words text-sm text-danger" role="alert">{error}</p>}
+                <WorkspacePicker entries={entries} launcherError={error} onChanged={refresh} />
               </>
             )}
           </main>
@@ -629,7 +640,9 @@ const AppShell = () => {
 
       {/* Learn Panel Slide-over: its glossary and KaTeX chunks load on first use. */}
       {learnTopic && <Suspense fallback={null}>
-        <LearnPanel />
+        <ErrorBoundary view="Learn" resetKey={pathname} onDismiss={() => setLearnTopic(null)}>
+          <LearnPanel />
+        </ErrorBoundary>
       </Suspense>}
 
       {/* Settings Slide-over */}
@@ -668,7 +681,7 @@ const AppShell = () => {
             {workspace && <button type="button" className="pl-button" onClick={() => startTour(settingsToggle.current)}>Start guided tour</button>}
             <p style={{ color: `var(--pl-${statusTone}-fg)` }}>{connectionLabel}</p>
             {workspace && <><strong className="text-sm">{workspace.name}</strong><p className="break-all font-mono text-[var(--muted)]">{workspace.root}</p></>}
-            {error && <p role="alert" className="text-rose-400">{error}</p>}
+            {error && <p role="alert" className="text-danger">{error}</p>}
             {workspace && !browserRuntime && <a href={scopedUrl("/lab")} className="pl-link-row">Open advanced workbench <Icon name="chevronRight" size={14} /></a>}
           </section>
           {workspace && !browserRuntime && <ProjectEnvironment visible={settingsOpen} focusField={settingsField}

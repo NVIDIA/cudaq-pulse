@@ -80,6 +80,21 @@ def summary(program: Any, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
     ``summary(compiled.lower(*args))``, and where the control system refuses
     that schedule and ``lower`` raises ``ControllerLimitError``, it is the
     refused schedule's summary, with every limit it is past.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import systems
+        from cudaq_pulse.summary import summary
+
+        @pulse.kernel
+        def excite(q):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        device = systems.transmon_lattice(2)
+        program = excite.lower(device.qudits[0])
+        report = summary(program)
+        print(report["duration_cycles"], report["pulses"])
     """
     if isinstance(program, ScheduledKernel):
         if args or kwargs:
@@ -212,6 +227,7 @@ def _peaks(
     the ``rcp`` schedules count them, and whether that is exact."""
     from . import _concurrency, _loops
 
+    counted = _concurrency._COUNTED
     limits = {kind: 0 for kind in _PLAYED}
     machine = lowered.options.machine
     shifts: Mapping[tuple[str, int], int] = {}
@@ -235,14 +251,18 @@ def _peaks(
                 count = _concurrency._AtOnce(0, events, timed)
                 count.sweep(
                     sorted(
-                        ((*timed[i], events[i], ()) for i in timed if events[i]["kind"] == kind),
+                        (
+                            (*timed[i], events[i], ())
+                            for i in timed
+                            if counted[events[i]["kind"]] == kind
+                        ),
                         key=_concurrency._first,
                     )
                 )
                 out[kind] = count.most
         else:
             tree, chains = _loops._tree(events, repeats, periods)
-            kinds = {i: events[i]["kind"] for i in timed}
+            kinds = {i: counted[events[i]["kind"]] for i in timed}
             split = _loops._split(tree, kinds.get)
             for kind in _PLAYED:
                 nodes = split.get(kind, [])

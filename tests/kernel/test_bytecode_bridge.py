@@ -382,6 +382,59 @@ class TestForLoop:
         assert amps == [1.0, 0.25, 0.25]
         assert not any(op.kind.startswith("scf.") for op in ir.ops)
 
+    @pytest.mark.parametrize(
+        "read",
+        [
+            "for n in amps:\n            break",
+            "n, *rest = [*amps, 9]",
+            "n = len([*amps])",
+            "n = len({*amps})",
+            "n = len([a for a in amps])",
+            "n = len(list(a for a in amps))",
+            "n = max(0, 1, *amps)",
+            "n = 1 if 7 in amps else 2",
+            "n = []\n        n += amps\n        n = len(n)",
+            "n = []\n        n[:] = amps\n        n = len(n)",
+        ],
+    )
+    def test_an_iterator_the_body_reads_itself_unrolls(self, read):
+        source = (
+            "def loop_test(q0):\n"
+            "    d0 = get_drive_line(q0)\n"
+            "    amps = iter(range(1, 8))\n"
+            "    for _ in range(3):\n"
+            f"        {read}\n"
+            "        drive(d0, square(10, 0.1 * n))\n"
+        )
+        driven: list[float] = []
+        plain = {
+            "get_drive_line": lambda q: None,
+            "square": lambda duration, amplitude: amplitude,
+            "drive": lambda line, amplitude: driven.append(amplitude),
+        }
+        exec(source, plain)
+        plain["loop_test"](None)
+        drives = "".join(f"    drive(d0, square(10, {amp!r}))\n" for amp in driven)
+        written_out = f"def loop_test(q0):\n    d0 = get_drive_line(q0)\n{drives}"
+        traced = []
+        for text in (source, written_out):
+            scope: dict = {}
+            exec(text, scope)
+            traced.append(kernel(unroll_threshold=0)(scope["loop_test"]).lower(Q[0]).mlir())
+        assert traced[0] == traced[1]
+
+    def test_unpacking_an_iterator_a_second_time_finds_it_empty(self):
+
+        def loop_test(q0):
+            d0 = get_drive_line(q0)
+            amps = iter([0.25, 0.5])
+            for _ in range(3):
+                a, b = amps
+                drive(d0, square(10, a + b))
+
+        with pytest.raises(CompilationError, match=r"expected 2, got 0"):
+            _rolled(loop_test)(Q[0])
+
     def test_a_body_that_does_not_roll_starts_from_the_state_before_the_loop(self):
 
         def loop_test(q0):

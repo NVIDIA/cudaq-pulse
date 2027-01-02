@@ -10,7 +10,7 @@ const enginePath = process.argv[2];
 assert(enginePath, "Pass the path to the built pulse_engine.mjs");
 const { default: createPulseEngine } = await import(pathToFileURL(resolve(enginePath)));
 const engine = await createPulseEngine();
-assert.equal(engine._cqp_abi_version(), 1 << 16);
+assert.equal(engine._cqp_abi_version(), 59);
 
 function call(request) {
   const result = engine.ccall("pulse_engine_run_json", "number", ["string"], [JSON.stringify(request)]);

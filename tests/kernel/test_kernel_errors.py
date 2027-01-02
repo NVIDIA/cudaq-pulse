@@ -1293,11 +1293,11 @@ def test_a_failing_call_keeps_the_call_form():
     with pytest.raises(CompilationError) as e:
         _refused("wait(d, divmod(8, 0)[0])").lower(Q[0], 0.5)
     says = _python_says(lambda: divmod(8, 0))
-    assert str(e.value) == f"failed to evaluate divmod([8, 0]): {says}"
+    assert str(e.value) == f"failed to evaluate divmod(8, 0): {says}"
     # So does a function Python runs: the operator in it is not the trace's.
     with pytest.raises(CompilationError) as e:
         _refused("wait(d, helper(0))", helper=helper).lower(Q[0], 0.5)
-    assert str(e.value) == f"failed to evaluate helper([0]): {_python_says(lambda: 8 // 0)}"
+    assert str(e.value) == f"failed to evaluate helper(0): {_python_says(lambda: 8 // 0)}"
 
 
 @pytest.mark.parametrize(
@@ -1358,6 +1358,22 @@ def test_unsupported_constructs_say_what_they_are(body, message):
     with pytest.raises(CompilationError, match=message) as e:
         python_ir(pulse.kernel(namespace["k"]), Q[0])
     assert "bytecode" not in str(e.value)
+
+
+def test_an_unsupported_try_points_to_the_try_line():
+    @pulse.kernel
+    def k(q):
+        try:
+            # Pick the first amplitude.
+            amps = [0.1, 0.2]
+            drive(get_drive_line(q), square(16, amps[0]))
+        except IndexError:
+            pass
+
+    with pytest.raises(CompilationError, match="try and with statements") as e:
+        python_ir(k, Q[0])
+    assert e.value.location.line == k.__wrapped__.__code__.co_firstlineno + 2
+    assert "try:" in _note(e)
 
 
 def _enclosed(body, call="k"):
@@ -1425,6 +1441,29 @@ def _named(body, **scope):
         namespace,
     )
     return pulse.compile(pulse.kernel(namespace["k"]))
+
+
+@pytest.mark.level1
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("x = sum([s0, s1])", "cannot trace sum() of a measurement result"),
+        ("x = max((s0, s1))", "cannot trace"),
+        (
+            "outcomes = [readout(r, square(200, 0.05)) for _ in range(3)]\n    x = sum(outcomes)",
+            "cannot trace sum() of a measurement result",
+        ),
+        ("x = max([s0, 1], 1)", "cannot trace max() of a measurement result"),
+    ],
+)
+def test_a_call_with_measurement_results_in_a_container_names_the_runtime_value(body, message):
+    with pytest.raises(CompilationError) as e:
+        _named(body).lower(Q[0])
+    assert str(e.value).startswith(message)
+    assert "known only when the program runs" in str(e.value)
+    assert "branch on it directly" in str(e.value)
+    assert e.value.code == "runtime_value"
+    assert not _INTERNAL_NAME.search(str(e.value))
 
 
 @pytest.mark.parametrize(
@@ -1583,11 +1622,6 @@ class _Shown:
         return self.text
 
 
-# A value of a class named as the tracer's, for the texts in which Python
-# names the class of what it was given.
-_IR_VALUE = type("IRValue", (), {})()
-
-
 @pytest.mark.parametrize(
     ("body", "written", "says"),
     [
@@ -1595,42 +1629,32 @@ _IR_VALUE = type("IRValue", (), {})()
         # words, taken from the same call on plain values.
         (
             "L = []\n    L.append(d, r)",
-            "failed to evaluate append([drive line, readout line])",
+            "failed to evaluate append(drive line, readout line)",
             lambda: [].append(1, 2),
         ),
         (
             "L = []\n    L.insert(d)",
-            "failed to evaluate insert([drive line])",
+            "failed to evaluate insert(drive line)",
             lambda: [].insert(1),
         ),
         (
             "x = isinstance(d, 5)",
-            "failed to evaluate isinstance([drive line, 5])",
+            "failed to evaluate isinstance(drive line, 5)",
             lambda: isinstance(1, 5),
         ),
         (
             "x = sorted([d], key=5)",
-            "failed to evaluate sorted([[drive line]])",
+            "failed to evaluate sorted([drive line], key=5)",
             lambda: sorted([1], key=5),
         ),
         (
             "x = int(d, base=2)",
-            "failed to evaluate int([drive line])",
+            "failed to evaluate int(drive line, base=2)",
             lambda: int(1.5, base=2),
         ),
         (
-            "x = max([s0, 1], 1)",
-            "failed to evaluate max([[measurement, 1], 1])",
-            lambda: max([object(), 1], 1),
-        ),
-        (
-            "x = sum([s0, s1])",
-            "failed to evaluate sum([[measurement, measurement]])",
-            lambda: sum([_IR_VALUE, _IR_VALUE]),
-        ),
-        (
             "L = [1]\n    x = L.index([d])",
-            "failed to evaluate index([[drive line]])",
+            "failed to evaluate index([drive line])",
             lambda: [1].index([_Shown("drive line")]),
         ),
         # Not a list, tuple or string: the TypeError is the dict's, of an unhashable key.
@@ -1647,13 +1671,13 @@ _IR_VALUE = type("IRValue", (), {})()
         # The library's own words for a key that is not there.
         ("x = {0: 1}[s0]", "subscript failed: dict[measurement]", "measurement"),
         # A callable that fails for its own reason, whatever it was given.
-        ("x = fails(not s0)", "([(not measurement)])", "division by zero"),
-        ("x = missing(not s0)", "([(not measurement)])", lambda: {}["nokey"]),
-        ("x = own(not s0)", "([(not measurement)])", "mine in helper"),
-        ("x = fails([d, r])", "([[drive line, readout line]])", "division by zero"),
+        ("x = fails(not s0)", "((not measurement))", "division by zero"),
+        ("x = missing(not s0)", "((not measurement))", lambda: {}["nokey"]),
+        ("x = own(not s0)", "((not measurement))", "mine in helper"),
+        ("x = fails([d, r])", "([drive line, readout line])", "division by zero"),
         # A function of one number that fails with another class than TypeError.
-        ("x = of_math(d)", "of_math([drive line])", "own reason"),
-        ("x = of_math(not s0)", "of_math([(not measurement)])", "own reason"),
+        ("x = of_math(d)", "of_math(drive line)", "own reason"),
+        ("x = of_math(not s0)", "of_math((not measurement))", "own reason"),
     ],
 )
 def test_an_error_that_is_not_the_pulse_values_keeps_pythons_message(body, written, says):
@@ -1678,7 +1702,12 @@ def test_an_error_that_is_not_the_pulse_values_keeps_pythons_message(body, writt
 @pytest.mark.parametrize(
     ("body", "written", "operation"),
     [
-        ("x = int('a')", "failed to evaluate int(['a'])", lambda: int("a")),
+        ("x = int('a')", "failed to evaluate int('a')", lambda: int("a")),
+        (
+            "x = int('x', base=16)",
+            "failed to evaluate int('x', base=16)",
+            lambda: int("x", base=16),
+        ),
         ("x = [1, 2][5]", "subscript failed: list[5]", lambda: [1, 2][5]),
         ("x = {0: 1}['k']", "subscript failed: dict['k']", lambda: {0: 1}["k"]),
         ("x = [None][0][0]", "subscript failed: NoneType[0]", lambda: [None][0][0]),

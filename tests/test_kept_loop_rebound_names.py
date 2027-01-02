@@ -983,6 +983,35 @@ def k(q, o):
         _PASS,
     ),
     "few_rounds_ten_deep_past_them": (_drives_read_first("for i in range(2):", 9, 10), _PASS),
+    # Repeating a nest must use the waveform entering it this time.
+    "a_different_waveform_each_visit": (
+        """
+def k(q, o):
+    d = get_drive_line(q)
+    for width in (16, 24, 32):
+        w = square(width, 0.15)
+        for i in range(3):
+            for j in range(9):
+                _drv(d, w)
+                w = square(8, 0.1)
+""",
+        None,
+    ),
+    # A later visit can skip the inner assignment altogether.
+    "an_empty_inner_loop_on_the_second_visit": (
+        """
+def k(q, o):
+    d = get_drive_line(q)
+    for n in (9, 0, 9):
+        w = square(16, 0.15)
+        for i in range(3):
+            for j in range(n):
+                _drv(d, w)
+                w = square(8, 0.1)
+        _drv(d, w)
+""",
+        None,
+    ),
     "a_name_added_to_around": (
         _drives_read_first("for i in range(10):\n        t += 1", 100),
         None,

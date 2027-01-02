@@ -366,6 +366,22 @@ it("checks again when creating the run if a file changed after planning", async 
   }
 });
 
+it.each([
+  ["text/html; charset=utf-8", "<!-- app shell --><html>App shell</html>"],
+  ["text/plain", "  \n<!doctype html><html>App shell</html>"],
+])("does not seed the workspace with a fallback page served as %s", async (type, text) => {
+  const original = mock.stored.get(sourceKey);
+  mock.stored.delete(sourceKey);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(text, { headers: { "Content-Type": type } })));
+  try {
+    await expect(browserRpc("read_file", { path: "routines/chevron.mlir" }))
+      .rejects.toMatchObject({ code: "starter_unavailable" });
+    expect(mock.stored.has(sourceKey)).toBe(false);
+  } finally {
+    mock.stored.set(sourceKey, original);
+  }
+});
+
 it("retries a failed starter pack when a loose asset was unavailable", async () => {
   const original = mock.stored.get(sourceKey);
   mock.stored.delete(sourceKey);

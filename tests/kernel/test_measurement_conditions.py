@@ -81,6 +81,45 @@ def test_a_kept_condition_compiles_as_the_condition_in_the_if(condition, _):
     assert runs[0].outcomes == runs[1].outcomes and runs[0].ends_ns == runs[1].ends_ns
 
 
+@pytest.mark.parametrize("combine", [any, all])
+def test_a_condition_can_combine_many_measurements(combine):
+    @pulse.kernel
+    def k(a, b):
+        bits = [readout(get_readout_line(a), square(40, 0.05)) for _ in range(100)]
+        if combine(bits):
+            readout(get_readout_line(b), square(40, 0.05))
+
+    low = k.lower(*_DEVICE.qudits[:2])
+    for changed in (None, 0, 63, 99):
+        bits = [int(combine is all)] * 100
+        if changed is not None:
+            bits[changed] = 1 - bits[changed]
+        outcomes = iter([*bits, 0])
+        run = emulation.emulate(low, shots_count=1, outcomes=lambda *_, it=outcomes: next(it))
+        assert len(run.outcomes[0]) == len(bits) + combine(bits)
+
+
+@pytest.mark.parametrize("combine", [any, all])
+def test_a_condition_can_combine_many_measurements_and_a_kept_condition(combine):
+    # The last item is a condition of three values: 62 results and it
+    # would make 65 values, so the results are kept as one bit first.
+    @pulse.kernel
+    def k(a, b):
+        bits = [readout(get_readout_line(a), square(40, 0.05)) for _ in range(64)]
+        if combine([*bits[:62], bits[62] and bits[63]]):
+            readout(get_readout_line(b), square(40, 0.05))
+
+    low = k.lower(*_DEVICE.qudits[:2])
+    for changed in (None, 0, 61, 62, 63):
+        bits = [int(combine is all)] * 64
+        if changed is not None:
+            bits[changed] = 1 - bits[changed]
+        items = [*bits[:62], bits[62] and bits[63]]
+        outcomes = iter([*bits, 0])
+        run = emulation.emulate(low, shots_count=1, outcomes=lambda *_, it=outcomes: next(it))
+        assert len(run.outcomes[0]) == len(bits) + combine(items)
+
+
 # Numbers the results choose: a bit worth 1 and a bit worth 2.
 _REGISTER = "    lo = 1 if s0 else 0\n    hi = 2 if s1 else 0\n"
 

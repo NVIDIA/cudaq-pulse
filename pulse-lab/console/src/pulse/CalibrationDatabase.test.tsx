@@ -74,6 +74,9 @@ describe("calibration database workspace view", () => {
     expect(screen.getByRole("button", { name: "cz q13, q0" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "x_q13 Unbound template" }));
     expect(screen.getByLabelText("Stored Pulse MLIR").textContent).toBe(systemFile.calibrations.definitions.x_q13.join("\n"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy MLIR" }));
+    expect(screen.getByLabelText("Stored Pulse MLIR")).toHaveFocus();
+    expect(window.getSelection()?.toString()).toBe(systemFile.calibrations.definitions.x_q13.join("\n"));
     expect(screen.getByText('calibrations.definitions["x_q13"]')).toBeInTheDocument();
   });
 

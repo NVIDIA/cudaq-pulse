@@ -98,10 +98,8 @@ BACKEND_SYSTEM_FORMAT = "cudaq-pulse.system/3"
 _GIVEN_BACKENDS: ContextVar[tuple[Any, ...]] = ContextVar("given_backends", default=())
 
 
-_PLAYED = frozenset({"drive", "readout"})
-# What a controller plays on its own lines and another's sees untimed: its
-# drives and readouts, and its probes, whose windows hold its detectors.
-_OWNED = _PLAYED | {"probe"}
+# What a controller plays on its own lines and another's sees untimed.
+_PLAYED = frozenset({"drive", "readout", "probe"})
 # What states a limit of a line's analog output (``_line_limits``): the line
 # classes of lines that state one, and Controller once a controller states
 # one for its lines. Empty until a limit is stated in the process, so a
@@ -565,7 +563,9 @@ class _Line(tuple[Any, ...]):
         return (type(self), tuple(self))
 
     def _undelayed(self) -> Self:
-        """A shared line without its delay."""
+        """This line without its delay."""
+        if len(self) == 2:
+            return tuple.__new__(type(self), (self[0], 0.0))
         return type(self)(self[0], max_concurrent_tones=self[1])
 
     def _data(self) -> int | dict[str, Any]:
@@ -1337,11 +1337,11 @@ class Controller:
     issues one instruction per ``instruction_cycles`` and idles no less than
     ``min_idle_cycles``; across a wait whose length a run gives, at every
     length within its bounds.
-    ``min_pulse_cycles``: the shortest drive or readout its lines play (0:
-    no limit), as some instruments require a minimum pulse length; a
+    ``min_pulse_cycles``: the shortest drive, readout or probe its lines play
+    (0: no limit), as some instruments require a minimum pulse length; a
     shorter one is a violation naming its line. Exports list it among the
     limits only when it is set.
-    ``max_pulse_cycles``: the longest drive or readout its lines play
+    ``max_pulse_cycles``: the longest drive, readout or probe its lines play
     (``None``: no limit), as some instruments cap a pulse's length; a longer
     one is a violation naming its line. It may not be below
     ``min_pulse_cycles``. Exports list it among the limits only when it is
@@ -1361,8 +1361,8 @@ class Controller:
     ``max_frequencies_per_line``: distinct frequencies one line plays over a program.
     ``max_amplitude``: the largest magnitude of a sample its lines play
     (``None``: no limit). The compiler sets no amplitude limit of its own;
-    a drive or readout whose envelope peaks above this one is a violation
-    naming its line. Exports list it among the limits only when it is set.
+    a drive, readout or probe whose envelope peaks above this one is a
+    violation naming its line. Exports list it among the limits only when it is set.
     ``detectors`` and ``detector_recovery_cycles``: the detector reading
     each qudit. A readout holds its detector for its duration, then
     ``detector_recovery_cycles``. The acquisition windows of one probe
@@ -1396,7 +1396,7 @@ class Controller:
     answer after a timeout (``result(timeout=...)``, ``latency_mode=
     "timeout"``); without, only waits that block or are budgeted are
     allowed.
-    ``max_pulses``: the drives and readouts of one program; a controller
+    ``max_pulses``: the drives, readouts and probes of one program; a controller
     that supports ``"loop"`` holds a rolled loop's body once.
     ``max_instructions``: the instructions one program may hold
     (``None``: no limit): the events the controller's export lists, each
@@ -2018,7 +2018,7 @@ class _SeenBy(Sequence[dict[str, Any]]):
         return map(self._seen, self._events)
 
     def _seen(self, e: dict[str, Any]) -> dict[str, Any]:
-        if e["kind"] not in _OWNED or self._owners[e["line"]] == self._index:
+        if e["kind"] not in _PLAYED or self._owners[e["line"]] == self._index:
             return e
         return {**e, "end_cycles": None}
 
@@ -2934,11 +2934,20 @@ class ControlSystem:
 
                 controllers = undelayed(self.controllers)
             else:
+
+                def _plain_undelayed(lines: Sequence[Any]) -> list[Any]:
+                    return [
+                        each[0]
+                        if len(each) == 2 and type(each) in (DriveLine, ReadoutLine)
+                        else each._undelayed()
+                        for each in lines
+                    ]
+
                 controllers = [
                     dataclasses.replace(
                         c,
-                        drive_lines=list(map(_QUDIT, c.drive_lines)),
-                        readout_lines=list(map(_QUDIT, c.readout_lines)),
+                        drive_lines=_plain_undelayed(c.drive_lines),
+                        readout_lines=_plain_undelayed(c.readout_lines),
                     )
                     for c in self.controllers
                 ]
@@ -3199,7 +3208,7 @@ class ControlSystem:
             user = owners[event["line"]]
             if user is None:
                 continue
-            forwards = several and kind in _OWNED
+            forwards = several and kind in _PLAYED
             if run_time:
                 readouts: list[int] = []
                 answers: list[int] = []
@@ -3284,7 +3293,7 @@ class ControlSystem:
             # here.)
             def owner(i: int) -> int | None:
                 e = events[i]
-                if e["kind"] not in _OWNED or e["end_cycles"] is None:
+                if e["kind"] not in _PLAYED or e["end_cycles"] is None:
                     return None
                 found: int | None = owners[e["line"]]
                 return found
@@ -3400,7 +3409,9 @@ class ControlSystem:
                 if index is None:
                     continue
                 need(index, _NEEDS[kind], event)
-                if kind in _OWNED and (event["frequency_hz"] is None or event["phase_rad"] is None):
+                if kind in _PLAYED and (
+                    event["frequency_hz"] is None or event["phase_rad"] is None
+                ):
                     # A tone's frequency, its phase or both known only while
                     # the QPU runs. Without a call's values, it may be a
                     # parameter's.

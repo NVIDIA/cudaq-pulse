@@ -5,6 +5,8 @@ of the branches a test keeps."""
 
 from __future__ import annotations
 
+import copy
+
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
@@ -202,3 +204,19 @@ def test_a_test_that_cannot_be_called_is_refused(keep, kind):
     assert str(raised.value) == (
         f"postselect() takes a function of a branch that returns True to keep it, got {kind}"
     )
+
+
+def test_results_are_equal_when_their_states_branches_and_records_are():
+    q = _system().qudits[0]
+
+    def run(measure=1, **options):
+        return pulse.simulate(measure_then_x90, q, measure, levels=2, **options)
+
+    shots = run(shots_count=20, seed=1)
+    assert run() == run()
+    assert shots == run(shots_count=20, seed=1)
+    assert shots == copy.deepcopy(shots)
+    assert run(1) != run(0)
+    assert run() != shots
+    assert shots != run(shots_count=20, seed=2)
+    assert run() != run().density_matrix.tolist()

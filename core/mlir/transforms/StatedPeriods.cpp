@@ -201,7 +201,8 @@ private:
 /// passes shaped it; for each line its ops play on, where its first op
 /// there starts and its last ends, and the most cycles a line is held
 /// (`held`); the period at the loop's level of its first op that has one;
-/// and the first op whose period differs from `stated`.
+/// and the first op whose period differs from `stated`. Tone changes are
+/// read only with `changes` (readRound).
 struct Round {
   std::optional<int64_t> first, last, repeat;
   llvm::DenseMap<mlir::Operation *, std::pair<int64_t, int64_t>> lines;
@@ -214,10 +215,14 @@ struct Round {
 };
 
 Round readRound(mlir::scf::ForOp loop, int64_t stated, Undelay &undelay,
-                AllocationTracer &trace) {
+                AllocationTracer &trace, bool changes = true) {
   Round round;
   size_t level = enclosingLoops(loop).size();
   loop.getBody()->walk([&](mlir::Operation *op) {
+    if (!changes &&
+        mlir::isa<ShiftPhaseOp, SetPhaseOp, ShiftFrequencyOp, SetFrequencyOp>(
+            op))
+      return;
     auto call = mlir::dyn_cast<CallOp>(op);
     std::optional<int64_t> start =
         call ? call.getStartCycles() : startCycles(op);
@@ -331,7 +336,9 @@ mlir::LogicalResult verifyStatedPeriod(mlir::Operation *op,
 /// and each line and tone the body uses leaves the loop no earlier than the
 /// end of its last round, each op as the schedule passes shaped it (before
 /// line delays). Fails, with an error at the loop, where it does not.
-mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop) {
+/// Tone changes are read with `changes`; the schedule passes check without
+/// them (ScheduleAlap.cpp).
+mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop, bool changes) {
   mlir::Attribute attribute = loop->getDiscardableAttr(kStatedPeriodAttr);
   if (!attribute) [[likely]]
     return mlir::success();
@@ -344,7 +351,8 @@ mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop) {
   Undelay undelay;
   undelay.of(loop);
   AllocationTracer trace;
-  Round round = readRound(loop, trips > 1 ? period : 0, undelay, trace);
+  Round round =
+      readRound(loop, trips > 1 ? period : 0, undelay, trace, changes);
   if (round.apart && round.found > period)
     return loop.emitError("this loop states a period of ")
            << period << " cycles, and one round of it needs " << round.found

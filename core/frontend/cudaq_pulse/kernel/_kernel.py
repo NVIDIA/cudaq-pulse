@@ -107,7 +107,11 @@ def _cache_size(value: int | None) -> int:
 
             raise InvalidValueError(f"{CACHE_SIZE_ENV} must be a positive integer, got {raw!r}")
         return int(raw)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if isinstance(value, bool) or not isinstance(value, int):
+        from .._errors import InvalidTypeError
+
+        raise InvalidTypeError(f"cache_size must be a positive integer, got {value!r}")
+    if value < 1:
         from .._errors import InvalidValueError
 
         raise InvalidValueError(f"cache_size must be a positive integer, got {value!r}")
@@ -157,7 +161,7 @@ def _make_binder(fn: types.FunctionType, names: tuple[str, ...]) -> Callable[...
     params = list(names[: code.co_argcount])
     if npos:
         params.insert(npos, "/")
-    namespace: dict[str, Any] = {}
+    namespace: dict[str, Any] = {"__name__": __name__}
     if code.co_flags & inspect.CO_VARARGS:
         star = names[-1]
         kernel = fn.__name__
@@ -188,7 +192,7 @@ def _make_binder(fn: types.FunctionType, names: tuple[str, ...]) -> Callable[...
             params.extend(names[code.co_argcount :])
         body = f"({', '.join(names)},)" if names else "()"
     src = f"def _bind({', '.join(params)}):\n    return {body}\n"
-    exec(compile(src, code.co_filename, "exec"), namespace)
+    exec(compile(src, f"<{fn.__qualname__} arguments>", "exec"), namespace)
     binder: Any = namespace["_bind"]
     binder.__code__ = binder.__code__.replace(co_name=code.co_name, co_qualname=code.co_qualname)
     binder.__name__ = fn.__name__
@@ -213,7 +217,7 @@ def _static_key(value: Any) -> Any:
         return (t, tuple((k, _static_key(v)) for k, v in value.items()))
     try:
         hash(value)
-    except TypeError:
+    except (TypeError, SymbolicValueError):
         return (id, id(value))
     return (t, value)
 
@@ -541,6 +545,7 @@ class _Dispatcher:
             for i in kernel._split[0]:
                 found = _systems(values[i], found, kernel, seen)
         except _QuditTwiceError as twice:
+            _check_float_qudits(kernel, values)
             names = kernel._names
             arguments = [(names[i], values[i]) for i in kernel._split[0]]
             raise _passed_twice(kernel.__name__, twice.qudit, arguments) from None
@@ -551,13 +556,15 @@ class _Dispatcher:
             return pin
         if found is not None:
             return found
-        return self._captured(kernel)
+        return self._captured(kernel, values)
 
     # The quantum system of the handles *kernel* reads from its globals and
     # closures, for a call that passes none: searched for again only when a
     # value the search read handles from, or walked into, is another object,
     # as Python reads globals at the call.
-    def _captured(self, kernel: Kernel[...]) -> QuantumSystem:
+    def _captured(
+        self, kernel: Kernel[...], values: tuple[Any, ...] | None = None
+    ) -> QuantumSystem:
         held = kernel._capture
         if held is not None and _unchanged(held[0]) and (not held[3] or _kept_uses(held[3])):
             return held[1]
@@ -565,13 +572,15 @@ class _Dispatcher:
             held = kernel._capture
             if held is not None and _unchanged(held[0]) and (not held[3] or _kept_uses(held[3])):
                 return held[1]
-            return self._search(kernel)
+            return self._search(kernel, values)
 
     # Search *kernel*'s reads for its quantum system, under the lock.
-    def _search(self, kernel: Kernel[...]) -> QuantumSystem:
+    def _search(self, kernel: Kernel[...], values: tuple[Any, ...] | None = None) -> QuantumSystem:
         found, checks, reads = _find_captured(kernel.__pulse_kernel_fn__)
         if not found:
-            raise _no_device(kernel.__name__)
+            if values is not None:
+                _check_float_qudits(kernel, values)
+            raise _no_device(kernel, values)
         system = _one_captured(kernel.__name__, found)
         # Another drift age's handles in a list or dict pass the guard,
         # which compares them equal: such a kernel checks, at each call,
@@ -598,7 +607,7 @@ class _Dispatcher:
                 return target
         if _helper_tables_kept(held[4]) and _holds(held[2], target):
             return target
-        return self._search(kernel)
+        return self._search(kernel, values)
 
     def lookup(self, values: tuple[Any, ...]) -> _Entry:
         kernel = self.kernel
@@ -716,13 +725,55 @@ def _pin_mismatch(name: str, pin: QuantumSystem, got: QuantumSystem) -> QuantumS
     )
 
 
-def _no_device(name: str) -> NoQuantumSystemError:
-    return NoQuantumSystemError(
-        f"{name}() was called without qudit handles and reads none from its globals or "
+def _qudit_for_float(kernel: Kernel[...], index: int, value: Qudit | Register) -> InvalidTypeError:
+    name = kernel._names[index]
+    param_kind = "list[float]" if kernel._kinds.get(index) == _VECTOR else "float"
+    if isinstance(value, Qudit):
+        got = f"a qudit handle (Qudit {value.logical})"
+    else:
+        got = f"a register of {len(value)} qudits"
+    params = ", ".join(kernel.__signature__.parameters)
+    return InvalidTypeError(
+        f"{kernel.__name__}(): argument {name!r} is a {param_kind} parameter and got {got}; "
+        f"check the argument order: {kernel.__name__}({params})"
+    )
+
+
+def _check_float_qudits(kernel: Kernel[...], values: tuple[Any, ...]) -> None:
+    for i in kernel._declared_float:
+        value = values[i]
+        if isinstance(value, (Qudit, Register)):
+            raise _qudit_for_float(kernel, i, value)
+
+
+def _no_device(kernel: Kernel[...], values: tuple[Any, ...] | None = None) -> NoQuantumSystemError:
+    message = (
+        f"{kernel.__name__}() was called without qudit handles and reads none from its globals or "
         "closures, so it has no quantum system: pass handles of a quantum system "
         "(qs.qudits[i]), read them in the kernel from a global or closure, or compile it "
         "for one with cudaq_pulse.compile(k, quantum_system=qs)"
     )
+    if values is not None:
+        params = kernel.__signature__.parameters
+        for i, name in enumerate(kernel._names):
+            if i in kernel._declared_float:
+                continue
+            value = values[i]
+            if isinstance(value, bool) or not isinstance(value, (int, str)):
+                continue
+            param = params.get(name)
+            if (
+                param is not None
+                and param.default is not inspect.Parameter.empty
+                and value == param.default
+            ):
+                continue
+            message += (
+                f"; argument {name!r} got {value!r} ({type(value).__name__}); "
+                "pass a handle such as qs.qudits[0]"
+            )
+            break
+    return NoQuantumSystemError(message)
 
 
 # The one quantum system of the handles *found* (``_captured.captured``)
@@ -1012,6 +1063,8 @@ class Kernel[**P]:
                         f"{name} * pulse.ns in the kernel, or drop its float annotation to "
                         "compile the kernel for it"
                     )
+                if isinstance(v, (Qudit, Register)):
+                    raise _qudit_for_float(self, i, v)
                 if isinstance(v, bool) or not isinstance(v, (int, float)):
                     v = self._real(i, v)
                 v = float(v)
@@ -1060,10 +1113,14 @@ class Kernel[**P]:
                     lowered, builder = _build_placed(self, fn, trace_args, runtime, target, options)
                 else:
                     for i in self._declared_float:
-                        if i not in runtime and values[i].__class__ is float:
-                            from ._durations import Cycles
+                        if i not in runtime:
+                            value = values[i]
+                            if value.__class__ is float:
+                                from ._durations import Cycles
 
-                            trace_args[i] = Cycles(values[i])
+                                trace_args[i] = Cycles(value)
+                            elif isinstance(value, (Qudit, Register)):
+                                raise _qudit_for_float(self, i, value)
                     for n, i in enumerate(runtime):
                         trace_args[i] = Parameter(names[i], n, "f64")
                     lowered, builder = build(

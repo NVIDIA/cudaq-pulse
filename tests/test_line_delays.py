@@ -10,6 +10,7 @@ import copy
 import inspect
 import json
 import pickle
+import re
 import types
 
 import cudaq_pulse as pulse
@@ -17,7 +18,7 @@ import numpy as np
 import pytest
 from cudaq_pulse.controller import DriveLine, ReadoutLine
 
-from tests._handles import Q
+from tests._handles import Q, ladder_target
 
 
 @pulse.kernel
@@ -131,6 +132,25 @@ def test_a_rest_the_controller_cannot_add_fails_to_compile():
     machine = _delayed({("drive", 1): 2.3}, clock_ghz=1.0, max_fine_delay_ns=0.25)
     with pytest.raises(pulse.CompilationError, match="adds at most 0.25 ns of fine delay"):
         pulse.compile(two_lines, control_system=machine).lower(Q[0], Q[1])
+
+
+@pytest.mark.parametrize("clock_ghz", [2.0, 1.8, 2.4, 1.1])
+@pytest.mark.parametrize("fine", [{}, {"max_fine_delay_ns": 0.25}])
+def test_each_value_the_refusal_of_a_delay_names_is_taken(clock_ghz, fine):
+    system = ladder_target(4, clock_ghz=clock_ghz)
+
+    def lowered(delay, **limits):
+        machine = _delayed({("drive", 1): delay}, cycles_per_timestep=4, **{**fine, **limits})
+        return pulse.compile(two_lines, control_system=machine).lower(
+            system.qudits[0], system.qudits[1]
+        )
+
+    with pytest.raises(pulse.CompilationError) as caught:
+        lowered(13.1)
+    field, value, low, high = re.search(
+        r"raise its (\w+) to (\S+), or calibrate the delay to (\S+) or (\S+) ns", str(caught.value)
+    ).groups()
+    assert lowered(float(low)) and lowered(float(high)) and lowered(13.1, **{field: float(value)})
 
 
 def test_a_fine_delay_comes_in_whole_steps_of_the_controllers_fine_delay_step():

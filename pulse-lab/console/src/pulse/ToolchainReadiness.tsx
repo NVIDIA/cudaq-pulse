@@ -40,7 +40,7 @@ export default function ToolchainReadiness({ path, revision, action, access }: {
   const missing = current?.value?.checks.filter(check => check.status === "missing") ?? [];
   if (!missing.length && !current?.error) return null;
 
-  return <div className="min-w-0 space-y-2 rounded-md border border-amber-500/50 bg-[var(--panel)] px-3 py-2 text-xs">
+  return <div className="min-w-0 space-y-2 rounded-md border border-warning-line bg-[var(--panel)] px-3 py-2 text-xs">
     <div aria-live="polite">
       <p className="font-semibold">{missing.length ? "Project toolchain needs setup" : "Toolchain check unavailable"}</p>
       {missing.map(check => <p className="break-words text-[var(--muted)]" key={check.id}>{check.message}</p>)}

@@ -457,17 +457,8 @@ def test_the_tree_frequencies_give_the_exports_phases(seed, tmp_path):
     _check_phases(_random_kernel(seed, tmp_path), random.Random(1000 + seed).uniform(-3e6, 3e6))
 
 
-# A change written after a wait or a sync on its tone's line takes effect
-# once its line gets there, as the export and the simulator apply it; the
-# scheduler times it from its tone alone, so its start_cycles can be earlier.
-# The fix in the scheduler (a change starts no earlier than its line is
-# ready) makes these pass: then take the mark off.
-_AFTER_A_WAIT_OR_SYNC = pytest.mark.xfail(
-    strict=True,
-    reason="a tone change after a wait or a sync starts before its line is ready (scheduler)",
-)
-
-
+# A change written after a wait or a sync on its tone's line is made once its
+# line gets there, as the export and the simulator apply it.
 @pulse.kernel
 def shifted_after_waits(a, b, df: float):
     # Random program 23, written out: the shifts of d1's tone follow waits.
@@ -533,15 +524,7 @@ def test_a_change_after_a_wait_or_a_sync_gives_the_exports_phases(kernel):
     _check_phases(kernel, 2.0e6)
 
 
-@pytest.mark.parametrize(
-    "seed",
-    (
-        0,
-        pytest.param(6, marks=_AFTER_A_WAIT_OR_SYNC),
-        pytest.param(11, marks=_AFTER_A_WAIT_OR_SYNC),
-        23,
-    ),
-)
+@pytest.mark.parametrize("seed", (0, 6, 11, 23))
 def test_random_changes_after_waits_and_syncs_give_the_exports_phases(seed, tmp_path):
     """The random programs above, each change where it falls: these seeds
     write one after a wait or a sync on its line."""

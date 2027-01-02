@@ -168,6 +168,36 @@ def test_each_branch_line_waits_its_own_time(backend):
     assert sorted(branches) == sorted([(A.index, 100), (B.index, 300)])
 
 
+@pytest.mark.parametrize(
+    ("program_ghz", "controller_ghz"), [(1.5, 0.3), (1.5, 1.2), (1.8, 1.2), (2.0, 1.0)]
+)
+def test_a_controller_on_its_own_clock_waits_for_the_result_and_no_longer(
+    backend, program_ghz, controller_ghz
+):
+    @pulse.kernel
+    def reset(a):
+        da, ra = get_drive_line(a), get_readout_line(a)
+        m = readout(ra, square(duration=60, amplitude=0.1))
+        sync(ra, da)
+        if m:
+            drive(da, square(duration=60, amplitude=0.2))
+
+    backend("ready", _Ready({}, default=24))
+    system = pulse.quantum_system("transmon_surface17", clock_ghz=program_ghz)
+    controller = pulse.Controller(
+        drive_lines=[A.index],
+        readout_lines=[A.index],
+        clock_ghz=controller_ghz,
+        feedback_latency_cycles=8,
+        backend="ready",
+    )
+    low = pulse.compile(
+        reset, quantum_system=system, control_system=pulse.ControlSystem(controllers=[controller])
+    ).lower(system.qudits[A.index])
+    # Both in the controller's own cycles.
+    assert _branches(low.export_to_controller()) == [(A.index, 24)]
+
+
 @pulse.kernel
 def reset_then_hold(a, b):
     """reset_both, then a long pulse on *a*: a late schedule places the

@@ -9,6 +9,7 @@ import { pythonStarters } from "../../pulse/browser/pythonStarters";
 import type { PythonMlirLocation } from "../../pulse/browser/pythonMlirLocations";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import type { RecipeDocument } from "./authoring";
+import { dropDraft, draftPaths, hasDrafts, keepDraft, readDraft } from "./compilerDrafts";
 
 type Workspace = { root: string; default_recipe?: string; share_error?: string; hardware_backends?: Record<string, unknown> };
 export type ProjectFile = { path: string; revision: string; text: string };
@@ -79,10 +80,8 @@ export type PythonCapture = {
   source_locations?: PythonMlirLocation[];
 };
 type Intent = { run?: string; source?: string; recipe?: string; line?: number; point?: number; sourceInput?: boolean; share?: string };
-type Draft = { file: ProjectFile; text: string };
 type Catalog = { workspace: Workspace; recipes: RecipeItem[]; paths: string[]; share?: string };
 
-const drafts = new Map<string, Draft>();
 const activePhases = new Set(["queued", "running", "pending", "cancelling", "cancel_requested"]);
 const draftKinds = new Set(["visual", "python", "mlir", "native"]);
 const filesMatch = (path: string) => !/\.(?:lab\.json|pulsemap\.json)$/i.test(path);
@@ -127,6 +126,7 @@ export function usePulseCompiler(savedRevision = 0) {
   const location = useLocation();
   const navigate = useNavigate();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const root = catalog?.workspace.root ?? "";
   const [refreshVersion, refresh] = useState(0);
   const [file, setFile] = useState<ProjectFile | null>(null);
   const [path, setPath] = useState("");
@@ -159,7 +159,7 @@ export function usePulseCompiler(savedRevision = 0) {
   useEffect(() => {
     mounted.current = true;
     const unload = (event: BeforeUnloadEvent) => {
-      if (drafts.size) event.preventDefault();
+      if (hasDrafts()) event.preventDefault();
     };
     window.addEventListener("beforeunload", unload);
     return () => {
@@ -247,7 +247,13 @@ export function usePulseCompiler(savedRevision = 0) {
           pinned ? { path: requested, id: pinned.id, ...(sourceInput && { source_input: true }) } : { path: requested })
         : null;
       if (!use) return;
-      const draft = requested && !pinned ? drafts.get(requested) : undefined;
+      let draft = requested && !pinned ? readDraft(workspace.root, requested) : undefined;
+      // A reload during a save can leave a draft that the file already holds, or one typed back to where it began.
+      if (draft?.recovered && (draft.text === saved?.text || draft.text === draft.file.text) &&
+          !pendingWrites.current.has(draft.file.path)) {
+        dropDraft(workspace.root, draft.file.path);
+        draft = undefined;
+      }
       const nextText = draft?.text ?? saved?.text ?? "";
       const activePath = requested ?? "";
       const context = `${activePath}\0${selected?.path ?? ""}\0${pinned?.id ?? ""}\0${pinned ? intent.point ?? "" : ""}\0${sourceInput}`;
@@ -330,9 +336,9 @@ export function usePulseCompiler(savedRevision = 0) {
     if (!file || snapshot) return;
     latestText.current = value;
     setText(value);
-    if (file.text === value && !pendingWrites.current.has(file.path)) drafts.delete(file.path);
-    else drafts.set(file.path, { file, text: value });
-  }, [file, snapshot]);
+    if (file.text === value && !pendingWrites.current.has(file.path)) dropDraft(root, file.path);
+    else keepDraft(root, file, value);
+  }, [file, root, snapshot]);
 
   const save = useCallback(async () => {
     if (!file || snapshot || file.text === latestText.current || pendingWrites.current.has(file.path)) return;
@@ -341,9 +347,9 @@ export function usePulseCompiler(savedRevision = 0) {
     try {
       const submittedText = latestText.current;
       const saved = await rpc<ProjectFile>("write_file", { path: file.path, text: submittedText, revision: file.revision });
-      const nextText = drafts.get(file.path)?.text ?? submittedText;
-      if (nextText === saved.text) drafts.delete(file.path);
-      else drafts.set(file.path, { file: saved, text: nextText });
+      const nextText = readDraft(root, file.path)?.text ?? submittedText;
+      if (nextText === saved.text) dropDraft(root, file.path);
+      else keepDraft(root, saved, nextText);
       if (context === contextRef.current && mounted.current) {
         setFile(saved);
         setNotice(`Saved ${file.path}`);
@@ -351,19 +357,20 @@ export function usePulseCompiler(savedRevision = 0) {
       }
     } catch (reason) {
       if (context === contextRef.current && mounted.current) setError(describeError(reason));
-      const draft = drafts.get(file.path);
-      if (draft && draft.text === draft.file.text) drafts.delete(file.path);
+      const draft = readDraft(root, file.path);
+      if (draft && draft.text === draft.file.text) dropDraft(root, file.path);
     } finally {
       pendingWrites.current.delete(file.path);
     }
-  }, [file, snapshot]);
+  }, [file, root, snapshot]);
 
   const editGenerated = useCallback(async (draft: { path: string; text: string }) => {
-    const existing = drafts.get(draft.path);
+    const existing = readDraft(root, draft.path);
     if (existing && existing.text !== draft.text && !window.confirm("Replace the current editor draft?")) return false;
     try {
       const saved = draft.path === file?.path && !snapshot ? file : await rpc<ProjectFile>("read_file", { path: draft.path });
-      drafts.set(draft.path, { file: saved, text: draft.text });
+      dropDraft(root, saved.path);
+      keepDraft(root, saved, draft.text);
       if (saved.path === path && !snapshot) edit(draft.text);
       else navigate(route({ source: saved.path }));
       return true;
@@ -371,7 +378,7 @@ export function usePulseCompiler(savedRevision = 0) {
       setError(describeError(reason));
       return false;
     }
-  }, [edit, file, path, snapshot, navigate]);
+  }, [edit, file, path, root, snapshot, navigate]);
 
   const loadBuilderResult = useCallback(async (id: string) => {
     try {
@@ -387,12 +394,12 @@ export function usePulseCompiler(savedRevision = 0) {
 
   const refreshSavedGraph = useCallback(({ path: savedPath, revision }: Pick<ProjectFile, "path" | "revision">) => {
     if (!compilerRoute || snapshot || file?.path !== savedPath || file.revision === revision) return;
-    if (drafts.has(savedPath) || pendingWrites.current.has(savedPath)) {
+    if (readDraft(root, savedPath) || pendingWrites.current.has(savedPath)) {
       setNotice(changedWorkingFile);
       return;
     }
     refresh((version) => version + 1);
-  }, [compilerRoute, file, snapshot]);
+  }, [compilerRoute, file, root, snapshot]);
 
   const selectPath = useCallback((source: string) => {
     setRequestedPath(source);
@@ -500,15 +507,15 @@ export function usePulseCompiler(savedRevision = 0) {
 
   const reload = useCallback(() => {
     if (dirty && !window.confirm("Discard this draft and reload the working file?")) return;
-    drafts.delete(path);
+    dropDraft(root, path);
     refresh((value) => value + 1);
-  }, [dirty, path]);
+  }, [dirty, path, root]);
 
   const shownRecipes = (catalog?.recipes ?? []).filter((item) => item.source === path);
   const selection = {
-    paths: catalog?.paths ?? [], draftPaths: [...drafts.keys()], selectedPath: requestedPath, path, snapshot, text,
+    paths: catalog?.paths ?? [], draftPaths: draftPaths(root), selectedPath: requestedPath, path, snapshot, text,
     sourceInput: Boolean(snapshot && intent.sourceInput), explicitRecipe,
-    dirty, loading: loading || routeLoading, externalLine, error, notice, canCompile, compileKey, busy, pendingRun, revision: file?.revision,
+    dirty, recovered: dirty && Boolean(readDraft(root, path)?.recovered), loading: loading || routeLoading, externalLine, error, notice, canCompile, compileKey, busy, pendingRun, revision: file?.revision,
     result, recipe, recipes: shownRecipes, allRecipes: catalog?.recipes ?? [],
     hardware: Object.keys(catalog?.workspace.hardware_backends ?? {}),
     requiresSave: Boolean(recipe && dirty && !supportsDraft),

@@ -73,6 +73,18 @@ class Update:
     iteration: int | None
 
 
+def _check_parameter_name(name: object) -> None:
+    if not isinstance(name, str):
+        raise InvalidTypeError(f"a parameter name is a str, got {name!r}")
+
+
+def _check_parameter_mapping(values: object) -> None:
+    if not isinstance(values, Mapping):
+        raise InvalidTypeError(
+            f'expected a mapping of parameter names to numbers, like {{"amp": 0.5}}, got {values!r}'
+        )
+
+
 class ParameterStore:
     """Named calibration parameters, versioned on every change.
 
@@ -100,10 +112,14 @@ class ParameterStore:
         self._values: dict[str, float] = {}
         self.version = 0
         self.history = []
-        for name, value in {**(values or {}), **named}.items():
+        if values is None:
+            values = {}
+        _check_parameter_mapping(values)
+        for name, value in {**values, **named}.items():
             self.set(name, value)
 
     def __getitem__(self, name: str) -> float:
+        _check_parameter_name(name)
         try:
             return self._values[name]
         except KeyError:
@@ -130,8 +146,7 @@ class ParameterStore:
         str, or a value ``float()`` cannot convert, raises
         ``InvalidTypeError``; a NaN or infinity raises ``InvalidValueError``.
         Either changes nothing."""
-        if not isinstance(name, str):
-            raise InvalidTypeError(f"a parameter name is a str, got {name!r}")
+        _check_parameter_name(name)
         try:
             value = float(value)
         except (TypeError, ValueError):
@@ -146,6 +161,7 @@ class ParameterStore:
         """``set`` each of *values* in turn, all with the same *iteration*; each
         bumps ``version``. Each name and value is checked as ``set`` checks
         it: an error raised for one leaves the values before it set."""
+        _check_parameter_mapping(values)
         for name, value in values.items():
             self.set(name, value, iteration=iteration)
 
@@ -335,8 +351,23 @@ class EstimateLog:
         return log
 
     def extend(self, entries: Iterable[Estimate]) -> None:
-        """Add *entries*, such as another log's, after the estimates already here."""
-        self.entries.extend(entries)
+        """Add *entries* after the estimates already here. Check each estimate
+        as in ``record`` and add nothing if any entry is invalid."""
+        pending = EstimateLog()
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, Estimate):
+                raise InvalidTypeError(
+                    f"estimate {index} must be an Estimate, got {type(entry).__name__}"
+                )
+            pending.record(
+                entry.iteration,
+                entry.name,
+                entry.value,
+                uncertainty=entry.uncertainty,
+                truth=entry.truth,
+                time_s=entry.time_s,
+            )
+        self.entries.extend(pending.entries)
 
     def __repr__(self) -> str:
         names = sorted({e.name for e in self.entries})

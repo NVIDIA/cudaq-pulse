@@ -536,7 +536,7 @@ def _held_parameters(fn: Any, args: list[Any], kwargs: dict[str, Any] | None) ->
     ``np.array([a, b]).mean()``."""
     names: list[str] = []
     seen: set[int] = set()
-    held = [getattr(fn, "__self__", None), *args, *(kwargs or {}).values()][::-1]
+    held: list[Any] = [getattr(fn, "__self__", None), *args, *(kwargs or {}).values()][::-1]
     while held:
         value = held.pop()
         if isinstance(value, dict):
@@ -800,14 +800,24 @@ def refused_operation(
     ValueError (a division by zero, a result no float holds); None for
     any other error, and for one cudaq-pulse raised itself. *operands*
     are those of a binary operator or a comparison; a unary operator's
-    is read from the call that raised."""
+    is read from the call that raised. An array of floats that NumPy could
+    not change in place by a float argument needs the argument's value."""
     from .._errors import PulseError
     from ._conditions import _SYMBOLS
 
-    if not isinstance(error, (ArithmeticError, ValueError)) or isinstance(error, PulseError):
-        return None
     name = getattr(fn, "__name__", "")
     symbol = _SYMBOLS.get(name) or _OPERATORS.get(name) or name or "an operator"
+    if isinstance(error, TypeError) and operands is not None:
+        names = tuple(dict.fromkeys(_held_parameters(None, [*operands], None)))
+        if names:
+            return SymbolicValueError(
+                f"failed to evaluate {_operand(operands[0])} {symbol} {_operand(operands[1])}: "
+                f"{error}",
+                names,
+                f"the operator {symbol}",
+            )
+    if not isinstance(error, (ArithmeticError, ValueError)) or isinstance(error, PulseError):
+        return None
     if operands is not None:
         written = f"{_operand(operands[0])} {symbol} {_operand(operands[1])}"
     else:
@@ -891,17 +901,21 @@ _OF_ONE_NUMBER = (int, float, complex, abs, round, len)
 def call_error(
     fn: Any, fname: str, args: list[Any], kwargs: Any, error: Exception
 ) -> CompilationError:
-    """The error for the Python call ``fname(*args)`` that raised *error*
+    """The error for the Python call ``fname(*args, **kwargs)`` that raised *error*
     while the kernel traced. A pulse value among *args* is named by what it
     is. The message is Python's own unless the error is that value's: a
-    measurement result passed as an argument, as before, or a pulse value
+    measurement result passed as an argument or in a list or tuple, or a pulse value
     passed alone to a function of one number, which says what it is not.
     A call that failed on what stands for a kernel parameter in a list or
     an array it reads needs the parameter's value; any other AttributeError
     is raised as it is."""
     from ._conditions import _BRANCH_ON_IT, measured, measurement_operand_error, pulse_value, quoted
 
-    if any(a.__class__ is IRValue and a.vtype == "measurement" for a in args):
+    if any(
+        a.__class__ is IRValue and a.vtype == "measurement"
+        for arg in args
+        for a in (arg if arg.__class__ in (list, tuple) else (arg,))
+    ):
         return measurement_operand_error(f"{fname}()")
     if isinstance(error, (TypeError, AttributeError)) and (
         names := _held_parameters(fn, args, kwargs)
@@ -927,13 +941,22 @@ def call_error(
             f"cannot trace {fname}() of {describe(args[0])}: {describe(args[0])} is not a number",
             code="python_error",
         )
+    if error.__class__ is StopIteration and fn is next:
+        return CompilationError(
+            "next() of an iterator with no item left",
+            code="python_error",
+            fix="give it a default, as in next(items, None)",
+        )
     # Python's message, with an argument it prints named as above.
-    said = str(error)
+    said = str(error) or error.__class__.__name__
     for a in args:
         if pulse_value((a,)) is not None:
             said = said.replace(repr(a), quoted(a))
+    arguments = [quoted(a) for a in args]
+    if kwargs:
+        arguments.extend(f"{name}={quoted(value)}" for name, value in kwargs.items())
     return CompilationError(
-        f"failed to evaluate {fname}({quoted(args)}): {said}", code="python_error"
+        f"failed to evaluate {fname}({', '.join(arguments)}): {said}", code="python_error"
     )
 
 
@@ -1010,7 +1033,15 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
         )
     found = pulse_value((index,))
     if found is None:
-        return None
+        names = tuple(dict.fromkeys(_held_parameters(None, [index], None)))
+        if not names:
+            return None
+        return SymbolicValueError(
+            f"{error}; it needs the value of {', '.join(map(repr, names))}, which is only "
+            "known when the kernel runs",
+            names,
+            "a subscript",
+        )
     written = f"{type(obj).__name__}[{quoted(index)}]"
     if cause.__class__ is TypeError and obj.__class__ in (list, tuple, str):
         if measured(found):
@@ -1209,4 +1240,15 @@ def arm_changed_a_container(emitter: Any, header: int, containers: Any) -> Compi
     return CompilationError(
         "a measurement-conditioned branch may only change list entries that hold lines or tones",
         code="runtime_value",
+    )
+
+
+def arm_changed_an_array() -> CompilationError:
+    """The error of an arm of a measurement-conditioned branch that changes
+    a NumPy array made before the branch."""
+    return CompilationError(
+        "a measurement-conditioned branch cannot change a NumPy array made before it: "
+        "the code after the branch would read the change for every outcome",
+        code="runtime_value",
+        fix="make the branch an array of its own, as in scaled = amps * 2",
     )
