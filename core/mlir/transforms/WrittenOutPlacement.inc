@@ -27,6 +27,8 @@ public:
   /// loop around it is written out at its rounds, or at seven of them
   /// (writeOut).
   static constexpr int64_t kMostCopies = 64;
+  /// The most copies of all its changes together.
+  static constexpr int64_t kMostCopiesInAll = 256;
   /// The most rounds of a loop that is written out where its changes
   /// follow no pattern.
   static constexpr int64_t kMostRoundsOut = 64;
@@ -43,9 +45,11 @@ public:
   /// more than one, holds a change that moves the phase of later drives
   /// (a frequency change or a phase set); no call, schedule block, classical
   /// call or loop of rounds known only as it runs; no loop that states its
-  /// period; and no change with more than kMostCopies copies.
+  /// period; no change with more than kMostCopies copies, and no more
+  /// than kMostCopiesInAll copies of its changes together.
   static bool applies(mlir::func::FuncOp function) {
     bool moves = false, unfit = false;
+    int64_t inAll = 0;
     function.walk([&](mlir::Operation *op) {
       if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
         if (!pulse::constantTripCount(loop) ||
@@ -65,6 +69,9 @@ public:
         }
         if (kept && !mlir::isa<pulse::ShiftPhaseOp>(op))
           moves = true;
+        inAll += copies;
+        if (inAll > kMostCopiesInAll)
+          unfit = true;
       } else if (op->getNumRegions() > 0 &&
                  !mlir::isa<mlir::scf::ForOp, mlir::scf::IfOp,
                             mlir::func::FuncOp>(op)) {

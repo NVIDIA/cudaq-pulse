@@ -839,7 +839,7 @@ public:
   bool wantsFirstRounds() const { return firstRoundsWanted; }
   /// Whether a change in a loop was placed by something other than where
   /// its tone and line are free in each round: once its value is in, or
-  /// (one that retimes) at the next pulse or at no place (unsure).
+  /// (one that retimes) at no place (unsure).
   const llvm::SmallPtrSetImpl<mlir::Operation *> &placedUnsure() const {
     return unsure;
   }
@@ -1088,8 +1088,7 @@ public:
         unanchored = true;
       }
     }
-    if (depth &&
-        (afterValue || ((unanchored || source == change) && retimes(change))))
+    if (depth && (afterValue || (unanchored && retimes(change))))
       unsure.insert(change);
     finish(change, std::move(*time), source, opener, depth, afterValue,
            unanchored);
