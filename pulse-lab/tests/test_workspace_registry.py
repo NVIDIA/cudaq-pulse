@@ -8,8 +8,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from pulselab.client import ClientError
+from pulselab.mcp import dispatch
 from pulselab.service import ApiError
 from pulselab.workspace import WorkspaceError, content_revision
 from pulselab.workspace_registry import WorkspaceRegistry
@@ -21,7 +24,9 @@ from pathlib import Path
 
 request = json.load(sys.stdin)
 Path(request["artifacts_dir"], "capture.txt").write_text(str(VALUE))
+Path(request["artifacts_dir"], "point.bin").write_bytes(bytes([255]))
 results = [{"point": point, "metrics": {"signal": VALUE}} for point in request["points"]]
+results[0]["artifacts"] = {"capture": "point.bin"}
 print(json.dumps({
     "version": 1, "ok": True, "results": results, "artifacts": {"capture": "capture.txt"},
 }))
@@ -146,42 +151,90 @@ class WorkspaceRegistryTest(unittest.TestCase):
         self.assertFalse((self.state / "imports").exists())
         self.assertEqual(registry.list_workspaces()["workspaces"], [])
 
+    def submit_capture(self, registry, identifier, value):
+        registry.call(
+            "create_file",
+            {"path": "worker.py", "text": f"VALUE = {value}\n" + WORKER},
+            identifier,
+        )
+        recipe = registry.call(
+            "create_recipe",
+            {
+                "path": "sweep.lab.json",
+                "recipe": {
+                    "version": 1,
+                    "name": "Signal",
+                    "target": "local",
+                    "routine": {
+                        "kind": "command",
+                        "source": "worker.py",
+                        "entry": "main",
+                        "command": [sys.executable, "{source}"],
+                    },
+                    "axes": [],
+                },
+            },
+            identifier,
+        )
+        return registry.call(
+            "submit", {"path": recipe["path"], "revision": recipe["revision"]}, identifier
+        )["id"]
+
+    def test_mcp_reads_named_artifacts_in_the_selected_workspace(self):
+        registry = self.registry()
+        workspace = self.open(registry, "readout")["id"]
+        other = self.open(registry, "coupler")["id"]
+        run = self.submit_capture(registry, workspace, 11)
+        runs = registry.service(workspace).runs
+        self.assertEqual(runs.wait(run, timeout=10)["status"], "succeeded")
+
+        tool = "pulse_lab_read_artifact"
+        request = {"jsonrpc": "2.0", "id": 1}
+        listing = dispatch({**request, "method": "tools/list"}, None)
+        entry = {item["name"]: item for item in listing["result"]["tools"]}[tool]
+        self.assertTrue(entry["annotations"]["readOnlyHint"])
+        self.assertEqual(entry["inputSchema"]["required"], ["id", "name"])
+
+        def read(identifier=workspace, **arguments):
+            class InProcessClient:
+                def call(self, method, params):
+                    try:
+                        return registry.call(method, params, identifier)
+                    except WorkspaceError as exc:
+                        raise ClientError(str(exc), exc.code) from exc
+
+            params = {"name": tool, "arguments": {"id": run, **arguments}}
+            return dispatch(
+                {**request, "method": "tools/call", "params": params}, InProcessClient()
+            )
+
+        def capture_at(**arguments):
+            result = read(name="capture", **arguments)["result"]
+            return json.loads(result["content"][0]["text"])
+
+        self.assertEqual(read(name="capture", path="capture.txt")["error"]["code"], -32602)
+        capture = capture_at()
+        self.assertEqual((capture["encoding"], capture["text"]), ("utf-8", "11"))
+        point = capture_at(index=0)
+        self.assertEqual((point["encoding"], point["text"]), ("base64", "/w=="))
+        with patch("pulselab.service.MAX_INLINE_ARTIFACT", 1):
+            large = capture_at()
+        self.assertEqual((large["encoding"], large["text"]), ("download", ""))
+        self.assertEqual(parse_qs(urlsplit(large["downloadUrl"]).query)["workspace"], [workspace])
+
+        self.assertTrue(read(name="missing")["result"]["isError"])
+        self.assertTrue(read(other, name="capture")["result"]["isError"])
+        runs.artifact(run, "capture").write_text("12")
+        self.assertTrue(read(name="capture")["result"]["isError"])
+
     def test_isolated_sources_runs_and_artifacts_survive_hub_restart(self):
         registry = self.registry()
         first = self.open(registry, "readout")
         second = self.open(registry, "coupler")
         first_id, second_id = first["id"], second["id"]
 
-        def submit(identifier, value):
-            registry.call(
-                "create_file",
-                {"path": "worker.py", "text": f"VALUE = {value}\n" + WORKER},
-                identifier,
-            )
-            recipe = registry.call(
-                "create_recipe",
-                {
-                    "path": "sweep.lab.json",
-                    "recipe": {
-                        "version": 1,
-                        "name": "Signal",
-                        "target": "local",
-                        "routine": {
-                            "kind": "command",
-                            "source": "worker.py",
-                            "entry": "main",
-                            "command": [sys.executable, "{source}"],
-                        },
-                        "axes": [],
-                    },
-                },
-                identifier,
-            )
-            return registry.call(
-                "submit", {"path": recipe["path"], "revision": recipe["revision"]}, identifier
-            )["id"]
-
-        run_a, run_b = submit(first_id, 11), submit(second_id, 22)
+        run_a = self.submit_capture(registry, first_id, 11)
+        run_b = self.submit_capture(registry, second_id, 22)
         for identifier, run, value in ((first_id, run_a, 11), (second_id, run_b, 22)):
             result = registry.service(identifier).runs.wait(run, timeout=10)
             self.assertEqual(result["status"], "succeeded")

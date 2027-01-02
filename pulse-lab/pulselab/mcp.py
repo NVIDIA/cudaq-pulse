@@ -75,12 +75,18 @@ TOOLS = [
         {"path": STRING, "recipe": OBJECT},
     ),
     tool("list_runs", "List runs and their state."),
-    tool("get_run", "Read recorded results and artifacts for a run.", {"id": STRING}, ("id",)),
+    tool("get_run", "Read run results and artifact references.", {"id": STRING}, ("id",)),
     tool(
         "get_point",
         "Inspect one run point, including resolved parameters and selected schedule.",
         {"id": STRING, "index": INTEGER},
         ("id", "index"),
+    ),
+    tool(
+        "read_artifact",
+        "Read a named run artifact. Pass index to read an artifact from a sweep point.",
+        {"id": STRING, "name": STRING, "index": INTEGER},
+        ("id", "name"),
     ),
     tool(
         "read_snapshot_file",

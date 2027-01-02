@@ -262,6 +262,8 @@ In the local Lab, open **Assistant** from the top bar to review scoped sweep cha
 
 Agent tools can inspect saved or recorded visual programs, source, schedules, points, and run comparisons. They can prepare visual, source, or recipe changes, apply reviewed revisions, submit compilation and simulation, and propose calibrations. Preparing a change returns a proposal ID that can be opened in the agent panel. Applying a proposal and running the resulting experiment are separate operations. The GUI and MCP clients both use the same revision checks and job records.
 
+Use `pulse_lab_get_run` or `pulse_lab_get_point` to find artifact names. Pass the run `id` and artifact `name` to `pulse_lab_read_artifact`, adding `index` for a sweep point. The tool returns UTF-8 text or base64 for binary data. Files larger than 2 MiB are available through the returned `downloadUrl`.
+
 ### Codex and managed sign-in
 
 Install Codex on the local Lab host and sign in with ChatGPT through Codex. To use an external Codex client, register the Lab's MCP server. Include `--workspace ID` when connecting to a specific workspace in the hub. Use an interactive Codex session when your organization requires confirmation for an MCP proposal.
