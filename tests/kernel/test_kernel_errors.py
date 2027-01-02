@@ -1431,11 +1431,7 @@ def _named(body, **scope):
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        pytest.param(
-            "x = sum([s0, s1])",
-            "cannot trace sum() of a measurement result",
-            marks=pytest.mark.level0,
-        ),
+        ("x = sum([s0, s1])", "cannot trace sum() of a measurement result"),
         ("x = max((s0, s1))", "cannot trace"),
         (
             "outcomes = [readout(r, square(200, 0.05)) for _ in range(3)]\n    x = sum(outcomes)",
