@@ -285,8 +285,10 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   useEffect(() => {
     if (active && !compiler.loading && explicitRecipe) setWorkspaceRecipe(explicitRecipe);
   }, [active, compiler.loading, explicitRecipe, setWorkspaceRecipe]);
+  // A shared link compiles its experiment on opening, so it shows the schedule it was shared with.
+  const compileShared = Boolean(explicitRecipe) && new URLSearchParams(search).has("share");
   useEffect(() => {
-    if (!active || authoring || !autoCompile || !isPulse || !canAutoCompile || busy || lastAttempt.current === compileKey) return;
+    if (!active || authoring || !(autoCompile || compileShared) || !isPulse || !canAutoCompile || busy || lastAttempt.current === compileKey) return;
     const preparation = !dirty && python?.prepare ? new AbortController() : undefined;
     if (preparation) {
       preparedCapture.current = preparation;
@@ -300,7 +302,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
         preparation.abort();
       }
     };
-  }, [active, authoring, autoCompile, isPulse, canAutoCompile, busy, compileKey, compile, dirty, lastAttempt, python]);
+  }, [active, authoring, autoCompile, compileShared, isPulse, canAutoCompile, busy, compileKey, compile, dirty, lastAttempt, python]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -595,7 +597,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
             {!compact && compileToolbar}
             {pythonSource && <div ref={setPythonReportHost} className="shrink-0" />}
             <div className="min-h-0 flex-1">
-            {isPulse ? <OutputPanel
+            {isPulse ? <OutputPanel linkSearch={search}
               result={compiler.result} busy={busy} error={compiler.error} source={compiler.path} sourceText={sourceText} fontSize={editorFontSize} compact={compact}
               revision={compiler.revision} recipeRevision={compiler.recipe?.revision} selectedPoint={compiler.recipe ? compiler.point : undefined} saved={!dirty} snapshot={compiler.snapshot}
               onJump={(path, line, run, openSnapshot, point, sourceInput) => {

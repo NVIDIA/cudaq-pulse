@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import CopyButton from "../../design/CopyButton";
+import { useCompilerStore, type CompilerOutputView } from "../../stores/compilerStore";
 import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
 import { workspaceRecordingUrl, type WorkspaceEntry } from "../Workspace";
@@ -12,9 +13,20 @@ import { encodeShare, shareLinkLimit, starterExampleShare, type PortableExperime
 
 const button = "min-h-8 rounded border border-[var(--border)] px-3 text-xs hover:border-[var(--accent)]";
 
+function compilerLinkParams(share: string, view: CompilerOutputView) {
+  const params = new URLSearchParams({ share });
+  if (view.artifact) params.set("artifact", view.artifact);
+  if (view.event !== undefined) params.set("event", String(view.event));
+  return params;
+}
+
 export default function ShareExperiment({ path }: { path?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const outputView = useCompilerStore(state => state.outputView);
+  // A link made in the Compiler opens there with the same output and schedule event; one made elsewhere opens in Run.
+  const [view, setView] = useState<CompilerOutputView>();
   const [bundle, setBundle] = useState("");
   const [starterWorkspace, setStarterWorkspace] = useState<string>();
   const [download, setDownload] = useState("");
@@ -35,7 +47,7 @@ export default function ShareExperiment({ path }: { path?: string }) {
   const base = new URL(labRoot(), location.origin);
   const workspace = starterWorkspace ?? new URLSearchParams(location.search).get("workspace");
   if (workspace && !workspace.startsWith("project-")) base.searchParams.set("workspace", workspace);
-  if (encoded) base.hash = `/run?${new URLSearchParams({ share: encoded })}`;
+  if (encoded) base.hash = view ? `/?${compilerLinkParams(encoded, view)}` : `/run?${new URLSearchParams({ share: encoded })}`;
   const url = encoded ? base.href : "";
 
   async function open() {
@@ -43,6 +55,7 @@ export default function ShareExperiment({ path }: { path?: string }) {
     setStarterWorkspace(undefined);
     setDownload("");
     setError("");
+    setView(pathname === "/" ? outputView : undefined);
     dialog.current?.showModal();
     if (!path) return;
     setPending(true);
@@ -97,6 +110,10 @@ export default function ShareExperiment({ path }: { path?: string }) {
       {bundle && <p className="text-xs text-[var(--muted)]">The bundle includes the saved pulse program, recipe, and any attached device profile or control composition.</p>}
       {starterWorkspace && <p className="text-xs text-[var(--muted)]">
         The short link opens the published starter experiment. The bundle pins these saved inputs for later.
+      </p>}
+      {url && view && <p className="text-xs text-[var(--muted)]">
+        The link opens in the Compiler, compiles, and shows {view.artifact ? "the same output" : "the output"}
+        {view.event !== undefined ? ` with instruction ${view.event + 1} selected` : ""}.
       </p>}
       {bundle && !encoded && <p className="text-xs text-[var(--muted)]">
         This experiment exceeds the {shareLinkLimit.toLocaleString()}-byte share link limit. Download the bundle to share it.

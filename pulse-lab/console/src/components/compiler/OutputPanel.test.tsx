@@ -300,3 +300,27 @@ it("hides MLIR location text while retaining source jumps and saved locations", 
   fireEvent.click(screen.getByRole("button", { name: "Save MLIR source" }));
   expect(onSaveMlir).toHaveBeenCalledWith(text, run, undefined);
 });
+
+it("shows the output and selects the schedule event a link names, and reports them for new links", async () => {
+  const { useCompilerStore } = await import("../../stores/compilerStore");
+  const run: Run = {
+    id: "shared", action: "compile", status: "succeeded", recipe_path: "experiments/drive.lab.json",
+    artifacts: { pulse_mlir: {}, scheduled_mlir: {} },
+    schedule: { events: [
+      { operation: "drive", channel: "line.0", start_cycles: 0, duration_cycles: 8, start_ns: 0, duration_ns: 4 },
+      { operation: "drive", channel: "line.1", start_cycles: 8, duration_cycles: 8, start_ns: 4, duration_ns: 4 },
+    ] },
+  };
+  const text = [0, 8].map(start => `%a${start}, %t${start} = pulse.drive %line, %shape, %t <{duration_cycles = 8 : i64, start_cycles = ${start} : i64}>`)
+    .join("\n");
+  vi.mocked(rpc).mockResolvedValue({ text, encoding: "utf-8", downloadUrl: "" });
+  render(<OutputPanel linkSearch="?share=starter-example&artifact=scheduled_mlir&event=1" result={{ run }} source="drive.mlir"
+    sourceText="" snapshot="" busy={false} error="" saved fontSize={12}
+    onJump={vi.fn()} onMappedLines={vi.fn()} onController={vi.fn()} onSaveMlir={vi.fn()} />);
+  expect(screen.getByRole("combobox", { name: "Compiler output" })).toHaveValue("scheduled_mlir");
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Instruction 1 drive on line\.1 / })).toHaveClass("is-linked"));
+  expect(useCompilerStore.getState().outputView).toEqual({ artifact: "scheduled_mlir", event: 1 });
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Compiler output" }), { target: { value: "pulse_mlir" } });
+  expect(useCompilerStore.getState().outputView).toEqual({ artifact: "pulse_mlir" });
+});

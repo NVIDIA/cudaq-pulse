@@ -18,6 +18,12 @@ export interface OutputFilters {
   labels: boolean;
 }
 
+/** What the compiler Output pane shows: the artifact (for example scheduled_mlir) and the selected schedule event. */
+export interface CompilerOutputView {
+  artifact?: string;
+  event?: number;
+}
+
 interface CompilerState {
   source: string;
   language: SourceLanguage;
@@ -39,6 +45,9 @@ interface CompilerState {
   toolchainStatus: Record<string, boolean>;
 
   filters: OutputFilters;
+  /** The compiler output shown and the schedule event selected, for links to this view. */
+  outputView: CompilerOutputView;
+  setOutputView: (view: CompilerOutputView) => void;
 
   setSource: (source: string) => void;
   setLanguage: (lang: SourceLanguage) => void;
@@ -121,6 +130,9 @@ export const useCompilerStore = create<CompilerState>((set, get) => ({
     blankLines: false,
     labels: false,
   },
+
+  outputView: {},
+  setOutputView: (outputView) => set({ outputView }),
 
   setSource: (source) => set({ source }),
   setLanguage: (language) => set({ language }),

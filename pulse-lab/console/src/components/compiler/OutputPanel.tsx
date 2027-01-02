@@ -45,6 +45,8 @@ type ArtifactData = { text: string; encoding: "utf-8" | "base64" | "download"; d
 type SourceLocation = { path: string; line: number; column?: number };
 type OutputLine = { number: number; text: string; source?: SourceLocation };
 type OutputPanelProps = {
+  /** The route's query, whose artifact and event parameters choose the output and schedule event to show. */
+  linkSearch?: string;
   result: Result | null;
   busy: boolean;
   error: string;
@@ -183,11 +185,13 @@ function compileTime(run?: Run) {
   return Number.isFinite(duration) && duration >= 0 ? `${(duration / 1000).toFixed(2)} s` : "";
 }
 
-const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, selectedPoint, saved, sourceText, fontSize, compact, snapshot, onJump, onMappedLines, highlight, onLineFocus, onController, onSaveMlir }: OutputPanelProps) => {
+const OutputPanel = ({ linkSearch = "", result, busy, error, source, revision, recipeRevision, selectedPoint, saved, sourceText, fontSize, compact, snapshot, onJump, onMappedLines, highlight, onLineFocus, onController, onSaveMlir }: OutputPanelProps) => {
   const filters = useCompilerStore((state) => state.filters);
   const setFilter = useCompilerStore((state) => state.setFilter);
   const codeLinks = useCompilerStore((state) => state.codeLinks);
   const setCodeLinks = useCompilerStore((state) => state.setCodeLinks);
+  const setOutputView = useCompilerStore((state) => state.setOutputView);
+  const restored = useRef("");
   const theme = useExperimentStore((state) => state.theme);
   const [format, setFormat] = useState("");
   const [asset, setAsset] = useState<{ key: string; data: ArtifactData } | null>(null);
@@ -412,6 +416,27 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       setPendingEvent(undefined);
     }
   }, [artifact, assetError, awaitingCapture, links, pendingEvent, selected]);
+
+  useEffect(() => {
+    setOutputView({ artifact: selected?.name, ...(selectedEvent !== null && { event: selectedEvent }) });
+  }, [selected?.name, selectedEvent, setOutputView]);
+  useEffect(() => () => setOutputView({}), [setOutputView]);
+
+  // A link to this view names the output to show and the schedule event to select: apply them once to its result.
+  useEffect(() => {
+    const params = new URLSearchParams(linkSearch);
+    const wanted = params.get("artifact");
+    const event = Number(params.get("event") ?? NaN);
+    if (!run || run.status !== "succeeded" || (!wanted && !Number.isInteger(event))) return;
+    const applied = `${linkSearch}\0${run.id}`;
+    if (restored.current === applied) return;
+    restored.current = applied;
+    if (wanted && choices.some(choice => choice.name === wanted)) setFormat(wanted);
+    if (Number.isInteger(event) && event >= 0 && event < events.length) {
+      setSelectedEvent(event);
+      setPendingEvent(event);
+    }
+  }, [choices, events.length, linkSearch, run]);
 
   function inspectEvent(index: number) {
     setSelectedEvent(index);

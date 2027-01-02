@@ -285,6 +285,31 @@ try {
     "Auto compile starts enabled in a fresh browser");
   await until(() => evaluate(`[...document.querySelectorAll('#compiler-output [role="status"]')].some(status => status.textContent === "Compiled")`),
     "the initial automatic compilation");
+  {
+    // A link made in the Compiler opens there with the same output and the same instruction selected.
+    const bars = `document.querySelectorAll('#compiler-output [aria-label="Scheduled instructions"] [data-gantt-index]')`;
+    await until(() => evaluate(`${bars}.length > 0`), "the scheduled instructions of the shared Rabi");
+    const picked = await evaluate(`(() => { const last = [...${bars}].at(-1); last.click(); return Number(last.dataset.ganttIndex); })()`);
+    const outputFormat = `document.querySelector('#compiler-output select[aria-label="Compiler output"]')`;
+    const artifact = await evaluate(`${outputFormat}.value`);
+    await clickButton("Share");
+    const compilerLink = new URL(await until(() => evaluate(`document.querySelector('dialog[aria-label="Share experiment"] input[readonly]')?.value`),
+      "a Compiler share link"));
+    await clickButton("Close");
+    assert.match(compilerLink.hash, /^#\/\?share=/);
+    const linkParams = new URLSearchParams(compilerLink.hash.split("?")[1]);
+    assert.equal(linkParams.get("artifact"), artifact);
+    assert.equal(linkParams.get("event"), String(picked));
+    // Select something else first, so the link visibly restores the selection.
+    await evaluate(`[...${bars}][0].click()`);
+    await navigate(compilerLink.href);
+    await until(() => evaluate(`location.hash.startsWith("#/?share=") && ${outputFormat}?.value === ${JSON.stringify(artifact)} &&
+      document.querySelector('#compiler-output [data-gantt-index="${picked}"]')?.classList.contains("is-linked")`),
+    "the shared link's output and selected instruction in the Compiler");
+    console.log(`Chrome opened a Compiler share link with the ${artifact} output and instruction ${picked} selected.`);
+    await navigate(editor.href);
+    await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(sourceEditor)}))`), "the shared Pulse source editor again");
+  }
   const sourcePane = ".pulse-compiler-source";
   const outputPane = "#compiler-output";
   function compilerEditor(pane) {
