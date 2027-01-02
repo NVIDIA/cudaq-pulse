@@ -2335,7 +2335,6 @@ public:
       : region(&region), resources(resources), classical(classical),
         lanesPer(timelines && timelines->count > 1 ? timelines : nullptr),
         grid(grid), controllers(controllers) {
-    reserveValueTimes(region);
     auto module = region.getParentOp()->getParentOfType<mlir::ModuleOp>();
     if (module && pulse::blocksOnCalls(module))
       holdControllers(pulse::controlSystemOf(module), controllers);
@@ -2601,15 +2600,25 @@ public:
     return capPastLastEnd(op, end);
   }
 
-  /// Room in readyAt and lateAt for twice the values of `region` (up to
-  /// kRoomyValues; past them, for as many as it holds), so that a lookup
-  /// meets few other values in its probes, and about as few wherever the
-  /// values lie: the probes at the loads DenseMap grows at moved the cost of
-  /// a kept loop's compile by 1.7% from one layout to another.
-  LLVM_ATTRIBUTE_NOINLINE void reserveValueTimes(mlir::Region &region) {
+  /// Room in readyAt and lateAt for twice the values of the region (up to
+  /// kRoomyValues; past them, for as many as it holds), made as the first
+  /// loop is scheduled, where the rounds look the same values up again and
+  /// again: a lookup then meets few other values in its probes, and about
+  /// as few wherever the values lie. The probes at the loads DenseMap grows
+  /// at moved the cost of a kept loop's compile by 1.7% from one layout to
+  /// another. A region without loops looks each value up a few times and
+  /// keeps the maps as they grow.
+  void reserveValueTimes() {
+    if (valueTimesRoomy) [[likely]]
+      return;
+    valueTimesRoomy = true;
+    makeValueTimesRoomy();
+  }
+
+  LLVM_ATTRIBUTE_NOINLINE void makeValueTimesRoomy() {
     constexpr size_t kRoomyValues = size_t{1} << 16;
     size_t values = 0;
-    region.walk([&](mlir::Block *block) {
+    region->walk([&](mlir::Block *block) {
       values += block->getNumArguments();
       for (mlir::Operation &op : *block)
         values += op.getNumResults();
@@ -2618,6 +2627,9 @@ public:
     readyAt.reserve(room);
     lateAt.reserve(room);
   }
+
+  /// Whether reserveValueTimes has made its room.
+  bool valueTimesRoomy = false;
 
   LLVM_ATTRIBUTE_NOINLINE int64_t capPastLastEnd(mlir::Operation *op,
                                                  int64_t end) {
@@ -11704,6 +11716,7 @@ private:
   }
 
   mlir::LogicalResult forwardLoop(mlir::scf::ForOp loop) {
+    reserveValueTimes();
     // A loop that states its period starts each round one period after the
     // one before (forwardStatedLoop); this is the code for one that states
     // none, as it was without them.
@@ -14354,6 +14367,7 @@ private:
   }
 
   mlir::LogicalResult backwardLoop(mlir::scf::ForOp loop) {
+    reserveValueTimes();
     // Test only: every iteration simulated (testWalk).
     const bool walkAll = testWalk();
     // One per question, so a refusal of one does not hold back the other.
