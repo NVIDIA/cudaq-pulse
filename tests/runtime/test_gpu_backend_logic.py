@@ -11,6 +11,7 @@ each interval's measurement path and window, and batching sibling branches.
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 
@@ -28,19 +29,67 @@ _PI = math.pi / 20.0
 _HALF_PI = math.pi / 40.0
 
 
+def _member_table(envelopes, count):
+    """The member envelope table (``cudm_set_member_envelopes``) as a dict:
+    by the first member's kind and parameters, each member's parameters."""
+    table, at = {}, 1
+    for _ in range(int(envelopes[0])):
+        kind, at = float(envelopes[at]), at + 1
+        members = []
+        for _ in range(count):
+            size = int(envelopes[at])
+            members.append(tuple(envelopes[at + 1 : at + 1 + size]))
+            at += 1 + size
+        assert table.setdefault((kind, *members[0]), members) == members
+    assert at == len(envelopes)
+    return table
+
+
+class _MemberModule:
+    """A batch's first member's module whose operator program has each
+    envelope replaced by one member's, as the runtime evaluates them; an
+    envelope the table does not list fails, as the runtime refuses it."""
+
+    def __init__(self, module, table, member):
+        self._module, self._table, self._member = module, table, member
+
+    def set_attributes(self, *args):
+        return self._module.set_attributes(*args)
+
+    def operator_program(self, *args):
+        extents, hamiltonian, collapse, *rest = self._module.operator_program(*args)
+
+        def own(terms):
+            replaced = []
+            for real, imag, kind, params, factors in terms:
+                if kind:
+                    params = list(self._table[(float(kind), *params)][self._member])
+                replaced.append((real, imag, kind, params, factors))
+            return replaced
+
+        return (extents, own(hamiltonian), own(collapse), *rest)
+
+
 class _CpuStandIn(simulate_module._GpuBackend):
     """The GPU backend with the cuDensityMat run replaced by the CPU one."""
 
     batches: list[int] = []
+    # The sizes of the batches whose members each drive their own envelopes.
+    member_batches: list[int] = []
     path_lengths: list[int] = []
 
     arguments: list[float] = []
     runs: list[tuple[float, float, int]] = []
 
-    def _execute(self, text, states, mixed):
+    def _execute(self, text, states, mixed, envelopes=None):
         header = text.split("\n", 1)[0]
         assert ("qop.mixed_state" in header) == (mixed and not self.dissipative)
         _CpuStandIn.batches.append(len(states))
+        table = None
+        if envelopes is not None:
+            assert len(states) > 1
+            _CpuStandIn.member_batches.append(len(states))
+            table = _member_table(envelopes, len(states))
         # The run's path is the one the module text gives (a batch's first
         # member's).
         path = re.search(r"pulse.path = \[(.*?)\]", header).group(1)
@@ -54,13 +103,19 @@ class _CpuStandIn(simulate_module._GpuBackend):
         )
         self.runs.append((t0, t1, int(steps)))
         results = []
-        for state in states:
+        for member, state in enumerate(states):
             assert mixed == (state.ndim == 2)
-            self.steps = lambda a, b: int(steps)
+            engine = self
+            if table is not None:
+                engine = copy.copy(self)
+                engine.module = _MemberModule(self.module, table, member)
+            engine.steps = lambda a, b: int(steps)
             try:
-                rho = simulate_module._CpuBackend.evolve(self, self.density(state), entries, t0, t1)
+                rho = simulate_module._CpuBackend.evolve(
+                    engine, self.density(state), entries, t0, t1
+                )
             finally:
-                del self.steps
+                del engine.steps
             if mixed:
                 results.append(rho)
                 continue
@@ -75,6 +130,7 @@ def gpu_on_cpu(monkeypatch):
     monkeypatch.setattr(jit, "JITCompiler", lambda: None)
     monkeypatch.setattr(simulate_module, "_GpuBackend", _CpuStandIn)
     monkeypatch.setattr(_CpuStandIn, "batches", [])
+    monkeypatch.setattr(_CpuStandIn, "member_batches", [])
     monkeypatch.setattr(_CpuStandIn, "path_lengths", [])
 
 
@@ -408,3 +464,108 @@ def test_branches_that_feedback_changes_evolve_apart(gpu_on_cpu):
     assert _CpuStandIn.batches == [1, 1, 2]
     np.testing.assert_allclose(gpu.density_matrix, cpu.density_matrix, atol=_ATOL)
     assert _weights(gpu) == pytest.approx(_weights(cpu), abs=_ATOL)
+
+
+@pulse.kernel
+def rabi(q0, amplitude: float):
+    drive(get_drive_line(q0), gaussian(40, amplitude, 10))
+
+
+@pulse.kernel
+def rabi_then_measure(q0, amplitude: float):
+    d0 = get_drive_line(q0)
+    r0 = get_readout_line(q0)
+    drive(d0, gaussian(40, amplitude, 10))
+    sync(d0, r0)
+    readout(r0, square(200, 0.05))
+
+
+@pulse.kernel
+def pair_chevron(q0, q1, amplitude: float, detuning_hz: float):
+    d0, d1 = get_drive_line(q0), get_drive_line(q1)
+    shift_frequency(d0.tone, detuning_hz)
+    drive(d0, square(40, amplitude))
+    drive(d1, gaussian(40, 0.5 * amplitude, 10))
+
+
+@pulse.kernel
+def rabi_then_idle(q0, amplitude: float):
+    d0 = get_drive_line(q0)
+    drive(d0, gaussian(40, amplitude, 10))
+    wait(d0, 2000)
+
+
+@pulse.kernel
+def of_length(q0, length: float):
+    drive(get_drive_line(q0), gaussian(length, 0.05, 10))
+
+
+def _members_and_calls(kernel, qudits, *values, **kwargs):
+    """A GPU sweep of *values* and each member's GPU call alone, and the
+    sizes of the sweep's batches whose members drive their own envelopes."""
+    kwargs.setdefault("levels", 2)
+    sweep = pulse.simulate(kernel, *qudits, *values, backend="gpu", **kwargs)
+    batches = list(_CpuStandIn.member_batches)
+    members = np.asarray(sweep._members).reshape(-1)
+    grid = np.broadcast_arrays(*(np.asarray(v, dtype=float) for v in values))
+    alone = [
+        pulse.simulate(
+            kernel, *qudits, *(float(g.reshape(-1)[i]) for g in grid), backend="gpu", **kwargs
+        )
+        for i in range(members.size)
+    ]
+    # A call alone makes no such batch.
+    assert _CpuStandIn.member_batches == batches
+    for member, single in zip(members, alone, strict=True):
+        assert member.times_ns == single.times_ns
+        assert np.abs(member.density_matrix - single.density_matrix).max() <= 1e-12
+        assert [b.levels for b in member.branches] == [b.levels for b in single.branches]
+        if single.records is not None:
+            np.testing.assert_array_equal(member.records, single.records)
+    # The members do differ: each drove its own envelopes.
+    assert np.abs(members[0].density_matrix - members[-1].density_matrix).max() > 1e-3
+    return batches
+
+
+@pytest.mark.parametrize("count", [3, 7])
+def test_a_sweep_runs_its_members_as_one_gpu_batch(count, gpu_on_cpu):
+    amplitudes = np.linspace(0.02, 0.3, count)
+    assert _members_and_calls(rabi, [_target(1).qudits[0]], amplitudes) == [count]
+
+
+@pytest.mark.parametrize("t1_us", [0.0, 5.0])
+def test_a_sweep_evolves_together_to_its_first_measurement_on_the_gpu(t1_us, gpu_on_cpu):
+    amplitudes = np.linspace(0.02, 0.3, 4)
+    qudit = _target(1, t1_us).qudits[0]
+    batches = _members_and_calls(rabi_then_measure, [qudit], amplitudes, shots_count=50, seed=5)
+    assert batches == [4]
+
+
+def test_a_two_qudit_chevron_runs_as_one_gpu_batch(gpu_on_cpu):
+    qudits = _target(2).qudits
+    amplitudes = np.linspace(0.02, 0.2, 3)[:, None]
+    detunings = np.array([-5e6, 0.0, 5e6])[None, :]
+    batches = _members_and_calls(pair_chevron, [qudits[0], qudits[1]], amplitudes, detunings)
+    # The detuning is a parameter of the drive's envelope too.
+    assert batches == [9]
+
+
+def test_a_gpu_sweep_splits_into_batches_of_the_batch_bytes(monkeypatch, gpu_on_cpu):
+    # A member's state is a vector of 2 levels: 32 bytes.
+    monkeypatch.setattr(simulate_module, "_BATCH_BYTES", 64)
+    amplitudes = np.linspace(0.02, 0.3, 5)
+    assert _members_and_calls(rabi, [_target(1).qudits[0]], amplitudes) == [2, 2]
+
+
+def test_a_gpu_sweep_with_a_long_idle_idles_each_member_on_the_host(gpu_on_cpu):
+    amplitudes = np.linspace(0.02, 0.3, 3)
+    qudit = _target(1, t1_us=5.0).qudits[0]
+    batches = _members_and_calls(rabi_then_idle, [qudit], amplitudes, dt_ns=0.5)
+    # Only the drive runs on the device, the members together.
+    assert batches == [3]
+    assert max(steps for _, _, steps in _CpuStandIn.runs) < 1024
+
+
+def test_gpu_sweep_members_that_end_apart_evolve_apart(gpu_on_cpu):
+    lengths = [30.0, 40.0, 50.0]
+    assert _members_and_calls(of_length, [_target(1).qudits[0]], lengths) == []

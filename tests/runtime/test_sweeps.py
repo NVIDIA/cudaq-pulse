@@ -9,7 +9,8 @@ two, with final expectations, through a measurement, with shots, on a grid,
 for a ``list[float]`` parameter and for swept waits (Ramsey, T1, echo), whose
 members share each pulse they can; the same for members simulated one by
 one (an earlier expectation, a readout model, steps adapted to each state,
-a coupling line, trajectories, the GPU). Which arguments sweep, the
+a coupling line, trajectories) and for members that run together on the
+GPU, each driving its own envelopes. Which arguments sweep, the
 broadcasting of several and its errors, and the readers' shapes. A call
 without a swept argument loads nothing of the sweep."""
 
@@ -1196,6 +1197,48 @@ def test_a_sweep_on_the_gpu_is_its_members_simulations():
     amplitudes = np.linspace(0.05, 0.3, 3)
     sweep = pulse.simulate(chevron, q, amplitudes, 0.0, backend="gpu")
     alone = [pulse.simulate(chevron, q, a, 0.0, backend="gpu") for a in amplitudes]
+    _assert_members(sweep, alone, 1e-9)
+
+
+@pulse.kernel
+def pair_chevron(a, b, amplitude: float, detuning_hz: float):
+    da, db = get_drive_line(a), get_drive_line(b)
+    shift_frequency(da.tone, detuning_hz)
+    drive(da, square(40 * pulse.ns, amplitude))
+    drive(db, gaussian(40 * pulse.ns, 0.5 * amplitude, 10 * pulse.ns))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("pair", [False, True])
+def test_a_gpu_sweep_runs_as_one_batch_of_its_members(pair, monkeypatch):
+    batches = []
+    execute = simulate_module._GpuBackend._execute
+
+    def counted(self, text, states, mixed, envelopes=None):
+        if envelopes is not None:
+            batches.append(len(states))
+        return execute(self, text, states, mixed, envelopes)
+
+    monkeypatch.setattr(simulate_module._GpuBackend, "_execute", counted)
+    if pair:
+        qudits = _system().qudits[0:2]
+        amplitudes = np.linspace(0.05, 0.3, 3)[:, None]
+        detunings = np.array([-5e6, 0.0, 5e6])[None, :]
+        sweep = pulse.simulate(pair_chevron, *qudits, amplitudes, detunings, backend="gpu")
+        assert batches == [9]
+        alone = [
+            pulse.simulate(pair_chevron, *qudits, float(a), float(d), backend="gpu")
+            for a, d in zip(
+                *(g.reshape(-1) for g in np.broadcast_arrays(amplitudes, detunings)), strict=True
+            )
+        ]
+    else:
+        q = _qubit()
+        amplitudes = np.linspace(0.05, 0.3, 7)
+        sweep = pulse.simulate(chevron, q, amplitudes, 0.0, backend="gpu")
+        assert batches == [7]
+        alone = [pulse.simulate(chevron, q, a, 0.0, backend="gpu") for a in amplitudes]
+    assert batches == [len(alone)]
     _assert_members(sweep, alone, 1e-9)
 
 

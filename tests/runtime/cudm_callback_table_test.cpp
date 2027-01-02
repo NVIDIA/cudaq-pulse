@@ -5,7 +5,8 @@
 // host fake in fake_cudensitymat/: concurrent runs each see their own
 // envelopes, the capacity is per run, a callback evaluated outside its
 // run's evolution fails instead of reading another run's parameters, the
-// members of a batched run evolve as their own runs do, a workspace serves
+// members of a batched run evolve as their own runs do (also each driving
+// envelopes of its own, whose table is checked), a workspace serves
 // more than one evolution, and a sum callback adds its envelopes. Also the
 // traffic of an evolution: RK4 uploads its factors once, and an evolution
 // that fails frees what it allocated.
@@ -258,6 +259,135 @@ void batchedMembersEvolveAsTheirOwnRuns() {
         "a buffer that does not split into the batch is refused");
 }
 
+// The member envelope table (cudm_set_member_envelopes) of square envelopes:
+// `amplitudes[e][m]` is member m's amplitude of envelope e.
+std::vector<double>
+memberTable(const std::vector<std::vector<double>> &amplitudes) {
+  std::vector<double> table = {static_cast<double>(amplitudes.size())};
+  for (const auto &members : amplitudes) {
+    table.push_back(squareKind);
+    for (double amplitude : members) {
+      const auto envelope = squareEnvelope(amplitude);
+      table.push_back(static_cast<double>(envelope.size()));
+      table.insert(table.end(), envelope.begin(), envelope.end());
+    }
+  }
+  return table;
+}
+
+// The parameters of a sum callback over square envelopes of `amplitudes`,
+// with `count` as the number of envelopes it claims.
+std::vector<double> squareSum(const std::vector<double> &amplitudes,
+                              double count);
+
+// Members that each drive envelopes of their own evolve in one batch as
+// each does in a run of its own, term by term and inside a sum callback.
+void membersDriveTheirOwnEnvelopes() {
+  const std::vector<double> initial = {1.0, 0.0, 0.0, 0.0,  0.6, 0.0,
+                                       0.0, 0.8, 0.0, -1.0, 0.0, 0.0};
+  const std::vector<std::vector<double>> amplitudes = {{0.25, 0.5, -0.125},
+                                                       {0.1, 0.1, 0.3}};
+  const auto table = memberTable(amplitudes);
+  constexpr int32_t modes[] = {0};
+  constexpr int32_t duality[] = {0};
+  for (bool summed : {false, true}) {
+    const std::string name =
+        summed ? "summed member envelopes" : "member envelopes";
+    std::vector<double> batched;
+    {
+      check(cudm_set_initial_state(initial.data(),
+                                   initial.size() * sizeof(double),
+                                   3) == CUDM_SUCCESS &&
+                cudm_set_member_envelopes(table.data(), table.size(), 3) ==
+                    CUDM_SUCCESS,
+            name + ": set the batch");
+      Run run(name);
+      if (summed) {
+        const auto parameters = squareSum({0.25, 0.1}, 2.0);
+        check(cudm_op_term_append(
+                  run.handle, run.term, &run.elementary, modes, duality, 1, 1.0,
+                  0.0, cudaq_pulse::kSumKind, parameters.data(),
+                  static_cast<int32_t>(parameters.size())) == CUDM_SUCCESS,
+              name + ": append the sum");
+      } else {
+        check(run.appendEnvelope(0.25) == CUDM_SUCCESS &&
+                  run.appendEnvelope(0.1) == CUDM_SUCCESS,
+              name + ": append");
+      }
+      batched = run.evolveAll(name, 3);
+    }
+    for (size_t member = 0; member < 3 && batched.size() == 12; ++member) {
+      const std::string alone = name + ", member " + std::to_string(member);
+      check(cudm_set_initial_state(initial.data() + 4 * member,
+                                   4 * sizeof(double), 1) == CUDM_SUCCESS,
+            alone + ": set initial state");
+      Run run(alone);
+      check(run.appendEnvelope(amplitudes[0][member]) == CUDM_SUCCESS &&
+                run.appendEnvelope(amplitudes[1][member]) == CUDM_SUCCESS,
+            alone + ": append");
+      const auto single = run.evolveAll(alone, 1);
+      check(single.size() == 4 &&
+                std::memcmp(single.data(), batched.data() + 4 * member,
+                            4 * sizeof(double)) == 0,
+            alone + ": batched and single runs differ");
+      // |0> of member 1 starts at 0.6 and grows at its own rate.
+      if (member == 1)
+        check(std::abs(batched[4] - 0.6 * expected({0.5, 0.1})) <
+                  1.0e-8 * expected({0.5, 0.1}),
+              alone + ": the member took member 0's envelopes");
+    }
+  }
+}
+
+// An envelope missing from the table fails the term that drives it; a
+// malformed table, or one whose batch is not the run's, is refused; neither
+// the refusals nor a batch leaves envelopes for the next run.
+void memberEnvelopeTablesAreChecked() {
+  const std::vector<double> initial(8, 0.5);
+  const auto table = memberTable({{0.25, 0.5}});
+  {
+    check(cudm_set_initial_state(initial.data(),
+                                 initial.size() * sizeof(double),
+                                 2) == CUDM_SUCCESS &&
+              cudm_set_member_envelopes(table.data(), table.size(), 2) ==
+                  CUDM_SUCCESS,
+          "missing envelope: set the batch");
+    Run run("missing envelope");
+    check(run.appendEnvelope(0.5) == CUDM_ERROR_INVALID_STATE &&
+              std::strstr(cudm_last_error_message(), "not among") != nullptr,
+          "an envelope the table does not list is refused");
+  }
+  auto truncated = table;
+  truncated.pop_back();
+  auto padded = table;
+  padded.push_back(0.0);
+  auto conflicting = memberTable({{0.25, 0.5}, {0.25, 0.75}});
+  const auto repeated = memberTable({{0.25, 0.5}, {0.25, 0.5}});
+  for (const auto &[bad, what] :
+       {std::pair{truncated, "a truncated table"},
+        std::pair{padded, "a table with values left over"},
+        std::pair{conflicting,
+                  "an envelope listed twice with different members"}})
+    check(cudm_set_member_envelopes(bad.data(), bad.size(), 2) ==
+              CUDM_ERROR_INVALID_STATE,
+          std::string(what) + " is refused");
+  check(cudm_set_member_envelopes(table.data(), table.size(), 0) ==
+            CUDM_ERROR_INVALID_STATE,
+        "a table of no members is refused");
+  check(cudm_set_member_envelopes(repeated.data(), repeated.size(), 2) ==
+            CUDM_SUCCESS,
+        "an envelope listed twice alike is accepted");
+  // The table is for 2 members and the next run is one state.
+  CudmHandle handle = nullptr;
+  check(cudm_init(&handle) == CUDM_ERROR_INVALID_STATE && !handle,
+        "a table for another batch fails the run");
+  Run after("after the refusals");
+  check(after.appendEnvelope(0.7) == CUDM_SUCCESS,
+        "the next run drives any envelope");
+  check(after.evolveAll("after the refusals", 1).size() == 4,
+        "the next run evolves one state");
+}
+
 // A multi-diagonal operator takes one vector per ascending offset on one mode.
 void multidiagonalOperatorsAreChecked() {
   Run run("multidiagonal");
@@ -452,6 +582,8 @@ int main() {
   callbacksOutsideAnEvolutionFail();
   invalidParametersAreRejected();
   batchedMembersEvolveAsTheirOwnRuns();
+  membersDriveTheirOwnEnvelopes();
+  memberEnvelopeTablesAreChecked();
   multidiagonalOperatorsAreChecked();
   aWorkspaceServesASecondEvolution();
   aSumCallbackAddsItsEnvelopes();

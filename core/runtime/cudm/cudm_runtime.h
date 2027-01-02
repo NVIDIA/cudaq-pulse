@@ -50,6 +50,15 @@ CudmStatus cudm_state_capture(CudmState state);
 // cudm_state_capture gives them in the same order.
 CudmStatus cudm_set_initial_state(const void *data, int64_t size,
                                   int64_t count);
+// Let each of the `count` members of the next run on this thread (set by
+// cudm_set_initial_state) drive envelopes of its own. `table` holds `size`
+// doubles: the number of envelopes, then for each its callback kind and, for
+// each member in order, the number of its parameters and the parameters.
+// Member 0's kind and parameters name the envelope: each term the run
+// appends with them (or with a sum of such envelopes) evaluates every
+// member's own, and a term whose envelope is not in the table is refused.
+CudmStatus cudm_set_member_envelopes(const double *table, int64_t size,
+                                     int64_t count);
 int64_t cudm_last_result_size(void);
 CudmStatus cudm_last_result_copy(void *destination, int64_t destination_size);
 const char *cudm_last_error_message(void);
