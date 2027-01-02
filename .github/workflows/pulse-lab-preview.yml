@@ -145,3 +145,27 @@ jobs:
             --pulse-repository "$RUNNER_TEMP/pulse-native-sdk" \
             --work-dir "$RUNNER_TEMP/pulse-native-check" \
             --mlir-dir "$mlir_prefix/lib/cmake/mlir" --acceptance
+      - name: Regenerate the native fixtures at the browser pin
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="$PWD/.venv/bin:$PATH"
+          work="$RUNNER_TEMP/pulse-native-check"
+          library="$work/build/core/capi/libcudaq_pulse_c.so"
+          [[ -f "$library" ]] || { echo "The native SDK was not built; no fixtures to regenerate."; exit 0; }
+          pulse_revision="$(sed -n 's/^pulse_revision=//p' pulse-lab/tools/pages/build-browser-engine.sh)"
+          export PYTHONPATH="$work/build/python"
+          python -B pulse-lab/tools/pages/make-native-chevron-fixture.py \
+            --library "$library" --pulse-revision "$pulse_revision"
+          for fixture in envelope readout sync; do
+            python -B "pulse-lab/tools/pages/make-native-python-$fixture-fixture.py"
+          done
+          fixtures="$RUNNER_TEMP/native-fixtures"
+          mkdir -p "$fixtures"
+          cp pulse-lab/tools/pages/native-*.json "$fixtures/"
+          git diff --stat -- pulse-lab/tools/pages/native-*.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: native-fixtures
+          path: ${{ runner.temp }}/native-fixtures
+          if-no-files-found: ignore

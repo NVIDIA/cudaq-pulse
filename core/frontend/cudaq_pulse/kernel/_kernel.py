@@ -161,7 +161,7 @@ def _make_binder(fn: types.FunctionType, names: tuple[str, ...]) -> Callable[...
     params = list(names[: code.co_argcount])
     if npos:
         params.insert(npos, "/")
-    namespace: dict[str, Any] = {}
+    namespace: dict[str, Any] = {"__name__": __name__}
     if code.co_flags & inspect.CO_VARARGS:
         star = names[-1]
         kernel = fn.__name__
@@ -192,7 +192,7 @@ def _make_binder(fn: types.FunctionType, names: tuple[str, ...]) -> Callable[...
             params.extend(names[code.co_argcount :])
         body = f"({', '.join(names)},)" if names else "()"
     src = f"def _bind({', '.join(params)}):\n    return {body}\n"
-    exec(compile(src, code.co_filename, "exec"), namespace)
+    exec(compile(src, f"<{fn.__qualname__} arguments>", "exec"), namespace)
     binder: Any = namespace["_bind"]
     binder.__code__ = binder.__code__.replace(co_name=code.co_name, co_qualname=code.co_qualname)
     binder.__name__ = fn.__name__

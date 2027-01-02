@@ -361,7 +361,6 @@ def held(description: Any, problems: list[Problem], stated_at: list[int]) -> lis
     decay per transition: without main's numeric problems of the mappings,
     and with the problems of the mappings. Without a problem of theirs,
     the description holds those qudits with their mappings in order."""
-    from .base import PhysicalQudit
 
     paths: set[str] = set()
     found: list[Problem] = []
@@ -379,7 +378,7 @@ def held(description: Any, problems: list[Problem], stated_at: list[int]) -> lis
     if not found:
         qudits = dict(description.qudits)
         for index, fields in changes.items():
-            qudits[index] = PhysicalQudit.replace(qudits[index], **fields)
+            qudits[index] = qudits[index]._copy(fields)
         object.__setattr__(description, "qudits", MappingProxyType(qudits))
     return problems
 
@@ -432,10 +431,8 @@ class StatedDecay:
 
 
 def _without_decay(qudit: Any) -> Any:
-    from .base import PhysicalQudit
-
     echo = None if qudit.t2_echo_us is None else 0.0
-    return PhysicalQudit.replace(qudit, t1_us=0.0, t2_star_us=0.0, t2_echo_us=echo)
+    return qudit._copy({"t1_us": 0.0, "t2_star_us": 0.0, "t2_echo_us": echo})
 
 
 _CLASSES: dict[type, type] = {}

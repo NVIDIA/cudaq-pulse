@@ -16,12 +16,16 @@ from typing import TYPE_CHECKING, Any
 from .._errors import PulseWarning, _hide
 from .._units import Time
 from ..compiler import CompileOptions
-from ._emitter import PulseIREmitter, tracing_frames
+from ._durations import TIMES
+from ._emitter import _OPTIONAL_LAST, PulseIREmitter, tracing_frames
+from .ir_builder import OP_TABLE
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .._device import QuantumSystem
 
 
@@ -36,17 +40,15 @@ class UnitWarning(PulseWarning):
     category=pulse.UnitWarning)`` makes each one an error."""
 
 
-# The arguments of each op that are times, by position, and their names.
-_TIMES = {
-    "gaussian": ((0, "duration"), (2, "sigma")),
-    "square": ((0, "duration"),),
-    "drag": ((0, "duration"), (2, "sigma"), (3, "beta")),
-    "cosine": ((0, "duration"),),
-    "tanh_ramp": ((0, "duration"), (2, "sigma")),
-    "gaussian_square": ((0, "duration"), (2, "sigma"), (3, "width")),
-    "custom": ((0, "duration"),),
-    "wait": ((1, "duration"),),
-}
+def _time_arguments(fname: str) -> tuple[tuple[int, str], ...]:
+    """Positions and names of the arguments the tracer converts to cycles."""
+    value_count, attrs, _ = OP_TABLE[fname]
+    if fname in _OPTIONAL_LAST:
+        attrs = (*attrs, _OPTIONAL_LAST[fname])
+    return tuple((value_count + attrs.index(name), name) for name, _, _ in TIMES[fname])
+
+
+_TIMES = {fname: _time_arguments(fname) for fname in TIMES}
 # The ops that take a frequency in Hz as their second argument, and how far
 # below the lowest carrier one is taken for a frequency in other units: a shift
 # by a millionth of the carrier (5 kHz at 5 GHz), a frequency of a
@@ -110,14 +112,21 @@ class _UnitChecks:
 
     def _emit_pulse_call(self, fname: str, call_args: list[Any]) -> tuple[Any, ...]:
         builder: Any = self.b  # type: ignore[attr-defined]
-        times = _TIMES.get(fname)
-        if times is not None:
+        if fname in _TIMES:
+            times = self._literal_times(fname, call_args)
             rounded = builder.__dict__.get("_unit_rounded", ())
             for index, name in times:
-                if index < len(call_args):
-                    value = call_args[index]
-                    if _bare(value) and value not in rounded:
-                        self._warn_time(fname, name, value)
+                if index >= len(call_args):
+                    continue
+                value = call_args[index]
+                if name == "bounds":
+                    if not isinstance(value, (tuple, list)):
+                        continue
+                    for i, bound in enumerate(value):
+                        if _bare(bound) and bound not in rounded:
+                            self._warn_time(fname, f"bounds[{i}]", bound)
+                elif _bare(value) and value not in rounded:
+                    self._warn_time(fname, name, value)
         elif fname in _FREQUENCIES:
             if len(call_args) > 1 and _bare(call_args[1]):
                 self._check_frequency(fname, call_args[1], _FREQUENCIES[fname])
@@ -126,6 +135,33 @@ class _UnitChecks:
             # Cycles counted by round_duration are meant as cycles.
             builder.__dict__.setdefault("_unit_rounded", set()).add(results[0])
         return results
+
+    def _literal_times(self, fname: str, args: list[Any]) -> Iterator[tuple[int, str]]:
+        """Warn about parameter times and leave the other arguments to the numeric checks."""
+        from ._durations import Cycles, _has_time
+        from .ir_builder import Parameter, arithmetic_text, is_symbolic, parameter_names
+
+        for index, name in _TIMES[fname]:
+            if index >= len(args):
+                continue
+            value = args[index]
+            if is_symbolic(value):
+                if _has_time(value) or not parameter_names(value):
+                    continue
+                text = arithmetic_text(value)
+                simple = isinstance(value, Parameter)
+            elif value.__class__ is Cycles and value:
+                local = self._find_local_name(value)  # type: ignore[attr-defined]
+                text = local or "expression"
+                simple = local is not None
+            else:
+                yield index, name
+                continue
+            hint = f"write {text} * pulse.ns" if simple else "multiply the expression by pulse.ns"
+            self._warn(
+                f"{fname}(): {name} {text} has no units, so it counts clock cycles. "
+                f"For nanoseconds, {hint}"
+            )
 
     def _warn_time(self, fname: str, name: str, value: Any) -> None:
         clock_ghz = float(getattr(self.b, "clock_ghz", 2.0))  # type: ignore[attr-defined]

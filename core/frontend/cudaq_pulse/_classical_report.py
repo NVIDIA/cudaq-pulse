@@ -153,11 +153,11 @@ class _Exposure:
 
 class _LoopExposure:
     """``_Exposure`` from ``PulseModule.event_tree()``, for programs whose
-    loops play far more events than they make calls: each drive, readout and wait
-    once, with its start's shift per iteration of each loop around it. A
-    run of a loop's iterations whose ops all lie on one side of the times a
-    call asks about counts from the bounds of those ops; only iterations
-    that straddle them are looked at one by one."""
+    loops play far more events than they make calls: each drive, readout,
+    probe and wait once, with its start's shift per iteration of each loop
+    around it. A run of a loop's iterations whose ops all lie on one side of
+    the times a call asks about counts from the bounds of those ops; only
+    iterations that straddle them are looked at one by one."""
 
     def __init__(self, lowered: "ScheduledKernel", nodes: Sequence[Any]) -> None:
         clock = lowered.quantum_system.clock_ghz
@@ -184,7 +184,7 @@ class _LoopExposure:
                         under += ops
                     continue
                 kind, line, qudit, start, duration, shifts = item
-                if kind != "drive" and kind != "readout":
+                if kind != "drive" and kind != "readout" and kind != "probe":
                     if kind != "wait" or not duration:
                         continue
                 if start is None or duration is None:

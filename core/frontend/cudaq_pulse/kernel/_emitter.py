@@ -4002,7 +4002,7 @@ class PulseIREmitter:
 
                     items = call_args[0]
                     generated = isinstance(items, _Unrolled)
-                    self.stack.append(any_or_all(callable_val is any, items, e, generated))
+                    self.stack.append(any_or_all(self.b, callable_val is any, items, e, generated))
                     return
                 raise
             self.stack.append(result)

@@ -995,7 +995,9 @@ The estimators in ``cudaq_pulse.classical.calibration`` that the chain uses
 fixed number of scalars of state, closed-form arithmetic, branches and
 loops of a trip count fixed when the program compiles, and no allocation
 or exceptions. An estimate that cannot be formed is a result
-(``decay_time`` returns whether it formed one), not an error.
+(``decay_time`` returns whether it formed one), not an error. A
+``shots_count`` that is not an int of 1 or more is refused where Python
+calls the function, which costs the controller nothing.
 
 Compile the chain with ALAP scheduling (the default). A pulse just before a
 variable wait then ends where the wait starts, so the qubit decays for the
