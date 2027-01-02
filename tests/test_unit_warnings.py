@@ -84,6 +84,21 @@ def test_nothing_is_checked_by_default():
     assert caught == []
 
 
+def test_each_wait_bound_without_units_is_warned_at_its_line():
+    @pulse.kernel
+    def k(q, tau: float):
+        d = get_drive_line(q)
+        wait(d, tau * pulse.ns, bounds=(0, 400))
+        wait(d, tau * pulse.ns, bounds=[20, None])
+        wait(d, tau * pulse.ns, bounds=(0, 400 * pulse.ns))
+
+    _, (upper, lower) = _warned(k, Q[0], 100.0, unit_warnings=True)
+    assert upper.lineno == _line_of(k.__wrapped__, "bounds=(0, 400)")
+    assert str(upper.message).startswith("wait(): bounds[1] 400 has no units")
+    assert lower.lineno == _line_of(k.__wrapped__, "bounds=[20, None]")
+    assert str(lower.message).startswith("wait(): bounds[0] 20 has no units")
+
+
 def test_times_with_units_zero_rounded_cycles_and_calibrations_are_not_warned():
     qs = pulse.quantum_system("transmon_surface17")
 
