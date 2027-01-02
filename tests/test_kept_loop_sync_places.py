@@ -144,6 +144,21 @@ PROGRAMS = {
         shift_phase(e.tone, 0.3)
         readout(s, square(72, 0.05))
 """,
+    # The same after a sync that waits for a busy line: made where the sync
+    # frees its line, not with the frequency change before it.
+    "phase_after_a_sync_that_waits": """\
+    shift_phase(d.tone, 0.3)
+    for _ in range(3):
+        sync(e, r)
+        drive(e, square(20, 0.25))
+        drive(e, square(8, 0.15))
+        for _ in range(2):
+            shift_frequency(d.tone, -3e5)
+            sync(e, d)
+            shift_phase(d.tone, 0.3)
+            if readout(r, square(24, 0.05)):
+                wait(e, 8)
+""",
 }
 
 

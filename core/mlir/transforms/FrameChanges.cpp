@@ -901,9 +901,9 @@ public:
       if (mlir::Operation *def = change->getOperand(0).getDefiningOp();
           def && def->getBlock() == change->getBlock())
         if (auto with = carriedLines.find(def);
-            with != carriedLines.end() &&
-            throughSyncs(line, with->second, change->getBlock()) &&
-            !retimes(change) && !chosenHere(change)) {
+            with != carriedLines.end() && !retimes(change) &&
+            !chosenHere(change) &&
+            lineFreeWith(line, with->second, def, depth)) {
           finish(change, timeOf(def, 0), nullptr, opener, depth);
           carriedLines[change] = line;
           return;
@@ -4350,9 +4350,29 @@ private:
     return at;
   }
 
-  /// Whether `line` is `before`, or `before` after syncs in `block` only:
-  /// a sync takes no time, and a change that does not retime is made where
-  /// its tone is free, whichever version of its line it is given.
+  /// Whether `line`, the line of a change that does not retime right after
+  /// `def`, lets the change be made with `def`: it is `before`, the line
+  /// `def` was placed with, or `before` after syncs in `def`'s block that
+  /// free it no later than `before` is free, in every round. A sync that
+  /// waits for a busier line frees it later, and the rounds written out
+  /// make the change there.
+  bool lineFreeWith(mlir::Value line, mlir::Value before, mlir::Operation *def,
+                    size_t depth) {
+    if (line == before)
+      return true;
+    if (!throughSyncs(line, before, def->getBlock())) [[likely]]
+      return false;
+    llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
+    std::optional<Time> after = carriedFree(line, depth, peeled);
+    if (!after || !peeled.empty())
+      return false;
+    std::optional<Time> first = carriedFree(before, depth, peeled);
+    if (!first || !peeled.empty())
+      return false;
+    return notBefore(*first, *after);
+  }
+
+  /// Whether `line` is `before`, or `before` after syncs in `block` only.
   static bool throughSyncs(mlir::Value line, mlir::Value before,
                            mlir::Block *block) {
     while (line != before) {
