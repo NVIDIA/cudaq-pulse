@@ -86,6 +86,57 @@ def test_a_round_longer_than_its_period_is_refused_naming_the_loop(system, polic
         pulse.load(shot(16), entry="shot", qudits=system.qudits[:2], schedule=policy)
 
 
+def timed_shot(change_period: int) -> str:
+    """A timed shot whose loop states 400 cycles and drives qudit a for 16 each
+    round, then shifts the tone's frequency at a period of *change_period*."""
+    return f"""
+module {{
+  func.func @shot(%qa: !pulse.qudit, %qb: !pulse.qudit) attributes {{{TIMED}}} {{
+    %a, %at = pulse.get_drive_line %qa : (!pulse.qudit) -> ({T})
+    %n = arith.constant 16 : i64
+    %amp = arith.constant 0.1 : f64
+    %zero = arith.constant 0.0 : f64
+    %hz = arith.constant 1.0e6 : f64
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c3 = arith.constant 3 : index
+    %o:2 = scf.for %i = %c0 to %c3 step %c1 iter_args(%a0 = %a, %at0 = %at) -> ({T}) {{
+      %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+      %a1, %at1 = pulse.drive %a0, %w, %at0
+          <{{duration_cycles = 16 : i64, period_cycles = array<i64: 400>, start_cycles = 0 : i64}}>
+          : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {T}
+      %at2 = pulse.shift_frequency %at1, %hz <{{duration_cycles = 0 : i64,
+          period_cycles = array<i64: {change_period}>, start_cycles = 16 : i64}}>
+          : !pulse.tone, f64 -> !pulse.tone
+      scf.yield %a1, %at2 : {T}
+    }} {{pulse.period_cycles = 400 : i64}}
+    %w9 = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+    %a9, %at9 = pulse.drive %o#0, %w9, %o#1
+        <{{duration_cycles = 16 : i64, start_cycles = 816 : i64}}>
+        : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {T}
+    return
+  }}
+}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("change_period", "said"),
+    [(0, "its operations repeat every 0"), (1000, "one round of it needs 1000 (600 more)")],
+)
+def test_a_timed_tone_change_off_the_stated_period_is_refused(system, change_period, said):
+    # A program another compiler timed: its tone changes are read as its
+    # pulses are, so a shift made at another period than the loop states is
+    # refused rather than exported with other phases.
+    with pytest.raises(pulse.PulseError, match=said):
+        pulse.load(timed_shot(change_period), entry="shot", qudits=system.qudits[:2])
+
+
+def test_a_timed_tone_change_at_the_stated_period_loads(system):
+    program = pulse.load(timed_shot(400), entry="shot", qudits=system.qudits[:2])
+    assert starts(program, 0) == [0, 400, 800, 816]
+
+
 def test_a_loop_of_1e8_rounds_states_its_period_with_the_work_of_one_round(system):
     # The Python work is counted and the schedule, native, is timed: both
     # stay as they are from 100 rounds to 1e8, and the events are counted

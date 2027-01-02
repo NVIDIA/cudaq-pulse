@@ -336,7 +336,9 @@ mlir::LogicalResult verifyStatedPeriod(mlir::Operation *op,
 /// and each line and tone the body uses leaves the loop no earlier than the
 /// end of its last round, each op as the schedule passes shaped it (before
 /// line delays). Fails, with an error at the loop, where it does not.
-mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop) {
+/// Tone changes are read with `changes`; the schedule passes check without
+/// them (ScheduleAlap.cpp).
+mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop, bool changes) {
   mlir::Attribute attribute = loop->getDiscardableAttr(kStatedPeriodAttr);
   if (!attribute) [[likely]]
     return mlir::success();
@@ -349,13 +351,8 @@ mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop) {
   Undelay undelay;
   undelay.of(loop);
   AllocationTracer trace;
-  // Tone changes take no time, and pulse-frame-changes places them after the
-  // schedule passes: the same in each round where no pulse in the loop plays
-  // with the tone. The pulses keep the stated period; whether a retune
-  // repeats at it is the scheduler's to tell (the retune that cannot
-  // repeat). So they are not read, placed or not.
-  Round round = readRound(loop, trips > 1 ? period : 0, undelay, trace,
-                          /*changes=*/false);
+  Round round =
+      readRound(loop, trips > 1 ? period : 0, undelay, trace, changes);
   if (round.apart && round.found > period)
     return loop.emitError("this loop states a period of ")
            << period << " cycles, and one round of it needs " << round.found
