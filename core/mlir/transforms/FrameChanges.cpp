@@ -374,9 +374,14 @@ public:
   /// With `chosen` (FramePlacement::hasChosenValue), also notes whether a
   /// change of the function may have its value chosen while the program
   /// runs (anyChosen): a branch, or a change `chosen` says so of.
+  /// With `lineFor`, the acquisition of each change's line where it names
+  /// one, in place of the one lineOfTone finds (a copy of a function takes
+  /// the lines its changes are made on in the function).
   LinesAtChanges(mlir::func::FuncOp function, bool segments,
-                 bool (*chosen)(mlir::Operation *) = nullptr)
-      : segments(segments), chosen(chosen) {
+                 bool (*chosen)(mlir::Operation *) = nullptr,
+                 const llvm::DenseMap<mlir::Operation *, mlir::Operation *>
+                     *lineFor = nullptr)
+      : segments(segments), chosen(chosen), lineFor(lineFor) {
     if (segments) {
       mlir::MLIRContext *context = function->getContext();
       timeline = mlir::StringAttr::get(context, classical::kTimelineAttr);
@@ -435,6 +440,7 @@ private:
   llvm::DenseMap<mlir::Operation *, mlir::Value> lines;
   bool segments;
   bool (*chosen)(mlir::Operation *);
+  const llvm::DenseMap<mlir::Operation *, mlir::Operation *> *lineFor;
   mlir::StringAttr timeline, variable, blocking;
   /// The latest op that opened a segment on each timeline, in program
   /// order, and the one before each change.
@@ -489,7 +495,10 @@ private:
       if (isFrameChange(&op)) {
         if (chosen && !anyChosen)
           anyChosen = chosen(&op);
-        if (mlir::Operation *line = lineOfTone(&op))
+        mlir::Operation *line = lineFor ? lineFor->lookup(&op) : nullptr;
+        if (!line || !current.count(line))
+          line = lineOfTone(&op);
+        if (line)
           if (mlir::Value version = current.lookup(line))
             lines[&op] = version;
         if (!opened.empty())

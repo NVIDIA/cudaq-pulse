@@ -239,16 +239,22 @@ public:
         mlir::cast<mlir::func::FuncOp>(builder.clone(*function.getOperation()));
     // Each copied change's change in the function, with the round of each
     // loop around that one (-1 until its loop is written out).
+    // Each op of the function's copy in the copy, for the lines the
+    // changes are made on.
+    llvm::DenseMap<mlir::Operation *, mlir::Operation *> cloneOf;
     {
       llvm::SmallVector<mlir::Operation *> mine, theirs;
       function.walk([&](mlir::Operation *op) { mine.push_back(op); });
       written.walk([&](mlir::Operation *op) { theirs.push_back(op); });
       if (mine.size() != theirs.size())
         return false;
-      for (auto [own, clone] : llvm::zip_equal(mine, theirs))
+      for (auto [own, clone] : llvm::zip_equal(mine, theirs)) {
         if (isFrameChange(own))
           origin[clone] = {own, llvm::SmallVector<int64_t, 4>(
                                     pulse::enclosingLoops(own).size(), -1)};
+        else if (own->getNumRegions() == 0)
+          cloneOf[own] = clone;
+      }
     }
     // Innermost loops first (a walk visits a loop after its body): those
     // around a change, and the loops inside them, whose rounds place the
@@ -269,6 +275,24 @@ public:
     });
     for (mlir::scf::ForOp loop : loops)
       writeOut(loop);
+    // Each copy of a change on the line its change is made on in the
+    // function: a tone of its own, played on more than one line, is found
+    // on the line its uses list first, and the copy lists them in another
+    // order than the function (and a program written out) does.
+    llvm::DenseMap<mlir::Operation *, mlir::Operation *> lineFor;
+    {
+      LinesAtChanges own(function, false);
+      pulse::AllocationTracer trace;
+      written.walk([&](mlir::Operation *op) {
+        auto from = origin.find(op);
+        if (from == origin.end())
+          return;
+        if (mlir::Value line = own.at(from->second.first))
+          if (mlir::Operation *acquired = trace(line))
+            if (mlir::Operation *copied = cloneOf.lookup(acquired))
+              lineFor[op] = copied;
+      });
+    }
     // Placed as any function with those loops written out is.
     {
       const Names names(context);
@@ -280,7 +304,8 @@ public:
         if (!isFrameChange(op))
           return;
         if (!lines) {
-          lines.emplace(written, false, &FramePlacement::hasChosenValue);
+          lines.emplace(written, false, &FramePlacement::hasChosenValue,
+                        &lineFor);
           placement.knowChosen(lines->anyChosen);
           placement.knowLines(&*lines);
         }
