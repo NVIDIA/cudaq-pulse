@@ -33,6 +33,20 @@ describe("project experiment authoring", () => {
         options: { nested: { gain: 0.2 } } } },
   };
 
+  it("loads and edits the shot count from Python simulation options", async () => {
+    const routine = { ...existing.recipe.routine, options: { simulation: { shots_count: 7 } } };
+    const saved = { ...existing, recipe: { ...existing.recipe, routine } };
+    vi.mocked(rpc).mockResolvedValueOnce(saved);
+    render(<ExperimentDialog {...sharedProps} existing={saved} sourcePath={routine.source} onSaved={vi.fn()} />);
+    const shots = screen.getByLabelText("Shots per point");
+    expect(shots).toHaveValue(7);
+    fireEvent.change(shots, { target: { value: "16" } });
+    submit("Save experiment");
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("write_recipe", expect.objectContaining({
+      recipe: expect.objectContaining({ shots: 16, routine: { ...routine, options: { simulation: { shots_count: 16 } } } }),
+    })));
+  });
+
   it("edits all fixed parameter types and synchronizes changes with advanced JSON", async () => {
     vi.mocked(rpc).mockResolvedValueOnce(existing);
     const onSaved = vi.fn();

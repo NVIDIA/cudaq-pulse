@@ -274,14 +274,23 @@ const record: RecipeFile = {
     axes: [{ name: "amplitude", label: "Drive amplitude", unit: "V", start: 0, stop: 1, count: 5 }] },
 };
 
-function Builder() {
+function Builder({ recipe = record.recipe }: { recipe?: RecipeFile["recipe"] }) {
   const [draft, setDraft] = useState<SweepDraft>();
   return <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <SweepBuilder record={record} historyScope="/test" experimentPicker={null} run={null} busy={false} draft={draft} hardwareReview={null}
+    <SweepBuilder record={{ ...record, recipe }} historyScope="/test" experimentPicker={null} run={null} busy={false} draft={draft} hardwareReview={null}
       onChange={axes => setDraft({ revision: record.revision, axes })} onRebase={vi.fn()} onDiscard={vi.fn()} onAction={vi.fn()}
       onCancel={vi.fn()} onConfirmHardware={vi.fn()} onDismissHardware={vi.fn()} message={null} error={null} />
   </MemoryRouter>;
 }
+
+it("shows nested shots only for Python simulations", () => {
+  const options = { language: "python", simulation: { shots_count: 7 } };
+  const routine = { ...record.recipe.routine, kind: "visual", options };
+  const { rerender } = render(<Builder recipe={{ ...record.recipe, routine }} />);
+  expect(screen.getByText("Shots per point").nextElementSibling).toHaveTextContent("7");
+  rerender(<Builder recipe={{ ...record.recipe, routine, backend: "hardware:example" }} />);
+  expect(screen.getByText("Shots per point").nextElementSibling).toHaveTextContent("1");
+});
 
 it("edits axes with ruler handles and undoes them", () => {
   history.clear();

@@ -517,8 +517,9 @@ def run(request):
     keep_iq = request["action"] == "run" and sim_options.get("iq") is True
     if keep_iq and sim_options.get("backend", "cpu") != "cpu":
         raise ValueError("Readout IQ requires the CPU simulator")
-    if keep_iq or sampled or request.get("shots", 1) > 1:
-        sim_options.setdefault("shots_count", request.get("shots", 1))
+    planned_shots = request.get("shots", 1)
+    if sim_options.get("shots_count") is None and (keep_iq or sampled or planned_shots > 1):
+        sim_options["shots_count"] = planned_shots
     if keep_iq:
         shots = sim_options["shots_count"]
         if type(shots) is not int or not 1 <= shots <= IQ_SAMPLE_LIMIT:
