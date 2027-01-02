@@ -1414,14 +1414,28 @@ class PhysicalQudit(_QuditFields):
         ``calibrations=`` changes only the gates it names and keeps the
         rest: ``q.replace(calibrations={pulse.gates.READOUT: r})`` changes
         the readout, and a gate mapped to ``None`` is dropped (one the qudit
-        does not publish stays so)."""
+        does not publish stays so).
+        A calibrated ``tuning`` stays with a copy whose ``index``,
+        ``frequency_hz`` and ``anharmonicity_hz`` are as they were; a change
+        to any of them resets it."""
+        made = self._copy(changes)
+        # A calibrated tuning is only a qudit's with calibrated gates.
+        if self.__class__ is PhysicalQudit and self._calibrations and "tuning" not in changes:
+            from .tuning import _keeping_tuning
+
+            return _keeping_tuning(self, made)  # type: ignore[return-value]
+        return made
+
+    __replace__ = replace
+
+    def _copy(self, changes: Mapping[str, Any]) -> Self:
+        """The fields with *changes*, in a qudit of this class: a calibrated
+        tuning is not looked at, as for the copies the package makes itself."""
         values = {n: getattr(self, n) for n in _QuditFields.__slots__}
         values["calibrations"] = values.pop("_calibrations")
         values.update(changes)
         _replaced_calibrations(self, values, changes)
         return type(self)(**values)
-
-    __replace__ = replace
 
     @property
     def depletion_ns(self) -> float:
@@ -1587,7 +1601,7 @@ class _HeldQudit(PhysicalQudit):
             return qudit
         offset = _offset_hz(qudit.frequency_hz)
         if offset is None:
-            made = PhysicalQudit.replace(qudit)
+            made = qudit._copy({})
             object.__setattr__(made, "__class__", _OwnCarrierQudit)
         else:
             changes: dict[str, Any] = {"frequency_hz": Offset(offset)}
@@ -1596,7 +1610,7 @@ class _HeldQudit(PhysicalQudit):
             if given is not None and given.__class__ is not Offset:
                 # As a system file holds it; checked before a qudit is held.
                 changes["readout"] = readout.replace(frequency_hz=Offset(_offset_hz(given)))  # type: ignore[union-attr, arg-type]
-            made = PhysicalQudit.replace(qudit, **changes)
+            made = qudit._copy(changes)
             object.__setattr__(made, "__class__", _HeldQudit)
         return made
 

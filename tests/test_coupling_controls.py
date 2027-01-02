@@ -294,6 +294,72 @@ def test_a_qudit_with_a_tuning_is_a_physical_qudit_with_its_tuning():
     assert c != plain.couplings[0] and plain.couplings[0] != c
 
 
+def test_replace_keeps_a_shipped_tuning_where_no_field_of_it_changes(shipped):
+    for q in shipped.physical_qudits.values():
+        kept = q.replace(t1_us=60.0)
+        assert kept.tuning is q.tuning and kept.t1_us == 60.0
+        given = q.replace(t1_us=60.0, tuning=q.tuning)
+        assert kept == given and given == kept and hash(kept) == hash(given)
+        # A value passed as it was changes nothing of the tuning.
+        same = q.replace(
+            t1_us=60.0, frequency_hz=q.frequency_hz, anharmonicity_hz=q.anharmonicity_hz
+        )
+        assert same == kept and same.tuning is q.tuning
+        # It stays along a chain of copies and through a pickle.
+        assert kept.replace(t2_star_us=20.0).tuning is q.tuning
+        back = pickle.loads(pickle.dumps(kept))
+        assert back == kept and back.tuning == q.tuning
+        assert back.replace(t2_star_us=20.0).tuning == q.tuning
+        # Back at its values, it is the shipped qudit again.
+        restored = kept.replace(t1_us=q.t1_us)
+        assert restored == q and q == restored
+        assert kept.replace(tuning=None).tuning is None
+        assert q.replace(t1_us=60.0, tuning=None).tuning is None
+        # The tuning is the qudit's at its index: another index resets it.
+        moved = q.index + len(shipped.physical_qudits)
+        assert q.replace(index=moved).tuning is None
+        assert kept.replace(index=moved).tuning is None
+        assert q.replace(index=q.index).tuning is q.tuning
+    # A tuning that was given stays, whatever changes.
+    given = _pair(None, (FLUX, None)).physical_qudits[0]
+    assert given.replace(frequency_hz=5.0e9, anharmonicity_hz=-2.1e8).tuning == FLUX
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [("frequency_hz",), ("anharmonicity_hz",), ("frequency_hz", "anharmonicity_hz")],
+    ids="+".join,
+)
+def test_replace_resets_a_shipped_tuning_where_a_field_of_it_changes(shipped, fields):
+    for q in shipped.physical_qudits.values():
+        changes = {name: getattr(q, name) + 1.0e6 for name in fields}
+        assert q.replace(**changes).tuning is None
+        assert q.replace(t1_us=60.0, **changes).tuning is None
+        # Also from a copy the tuning was carried over to, and a pickled one.
+        kept = q.replace(t1_us=60.0)
+        assert kept.tuning is q.tuning
+        for copy in (kept, pickle.loads(pickle.dumps(kept))):
+            reset = copy.replace(**changes)
+            assert reset.tuning is None and type(reset) is PhysicalQudit
+            # A reset tuning does not come back with a later copy.
+            assert reset.replace(t2_star_us=20.0).tuning is None
+
+
+@pytest.mark.level2
+def test_a_coupling_line_pulse_after_a_replaced_t1_is_the_shipped_one(shipped):
+    d4 = shipped.physical_qudits[D4].replace(t1_us=60.0)
+    changed = shipped.replace(qudits={**shipped.physical_qudits, D4: d4})
+    plus = np.array([1, 1], dtype=complex) / 2**0.5
+
+    def phase(system):
+        low = pulse.compile(_detune, quantum_system=system).lower(system.qudits[D4])
+        rho = pulse.simulate(low, levels=2, initial_state=plus).density_matrix
+        return float(np.angle(rho[0, 1]))
+
+    assert phase(changed) == pytest.approx(phase(shipped), abs=1e-9)
+    assert abs(phase(shipped)) > 0.1
+
+
 def test_the_shipped_system_answers_for_what_its_calibration_gives(shipped):
     # Its qudits are what they were: they read their tunings when asked.
     assert type(shipped) is pulse.QuantumSystem
@@ -348,8 +414,9 @@ def test_a_system_rebuilt_from_anothers_values_gives_the_same_tunings(shipped):
     loaded = pulse.QuantumSystem.from_dict(data)
     assert loaded == twin and loaded.fingerprint == twin.fingerprint
     assert loaded.physical_qudits[D4].tuning == twin.physical_qudits[D4].tuning
-    # A qudit that is changed is no longer the calibrated one.
-    changed = shipped.physical_qudits[D4].replace(t1_us=40.0)
+    # A qudit whose frequency is changed is no longer the calibrated one.
+    d4 = shipped.physical_qudits[D4]
+    changed = d4.replace(frequency_hz=d4.frequency_hz + 1.0e6)
     variant = shipped.replace(qudits={**shipped.physical_qudits, D4: changed})
     assert variant.physical_qudits[D4].tuning is None
     assert variant.physical_qudits[X2].tuning is shipped.physical_qudits[X2].tuning
@@ -439,7 +506,8 @@ def test_a_calibration_gives_a_charge_coupling_to_the_pairs_it_calibrates(shippe
     assert "D4" not in without.flux_qudits
     built = pulse.quantum_system(
         name="two",
-        qudits={0: qudits[0], 1: qudits[1]},
+        # Without the tuning replace() kept: D4 has only what *without* gives.
+        qudits={0: qudits[0], 1: qudits[1].replace(tuning=None)},
         couplings=[Coupling((0, 1), strength)],
         calibration=without,
     )
@@ -1254,7 +1322,8 @@ def test_a_process_that_applies_no_calibration_writes_and_reads_as_before():
 
 
 def test_a_changed_qudit_has_its_tuning_only_from_a_calibration(shipped):
-    changed = shipped.physical_qudits[D4].replace(t1_us=40.0)
+    d4 = shipped.physical_qudits[D4]
+    changed = d4.replace(t1_us=40.0, frequency_hz=d4.frequency_hz + 1.0e6)
     assert changed.tuning is None
     plain = pulse.quantum_system(
         name="plain", qudits={**shipped.physical_qudits, D4: changed}, couplings=shipped.couplings
@@ -1865,11 +1934,10 @@ def test_a_merged_replace_keeps_what_a_calibration_made():
     readout = q.get_calibration(READOUT).replace(duration_ns=500.0)
     tuned = q.replace(calibrations={READOUT: readout})
     assert q.tuning is not None and tuned.tuning == q.tuning
-    # A shipped qudit gives its tuning by being the shipped qudit's values;
-    # one with another readout is not, as with any other change.
+    # A shipped qudit keeps it too: a readout is no part of its tuning.
     shipped = pulse.quantum_system("transmon_surface17").physical_qudits[D4]
     assert shipped.tuning is not None
-    assert shipped.replace(calibrations={READOUT: readout}).tuning is None
+    assert shipped.replace(calibrations={READOUT: readout}).tuning is shipped.tuning
     g_c = mine.charge_coupling_hz("X2-D4")
     (coupling,) = (c for c in qs.couplings if set(c.qudits) == {X2, D4})
     cz = coupling.get_calibration(CZ).replace(duration_ns=80.0)
