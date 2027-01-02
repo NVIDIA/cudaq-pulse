@@ -515,6 +515,17 @@ class _Entry:
         # Static arguments keyed by identity are kept alive with the entry.
         self.pins = pins
 
+    def for_system(self, target: QuantumSystem) -> _Entry:
+        """Share the compiled module while keeping the caller's labels and drift."""
+        system = self.lowered.quantum_system
+        if system is target or (
+            not target._drift and system.name == target.name and system.source == target.source
+        ):
+            return self
+        from ..quantum_systems.drift import _entry_for
+
+        return _entry_for(self, target)
+
 
 class _Dispatcher:
     """Binds a call, finds or builds its specialization, and runs it."""
@@ -619,19 +630,11 @@ class _Dispatcher:
         entry = self._entries.get(key)
         if entry is not None and entry.guard.check():
             entry.tick = next(_ticks)
-            if target._drift:
-                from ..quantum_systems.drift import _entry_for
-
-                return _entry_for(entry, target)
-            return entry
+            return entry.for_system(target)
         with self._lock:
             entry = self._entries.get(key)
             if entry is not None and entry.guard.check():
-                if target._drift:
-                    from ..quantum_systems.drift import _entry_for
-
-                    return _entry_for(entry, target)
-                return entry
+                return entry.for_system(target)
             if kernel._capture is not None:
                 # Only a kernel that read its quantum system pays for this.
                 settled = self._settle(kernel, values, target)
@@ -640,11 +643,7 @@ class _Dispatcher:
                     key = (target._identity, static, *[_static_key(values[i]) for i in static])
                     entry = self._entries.get(key)
                     if entry is not None and entry.guard.check():
-                        if target._drift:
-                            from ..quantum_systems.drift import _entry_for
-
-                            return _entry_for(entry, target)
-                        return entry
+                        return entry.for_system(target)
             entry = kernel._specialize(values, target, self.options)
             self.misses += 1
             # Tracing may have made float parameters static.
