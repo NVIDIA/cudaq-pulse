@@ -37,6 +37,7 @@ const KNOWN = {
   python_symbolic_sweep: { label: "Python sweep capture", language: "json" },
 } as const;
 const TRACE = "@trace";
+const EMPTY_DIAGNOSTICS: NonNullable<Run["diagnostics"]> = [];
 const legacyPythonBanner = /^(?:\/\/ (?:Python (?:source|device|import) SHA-256 [a-f0-9]{64}[^\r\n]*|Captured Python source SHA-256 [a-f0-9]{64}|CUDA-Q Pulse Python capture, CPython [^\r\n]*, packed schema [\d.]+)\r?\n)+/;
 
 type Choice = { name: string; label: string; language: string; local: boolean };
@@ -193,6 +194,8 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const [capture, setCapture] = useState<{ key: string; text: string } | null>(null);
   const [assetError, setAssetError] = useState("");
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [diagnosticFilter, setDiagnosticFilter] = useState("");
+  const [selectedDiagnostic, setSelectedDiagnostic] = useState<number>();
   const [selectedLine, setSelectedLine] = useState(1);
   const [hoveredEvent, setHoveredEvent] = useState<number | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<number | null>(null);
@@ -209,6 +212,10 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     setSelectedEvent(null);
     setPendingEvent(undefined);
   }, [run?.id, point]);
+  useEffect(() => {
+    setDiagnosticFilter("");
+    setSelectedDiagnostic(undefined);
+  }, [run?.id]);
   const routine = run?.recipe?.routine;
   const python = routine?.kind === "python" || (routine?.kind === "visual" && routine.options?.language === "python");
   const recordedPoint = result?.pointIndex ?? run?.point_index;
@@ -264,7 +271,18 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const blocksOutput = Boolean(notice && !keepsPreviousOutput);
   const status = busy ? "Compiling…" : differentPoint ? `Earlier output · Point ${recordedPoint + 1}` : run?.status === "cancelled" ? "Cancelled" : notice ? "Error" : run?.status === "succeeded" ?
     run.action === "compile" ? "Compiled" : "Recorded" : run?.status ?? "";
-  const diagnostics = run?.diagnostics ?? [];
+  const diagnostics = run?.diagnostics ?? EMPTY_DIAGNOSTICS;
+  const matchingDiagnostics = useMemo(() => {
+    const query = diagnosticFilter.trim().toLocaleLowerCase();
+    return diagnostics.flatMap((diagnostic, index) => {
+      const message = describeError(diagnostic);
+      return !query || message.toLocaleLowerCase().includes(query) ? [{ index, message }] : [];
+    });
+  }, [diagnosticFilter, diagnostics]);
+  const selectedDiagnosticIndex = matchingDiagnostics.some(item => item.index === selectedDiagnostic)
+    ? selectedDiagnostic : matchingDiagnostics[0]?.index;
+  const selectedDiagnosticMessage = matchingDiagnostics.find(item => item.index === selectedDiagnosticIndex)?.message;
+  const copiedDiagnostic = showDiagnostics ? selectedDiagnosticMessage : undefined;
   const compiledPath = result?.draftSource ?? run?.recipe?.routine.source;
   const currentSource = Boolean(run && (snapshot === run.id || source === compiledPath &&
     (result?.draftText !== undefined ? sourceText === result.draftText : saved && run.source_revision === revision)));
@@ -523,7 +541,53 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       {showDiagnostics && !!diagnostics.length && (
         <div className="max-h-40 overflow-y-auto border-b border-[var(--border)] bg-[var(--bg)] px-3 py-2">
           <LearnButton topic="pulse_lab_compile_diagnostics" compact />
-          {diagnostics.map((message, index) => <pre key={index} className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-warning">{describeError(message)}</pre>)}
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor="compiler-diagnostic-filter">Filter diagnostics</label>
+            <input id="compiler-diagnostic-filter" type="search" value={diagnosticFilter}
+              onChange={event => {
+                const value = event.target.value;
+                const query = value.trim().toLocaleLowerCase();
+                const matches = diagnostics.flatMap((diagnostic, index) => {
+                  const message = describeError(diagnostic);
+                  return !query || message.toLocaleLowerCase().includes(query) ? [index] : [];
+                });
+                setDiagnosticFilter(value);
+                setSelectedDiagnostic(current => current !== undefined && matches.includes(current) ? current : matches[0]);
+              }}
+              onKeyDown={event => {
+                if (!event.altKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+                event.preventDefault();
+                const current = matchingDiagnostics.findIndex(item => item.index === selectedDiagnosticIndex);
+                const next = Math.max(0, Math.min(matchingDiagnostics.length - 1,
+                  current + (event.key === "ArrowDown" ? 1 : -1)));
+                if (matchingDiagnostics.length) setSelectedDiagnostic(matchingDiagnostics[next].index);
+              }}
+              placeholder="Filter diagnostics" aria-label="Filter diagnostics"
+              className="min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--panel)] px-2 py-1 text-xs text-[var(--text)]" />
+            <span role="status" aria-live="polite" className="text-[10px] text-[var(--muted)]">
+              {matchingDiagnostics.length} {matchingDiagnostics.length === 1 ? "match" : "matches"}
+            </span>
+            <button type="button" className={action} onClick={() => {
+              setDiagnosticFilter("");
+              setSelectedDiagnostic(diagnostics.length ? 0 : undefined);
+            }}>Clear</button>
+            <button type="button" className={action} disabled={!matchingDiagnostics.length || matchingDiagnostics[0].index === selectedDiagnosticIndex}
+              onClick={() => {
+                const current = matchingDiagnostics.findIndex(item => item.index === selectedDiagnosticIndex);
+                if (current > 0) setSelectedDiagnostic(matchingDiagnostics[current - 1].index);
+              }}>Previous</button>
+            <button type="button" className={action} disabled={!matchingDiagnostics.length || matchingDiagnostics[matchingDiagnostics.length - 1].index === selectedDiagnosticIndex}
+              onClick={() => {
+                const current = matchingDiagnostics.findIndex(item => item.index === selectedDiagnosticIndex);
+                if (current >= 0 && current < matchingDiagnostics.length - 1) setSelectedDiagnostic(matchingDiagnostics[current + 1].index);
+              }}>Next</button>
+          </div>
+          {!matchingDiagnostics.length
+            ? <p role="status" className="text-xs text-[var(--muted)]">No matching diagnostics</p>
+            : matchingDiagnostics.map(({ index, message: diagnosticMessage }) => <button key={index} type="button"
+              aria-current={index === selectedDiagnosticIndex ? "true" : undefined}
+              className={`block w-full whitespace-pre-wrap break-words text-left font-mono text-[11px] leading-relaxed ${index === selectedDiagnosticIndex ? "rounded bg-warning-soft text-warning" : "text-warning"}`}
+              onClick={() => setSelectedDiagnostic(index)}>{diagnosticMessage}</button>)}
         </div>
       )}
       {run && !blocksOutput && <ScheduleGantt events={events} linked={linked} onLink={hoverEvent} onPick={inspectEvent} compact={compact} />}
@@ -557,8 +621,8 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       </div>
       {run && <div className="compiler-output-actions flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--muted)]">
         <span className="break-all">{run.id.slice(0, 8)}{sourceStatus && ` · ${sourceStatus}`}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
-        {actualLines.length > 0 && <CopyButton className={action} text={copyText}
-          title={selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} />}
+        {(actualLines.length > 0 || copiedDiagnostic !== undefined) && <CopyButton className={action} text={() => copiedDiagnostic ?? copyText()}
+          title={copiedDiagnostic === undefined && selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} />}
         {downloadHref && <a className={action} href={downloadHref} download={browserRuntime ? undefined : true}>Download</a>}
         {selected?.name === "scheduled_mlir" && artifact?.encoding === "utf-8" && run.status === "succeeded" && (
           <button type="button" className={action} onClick={() => onSaveMlir(loadedText, run, recordedPoint)}>
