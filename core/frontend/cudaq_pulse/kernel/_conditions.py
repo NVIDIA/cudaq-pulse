@@ -19,6 +19,7 @@ from ._bytecode_normalize import FOR_ITER, ITER_SLOTS, LOAD_CONST, POP_TOP
 from ._emitter import (
     _CHOICE_COMPARE,
     _CHOICE_OPS,
+    _MAX_CHOICE_VALUES,
     _REJOIN_MESSAGE,
     _TYPE_WORDS,
     _Choice,
@@ -949,7 +950,9 @@ def contains(left: Any, right: Any, error: CompilationError) -> Any:
     return found
 
 
-def any_or_all(either: bool, items: Any, error: CompilationError, generated: bool) -> Any:
+def any_or_all(
+    builder: Any, either: bool, items: Any, error: CompilationError, generated: bool
+) -> Any:
     """``any(items)`` if *either*, else ``all(items)``, whose evaluation
     raised *error* because the truth of an item is known only when the
     program runs: for a list or tuple, an ``or`` (an ``and``) of the items'
@@ -973,6 +976,12 @@ def any_or_all(either: bool, items: Any, error: CompilationError, generated: boo
             if kept.__class__ is _Choice and (
                 found.__class__ is bool or found.__class__ is _Choice
             ):
+                if found.__class__ is _Choice and found.size == _MAX_CHOICE_VALUES:
+                    # Keep the truth of this group as one bit before adding more results.
+                    from ._kept import tree_bit
+
+                    note_builder(builder)
+                    found = _leaf(tree_bit(found, found), True, found.scope)
                 found = _choice_map(operator.or_ if either else operator.and_, found, kept)
                 continue
             if measured(item) or item.__class__ is IRValue:
