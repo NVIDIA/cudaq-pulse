@@ -328,11 +328,13 @@ private:
   /// Where the last drive or readout on `tone` (a value at `at`, the rounds
   /// of the loops around it) ends, back through tone changes, branches
   /// (the later arm), loops and the rounds before: none where no pulse
-  /// plays it, or past 64 steps back.
+  /// plays it, or past 16 steps back (a round before counting 8: a pulse
+  /// rounds before does not hold the change back in any round the loop
+  /// keeps).
   static std::optional<int64_t>
   toneFree(mlir::Value tone, llvm::ArrayRef<int64_t> at, int64_t &steps,
            llvm::DenseMap<mlir::Value, mlir::Value> &bare) {
-    if (++steps > 64)
+    if (++steps > 16)
       return std::nullopt;
     tone = beforeChanges(tone, bare);
     if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(tone)) {
@@ -347,6 +349,7 @@ private:
       if (at[level] == 0)
         return toneFree(loop.getInitArgs()[index], at.take_front(level), steps,
                         bare);
+      steps += 7;
       llvm::SmallVector<int64_t, 4> before(at.take_front(level + 1));
       --before[level];
       return toneFree(loop.getBody()->getTerminator()->getOperand(index),
