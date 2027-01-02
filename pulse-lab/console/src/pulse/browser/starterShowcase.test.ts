@@ -6,6 +6,7 @@ import recipe from "../../../../browser-starter/experiments/surface17-chevron.la
 import source from "../../../../browser-starter/routines/chevron.mlir?raw";
 import target from "../../../../browser-starter/devices/chevron-target.json?raw";
 import device from "../../../../examples/starters/transmons/devices/surface17-system.json?raw";
+import { BrowserStore } from "./storage";
 import { runEngine } from "./engine";
 import { browserRpc } from "./workspace";
 import { readWorkspaceBundle } from "../workspaceTransfer";
@@ -132,6 +133,39 @@ it("starts the bundled run once when two tabs open and reuses it on return", asy
   expect(runEngine).toHaveBeenCalledWith(expect.objectContaining({
     action: "run", source, entry: "chevron", points: expect.arrayContaining([{ amplitude: 0, detuning_hz: -20e6 }]),
   }), expect.any(AbortSignal), expect.any(Function));
+});
+
+it("uses summaries to check only matching starter recordings, newest first", async () => {
+  const { id } = await initialRun();
+  await vi.waitFor(async () => {
+    await expect(browserRpc("get_run", { id })).resolves.toMatchObject({ status: "succeeded" });
+  });
+  const original = mock.stored.get("job/" + id) as { status: object; source: SavedFile };
+  function record(id: string, day: number, inputs = {}, action = "run") {
+    mock.stored.set("job/" + id, { ...original, ...inputs,
+      status: { ...original.status, id, action, created_at: `2026-01-0${day}` } });
+  }
+  record(id, 1);
+  record("match", 2);
+  record("script", 3, { pythonScript: { ...original.source, path: "script.py" } });
+  record("composed", 4, { composition: { ...original.source, path: "controls.json" } });
+  record("edited", 5, { source: { ...original.source, revision: "edited" } });
+  record("compiled", 6, {}, "compile");
+  await browserRpc("list_runs", {});
+  mock.batchRead.mockClear();
+  const list = vi.spyOn(BrowserStore.prototype, "list");
+  const get = vi.spyOn(BrowserStore.prototype, "get");
+  try {
+    await expect(initialRun()).resolves.toEqual({ id: "match", status: "succeeded" });
+    expect(list).not.toHaveBeenCalledWith("job/");
+    expect(mock.batchRead).not.toHaveBeenCalled();
+    expect(get.mock.calls.flat().filter(key => key.startsWith("job/"))).toEqual([
+      "job/composed", "job/script", "job/match",
+    ]);
+  } finally {
+    list.mockRestore();
+    get.mockRestore();
+  }
 });
 
 it("offers the short starter link only when the saved program and its profiles match the package", async () => {
