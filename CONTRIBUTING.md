@@ -997,6 +997,10 @@ after its release. [zizmor](https://docs.zizmor.sh/) audits the workflows
   and runs lit with GCC 11 and Clang 14 on Ubuntu 22.04. The `gpu` job
   builds with GPU support and runs the GPU tests (see [GPU CI](#gpu-ci)).
   The pytest suite runs at the [test levels](#test-levels) of the event.
+  The Linux x86_64 Python 3.12 job also runs the Pulse Lab service tests
+  for pull requests and merge groups that change `pulselab/`, `native/`,
+  `examples/` or `tests/` under `pulse-lab/`.
+  Run them locally with `python3 -B -m unittest discover -s tests` from `pulse-lab/`.
 - `wheels.yml`: cibuildwheel for the `cudaq-pulse-tools` wheel (`py3-none`)
   in one job per platform, then the `cudaq-pulse` wheels for `cp312` to
   `cp315` (one per GIL CPython) and `cp314-cp314t` (free-threaded 3.14),

@@ -242,6 +242,16 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changed-paths.txt"
 
+      # The root pytest suite does not collect pulse-lab/tests.
+      - name: Pulse Lab service tests
+        if: env.PART == 'all' && matrix.platform == 'linux-x86_64' && matrix.python == '3.12'
+        working-directory: pulse-lab
+        run: |
+          paths="$RUNNER_TEMP/changed-paths.txt"
+          if [[ ! -s "$paths" ]] || grep -Eq '^"?pulse-lab/(pulselab|native|examples|tests)/' "$paths"; then
+            ../.venv/bin/python3 -B -m unittest discover -s tests
+          fi
+
       # As check-pulse runs it (cmake/CudaqPulseTesting.cmake), a failed
       # test run once more (tests/_run.py). The log ends
       # with the 30 slowest tests and with the test files of the change that

@@ -533,6 +533,56 @@ def test_only_a_push_to_main_saves_the_compiler_cache():
         assert "step: save\n" in text and 'save: "false"' not in text, job
 
 
+@pytest.mark.parametrize(
+    ("paths", "runs"),
+    [
+        ("pulse-lab/pulselab/analysis.py", True),
+        ("pulse-lab/tests/test_calibration_scope.py", True),
+        ("pulse-lab/native/capi.py", True),
+        ("README.md\npulse-lab/examples/starters/transmons/pulse-lab.json", True),
+        ('"pulse-lab/tests/fixture\\tname.json"', True),
+        ("docs/index.rst", False),
+        ("pulse-lab/console/src/App.tsx\ncore/mlir/New.cpp", False),
+        ("", True),
+        (None, True),
+    ],
+)
+def test_the_lab_service_step_runs_on_affected_pull_requests(tmp_path, paths, runs):
+    if not shutil.which("bash"):
+        pytest.skip("needs bash")
+    if paths is not None:
+        (tmp_path / "changed-paths.txt").write_text(paths)
+    if runs:
+        assert _classify((paths or "").splitlines())["python"]
+    job = _job_text("ci.yml", "build")
+    step = job.split("      - name: Pulse Lab service tests\n")[1].split("\n\n")[0]
+    assert (
+        "if: env.PART == 'all' && matrix.platform == 'linux-x86_64' && matrix.python == '3.12'"
+        in step
+    )
+    assert "working-directory: pulse-lab\n" in step and "continue-on-error" not in step
+    script = textwrap.dedent(step.split("run: |\n")[1])
+
+    # A failing test must fail the build leg when the change selects the suite.
+    lab = tmp_path / "pulse-lab"
+    (lab / "tests").mkdir(parents=True)
+    (lab / "tests/test_service.py").write_text("raise AssertionError('service failure')\n")
+    python = tmp_path / ".venv/bin/python3"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    result = subprocess.run(
+        ["bash", "-e", "-c", script],
+        cwd=lab,
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    if runs:
+        assert result.returncode == 1 and "service failure" in result.stderr, result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+
+
 def test_the_editor_types_check_runs_in_one_test_leg_from_a_fresh_environment():
     """It is steps of the legs' jobs (the build job's, which the test job
     runs too), so the summary waits for it with them: on the Linux x86-64,
@@ -814,6 +864,7 @@ def test_a_pull_request_is_held_to_one_job_per_leg():
     tests = ("test", "test-macos", "test-free-threaded", "build-macos")
     legs = _results(tuple(job for job in _PYTHON_JOBS if job not in tests))
     assert _summary(legs, python, PULL_REQUEST="true").returncode == 0
+    assert _summary({**legs, "build": "failure"}, python, PULL_REQUEST="true").returncode == 1
     assert _summary(legs, python, PULL_REQUEST="false").returncode == 1
     assert _summary(_results(_PYTHON_JOBS), python, PULL_REQUEST="true").returncode == 1
     assert _summary(_results(_PYTHON_JOBS), python, PULL_REQUEST="false").returncode == 0
