@@ -272,4 +272,14 @@ describe("schedule height", () => {
     render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
     expect(body().style.maxHeight).toBe("none");
   });
+
+  it("follows a link opened in the same page", () => {
+    render(<ScheduleGantt events={lanes} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    expect(body().style.height).toBe("");
+    act(() => {
+      location.hash = "#/?gantt=320";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(body().style.height).toBe("320px");
+  });
 });

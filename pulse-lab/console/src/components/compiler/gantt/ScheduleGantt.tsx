@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent,
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent,
   type PointerEvent } from "react";
 import type { ScheduleEvent } from "../pulseCompiler";
 import { eventLabel, hitInstruction, layoutSchedule, nearestInstruction, type GanttItem, type GanttLane } from "./scheduleLayout";
-import { clampHeight, initialHeight, keepHeight, MAX_SCHEDULE_HEIGHT, MIN_SCHEDULE_HEIGHT, type ScheduleHeight } from "./scheduleHeight";
+import { clampHeight, initialHeight, keepHeight, linkedHeight, MAX_SCHEDULE_HEIGHT, MIN_SCHEDULE_HEIGHT, type ScheduleHeight } from "./scheduleHeight";
 import "./gantt.css";
 
 const OVERVIEW_THRESHOLD = 2000;
@@ -81,6 +81,15 @@ function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
   const [height, setHeight] = useState<ScheduleHeight | undefined>(initialHeight);
   const drag = useRef<{ pointer: number; y: number; height: number } | null>(null);
   const bodyId = useId();
+  // A link opened in this page (a hash change) may ask for another height.
+  useEffect(() => {
+    const follow = () => {
+      const height = linkedHeight();
+      if (height !== undefined) setHeight(height);
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   const { lanes, count, end, positions } = useMemo(() => layoutSchedule(events), [events]);
   const activeIndex = active !== null && positions.has(active) ? active : lanes[0]?.chronological[0]?.index;
   const activePosition = activeIndex === undefined ? undefined : positions.get(activeIndex);

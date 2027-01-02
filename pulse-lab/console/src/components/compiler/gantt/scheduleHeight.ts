@@ -15,9 +15,14 @@ export function parseScheduleHeight(value: string | null | undefined): ScheduleH
   return value && Number.isInteger(height) && height >= MIN_SCHEDULE_HEIGHT && height <= MAX_SCHEDULE_HEIGHT ? height : undefined;
 }
 
-/** The height from the link (its `gantt` parameter), else the one last used in this workspace. */
+/** The height a link asks for with its `gantt` parameter. */
+export function linkedHeight() {
+  return parseScheduleHeight(new URLSearchParams(location.hash.split("?")[1]?.split("#")[0]).get("gantt"));
+}
+
+/** The height from the link, else the one last used in this workspace. */
 export function initialHeight() {
-  const fromLink = parseScheduleHeight(new URLSearchParams(location.hash.split("?")[1]?.split("#")[0]).get("gantt"));
+  const fromLink = linkedHeight();
   if (fromLink !== undefined) return fromLink;
   try { return parseScheduleHeight(localStorage.getItem(heightKey())); } catch { return undefined; }
 }
