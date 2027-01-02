@@ -30,6 +30,13 @@ assert.equal(call({ ...request, source: "invalid Pulse MLIR" }).ok, false);
 const compiled = call({ ...request, action: "compile" });
 assert.equal(compiled.ok, true, compiled.error);
 assert.equal(compiled.schedule.duration_ns, 20);
+// Every event line names its role and qudits.
+for (const event of compiled.schedule.events) {
+  if (typeof event.line !== "number") continue;
+  const line = compiled.schedule.lines[event.line];
+  assert(line && ["drive", "readout", "coupling"].includes(line.role), `line ${event.line} has a role`);
+  if (typeof event.qudit === "number") assert(line.qudits.includes(event.qudit), `line ${event.line} reaches qudit ${event.qudit}`);
+}
 assert.match(compiled.artifacts.scheduled_mlir, /pulse\.drive/);
 assert.equal(JSON.parse(compiled.artifacts.controller).format, "cudaq-pulse.controller/1");
 

@@ -919,6 +919,27 @@ json::Object schedule(cqp_module module, double clock) {
   }
   if (hasNamedPlace)
     result["line_places"] = std::move(linePlacesJson);
+  // Each event's line indexes this list, which names the line's role and
+  // qudits so the Lab can label schedule rows by qudit.
+  auto programLines = sized<cqp_program_line_table>();
+  check(cqp_module_lines(module, &programLines));
+  OwnedBuffer programLineStorage{programLines.storage};
+  constexpr const char *roles[] = {"drive", "readout", "coupling"};
+  json::Array lines;
+  for (size_t index = 0; index < programLines.line_count; ++index) {
+    const auto &line = programLines.lines[index];
+    json::Array qudits;
+    for (size_t j = 0; j < line.qudits.count; ++j) {
+      const int64_t qudit =
+          programLines.qudits.data[line.qudits.begin + j];
+      qudits.emplace_back(qudit >= 0 ? json::Value(qudit)
+                                     : json::Value(nullptr));
+    }
+    lines.emplace_back(json::Object{
+        {"role", line.role < 3 ? roles[line.role] : "line"},
+        {"qudits", std::move(qudits)}});
+  }
+  result["lines"] = std::move(lines);
   return result;
 }
 
