@@ -872,7 +872,10 @@ _FIRST_COMPILE = {
     # arrays its names hold in the pass that finds their containers, and after
     # each arm has kernel/_host_state.py compare them with their copies. With
     # no array held it runs two tests and makes an empty list.
-    "cudaq_pulse.kernel._emitter": 31_099,
+    # And 4 nodes (31,099 -> 31,103): any() and all() over measured items
+    # hand the builder to kernel/_conditions, which keeps each folded
+    # condition under the value limit (``self.b``, one argument more).
+    "cudaq_pulse.kernel._emitter": 31_103,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if
