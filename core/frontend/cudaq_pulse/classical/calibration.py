@@ -331,7 +331,13 @@ def three_point_phase(
     p_minus: float, p_zero: float, p_plus: float, theta: float, delta: float
 ) -> float:
     """The phase error e in ``p = a - b cos(theta + e)``, from p measured at
-    theta - delta, theta and theta + delta (radians), whatever a and b are.
+    theta - delta, theta and theta + delta (radians). For positive contrast b
+    and a step delta that is not a multiple of pi, the estimate is independent
+    of the offset a and is wrapped to ``[-pi, pi)``.
+
+    Zero contrast or a step that is a multiple of pi leaves the phase
+    undetermined. A negative contrast is equivalent to a positive contrast
+    with the phase shifted by pi.
 
     p+ - p- = 2 b sin(delta) sin(theta + e) and
     p+ + p- - 2 p0 = 2 b (1 - cos(delta)) cos(theta + e).
@@ -347,7 +353,13 @@ def three_point_phase(
     """
     difference = p_plus - p_minus
     curvature = p_plus + p_minus - 2 * p_zero
-    angle = math.atan2(difference * (1 - math.cos(delta)), curvature * math.sin(delta))
+    # For negative sin(delta), swap the outer samples and use the positive
+    # sine so atan2 sees the correct quadrant.
+    sine = math.sin(delta)
+    if sine < 0.0:
+        difference = -difference
+        sine = -sine
+    angle = math.atan2(difference * (1 - math.cos(delta)), curvature * sine)
     error = angle - theta
     return (error + math.pi) % (2 * math.pi) - math.pi
 

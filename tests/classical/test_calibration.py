@@ -199,6 +199,13 @@ def test_three_point_phase_is_exact_for_any_contrast():
         assert cal.three_point_phase(*p, theta=theta, delta=delta) == pytest.approx(error)
 
 
+@pytest.mark.parametrize("delta", [-math.pi / 2, 3 * math.pi / 2])
+def test_three_point_phase_with_reversed_samples(delta):
+    # Both steps visit the same points as pi/2, with the outer samples exchanged.
+    error = cal.three_point_phase(0.85, 0.15, 0.15, theta=0.0, delta=delta)
+    assert error == pytest.approx(math.pi / 4)
+
+
 def test_golden_section_finds_a_minimum_in_logarithmic_steps():
     state = cal.GoldenSection.start(0.0, 1.0, tolerance=1e-4)
     x, done, evaluations = state.next_point(), False, 0
