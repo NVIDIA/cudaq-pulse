@@ -2,9 +2,22 @@
 
 Pulse Lab opens a project directory as a workspace for pulse programming and calibration. It connects visual programs and source files to typed sweep recipes, compiler output, channel timelines, and immutable run records. The local browser UI, CLI, and MCP tools share a service. The [static browser edition](tools/pages/README.md) runs the shared Pulse C ABI in WebAssembly and stores its workspaces in the browser.
 
+## Build the local console
+
+The local service requires Python 3.11 or later on macOS or Linux and uses only the Python standard library.
+With Node.js 22 or 24, build the console once from the repository root.
+
+```sh
+cd pulse-lab
+npm ci --prefix console
+npm --prefix console run build:pulse
+```
+
+To explore the starter workspaces without installing the CUDA-Q Pulse toolchain, [start the workspace hub](#pulse-lab-console-and-workspaces).
+
 ## Start with the transmon example
 
-Pulse Lab needs Python 3.11 or later on macOS or Linux. The local service uses the Python standard library and serves a bundled frontend. The example uses an installed CUDA-Q Pulse C ABI library. The Python route additionally needs a project interpreter with `cudaq_pulse` installed.
+The example uses an installed CUDA-Q Pulse C ABI library. The Python route additionally needs a project interpreter with `cudaq_pulse` installed.
 
 From this directory:
 
@@ -50,10 +63,10 @@ The Pulse Lab browser interface uses the original NVQConsole React app at `df1f8
 
 To change the interface itself, see [Working on the Pulse Lab UI](#working-on-the-pulse-lab-ui).
 
-To work with local projects, start the project-neutral workspace hub.
+After you [build the local console](#build-the-local-console), start the workspace hub from `pulse-lab/` without specifying a project.
 
 ```sh
-python3 -m pulselab serve --state /path/to/pulse-lab-hub --open
+python3 -m pulselab serve --state ~/.pulse-lab-hub --open
 ```
 
 Open your project folder in the local launcher or initialize one there. In **Compiler → Workspace files**, choose **New file** and enter a project-relative filename with its extension, such as `routines/my_pulse.py` or `routines/my_pulse.mlir`. To import an existing UTF-8 file, drop it onto a workspace folder. The file tree groups starter source under **Examples**, with Python listed first. **Profiles, graphs and project files** opens the remaining files. Use workspace search to open an experiment by name. In **Compiler**, use **Set up run** to register your source as an experiment or **Edit experiment** to review its inputs, sweep axes, and adapter options. Jobs, source revisions, artifact downloads, and calibration records belong to the selected project. Run `pulselab serve PROJECT` to use a specific default project. CLI and MCP clients can select a hub project with `--workspace ID` or `PULSE_LAB_WORKSPACE`.
