@@ -16,7 +16,9 @@ from typing import TYPE_CHECKING, Any
 from .._errors import PulseWarning, _hide
 from .._units import Time
 from ..compiler import CompileOptions
-from ._emitter import PulseIREmitter, tracing_frames
+from ._durations import TIMES
+from ._emitter import _OPTIONAL_LAST, PulseIREmitter, tracing_frames
+from .ir_builder import OP_TABLE
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -36,17 +38,15 @@ class UnitWarning(PulseWarning):
     category=pulse.UnitWarning)`` makes each one an error."""
 
 
-# The arguments of each op that are times, by position, and their names.
-_TIMES = {
-    "gaussian": ((0, "duration"), (2, "sigma")),
-    "square": ((0, "duration"),),
-    "drag": ((0, "duration"), (2, "sigma"), (3, "beta")),
-    "cosine": ((0, "duration"),),
-    "tanh_ramp": ((0, "duration"), (2, "sigma")),
-    "gaussian_square": ((0, "duration"), (2, "sigma"), (3, "width")),
-    "custom": ((0, "duration"),),
-    "wait": ((1, "duration"),),
-}
+def _time_arguments(fname: str) -> tuple[tuple[int, str], ...]:
+    """Positions and names of the arguments the tracer converts to cycles."""
+    value_count, attrs, _ = OP_TABLE[fname]
+    if fname in _OPTIONAL_LAST:
+        attrs = (*attrs, _OPTIONAL_LAST[fname])
+    return tuple((value_count + attrs.index(name), name) for name, _, _ in TIMES[fname])
+
+
+_TIMES = {fname: _time_arguments(fname) for fname in TIMES}
 # The ops that take a frequency in Hz as their second argument, and how far
 # below the lowest carrier one is taken for a frequency in other units: a shift
 # by a millionth of the carrier (5 kHz at 5 GHz), a frequency of a
@@ -114,10 +114,17 @@ class _UnitChecks:
         if times is not None:
             rounded = builder.__dict__.get("_unit_rounded", ())
             for index, name in times:
-                if index < len(call_args):
-                    value = call_args[index]
-                    if _bare(value) and value not in rounded:
-                        self._warn_time(fname, name, value)
+                if index >= len(call_args):
+                    continue
+                value = call_args[index]
+                if name == "bounds":
+                    if not isinstance(value, (tuple, list)):
+                        continue
+                    for i, bound in enumerate(value):
+                        if _bare(bound) and bound not in rounded:
+                            self._warn_time(fname, f"bounds[{i}]", bound)
+                elif _bare(value) and value not in rounded:
+                    self._warn_time(fname, name, value)
         elif fname in _FREQUENCIES:
             if len(call_args) > 1 and _bare(call_args[1]):
                 self._check_frequency(fname, call_args[1], _FREQUENCIES[fname])

@@ -253,7 +253,7 @@ A bare ``int`` in a duration is a number of cycles, and a bare number in
 ``shift_frequency`` or ``set_frequency`` is in Hz, so ``square(20, a)``
 lasts 10 ns at 2 GHz and ``shift_frequency(tone, 5)`` shifts by 5 Hz.
 Neither is an error. To catch them, compile with
-``pulse.compile(k, unit_warnings=True)``: each duration, wait, ``sigma``,
+``pulse.compile(k, unit_warnings=True)``: each duration, wait bound, ``sigma``,
 DRAG ``beta`` or flat-top ``width`` given as a bare nonzero number, and
 each frequency below a millionth of the quantum system's lowest carrier
 (a shift) or a thousandth of it (``set_frequency``), is a
