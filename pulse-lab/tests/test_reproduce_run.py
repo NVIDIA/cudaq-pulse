@@ -108,6 +108,40 @@ class ReproduceRunTests(unittest.TestCase):
     def record_path(self, run):
         return self.root / "state" / "runs" / run["id"]
 
+    def hardware_preflight(self):
+        self.write_config("original", hardware=True)
+        recipe = self.recipe("instrument", backend="hardware:fixture")
+        ticket = self.service.call(
+            "hardware_preflight", {"path": recipe["path"], "revision": recipe["revision"]}
+        )
+        return recipe, ticket
+
+    def test_hardware_approval_is_single_use(self):
+        with (
+            patch("pulselab.service.time.monotonic", return_value=100),
+            patch.object(self.service.runs, "submit", return_value={}) as submit,
+        ):
+            recipe, ticket = self.hardware_preflight()
+            self.submit(recipe, approval=ticket["approval"])
+            submit.assert_called_once()
+
+            with self.assertRaises(ApiError) as error:
+                self.submit(recipe, approval=ticket["approval"])
+            self.assertEqual(error.exception.code, "hardware_preflight")
+            submit.assert_called_once()
+
+    def test_unused_hardware_approval_is_rejected_at_expiry(self):
+        with (
+            patch("pulselab.service.time.monotonic", return_value=100) as clock,
+            patch.object(self.service.runs, "submit") as submit,
+        ):
+            recipe, ticket = self.hardware_preflight()
+            clock.return_value += ticket["expires_in_seconds"]
+            with self.assertRaises(ApiError) as error:
+                self.submit(recipe, approval=ticket["approval"])
+            self.assertEqual(error.exception.code, "hardware_preflight")
+            submit.assert_not_called()
+
     def test_adapter_starter_captures_python_source_and_runs_the_site_function(self):
         profile = self.service.call("hardware_adapters")
         script = self.service.call("create_hardware_adapter_script", {"name": "partner-test"})
