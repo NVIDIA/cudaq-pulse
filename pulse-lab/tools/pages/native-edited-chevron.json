@@ -1,10 +1,10 @@
 {
   "format": "cudaq-pulse.lab.native-chevron/1",
   "provenance": {
-    "cudaq_pulse_revision": "da8896eeb87e2d6a0e6288a6c7b660fb80efdda6",
+    "cudaq_pulse_revision": "920bd68411a88ea707d417bb8fb43e6fe0e6b6f3",
     "native_abi": "0.58",
-    "native_build_stamp": "0827253df5fdeaa4",
-    "native_library_sha256": "ad99401a63e8c1ef2711ad232bb4d88a4b3c079f9e64aab14bc9dc8a4017ce39",
+    "native_build_stamp": "cb5721a695b1eab1",
+    "native_library_sha256": "3375c323ee231cc1fab3df7df4eb30cd67647bb653d33297d0210d0ce0ffd5e9",
     "starter_recipe_sha256": "fa344965b8ffeeb436168a35ba2d69ad56513147cc1c40e77c56e1a85b9bdeed",
     "starter_source_sha256": "b385d5d65e1b2d99beec24ce2cd9330d650f9600ad45240193267ad6a0c8767b"
   },

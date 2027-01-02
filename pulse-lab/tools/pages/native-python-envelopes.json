@@ -1,6 +1,6 @@
 {
   "format": "cudaq-pulse.lab.native-python-envelopes/1",
-  "core_revision": "da8896eeb87e2d6a0e6288a6c7b660fb80efdda6",
+  "core_revision": "920bd68411a88ea707d417bb8fb43e6fe0e6b6f3",
   "sample_rate_ghz": 2,
   "beta": 0.35,
   "points": [
