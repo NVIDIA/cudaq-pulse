@@ -16,9 +16,9 @@ name: rust
 #   recorded output;
 # - doctests: the examples in the API documentation.
 #
-# The tests compile the cudaq-pulse library at opt-level 1 (the profile
-# stays a debug profile, assertions included): its numerics, as the
-# transmon tuning curves, take minutes unoptimized.
+# The tests compile the spectral library, cudaq-pulse-spectra, at
+# opt-level 3 (the profile stays a debug profile, assertions included): its
+# eigensolvers, under the transmon tuning curves, take minutes unoptimized.
 
 on:
   workflow_call:
@@ -161,13 +161,13 @@ jobs:
         with:
           step: save
           key: ${{ matrix.platform }}-rust
-      - name: Compile the cudaq-pulse library at opt-level 1
+      - name: Optimize the spectral library
         if: matrix.part != 'checks'
         shell: bash
         run: |
           home="${CARGO_HOME:-$HOME/.cargo}"
           mkdir -p "$home"
-          printf '[profile.dev.package.cudaq-pulse]\nopt-level = 1\n' >> "$home/config.toml"
+          printf '[profile.dev.package.cudaq-pulse-spectra]\nopt-level = 3\n' >> "$home/config.toml"
 
       # tests
       - name: Test Rust
