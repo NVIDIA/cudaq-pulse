@@ -4,6 +4,19 @@
 import { expect, it } from "vitest";
 import { analyzePoints } from "./analysis";
 
+it("reports the peak of the Rabi slice selected by point", () => {
+  const axes = [{ name: "amplitude" }, { name: "bias" }];
+  const points = [0, 1].flatMap(bias => Array.from({ length: 9 }, (_, i) => ({
+    index: bias * 9 + i,
+    display_point: { amplitude: i / 20, bias },
+    metrics: { population: 0.1 + (0.4 + 0.3 * bias) * Math.sin(Math.PI * i / 8) ** 2 },
+  })));
+  const fit = analyzePoints(points, axes, { method: "rabi", point_index: 3 });
+  expect(fit).toEqual(analyzePoints(points, axes, { method: "rabi", fixed: { bias: 0 } }));
+  expect(fit).toMatchObject({ point_index: 4, point: { amplitude: 0.2, bias: 0 }, peak: 0.5 });
+  expect(analyzePoints(points, axes, { method: "peak", point_index: 3 }).point_index).toBe(13);
+});
+
 it("fits finite subnormal amplitudes without overflowing a reciprocal", () => {
   const step = 1e-310;
   const samples = Array.from({ length: 21 }, (_, index) => ({

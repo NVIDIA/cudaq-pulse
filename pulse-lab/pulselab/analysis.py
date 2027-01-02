@@ -156,14 +156,29 @@ def analyze_run(run, *, metric, axis, method, point_index=None, fixed=None):
             raise ValueError(
                 f"The selected sweep slice does not contain a numeric {metric!r} result"
             )
-    best_index, best = max(candidates, key=lambda item: item[1]["metrics"][metric])
+
+    def peak(rows):
+        return max(rows, key=lambda item: item[1]["metrics"][metric])
+
+    best_index, best = peak(candidates)
+    chosen = best
     if point_index is not None:
         chosen = next((row for index, row in candidates if index == point_index), None)
         if chosen is None:
             raise ValueError("The selected point has no result for this metric")
-    else:
-        chosen = best
-    basis = chosen.get("display_point", chosen.get("point", {}))
+    fit = {}
+    if method == "rabi":
+        basis = chosen.get("display_point", chosen.get("point", {}))
+        fixed = {name: value for name, value in basis.items() if name != axis}
+        samples = {}
+        for index, row in candidates:
+            point = row.get("display_point", row.get("point", {}))
+            if _finite(point.get(axis)) and all(
+                point.get(name) == value for name, value in fixed.items()
+            ):
+                samples[point[axis]] = (index, row)
+        fit = _fit_rabi(sorted((x, row["metrics"][metric]) for x, (_, row) in samples.items()))
+        best_index, best = peak(samples.values())
     coordinates = best.get("display_point", best.get("point", {}))
     result = {
         "point_index": best_index,
@@ -175,20 +190,10 @@ def analyze_run(run, *, metric, axis, method, point_index=None, fixed=None):
         "unit": axes.get(axis, {}).get("unit", ""),
         "value": coordinates.get(axis),
         "stderr": None,
+        **fit,
     }
-    if fixed:
+    if fixed or method == "rabi":
         result["fixed"] = fixed
-    if method == "rabi":
-        fit_slice = {name: value for name, value in basis.items() if name != axis}
-        samples = {}
-        for _, row in candidates:
-            point = row.get("display_point", row.get("point", {}))
-            if all(point.get(name) == value for name, value in fit_slice.items()) and _finite(
-                point.get(axis)
-            ):
-                samples[point[axis]] = row["metrics"][metric]
-        result |= _fit_rabi(sorted(samples.items()))
-        result["fixed"] = fit_slice
     return result
 
 

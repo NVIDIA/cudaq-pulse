@@ -137,22 +137,25 @@ export function analyzePoints(points: Point[], axes: SweepAxis[], input: Record<
     candidates.push({ point, value });
   }
   if (!candidates.length) throw new Error(`The selected sweep slice has no numeric ${metric} result.`);
-  let best = candidates[0];
-  for (let i = 1; i < candidates.length; i++) {
-    if (candidates[i].value > best.value) best = candidates[i];
-  }
+  const peak = (rows: typeof candidates) => rows.reduce((best, row) => row.value > best.value ? row : best);
+  const best = peak(candidates);
   const chosen = input.point_index == null ? best : candidates.find(row => row.point.index === input.point_index);
   if (!chosen) throw new Error("The selected point has no result for this metric.");
-  const common = { point_index: best.point.index, point: best.point.display_point, metric, peak: best.value,
-    method, axis, unit: definition?.unit ?? "", value: typeof axis === "string" ? best.point.display_point[axis] : undefined,
-    stderr: null, ...(fixed && { fixed }) };
-  if (method === "peak") return common;
+  const summary = ({ point, value }: typeof best) => ({
+    point_index: point.index, point: point.display_point, metric, peak: value, method, axis, unit: definition?.unit ?? "",
+  });
+  if (method === "peak") {
+    return { ...summary(best), value: typeof axis === "string" ? best.point.display_point[axis] : undefined,
+      stderr: null, ...(fixed && { fixed }) };
+  }
   if (typeof axis !== "string") throw new Error("Select a Rabi amplitude axis.");
   const slice = Object.entries(chosen.point.display_point).filter(([name]) => name !== axis);
-  const samples = new Map<number, number>();
-  for (const { point, value } of candidates) {
-    const x = point.display_point[axis];
-    if (finite(x) && slice.every(([name, scalar]) => point.display_point[name] === scalar)) samples.set(x, value);
+  const samples = new Map<number, typeof best>();
+  for (const row of candidates) {
+    const coordinates = row.point.display_point;
+    const x = coordinates[axis];
+    if (finite(x) && slice.every(([name, scalar]) => coordinates[name] === scalar)) samples.set(x, row);
   }
-  return { ...common, ...fitRabi([...samples].sort(([a], [b]) => a - b)), fixed: Object.fromEntries(slice) };
+  const fit = fitRabi([...samples].sort(([a], [b]) => a - b).map(([x, row]) => [x, row.value]));
+  return { ...summary(peak([...samples.values()])), ...fit, fixed: Object.fromEntries(slice) };
 }

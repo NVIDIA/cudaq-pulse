@@ -68,8 +68,10 @@ class CalibrationScopeTests(unittest.TestCase):
         options = {"axis": "amplitude", "metric": "population", "method": "rabi"}
         by_point = analyze_run(run, **options, point_index=3)
         by_slice = analyze_run(run, **options, fixed={"bias": 0})
-        self.assertEqual(by_point["fixed"], by_slice["fixed"])
-        self.assertEqual(by_point["samples"], by_slice["samples"])
+        self.assertEqual(by_point, by_slice)
+        self.assertEqual(by_point["point_index"], 4)
+        self.assertEqual(by_point["point"], {"amplitude": 0.2, "bias": 0})
+        self.assertAlmostEqual(by_point["peak"], 0.45)
         self.assertAlmostEqual(by_slice["value"], 0.2, places=4)
         with self.assertRaisesRegex(ValueError, "selected sweep slice"):
             analyze_run(run, **options, fixed={"bias": 2})
