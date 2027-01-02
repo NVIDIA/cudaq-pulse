@@ -291,7 +291,8 @@ pulse-frame-changes
    its rounds written out, so the kept loop lists the phases of the loop
    written out. Where only the first round of the change's innermost loop
    is apart, the schedule passes are asked to take that round off the
-   loop; where its rounds follow no one start and period, to write out the
+   loop (not where the loop's first rounds are off already and two are
+   left); where its rounds follow no one start and period, to write out the
    outermost loop around it, if that loop has at most 64 rounds. These asks
    are taken when the schedule passes look for loops to reshape, once per
    program. A change with more than 64 copies in the written-out copy, the
