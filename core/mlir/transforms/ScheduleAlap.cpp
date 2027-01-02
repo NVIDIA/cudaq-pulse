@@ -224,12 +224,6 @@ struct ValueTimeKey : llvm::DenseMapInfo<mlir::Value> {
     return spacedHash(value.getAsOpaquePointer());
   }
 };
-/// The same for ops (Scheduler::samples, forwardStarts).
-struct OpKey : llvm::DenseMapInfo<mlir::Operation *> {
-  static unsigned getHashValue(const mlir::Operation *op) {
-    return spacedHash(op);
-  }
-};
 using ValueTimes = llvm::DenseMap<mlir::Value, int64_t, ValueTimeKey>;
 
 /// Test only (Scheduler::testWalk): read once, as the library loads.
@@ -1279,10 +1273,6 @@ struct Sample {
   llvm::SmallVector<int64_t, 2> iteration;
   int64_t start;
 };
-
-/// Each op's samples, by op (OpKey).
-using OpSamples =
-    llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>, OpKey>;
 
 static bool iterationBefore(llvm::ArrayRef<int64_t> left,
                             llvm::ArrayRef<int64_t> right) {
@@ -2601,18 +2591,20 @@ public:
   }
 
   /// Room in readyAt and lateAt for twice the values of the region (up to
-  /// kRoomyValues; past them, for as many as it holds), made as the first
-  /// loop is scheduled, where the rounds look the same values up again and
-  /// again: a lookup then meets few other values in its probes, and about
-  /// as few wherever the values lie. The probes at the loads DenseMap grows
-  /// at moved the cost of a kept loop's compile by 1.7% from one layout to
-  /// another. A region without loops looks each value up a few times and
-  /// keeps the maps as they grow.
+  /// kRoomyValues; past them, for as many as it holds), made once loops
+  /// have been scheduled kRoomAfterLoops times, where the rounds look the
+  /// same values up again and again: a lookup then meets few other values
+  /// in its probes, and about as few wherever the values lie. The probes at
+  /// the loads DenseMap grows at moved the cost of a kept loop's compile by
+  /// 1.7% from one layout to another. A region whose loops are gone through
+  /// a few times looks each value up a few times and keeps the maps as they
+  /// grow: the room would cost it more than it saves.
   void reserveValueTimes() {
-    if (valueTimesRoomy) [[likely]]
+    constexpr unsigned kRoomAfterLoops = 16;
+    if (loopsBeforeRoom > kRoomAfterLoops) [[likely]]
       return;
-    valueTimesRoomy = true;
-    makeValueTimesRoomy();
+    if (++loopsBeforeRoom > kRoomAfterLoops)
+      makeValueTimesRoomy();
   }
 
   LLVM_ATTRIBUTE_NOINLINE void makeValueTimesRoomy() {
@@ -2628,8 +2620,8 @@ public:
     lateAt.reserve(room);
   }
 
-  /// Whether reserveValueTimes has made its room.
-  bool valueTimesRoomy = false;
+  /// The loops scheduled so far, up to past reserveValueTimes' count.
+  unsigned loopsBeforeRoom = 0;
 
   LLVM_ATTRIBUTE_NOINLINE int64_t capPastLastEnd(mlir::Operation *op,
                                                  int64_t end) {
@@ -2639,7 +2631,7 @@ public:
     return lastEnd;
   }
 
-  OpSamples samples;
+  llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>> samples;
   llvm::SmallVector<Extrapolation> extrapolations;
   /// The iterations a LaneCycle skipped (see Cover).
   llvm::SmallVector<Cover> covers;
@@ -15536,7 +15528,7 @@ private:
       blockRequests;
   /// The forward start of each op, by iteration of the loops around it: kept
   /// per op, ordered by iteration for lookups and scans of an iteration range.
-  OpSamples forwardStarts;
+  llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>> forwardStarts;
   /// The ops the backward pass placed at their forward starts.
   llvm::SmallPtrSet<mlir::Operation *, 8> pinned;
   llvm::SmallVector<Extrapolation> forwardExtrapolations;
@@ -17633,8 +17625,10 @@ constexpr int64_t kJumpSplitRounds = 16;
 /// The cycles a round of `loop` takes in the last rounds `op` was
 /// simulated in: the step between its last two starts along the loop, in
 /// the same iterations of the loops around and inside. 0 where it has none.
-static int64_t roundOf(mlir::Operation *op, mlir::scf::ForOp loop,
-                       mlir::Operation *root, const OpSamples &samples) {
+static int64_t
+roundOf(mlir::Operation *op, mlir::scf::ForOp loop, mlir::Operation *root,
+        const llvm::DenseMap<mlir::Operation *, llvm::SmallVector<Sample, 1>>
+            &samples) {
   auto loops = pulse::enclosingLoops(op, root);
   auto level = static_cast<size_t>(llvm::find(loops, loop) - loops.begin());
   auto found = samples.find(op);
