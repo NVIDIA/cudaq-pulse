@@ -17,7 +17,7 @@ import { browserPythonExampleAssets } from "./pythonExamples";
 import { annotateCapturedPythonMlir } from "./pythonMlirLocations";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
-import { decodeShare, portableExperiment, starterExampleShare, validPythonCapture,
+import { decodeShare, portableExperiment, sharedRunHash, starterExampleShare, validPythonCapture,
   type PortableExperiment, type PythonCaptureProvenance } from "./portable";
 import { compositionExtension, starterCompositionFile, starterCompositionPath } from "../../components/topology/controlComposition";
 import { parseTargetProfile, parseVisualChannels } from "../../components/topology/workspaceHardware";
@@ -305,7 +305,8 @@ function seed() {
 }
 
 function sharedExperimentLink() {
-  const query = location.hash.split("?")[1]?.split("#")[0];
+  // A versioned link, #/s/<version>/<data>, opens as the Run view's share parameter.
+  const query = (sharedRunHash(location.hash) ?? location.hash).split("?")[1]?.split("#")[0];
   return new URLSearchParams(query).get("share");
 }
 
@@ -315,7 +316,7 @@ async function openSharedExperiment(link: string | null) {
     return {};
   }
   if (sharedOpening?.link !== link) {
-    const opened = link === starterExampleShare ? openBundledStarter() : Promise.resolve().then(() => importBundle(decodeShare(link)));
+    const opened = link === starterExampleShare ? openBundledStarter() : decodeShare(link).then(document => importBundle(document));
     const result = opened.then(shared => ({ shared }))
       .catch(error => ({ share_error: error instanceof Error ? error.message : "Unable to open the shared experiment." }));
     sharedOpening = { link, result };

@@ -51,23 +51,109 @@ export function portableExperiment(value: unknown): PortableExperiment {
   return document as PortableExperiment;
 }
 
-export const shareLinkLimit = 6000;
+/** The longest share link payload, in characters, that the Share dialog writes. */
+export const shareLinkLimit = 16_384;
+/** The largest document a share link may expand to, matching the bundle limit. */
+export const sharedDocumentLimit = 5 * 1024 * 1024;
+/** Links written before versioned links carried up to 6,000 bytes of plain JSON. */
+const legacyShareLimit = 6000;
+const shareVersion = 2;
 export const starterExampleShare = "starter-example";
 const shareEncoder = new TextEncoder();
 const shareDecoder = new TextDecoder("utf-8", { fatal: true });
+const invalidShare = () => new Error("The Pulse Lab share link is invalid.");
+class SharedDocumentTooLarge extends Error {}
 
-export function encodeShare(value: string) {
-  const bytes = shareEncoder.encode(value);
-  if (bytes.length > shareLinkLimit) return undefined;
+function toBase64Url(bytes: Uint8Array) {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function decodeShare(value: string) {
-  if (value.length > Math.ceil(shareLinkLimit * 4 / 3) || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("The Pulse Lab share link is invalid.");
+function fromBase64Url(value: string) {
+  if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length % 4 === 1) throw invalidShare();
   const decoded = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(decoded.length);
   for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
-  return shareDecoder.decode(bytes);
+  return bytes;
+}
+
+async function transform(bytes: Uint8Array, stream: TransformStream<Uint8Array, Uint8Array>, limit = Infinity) {
+  const reader = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(bytes); controller.close(); },
+  }).pipeThrough(stream).getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new SharedDocumentTooLarge("The Pulse Lab share link expands past the 5 MiB bundle limit.");
+    }
+    chunks.push(value);
+  }
+  const joined = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.length; }
+  return joined;
+}
+
+/**
+ * The share link payload of a document: its format version, a dot, and its
+ * UTF-8 bytes compressed with raw DEFLATE in unpadded base64url. Undefined when
+ * the payload would be longer than `shareLinkLimit`.
+ */
+export async function encodeShare(value: string) {
+  const compressed = await transform(shareEncoder.encode(value),
+    new CompressionStream("deflate-raw") as TransformStream<Uint8Array, Uint8Array>);
+  const link = `${shareVersion}.${toBase64Url(compressed)}`;
+  return link.length > shareLinkLimit ? undefined : link;
+}
+
+/** The document of a share link payload, versioned or from a link made before versions. */
+export async function decodeShare(value: string) {
+  const versioned = /^(\d+)\.(.*)$/s.exec(value);
+  if (!versioned) {
+    // Links made before versions hold the document's plain UTF-8 bytes.
+    if (value.length > Math.ceil(legacyShareLimit * 4 / 3)) throw invalidShare();
+    return decodeText(fromBase64Url(value));
+  }
+  if (Number(versioned[1]) !== shareVersion) {
+    throw new Error(`This Pulse Lab share link uses link format ${versioned[1]}. Open it in a newer Pulse Lab.`);
+  }
+  if (value.length > shareLinkLimit) throw invalidShare();
+  const compressed = fromBase64Url(versioned[2]);
+  let bytes: Uint8Array;
+  try {
+    bytes = await transform(compressed,
+      new DecompressionStream("deflate-raw") as TransformStream<Uint8Array, Uint8Array>, sharedDocumentLimit);
+  } catch (error) {
+    if (error instanceof SharedDocumentTooLarge) throw error;
+    throw invalidShare();
+  }
+  return decodeText(bytes);
+}
+
+function decodeText(bytes: Uint8Array) {
+  try { return shareDecoder.decode(bytes); }
+  catch { throw invalidShare(); }
+}
+
+/** The hash route of a share link payload: `/s/<version>/<data>`, or the Run view for the starter. */
+export function shareRoute(payload: string) {
+  if (payload === starterExampleShare) return `/run?${new URLSearchParams({ share: payload })}`;
+  const [version, data] = payload.split(/\.(.*)/s);
+  return `/s/${version}/${data}`;
+}
+
+/**
+ * The Run route that opens the share link in *hash*, `#/s/<version>/<data>`,
+ * or undefined for any other hash. The rest of the Lab reads the payload from
+ * the Run view's `share` parameter.
+ */
+export function sharedRunHash(hash: string) {
+  const link = /^#\/s\/(\d+)\/([A-Za-z0-9_-]+)\/?$/.exec(hash);
+  return link ? `#/run?${new URLSearchParams({ share: `${link[1]}.${link[2]}` })}` : undefined;
 }

@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { deflateRawSync } from "node:zlib";
 import { extname, join, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { smokeBrowserWorkspaceEntry, smokeCompilerLayout, smokeSourceInputs } from "./smoke-browser-source-inputs.mjs";
@@ -275,6 +276,19 @@ try {
   await page("Page.navigate", { url: shared.href });
   await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`),
     "the shared Rabi experiment imported by URL");
+  // A compressed link, format 2, opens in the Lab that is already open. Its
+  // document has its own name, so it imports as a recipe of its own.
+  const compressedPayload = JSON.stringify({ format: "cudaq-pulse.lab.experiment/1",
+    recipe: { ...sharedRecipe, name: `${sharedRecipe.name} · compressed link` }, source: sharedSource });
+  const compressedRecipe = `experiments/shared-${sha256(compressedPayload).slice(0, 16)}.lab.json`;
+  const compressed = new URL(url);
+  compressed.hash = "/s/2/" + deflateRawSync(Buffer.from(compressedPayload)).toString("base64url");
+  assert(compressed.hash.length < Buffer.from(compressedPayload).toString("base64url").length / 1.5,
+    "A format 2 link is shorter than one made before versions");
+  await navigate(compressed.href);
+  await until(() => evaluate(`location.hash.startsWith("#/run?share=2.") &&
+    document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(compressedRecipe)}`),
+    "the compressed share link imported in Run");
   const editor = new URL(url);
   editor.hash = "/?" + new URLSearchParams({ recipe: recipePath, source: sourcePath });
   await navigate(editor.href);

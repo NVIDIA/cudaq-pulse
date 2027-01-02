@@ -8,7 +8,7 @@ import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
 import { workspaceRecordingUrl, type WorkspaceEntry } from "../Workspace";
 import { readWorkspaceBundle, recordedRunTransferLimit, workspaceFormat } from "../workspaceTransfer";
-import { encodeShare, shareLinkLimit, starterExampleShare, type PortableExperiment } from "./portable";
+import { encodeShare, shareLinkLimit, shareRoute, starterExampleShare, type PortableExperiment } from "./portable";
 
 const button = "min-h-8 rounded border border-[var(--border)] px-3 text-xs hover:border-[var(--accent)]";
 
@@ -30,13 +30,27 @@ export default function ShareExperiment({ path }: { path?: string }) {
     return () => URL.revokeObjectURL(url);
   }, [bundle]);
 
-  const encoded = useMemo(() => starterWorkspace ? starterExampleShare : bundle ? encodeShare(bundle) : undefined,
-    [bundle, starterWorkspace]);
-  const base = new URL(labRoot(), location.origin);
-  const workspace = starterWorkspace ?? new URLSearchParams(location.search).get("workspace");
-  if (workspace && !workspace.startsWith("project-")) base.searchParams.set("workspace", workspace);
-  if (encoded) base.hash = `/run?${new URLSearchParams({ share: encoded })}`;
-  const url = encoded ? base.href : "";
+  // undefined while compressing; null when the bundle is too large for a link.
+  const [encoded, setEncoded] = useState<string | null>();
+
+  useEffect(() => {
+    setEncoded(undefined);
+    if (starterWorkspace) { setEncoded(starterExampleShare); return; }
+    if (!bundle) return;
+    let active = true;
+    encodeShare(bundle).then(link => { if (active) setEncoded(link ?? null); },
+      reason => { if (active) { setEncoded(null); setError(reason instanceof Error ? reason.message : String(reason)); } });
+    return () => { active = false; };
+  }, [bundle, starterWorkspace]);
+
+  const url = useMemo(() => {
+    if (!encoded) return "";
+    const base = new URL(labRoot(), location.origin);
+    const workspace = starterWorkspace ?? new URLSearchParams(location.search).get("workspace");
+    if (workspace && !workspace.startsWith("project-")) base.searchParams.set("workspace", workspace);
+    base.hash = shareRoute(encoded);
+    return base.href;
+  }, [encoded, starterWorkspace]);
 
   async function open() {
     setBundle("");
@@ -98,8 +112,9 @@ export default function ShareExperiment({ path }: { path?: string }) {
       {starterWorkspace && <p className="text-xs text-[var(--muted)]">
         The short link opens the published starter experiment. The bundle pins these saved inputs for later.
       </p>}
-      {bundle && !encoded && <p className="text-xs text-[var(--muted)]">
-        This experiment exceeds the {shareLinkLimit.toLocaleString()}-byte share link limit. Download the bundle to share it.
+      {bundle && encoded === null && <p className="text-xs text-[var(--muted)]">
+        This experiment is too large for a share link of {shareLinkLimit.toLocaleString()} characters, even compressed.
+        Download the bundle to share it.
       </p>}
       {url && <label className="grid gap-1 text-xs">
         Link

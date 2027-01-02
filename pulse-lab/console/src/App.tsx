@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ControlDraftProvider } from "./components/topology/ControlDraft";
 import ThemeSwitcher from "./components/common/ThemeSwitcher";
 import ErrorBoundary from "./components/common/ErrorBoundary";
@@ -13,6 +13,7 @@ import WorkspacePicker, { WorkspaceDialog } from "./pulse/WorkspacePicker";
 import { rpc, scopedUrl, workspaceId } from "./pulse/rpc";
 import { usePulseWorkspace, workspaceUrl } from "./pulse/Workspace";
 import { browserRuntime } from "./pulse/runtimeMode";
+import { sharedRunHash } from "./pulse/browser/portable";
 import { starterExampleTitle } from "./pulse/starterExampleTitles";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useExperimentStore, type FontScale } from "./stores/experimentStore";
@@ -65,6 +66,17 @@ function LegacyRoute({ to, anchor }: { to: string; anchor?: string }) {
   parameters.delete("mode");
   const section = hash || (parameters.get("view") === "measurements" ? "#measurements" : anchor);
   return <Navigate replace to={{ pathname: to, search: parameters.toString(), hash: section }} />;
+}
+
+/** A versioned share link, #/s/<version>/<data>, opens in the Run view like a link made before versions. */
+function SharedLinkRoute() {
+  const { version = "", data = "" } = useParams();
+  const { search } = useLocation();
+  const shared = sharedRunHash(`#/s/${version}/${data}`);
+  if (!shared) return <Navigate replace to="/" />;
+  const parameters = new URLSearchParams(search);
+  new URLSearchParams(shared.split("?")[1]).forEach((value, key) => parameters.set(key, value));
+  return <Navigate replace to={{ pathname: "/run", search: parameters.toString() }} />;
 }
 
 function isTextTarget(target: EventTarget | null) {
@@ -572,6 +584,7 @@ const AppShell = () => {
           <ControlDraftProvider key={workspace.root}>
             <Routes>
               <Route path="/" element={null} />
+              {browserRuntime && <Route path="/s/:version/:data" element={<SharedLinkRoute />} />}
               <Route path="/device" element={<ErrorBoundary view="Device" resetKey={pathname}>
                 <DeviceWorkspace workspace={workspace} starter={starter}
                   recipeRevision={recipeRevision} refreshWorkspace={refresh} />
