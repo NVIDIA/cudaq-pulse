@@ -655,6 +655,18 @@ def _boxes(v: Any, out: list[Seq] | None = None) -> list[Seq]:
     return out
 
 
+def _joined(v: Any, memo: dict[Any, Any]) -> Any:
+    """*v*, of one of two paths that met, with each list the other path also
+    holds as the one box ``join`` made of both (*memo*)."""
+    if v.__class__ is Seq:
+        return memo[memo[id(v)]] if id(v) in memo else v
+    if v.__class__ is Tup:
+        return Tup([_joined(x, memo) for x in v.items])
+    if v.__class__ is Attr:
+        return Attr(_joined(v.recv, memo), v.name, v.dec, v.i)
+    return v
+
+
 def _slot(st: _State, k: Any) -> Any:
     return st.env.get(k) if k.__class__ is str else st.stack[k]
 
@@ -1325,6 +1337,8 @@ class _Run:
             y = b.env.get(name)
             # A name one path leaves unbound fails to read there: the other's value stands.
             env[name] = x if y is None else self.join(x, y, name, fork, dec, comp, memo)
+        for name in a.env.keys() ^ b.env.keys():
+            env[name] = _joined(env[name], memo)
         return _State(stack, env, a.path)
 
     def fork_reason(self, what: str, name: Any, sizes: str, fork: Any, dec: Any, comp: Any) -> Any:
@@ -1435,9 +1449,13 @@ class _Run:
             return SCALAR
         if cx is cy and cx in (Obj, Fn, Map) and (getattr(x, "obj", x) is getattr(y, "obj", y)):
             return x
+        for box in _boxes(Tup([x, y])):
+            # What changes this value may change that list.
+            self.escape(box)
+            self.escape(_joined(box, memo))
         if cx in (Obj, Fn, Attr) and cy in (Obj, Fn, Attr):
             return SCALAR
-        return Seq(None, self.fork_reason("length", name, "of different kinds", fork, dec, comp))
+        return Opq(self.fork_reason("length", name, "of different kinds", fork, dec, comp))
 
     # ── Loops ───────────────────────────────────────────────────────────────
 

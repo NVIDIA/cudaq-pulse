@@ -133,6 +133,66 @@ def _match(x: pulse.Bits) -> pulse.Bits:
             return x + [0]
 
 
+def _named_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    if not x[0]:
+        kept = out
+    if not x[0]:
+        kept.append(1)
+    return out
+
+
+def _in_a_tuple_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    if not x[0]:
+        kept = (out, 1)
+    if not x[0]:
+        kept[0].append(1)
+    return out
+
+
+def _a_method_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    if not x[0]:
+        append = out.append
+    if not x[0]:
+        append(1)
+    return out
+
+
+def _none_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out, kept = [0, 0], None
+    if x[0]:
+        kept = out
+    if kept is not None:
+        kept.append(1)
+    return out
+
+
+def _tested_for_none(x: pulse.Bits) -> pulse.Bits:
+    kept = None
+    if x[0]:
+        kept = x
+    if kept is None:
+        return [0]
+    return x
+
+
+def _an_item_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out, rows = [0, 0], [[1], [2]]
+    kept = out if x[0] else rows[0]
+    kept.append(1)
+    return out
+
+
+def _only_read(x: pulse.Bits) -> pulse.Bits:
+    out, kept = [0, 0], None
+    if x[0]:
+        kept = out
+    flip = kept is not None and sum(kept)
+    return [b ^ flip for b in out]
+
+
 def test_branches_the_lengths_decide_take_one_path():
     assert _lengths(_pad_even, x=5) == (6,)
     assert _lengths(_pad_even, x=6) == (6,)
@@ -148,6 +208,18 @@ def test_branches_the_values_decide_are_rejected_at_their_line():
     assert f"(4 at line {top}, 3 at line {bottom})" in message
     message = _rejected(_boolop, "depending on its test", x=2)
     assert "`k and 2 or 3` has value 2 or 3" in message
+
+
+def test_a_list_one_path_gives_a_second_name():
+    for fn in (_named_in_one_arm, _in_a_tuple_in_one_arm, _a_method_in_one_arm):
+        line = _line(fn, "if not x[0]:") + 2
+        message = _rejected(fn, "`out` has length 2 or 3", x=4)
+        assert f"depending on the if at line {line}" in message
+    for fn in (_none_in_one_arm, _an_item_in_one_arm):
+        message = _rejected(fn, "could change it", x=4)
+        assert f"at line {_line(fn, 'kept.append')}" in message
+    _rejected(_tested_for_none, "different lengths", x=4)
+    assert _lengths(_only_read, x=4) == (2,)
 
 
 # ── Loops ───────────────────────────────────────────────────────────────────
