@@ -6968,26 +6968,20 @@ private:
     return true;
   }
 
-  /// One readout controls an optional drive. How many more rounds can
-  /// the two groups move on their own grids before the outcome matters?
-  /// groupsSteady still checks that every op moved with its group.
-  [[gnu::noinline]] int64_t independentRounds(mlir::scf::ForOp loop,
-                                              const LoopGroups &groups,
-                                              const GroupShifts &shifts,
-                                              int64_t sign, int64_t left) {
-    if (groups.branches.size() != 1 || !groups.throughValues.empty() ||
-        !resources.enabled || isolated() || classical || resultWaits ||
-        loop->getParentOfType<mlir::scf::ForOp>() ||
-        loop->getDiscardableAttr(kStatedPeriodAttr))
-      return 0;
-    auto [condition, decided] = groups.branches.front();
-    if (!shifts[condition] || !shifts[decided])
-      return 0;
-    int64_t readStep = sign * *shifts[condition];
-    int64_t driveStep = sign * *shifts[decided];
-    if (driveStep < 0 || readStep <= driveStep)
-      return 0;
+  struct OptionalDrive {
+    mlir::Value line, measurement;
+    int64_t extra = 0;
+    llvm::SmallVector<int64_t, 4> grids;
+  };
 
+  /// Match the single readout and optional drive once. The controller
+  /// transfer time is fixed, even when the readout gains on the drive.
+  OptionalDrive matchOptionalDrive(mlir::scf::ForOp loop,
+                                   const LoopGroups &groups, bool backward) {
+    if (loop->getParentOfType<mlir::scf::ForOp>() ||
+        loop->getDiscardableAttr(kStatedPeriodAttr))
+      return {};
+    auto [condition, decided] = groups.branches.front();
     // Several branches can give the same pair of groups. Check that
     // this is their only dependence, including in the inner loops.
     mlir::scf::IfOp branch;
@@ -7002,22 +6996,25 @@ private:
         !branch || branch->getBlock() != loop.getBody() ||
         branch.getNumResults() != 2 || branch.getElseRegion().empty() ||
         !branch.elseBlock()->without_terminator().empty())
-      return 0;
+      return {};
     auto test = branch.getCondition().getDefiningOp<pulse::IsSetOp>();
     if (!test || !branch.getCondition().hasOneUse())
-      return 0;
+      return {};
     mlir::Value measurement = test.getMeasurement();
     auto read = measurement.getDefiningOp<pulse::ReadoutOp>();
     if (!read || !measurement.hasOneUse() ||
         read->getBlock() != loop.getBody() || !groups.ofOp.contains(read) ||
         groups.ofOp.lookup(read) != condition)
-      return 0;
+      return {};
     pulse::DriveOp drive;
     for (mlir::Operation &op : branch.thenBlock()->without_terminator()) {
-      if (mlir::isa<mlir::arith::ConstantOp, pulse::SquarePulseOp>(op))
+      if (mlir::isa<mlir::arith::ConstantOp>(op) ||
+          (op.getNumResults() == 1 &&
+           mlir::isa<pulse::WaveformType>(op.getResult(0).getType()) &&
+           mlir::isMemoryEffectFree(&op)))
         continue;
       if (drive || !mlir::isa<pulse::DriveOp>(op))
-        return 0;
+        return {};
       drive = mlir::cast<pulse::DriveOp>(op);
     }
     if (!drive || !groups.ofOp.contains(drive) ||
@@ -7026,7 +7023,7 @@ private:
         branch.thenYield().getOperand(1) != drive.getUpdatedTone() ||
         branch.elseYield().getOperand(0) != drive.getLine() ||
         branch.elseYield().getOperand(1) != drive.getTone())
-      return 0;
+      return {};
 
     // The incoming line moves with a drive in the same group,
     // possibly the last one in a nonempty inner loop.
@@ -7034,46 +7031,73 @@ private:
     if (auto inner = line.getDefiningOp<mlir::scf::ForOp>()) {
       auto count = pulse::constantTripCount(inner);
       if (!count || *count <= 0 || inner->getBlock() != loop.getBody())
-        return 0;
+        return {};
       unsigned index = mlir::cast<mlir::OpResult>(line).getResultNumber();
       source = inner.getBody()->getTerminator()->getOperand(index);
     }
     auto prior = source.getDefiningOp<pulse::DriveOp>();
     if (!prior || !groups.ofOp.contains(prior) ||
         groups.ofOp.lookup(prior) != decided)
-      return 0;
+      return {};
 
     // Both results go straight to the loop's carried values. Backward
     // the drive and those results set the readout's deadline. The
     // readout moves earlier faster, so that constraint only loosens.
-    auto carried = groups.argGroups(sign < 0);
+    auto carried = groups.argGroups(backward);
     for (mlir::Value result : branch.getResults()) {
       if (!result.hasOneUse() ||
           *result.getUsers().begin() != loop.getBody()->getTerminator())
-        return 0;
+        return {};
       unsigned index = result.use_begin()->getOperandNumber();
       if (index >= carried.size() || carried[index] != decided)
-        return 0;
+        return {};
     }
-    if (sign < 0)
-      return left;
-
-    // Forward, an outcome that arrives by the time the line is free
-    // cannot delay the drive, change the lane it takes or hold back
-    // either result.
-    if (!readyAt.contains(line) || !readyAt.contains(measurement))
-      return 0;
     int64_t extra = 0;
-    if (several()) {
+    if (!backward && several()) {
       int64_t reader = readerOf(measurement);
       extra = std::max({controllers.extra(reader, controllerOf(drive)),
                         yieldExtraOf(branch, 0, reader),
                         yieldExtraOf(branch, 1, reader)});
     }
-    int64_t arrival, slack;
-    if (__builtin_add_overflow(ready(measurement), extra, &arrival))
+    return {line, measurement, extra, {}};
+  }
+
+  /// One readout controls an optional drive. How many more rounds can
+  /// the two groups move on their own grids before the outcome matters?
+  /// groupsSteady still checks that every op moved with its group.
+  [[gnu::noinline]] int64_t independentRounds(mlir::scf::ForOp loop,
+                                              const LoopGroups &groups,
+                                              const GroupShifts &shifts,
+                                              int64_t sign, int64_t left) {
+    if (groups.branches.size() != 1 || !groups.throughValues.empty() ||
+        !resources.enabled || isolated() || classical || resultWaits)
       return 0;
-    if (__builtin_sub_overflow(ready(line), arrival, &slack))
+    auto [condition, decided] = groups.branches.front();
+    if (!shifts[condition] || !shifts[decided])
+      return 0;
+    int64_t readStep = sign * *shifts[condition];
+    int64_t driveStep = sign * *shifts[decided];
+    if (driveStep < 0 || readStep <= driveStep)
+      return 0;
+
+    auto [it, inserted] = optionalDrives.try_emplace(&groups);
+    auto &known = it->second;
+    if (inserted)
+      known = matchOptionalDrive(loop, groups, sign < 0);
+    if (!known.line)
+      return 0;
+    if (sign < 0)
+      return left;
+
+    // Forward, an outcome that arrives by the time the line is free
+    // cannot delay the drive, change the lane it takes or hold back
+    // either result. Only the remaining slack changes every round.
+    if (!readyAt.contains(known.line) || !readyAt.contains(known.measurement))
+      return 0;
+    int64_t arrival, slack;
+    if (__builtin_add_overflow(ready(known.measurement), known.extra, &arrival))
+      return 0;
+    if (__builtin_sub_overflow(ready(known.line), arrival, &slack))
       return 0;
     if (slack < 0)
       return 0;
@@ -7111,11 +7135,13 @@ private:
         return false;
       } else {
         // Only the readout and its drive can move on separate grids.
-        // Don't cache this exception: the slack changes with the round.
-        if (left < kFewestOwnGridSkipped || !staysEarly() ||
-            !groupsMove(loop, groups, shifts, sign, /*ownGrids=*/true,
-                        computeGroupGrids(loop, groups, sign < 0,
-                                          /*joinBranches=*/false)))
+        if (left < kFewestOwnGridSkipped || !staysEarly())
+          return false;
+        auto &grids = optionalDrives.find(&groups)->second.grids;
+        if (grids.empty())
+          grids = computeGroupGrids(loop, groups, sign < 0,
+                                    /*joinBranches=*/false);
+        if (!groupsMove(loop, groups, shifts, sign, /*ownGrids=*/true, grids))
           return false;
         separate = true;
       }
@@ -15592,6 +15618,13 @@ private:
   /// groupsOf, forward and backward.
   llvm::DenseMap<mlir::Operation *, std::shared_ptr<const LoopGroups>>
       groupCache[2];
+  /// groupCache owns a stable LoopGroups per loop and direction. Keep
+  /// optional drives only for the gridded scheduler and only for groups
+  /// we tried to match. A null line remembers a failed match.
+  struct NoOptionalDrives {};
+  [[no_unique_address]] std::conditional_t<
+      Gridded, llvm::DenseMap<const LoopGroups *, OptionalDrive>,
+      NoOptionalDrives> optionalDrives;
   /// What reads values past the loops asked (readPast), for groupsOf.
   llvm::DenseMap<mlir::Value, bool> readsPast;
   /// Whether each loop asked reads an answer taken before it.
