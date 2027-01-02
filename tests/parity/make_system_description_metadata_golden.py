@@ -8,7 +8,7 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from cudaq_pulse import NotFoundError, QuantumSystem, quantum_system
+from cudaq_pulse import InvalidValueError, NotFoundError, QuantumSystem, quantum_system
 
 
 def decay_values(values):
@@ -27,9 +27,11 @@ def decay_values(values):
 def error_message(operation, *args):
     try:
         operation(*args)
-    except NotFoundError as error:
+    except (NotFoundError, InvalidValueError) as error:
         return str(error)
-    raise AssertionError("The oracle expected a missing carrier or coupling")
+    raise AssertionError(
+        "The oracle expected a missing carrier or coupling, or the same qudit twice"
+    )
 
 
 def describe(system):

@@ -100,8 +100,11 @@ impl QuantumSystem {
     }
 
     /// Look up a coupling in either order, with a diagnostic for an absent pair.
+    ///
+    /// The same qudit twice is an invalid value, as in Python.
     pub fn require_coupling(&self, a: i64, b: i64) -> Result<&Coupling, Error> {
-        self.coupling(a, b).ok_or_else(|| {
+        let found = if a == b { None } else { self.coupling(a, b) };
+        found.ok_or_else(|| {
             let mut partners: Vec<_> = self
                 .couplings
                 .iter()
@@ -127,6 +130,16 @@ impl QuantumSystem {
                     .join(", ");
                 format!("qudit {a} couples to {partners}")
             };
+            if a == b {
+                return Error::Diagnostic {
+                    kind: crate::ErrorKind::InvalidValue,
+                    message: format!(
+                        "QuantumSystem.coupling takes two different qudits, got qudit {a} \
+                         twice; {detail}"
+                    ),
+                    problems: Vec::new(),
+                };
+            }
             Error::NotFound(format!(
                 "qudits {a} and {b} of {} are not coupled; {detail}",
                 self.name
