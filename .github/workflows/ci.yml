@@ -181,8 +181,7 @@ jobs:
   build:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-2'
         || format('ci-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -488,9 +487,7 @@ jobs:
   build-macos:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-2'
-        || format('ci-build-macos-{0}-{1}-{2}',
+        ${{ format('ci-build-macos-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
     name: build and lit (macos-aarch64, py${{ matrix.python }})
@@ -596,8 +593,7 @@ jobs:
   perf-gate:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-3'
         || format('ci-perf-gate-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -770,8 +766,7 @@ jobs:
   perf-gate-base:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-3'
         || format('ci-perf-gate-base-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -909,8 +904,7 @@ jobs:
   build-free-threaded:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-2'
         || format('ci-build-free-threaded-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1077,8 +1071,7 @@ jobs:
   old-compilers:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-1'
         || format('ci-old-compilers-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1142,8 +1135,7 @@ jobs:
   test-docs:
     concurrency:
       group: >-
-        ${{ (github.base_ref == 'staging/rust-frontend'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk'))
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-4'
         || format('ci-test-docs-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
@@ -1294,9 +1286,7 @@ jobs:
   native-equivalence-build:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-4'
-        || startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
+        ${{ startsWith(github.head_ref, 'feat/pulse-lab-c-sdk')
         && 'pulse-rust-staging-native-1'
         || format('ci-native-equivalence-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}

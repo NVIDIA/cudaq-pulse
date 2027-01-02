@@ -82,9 +82,7 @@ jobs:
   build:
     concurrency:
       group: >-
-        ${{ github.base_ref == 'staging/rust-frontend'
-        && 'pulse-rust-staging-native-4'
-        || format('docs-build-{0}-{1}-{2}',
+        ${{ format('docs-build-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
     name: docs (build)
