@@ -1427,11 +1427,15 @@ def _named(body, **scope):
     return pulse.compile(pulse.kernel(namespace["k"]))
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ("x = sum([s0, s1])", "cannot trace sum() of a measurement result"),
+        pytest.param(
+            "x = sum([s0, s1])",
+            "cannot trace sum() of a measurement result",
+            marks=pytest.mark.level0,
+        ),
         ("x = max((s0, s1))", "cannot trace"),
         (
             "outcomes = [readout(r, square(200, 0.05)) for _ in range(3)]\n    x = sum(outcomes)",
