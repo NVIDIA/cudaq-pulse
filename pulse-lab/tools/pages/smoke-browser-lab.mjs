@@ -1330,7 +1330,7 @@ try {
       chooser.hash = "/";
       await openWorkspace(chooser.href);
       await until(() => evaluate(`(() => {
-        const starter = document.querySelector('button[aria-label="Open Transmons"]');
+        const starter = document.querySelector('button[aria-label="Open workspace: Transmons"]');
         if (!starter || starter.disabled) return false;
         starter.click();
         return true;
@@ -1505,7 +1505,7 @@ try {
   assert.equal(await evaluate("location.href"), recordingRoute.href, "The I/Q example stays on the current Compiler source");
   await closeIqDialog();
 
-  const searchButton = 'button[aria-label="Search or run a command"]';
+  const searchButton = 'button[aria-label^="Search workspace"]';
   const searchInput = 'dialog[aria-label="Command palette"][open] input';
   await clickPointer(await pointer(`document.querySelector(${JSON.stringify(searchButton)})`, "the workspace search button"));
   await until(() => evaluate(`document.activeElement.matches(${JSON.stringify(searchInput)})`), "the command palette input");
