@@ -262,6 +262,10 @@ each frequency below a millionth of the quantum system's lowest carrier
    kernels.py:7: UnitWarning: square(): duration 20 has no units, so it is 20 clock
    cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns
 
+The check also covers lengths computed from ``float`` parameters.
+For example, ``wait(d, gap_ns)`` counts clock cycles and gets a warning.
+Write ``wait(d, gap_ns * pulse.ns)`` if the argument is in nanoseconds.
+
 A time with units, ``0``, a count from ``pulse.round_duration`` and a
 calibrated pulse are never warned. The warnings are issued while the kernel
 traces, on its first compilation for each set of arguments; they do not

@@ -24,6 +24,8 @@ from .ir_builder import OP_TABLE
 __tracebackhide__ = _hide
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .._device import QuantumSystem
 
 
@@ -110,8 +112,8 @@ class _UnitChecks:
 
     def _emit_pulse_call(self, fname: str, call_args: list[Any]) -> tuple[Any, ...]:
         builder: Any = self.b  # type: ignore[attr-defined]
-        times = _TIMES.get(fname)
-        if times is not None:
+        if fname in _TIMES:
+            times = self._literal_times(fname, call_args)
             rounded = builder.__dict__.get("_unit_rounded", ())
             for index, name in times:
                 if index >= len(call_args):
@@ -133,6 +135,33 @@ class _UnitChecks:
             # Cycles counted by round_duration are meant as cycles.
             builder.__dict__.setdefault("_unit_rounded", set()).add(results[0])
         return results
+
+    def _literal_times(self, fname: str, args: list[Any]) -> Iterator[tuple[int, str]]:
+        """Warn about parameter times and leave the other arguments to the numeric checks."""
+        from ._durations import Cycles, _has_time
+        from .ir_builder import Parameter, arithmetic_text, is_symbolic, parameter_names
+
+        for index, name in _TIMES[fname]:
+            if index >= len(args):
+                continue
+            value = args[index]
+            if is_symbolic(value):
+                if _has_time(value) or not parameter_names(value):
+                    continue
+                text = arithmetic_text(value)
+                simple = isinstance(value, Parameter)
+            elif value.__class__ is Cycles and value:
+                local = self._find_local_name(value)  # type: ignore[attr-defined]
+                text = local or "expression"
+                simple = local is not None
+            else:
+                yield index, name
+                continue
+            hint = f"write {text} * pulse.ns" if simple else "multiply the expression by pulse.ns"
+            self._warn(
+                f"{fname}(): {name} {text} has no units, so it counts clock cycles. "
+                f"For nanoseconds, {hint}"
+            )
 
     def _warn_time(self, fname: str, name: str, value: Any) -> None:
         clock_ghz = float(getattr(self.b, "clock_ghz", 2.0))  # type: ignore[attr-defined]
