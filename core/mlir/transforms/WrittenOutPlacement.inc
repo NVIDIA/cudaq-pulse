@@ -221,16 +221,21 @@ public:
           origin[clone] = {own, llvm::SmallVector<int64_t, 4>(
                                     pulse::enclosingLoops(own).size(), -1)};
     }
-    // Innermost loops first (a walk visits a loop after its body); only
-    // those that hold a change, which are all the loops around a change.
+    // Innermost loops first (a walk visits a loop after its body): those
+    // around a change, and the loops inside them, whose rounds place the
+    // lines and tones their changes wait for.
+    llvm::SmallPtrSet<mlir::Operation *, 8> around;
+    written.walk([&](mlir::Operation *op) {
+      if (isFrameChange(op))
+        for (mlir::scf::ForOp loop : pulse::enclosingLoops(op))
+          around.insert(loop);
+    });
     llvm::SmallVector<mlir::scf::ForOp> loops;
     written.walk([&](mlir::scf::ForOp loop) {
-      if (loop.getBody()
-              ->walk([](mlir::Operation *op) {
-                return isFrameChange(op) ? mlir::WalkResult::interrupt()
-                                         : mlir::WalkResult::advance();
-              })
-              .wasInterrupted())
+      if (around.contains(loop) ||
+          llvm::any_of(pulse::enclosingLoops(loop), [&](mlir::scf::ForOp out) {
+            return around.contains(out);
+          }))
         loops.push_back(loop);
     });
     for (mlir::scf::ForOp loop : loops)
