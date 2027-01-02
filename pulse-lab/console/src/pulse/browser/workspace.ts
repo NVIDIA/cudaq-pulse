@@ -1161,7 +1161,8 @@ function publicPoint(point: BrowserPoint) {
   return { ...point, metrics: point.metrics ?? {}, artifacts: artifactIndex(point) };
 }
 
-function runSimulationModel(run: BrowserRun) {
+/** The target's qudit names by qudit index, from the run's device profile and inventory. */
+function carrierLabels(run: BrowserRun) {
   const labels = new Map<number, string>();
   for (const input of [run.profile, run.inventory]) {
     if (!input) continue;
@@ -1170,7 +1171,11 @@ function runSimulationModel(run: BrowserRun) {
       for (const item of carriers) if (typeof item.id === "number" && item.label) labels.set(item.id, item.label);
     } catch { /* Fall back to the physical IDs in the captured options. */ }
   }
-  return capturedSimulationModel(run.engine.options ?? {}, labels);
+  return labels;
+}
+
+function runSimulationModel(run: BrowserRun) {
+  return capturedSimulationModel(run.engine.options ?? {}, carrierLabels(run));
 }
 
 function publicRun(run: BrowserRun, summary = false) {
@@ -1186,6 +1191,7 @@ function publicRun(run: BrowserRun, summary = false) {
     ...(!summary && inputs.length > 0 && { source_inputs: inputs }),
     ...(run.visual && { visual_source: run.visual }),
     ...(!summary && run.status.action === "run" && { simulation_model: runSimulationModel(run) }),
+    ...(!summary && first?.schedule && { qudit_labels: Object.fromEntries(carrierLabels(run)) }),
     ...(!summary && { schedule: first?.schedule, artifacts: artifactIndex(first),
       results: run.results.map(({ index, display_point, point, metrics }) => ({ index, display_point, point, metrics })) }) };
 }

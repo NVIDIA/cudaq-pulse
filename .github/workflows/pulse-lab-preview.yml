@@ -86,6 +86,7 @@ jobs:
             --python-runtime "$RUNNER_TEMP/pulse-browser-python" \
             --docs-html "$RUNNER_TEMP/pulse-lab-preview/cudaq-pulse" \
             --require-provenance
+          PULSE_LAB_SCREENSHOTS="$RUNNER_TEMP/pulse-lab-preview/screenshots" \
           node pulse-lab/tools/pages/smoke-browser-lab.mjs \
             "$RUNNER_TEMP/pulse-lab-preview/cudaq-pulse/pulse-lab" \
             --require-provenance --require-python

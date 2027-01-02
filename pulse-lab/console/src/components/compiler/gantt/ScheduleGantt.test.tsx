@@ -4,7 +4,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { layoutSchedule, hitInstruction } from "./scheduleLayout";
+import { layoutSchedule, hitInstruction, lineNames } from "./scheduleLayout";
 import ScheduleGantt from "./ScheduleGantt";
 import { eventSource, linkLines } from "./scheduleLinks";
 
@@ -194,5 +194,38 @@ describe("schedule keyboard and overview", () => {
     expect(hitInstruction(row, 6, 0.25)).toBeUndefined();
     expect(hitInstruction(row, 8.9, 0.25)?.index).toBe(1);
     expect(hitInstruction(row, 14, 0.25)?.index).toBe(2);
+  });
+});
+
+describe("schedule row names", () => {
+  const lines = [
+    { role: "drive", qudits: [0] },
+    { role: "readout", qudits: [0] },
+    { role: "coupling", qudits: [13, 0] },
+    { role: "drive", qudits: [2, 5] },
+    { role: "readout", qudits: [0] },
+  ];
+  const labels = { 0: "D1", 13: "X1", 2: "D3" };
+  const at = (line: number, start_ns: number) => ({ operation: "drive", channel: `line ${line}`, line, start_ns, duration_ns: 4 });
+  const schedule = [at(2, 0), at(0, 0), at(1, 8), at(3, 4), at(4, 12), at(9, 16),
+    { operation: "wait", channel: "motion line 0", start_ns: 0, duration_ns: 2 }];
+
+  it("names rows by qudit and role, in first-use order, and falls back to the line", () => {
+    const { lanes } = layoutSchedule(schedule, lineNames(schedule, lines, labels));
+    expect(lanes.map(lane => lane.name)).toEqual([
+      "X1–D1 · coupling", "D1 · drive", "D1 · readout (line 1)", "D3, q5 · drive", "D1 · readout (line 4)", "line 9", "motion line 0",
+    ]);
+  });
+
+  it("keeps channel names without line descriptions", () => {
+    expect(lineNames(schedule, undefined, labels).size).toBe(0);
+    const { lanes } = layoutSchedule(schedule, lineNames(schedule, lines, undefined));
+    expect(lanes[1].name).toBe("q0 · drive");
+  });
+
+  it("labels rows and instructions for screen readers", () => {
+    render(<ScheduleGantt events={schedule} lines={lines} quditLabels={labels} linked={null} onLink={vi.fn()} onPick={vi.fn()} />);
+    expect(screen.getByTitle("X1–D1 · coupling")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Instruction 0 drive on X1–D1 · coupling at 0 ns for 4 ns" })).toBeInTheDocument();
   });
 });

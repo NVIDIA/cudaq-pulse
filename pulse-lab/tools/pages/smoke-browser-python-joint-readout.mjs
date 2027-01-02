@@ -3,11 +3,12 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 const sha256 = text => createHash("sha256").update(text).digest("hex");
 
-export async function smokePythonJointReadout({ url, navigate, rpc, until, editPythonValue, capturePython, revision }) {
+export async function smokePythonJointReadout({ url, navigate, rpc, until, evaluate, page, editPythonValue, capturePython, revision }) {
   const fixture = JSON.parse(await readFile(new URL("./native-python-readout.json", import.meta.url), "utf8"));
   assert.equal(fixture.core_revision, revision);
   const source = "routines/browser-python-joint-readout-feedback.py";
@@ -22,6 +23,19 @@ export async function smokePythonJointReadout({ url, navigate, rpc, until, editP
   assert.equal((mlir.match(/\bpulse\.readout\b/g) ?? []).length, 2);
   assert.match(mlir, /scf\.if/);
   assert.deepEqual(recipe.routine.options.readout_frequencies_hz, [6.67e9, 6.83e9]);
+  // Schedule rows name each line's qudit and role instead of its line number.
+  const rows = await until(() => evaluate(`(() => {
+    const names = [...document.querySelectorAll('#compiler-output .pl-gantt__lane-name')].map(name => name.textContent);
+    return names.length ? names : false;
+  })()`), "the named schedule rows of the joint readout");
+  assert.deepEqual([...rows].sort(), ["q0 · drive", "q0 · readout", "q1 · drive", "q1 · readout"], rows.join(", "));
+  if (process.env.PULSE_LAB_SCREENSHOTS) {
+    await evaluate(`document.querySelector('#compiler-output .pl-gantt')?.scrollIntoView({ block: "center" })`);
+    const { data } = await page("Page.captureScreenshot", { format: "png" });
+    await mkdir(process.env.PULSE_LAB_SCREENSHOTS, { recursive: true });
+    await writeFile(join(process.env.PULSE_LAB_SCREENSHOTS, "joint-readout-schedule-rows.png"), Buffer.from(data, "base64"));
+  }
+  console.log(`Chrome named the joint readout's schedule rows: ${rows.join(", ")}.`);
 
   const path = "experiments/browser-python-joint-readout.lab.json";
   const saved = await rpc("create_recipe", { path, recipe: {

@@ -23,6 +23,9 @@ export type ScheduleEvent = {
   name?: string;
   kind?: string;
   channel?: string;
+  /** Index into the schedule's lines. */
+  line?: number | null;
+  qudit?: number | null;
   start_ns?: number;
   start_ticks?: number;
   start_cycles?: number;
@@ -38,7 +41,10 @@ export type Schedule = {
   motion_events?: unknown[];
   layout?: "flat" | "loops" | "calls";
   truncated?: boolean;
+  /** Each program line's role and the qudits it reaches, in the events' line numbering. */
+  lines?: ScheduleLine[];
 };
+export type ScheduleLine = { role: string; qudits: Array<number | null> };
 export type Run = {
   id: string;
   action: string;
@@ -48,6 +54,8 @@ export type Run = {
   recipe_revision?: string;
   input_revision?: string;
   recipe?: Recipe["recipe"];
+  /** The target's qudit names, by qudit index, for labelling schedule rows. */
+  qudit_labels?: Record<string, string>;
   point_index?: number;
   point?: Record<string, unknown>;
   results?: Array<{ index: number; point?: Record<string, unknown>; metrics?: Record<string, unknown> }>;

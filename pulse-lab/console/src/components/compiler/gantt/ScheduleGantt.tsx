@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import type { ScheduleEvent } from "../pulseCompiler";
-import { eventLabel, hitInstruction, layoutSchedule, nearestInstruction, type GanttItem, type GanttLane } from "./scheduleLayout";
+import type { ScheduleEvent, ScheduleLine } from "../pulseCompiler";
+import { eventLabel, hitInstruction, layoutSchedule, lineNames, nearestInstruction, type GanttItem, type GanttLane } from "./scheduleLayout";
 import "./gantt.css";
 
 const OVERVIEW_THRESHOLD = 2000;
@@ -65,8 +65,10 @@ function overviewHit(event: MouseEvent<HTMLDivElement>, lane: GanttLane, end: nu
   return hitInstruction(items, (event.clientX - rect.left) / rect.width * end, 3 / rect.width * end);
 }
 
-function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
+function ScheduleGantt({ events, lines, quditLabels, linked, onLink, onPick, compact }: {
   events: ScheduleEvent[]; linked: number | null; onLink: (index: number | null) => void; onPick: (index: number) => void; compact?: boolean;
+  /** The schedule's line roles and qudits, and the target's qudit names, for naming rows. */
+  lines?: ScheduleLine[]; quditLabels?: Record<string, string>;
 }) {
   const helpId = useId();
   const [open, setOpen] = useState(true);
@@ -74,7 +76,8 @@ function ScheduleGantt({ events, linked, onLink, onPick, compact }: {
   const pendingFocus = useRef<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const pointerPick = useRef<{ lane: number; index: number | null } | null>(null);
-  const { lanes, count, end, positions } = useMemo(() => layoutSchedule(events), [events]);
+  const { lanes, count, end, positions } = useMemo(() => layoutSchedule(events, lineNames(events, lines, quditLabels)),
+    [events, lines, quditLabels]);
   const activeIndex = active !== null && positions.has(active) ? active : lanes[0]?.chronological[0]?.index;
   const activePosition = activeIndex === undefined ? undefined : positions.get(activeIndex);
   const large = count > OVERVIEW_THRESHOLD;

@@ -1295,7 +1295,8 @@ try {
       await leavePanes();
       await linkedCodeLine(sourcePane, second.source);
       for (const [index, { source, output, start }] of drives.entries()) {
-        const bar = `#compiler-output button[aria-label="Instruction ${index} drive on line 0 at ${start} ns for 48 ns"]`;
+        // Rows are named by qudit and role, so match the instruction and its timing around the row name.
+        const bar = `#compiler-output button[aria-label^="Instruction ${index} drive on "][aria-label$=" at ${start} ns for 48 ns"]`;
         await clickPointer(await pointer(`document.querySelector(${JSON.stringify(bar)})`, `Cat drive ${index + 1} in the Gantt chart`));
         await leavePanes();
         await linkedCodeLine(outputPane, output, "pl-mlir-link");
@@ -1656,7 +1657,7 @@ try {
 
     async function linkScheduleBar(event, source, output) {
       await until(() => withCodeLine(outputPane, output, () => true), "the scheduled instruction in the loaded MLIR model");
-      const selector = `#compiler-output button[aria-label="Instruction ${event.index} ${event.operation} on ${event.channel} at ${event.start_ns} ns for ${event.duration_ns} ns"]`;
+      const selector = `#compiler-output button[aria-label^="Instruction ${event.index} ${event.operation} on "][aria-label$=" at ${event.start_ns} ns for ${event.duration_ns} ns"]`;
       await clickPointer(await pointer(`document.querySelector(${JSON.stringify(selector)})`, "the exact Python scheduled instruction"));
       await leavePanes();
       await linkedCodeLine(outputPane, output, "pl-mlir-link");
@@ -2036,7 +2037,7 @@ def ramsey(q: pulse.Qudit, amplitude: float = 0.125, detuning_hz: float = 0.0, p
     await smokePythonFlux({ url, navigate, clickButton, until, rpc, editPythonValue, capturePython });
     await smokePythonEnvelopes({ url, navigate, clickButton, until, rpc, editPythonValue, capturePython });
     await smokePythonFeedback({ url, navigate, clickButton, evaluate, until, rpc, editPythonValue, capturePython, linkScheduleBar });
-    await smokePythonJointReadout({ url, navigate, rpc, until, editPythonValue, capturePython, revision });
+    await smokePythonJointReadout({ url, navigate, rpc, until, evaluate, page, editPythonValue, capturePython, revision });
 
     const calibratedSource = "routines/browser-python-calibrated-ramsey.py";
     await rpc("create_file", { path: calibratedSource, text: `import cudaq_pulse as pulse

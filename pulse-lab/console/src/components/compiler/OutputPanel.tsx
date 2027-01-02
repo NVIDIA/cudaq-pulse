@@ -590,7 +590,8 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
               onClick={() => setSelectedDiagnostic(index)}>{diagnosticMessage}</button>)}
         </div>
       )}
-      {run && !blocksOutput && <ScheduleGantt events={events} linked={linked} onLink={hoverEvent} onPick={inspectEvent} compact={compact} />}
+      {run && !blocksOutput && <ScheduleGantt events={events} lines={run.schedule?.layout === "calls" ? undefined : run.schedule?.lines}
+        quditLabels={run.qudit_labels} linked={linked} onLink={hoverEvent} onPick={inspectEvent} compact={compact} />}
       <div className="compiler-editor-body min-h-0 flex-1">
         <Editor
           height="100%"

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ScheduleEvent } from "../pulseCompiler";
+import type { ScheduleEvent, ScheduleLine } from "../pulseCompiler";
 
 export function eventLabel(event: ScheduleEvent) {
   return event.operation ?? event.name ?? event.kind ?? event.id ?? "instruction";
@@ -60,7 +60,35 @@ class MinHeap<T> {
   }
 }
 
-export function layoutSchedule(events: ScheduleEvent[]) {
+/**
+ * Row names by the events' channel: the line's qudits, named from the target
+ * where it names them, and its role, as in "D1 · drive" or "X1–D2 · coupling".
+ * A line the schedule does not describe keeps its channel name ("line 3").
+ */
+export function lineNames(events: ScheduleEvent[], lines: ScheduleLine[] | undefined,
+  labels: Record<string, string> | undefined): Map<string, string> {
+  const names = new Map<string, string>();
+  if (!lines?.length) return names;
+  const qudit = (index: number | null) => index === null ? "?" : labels?.[index] ?? `q${index}`;
+  const base = new Map<number, string>();
+  lines.forEach((line, index) => {
+    if (!line || typeof line.role !== "string" || !Array.isArray(line.qudits) || !line.qudits.length) return;
+    const joiner = line.role === "coupling" ? "–" : ", ";
+    base.set(index, `${line.qudits.map(qudit).join(joiner)} · ${line.role}`);
+  });
+  // Two lines with the same qudits and role (a second readout, say) keep their line number apart.
+  const uses = new Map<string, number>();
+  for (const name of base.values()) uses.set(name, (uses.get(name) ?? 0) + 1);
+  for (const event of events) {
+    const channel = event.channel;
+    if (!channel || names.has(channel) || typeof event.line !== "number" || !/^line \d+$/.test(channel)) continue;
+    const name = base.get(event.line);
+    if (name) names.set(channel, uses.get(name)! > 1 ? `${name} (${channel})` : name);
+  }
+  return names;
+}
+
+export function layoutSchedule(events: ScheduleEvent[], names?: ReadonlyMap<string, string>) {
   const grouped = new Map<string, GanttItem[]>();
   let count = 0;
   let end = 1;
@@ -68,6 +96,7 @@ export function layoutSchedule(events: ScheduleEvent[]) {
     const event = events[index];
     if (typeof event.start_ns !== "number") continue;
     const channel = event.channel ?? "program";
+    const shown = names?.get(channel) ?? channel;
     let lane = grouped.get(channel);
     if (!lane) { lane = []; grouped.set(channel, lane); }
     const duration = event.duration_ns ?? 0;
@@ -76,14 +105,15 @@ export function layoutSchedule(events: ScheduleEvent[]) {
     lane.push({
       event, index, start: event.start_ns, end: finish, row: 0, label,
       toneClass: `pl-tone-${tone(label)}`,
-      ariaLabel: `Instruction ${index} ${label} on ${channel} at ${event.start_ns} ns${event.duration_ns ? ` for ${event.duration_ns} ns` : ""}`,
+      ariaLabel: `Instruction ${index} ${label} on ${shown} at ${event.start_ns} ns${event.duration_ns ? ` for ${event.duration_ns} ns` : ""}`,
       width: duration,
     });
     if (finish > end) end = finish;
     count++;
   }
   const positions = new Map<number, { lane: number; position: number }>();
-  const lanes = Array.from(grouped, ([name, instructions], lane): GanttLane => {
+  const lanes = Array.from(grouped, ([channel, instructions], lane): GanttLane => {
+    const name = names?.get(channel) ?? channel;
     const rows: GanttItem[][] = [];
     const chronological = instructions.slice().sort((a, b) => a.start - b.start);
     const busy = new MinHeap<GanttItem>((a, b) => a.end < b.end);

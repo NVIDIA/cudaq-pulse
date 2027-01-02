@@ -415,3 +415,13 @@ it("lists paths without including the retired bundled Python example or changing
     mock.stored.delete(key);
   }
 });
+
+it("gives a run's schedule the target's qudit names for its rows", async () => {
+  vi.mocked(runEngine).mockImplementation(async ({ points }) => points.map(() => ({ schedule: { events: [], lines: [] } })));
+  const { id } = await initialRun();
+  await vi.waitFor(async () => {
+    await expect(browserRpc("get_run", { id })).resolves.toMatchObject({ status: "succeeded" });
+  });
+  const run = await browserRpc("get_run", { id }) as { qudit_labels?: Record<string, string> };
+  expect(run.qudit_labels).toMatchObject({ 0: "D1" });
+});
