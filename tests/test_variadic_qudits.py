@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pickle
+import traceback
 
 import cudaq_pulse as pulse
 import pytest
@@ -179,6 +180,18 @@ def test_qudits_must_be_qudit_handles():
         fixed.lower(4.0, Q[0], 0.5)
     with pytest.raises(InvalidTypeError, match="got qudit 1 twice in 'qudits'"):
         spread.lower(4.0, Q[1], Q[2], Q[1])
+
+
+@pytest.mark.parametrize("mode", ["", "full"])
+def test_bad_qudit_traceback_points_only_to_the_call(monkeypatch, mode):
+    monkeypatch.setenv("CUDAQ_PULSE_TRACEBACK", mode)
+    with pytest.raises(InvalidTypeError) as caught:
+        fixed(4.0, Q[0], 0.5)
+    frames = traceback.extract_tb(caught.value.__traceback__)
+    assert frames[0].filename == __file__
+    assert all(frame.filename != __file__ for frame in frames[1:])
+    if not mode:
+        assert len(frames) == 1
 
 
 def test_only_qudits_may_be_variadic():
