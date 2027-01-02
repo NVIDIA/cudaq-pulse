@@ -7,7 +7,9 @@ import source from "../../../../browser-starter/routines/chevron.mlir?raw";
 import target from "../../../../browser-starter/devices/chevron-target.json?raw";
 import device from "../../../../examples/starters/transmons/devices/surface17-system.json?raw";
 import { runEngine } from "./engine";
+import { runPythonScript } from "./pythonRun";
 import { browserRpc } from "./workspace";
+import * as api from "../rpc";
 import { readWorkspaceBundle } from "../workspaceTransfer";
 
 interface SavedFile { path: string; text: string; revision: string }
@@ -256,6 +258,53 @@ it("suppresses population deltas for different recorded levels and keeps other c
     });
   } finally {
     mock.stored.delete(key);
+  }
+});
+
+it("compares only simulations completed by the current Python script", async () => {
+  const worker = { onmessage: vi.fn(), postMessage: vi.fn(), terminate: vi.fn() };
+  vi.stubGlobal("Worker", vi.fn(() => worker));
+  const rpc = vi.spyOn(api, "rpc").mockImplementation((method, params = {}) => browserRpc(method, params));
+  const report = runPythonScript("import pulse_lab", "routines/compare.py", new AbortController().signal);
+  const path = "experiments/python-comparison.lab.json";
+  async function request(method: string, args: object) {
+    const reply = new Promise<{ result: string; error?: string }>(resolve => worker.postMessage.mockImplementationOnce(resolve));
+    worker.onmessage({ data: { id: 1, method, payload: JSON.stringify(args) } });
+    const { result, error } = await reply;
+    if (error) throw new Error(error);
+    return JSON.parse(result);
+  }
+  async function simulate(level: number, values: number[], expectations: number[]) {
+    const experiment = JSON.parse(recipe);
+    experiment.axes = [{ name: "amplitude", spacing: "values", values }];
+    experiment.routine.options.population_level = level;
+    mock.stored.set("file/" + path, { path, text: JSON.stringify(experiment), revision: String(level) });
+    vi.mocked(runEngine).mockResolvedValueOnce(expectations.map(expectation => ({ metrics: { expectation, population: 0.5 } })));
+    return (await request("execute_recipe", { action: "run", path })).id;
+  }
+  try {
+    const first = await simulate(0, [0.1, 0.2, 0.3], [0.25, 0, 0.75]);
+    const second = await simulate(1, [0.3, 0.1], [0.25, 0.5]);
+    await expect(request("compare", { first, second })).resolves.toEqual({
+      matched_points: 2,
+      points: [
+        { index: 0, point: { amplitude: 0.1 }, delta: { expectation: -0.25 } },
+        { index: 2, point: { amplitude: 0.3 }, delta: { expectation: 0.5 } },
+      ],
+      population_warning: expect.stringContaining("same recorded qudit level or basis state"),
+    });
+    const compiled = await request("execute_recipe", { action: "compile", path });
+    rpc.mockClear();
+    for (const id of ["other-script", compiled.id]) {
+      await expect(request("compare", { first: id, second })).rejects.toThrow("unavailable");
+      await expect(request("compare", { first, second: id })).rejects.toThrow("unavailable");
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  } finally {
+    worker.onmessage({ data: { output: "" } });
+    await report;
+    rpc.mockRestore();
+    mock.stored.delete("file/" + path);
   }
 });
 

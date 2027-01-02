@@ -109,6 +109,10 @@ export function runPythonScript(source: string, path: string, signal: AbortSigna
       }
     }
 
+    function isSimulation(id: unknown) {
+      return runs.some(run => run.action === "run" && run.id === id);
+    }
+
     async function reply({ id, method, payload }: HostMessage) {
       clearTimeout(timeout);
       hostCalls++;
@@ -128,6 +132,8 @@ export function runPythonScript(source: string, path: string, signal: AbortSigna
           result = await executeRecipe(args.action, args.path, args.revision, args.index);
         } else if (method === "point" && runs.some(run => run.id === args.id)) {
           result = await rpc("get_point", { id: args.id, index: args.index });
+        } else if (method === "compare" && isSimulation(args.first) && isSimulation(args.second)) {
+          result = await rpc("compare_runs", { first: args.first, second: args.second });
         } else if (method === "artifact" && runs.some(run => run.id === args.id)) {
           const artifact = await rpc<{ text: string }>("read_artifact", { id: args.id, name: args.name, index: args.index });
           result = artifact.text;

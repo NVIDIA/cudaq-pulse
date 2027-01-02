@@ -82,6 +82,10 @@ def ramsey(
 
 Use `await compile_experiment(path, point=1)` or `await simulate_experiment(path)` to use a saved `.lab.json` experiment directly. The saved visual graph or Pulse MLIR, device, and sweep settings drive the normal Lab run. Pass `revision=` to require a specific saved recipe revision. Use `await read_point(run["id"], point=1)` to analyze a result from the script's run. The run captures the Python script alongside those experiment inputs.
 
+Import `compare_runs` from `pulse_lab` and use `await compare_runs(first["id"], second["id"])` to compare two simulations completed by the current script.
+The result counts shared coordinates in `matched_points`. Each entry in `points` includes the first run's index and coordinates, with the second run's metrics subtracted from the first in `delta`.
+If the population measurements are incompatible, the result omits the population delta and includes `population_warning`.
+
 Use the local Lab toolchain for native SDK execution and hardware.
 
 In **Examples**, **Independent pair** uses a saved `cudaq-pulse.system/1` device profile. **Python settings → Python device profile** also accepts an existing workspace system profile with one to four independent transmons. Set the program clock, physical carrier frequencies, positive drive scales, and a layout listing each physical carrier in parameter order. The example has a 2.5 GHz clock, physical frequencies of 4.8 and 5.3 GHz, and a layout of `[1, 0]`. Its first qudit parameter drives physical carrier 1. Annotate each leading parameter as `pulse.Qudit` and assign and drive its own line. The experiment preserves the selected profile, and Run shows all basis populations with the all-excited state as the default scalar metric.
