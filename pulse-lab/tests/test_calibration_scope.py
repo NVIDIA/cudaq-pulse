@@ -147,3 +147,51 @@ class CalibrationScopeTests(unittest.TestCase):
         self.assertEqual(result["matched_points"], 1)
         self.assertEqual(result["points"][0]["point"], {"detuning_hz": 2000000.0})
         self.assertEqual(result["points"][0]["delta"], {"population": 0.25})
+
+    def test_population_comparison_uses_the_recorded_qudit_and_level_for_each_point(self):
+        def run(level, value, target="device", second_qudit=0):
+            routine = {"kind": "python", "options": {"metric_level": level}}
+            record = {"status": "succeeded", "recipe": {"target": target, "routine": routine}}
+            rows = [
+                {
+                    "index": index,
+                    "point": {"bias": index},
+                    "display_point": {"bias": index},
+                    "metrics": {"population": value, "simulated_duration_ns": 10},
+                    "population_qudit": qudit,
+                    "simulation_modes": [0, 1],
+                }
+                for index, qudit in enumerate((0, second_qudit))
+            ]
+            runner = SimpleNamespace(_record=lambda _: record, _result=lambda _: {"results": rows})
+            return RunManager.get(runner, "recorded")
+
+        first = run(0, 0.875)
+        for other in (run(1, 0.125), run(0, 0.125, target="another")):
+            comparison = RunManager.compare({"a": first, "b": other}, "a", "b")
+            self.assertIn("population_warning", comparison)
+            self.assertEqual(comparison["points"][0]["delta"], {"simulated_duration_ns": 0})
+
+        mixed = run(0, 0.75, second_qudit=1)
+        comparison = RunManager.compare({"a": first, "b": mixed}, "a", "b")
+        self.assertIn("population_warning", comparison)
+        self.assertEqual(comparison["points"][0]["delta"]["population"], 0.125)
+        self.assertNotIn("population", comparison["points"][1]["delta"])
+
+    def test_population_comparison_checks_native_basis_order_and_level_counts(self):
+        def run(modes, counts):
+            routine = {"kind": "mlir", "options": {"modes": modes, "level_counts": counts}}
+            return {
+                "status": "succeeded",
+                "recipe": {"target": "device", "routine": routine},
+                "results": [{"point": {}, "metrics": {"population": 0.5}}],
+            }
+
+        first = run([2, 0], [3, 0, 2])
+        for other in (run([0, 2], [3, 0, 2]), run([2, 0], [2, 0, 3]), run([2, 0], [])):
+            result = RunManager.compare({"a": first, "b": other}, "a", "b")
+            self.assertIn("population_warning", result)
+            self.assertEqual(result["points"][0]["delta"], {})
+        result = RunManager.compare({"a": first, "b": first}, "a", "b")
+        self.assertNotIn("population_warning", result)
+        self.assertEqual(result["points"][0]["delta"], {"population": 0})

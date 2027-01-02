@@ -123,6 +123,38 @@ def decoder_evidence_point(result: dict) -> int | None:
     return first if has_diagnostics(result.get("artifacts")) else metric_point
 
 
+def _population_identity(run: dict, point: dict) -> tuple | None:
+    """Identify a simulated population from the inputs and the worker's recorded mode."""
+    recipe = run.get("recipe", {})
+    routine = run.get("lowered_routine", recipe.get("routine", {}))
+    kind = routine.get("kind")
+    if kind in (None, "command") or run.get("execution", {}).get("mode") == "hardware":
+        # External workers define their own metrics.
+        return ()
+    target = recipe.get("target")
+    if target is None:
+        return None
+    options = routine.get("options", {})
+    if kind == "python":
+        modes = point.get("simulation_modes", [])
+        qudit = point.get("population_qudit", options.get("metric_qudit"))
+        if qudit is None and modes:
+            qudit = modes[0]
+        if qudit is None or (modes and qudit not in modes):
+            return None
+        return target, "level", qudit, int(options.get("metric_level", 1))
+
+    # Native workers index the full basis in register order.
+    modes = options.get("modes", [])
+    level = options.get("population_level", 1)
+    if len(modes) == 1:
+        return target, "level", modes[0], level
+    counts = options.get("level_counts", [])
+    if not modes or any(not 0 <= mode < len(counts) or counts[mode] < 1 for mode in modes):
+        return None
+    return target, "basis", level, [(mode, counts[mode]) for mode in modes]
+
+
 class RunManager:
     """Capture the inputs for each job, then dispatch a single local worker at a time."""
 
@@ -605,8 +637,16 @@ class RunManager:
         result = self._result(run_id)
         if record.get("action") == "run" and "decoder_point" not in record:
             result["decoder_point"] = decoder_evidence_point(result)
+        fields = (
+            "index",
+            "point",
+            "display_point",
+            "metrics",
+            "population_qudit",
+            "simulation_modes",
+        )
         summaries = [
-            {name: point[name] for name in ("index", "point", "display_point", "metrics")}
+            {name: point[name] for name in fields if name in point}
             for point in result.get("results", [])
         ]
         return {**record, **result, "results": summaries}
@@ -727,6 +767,7 @@ class RunManager:
             )
         indexed = {json.dumps(point["point"], sort_keys=True): point for point in second["results"]}
         pairs = []
+        comparison = {"first": first, "second": second, "points": pairs}
         for point in first["results"]:
             other = indexed.get(json.dumps(point["point"], sort_keys=True))
             if other is None:
@@ -736,10 +777,19 @@ class RunManager:
                 for key, value in point["metrics"].items()
                 if type(value) in {int, float} and type(other["metrics"].get(key)) in {int, float}
             }
+            if "population" in deltas:
+                identity = _population_identity(first, point)
+                if identity is None or identity != _population_identity(second, other):
+                    del deltas["population"]
+                    comparison["population_warning"] = (
+                        "Choose runs on the same target with the same recorded qudit level "
+                        "or basis state to compare population."
+                    )
             pairs.append(
                 {"point": point["point"], "first": point, "second": other, "delta": deltas}
             )
-        return {"first": first, "second": second, "matched_points": len(pairs), "points": pairs}
+        comparison["matched_points"] = len(pairs)
+        return comparison
 
     def cancel(self, run_id: str) -> dict:
         with self._lock:
