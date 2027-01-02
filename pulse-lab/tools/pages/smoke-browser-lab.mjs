@@ -1409,8 +1409,16 @@ try {
     const calibration = new URL(defaultRun);
     calibration.hash = "/calibration?" + new URLSearchParams({ recipe: recipePath }) + "#calibration-database";
     await navigate(calibration.href);
-    await until(() => evaluate(`document.querySelectorAll('#calibration-database [aria-label="Calibration qudit graph"] button[aria-label*="Qudit "]').length === ${system.qudits.length}`),
-      `${workspace} full Calibration qudit graph`);
+    const graphButtons = `[...document.querySelectorAll('#calibration-database [aria-label="Calibration qudit graph"] button[aria-label*="Qudit "]')]`;
+    try {
+      await until(() => evaluate(`${graphButtons}.length === ${system.qudits.length}`), `${workspace} full Calibration qudit graph`);
+    } catch (error) {
+      const seen = await evaluate(`JSON.stringify({ buttons: ${graphButtons}.map(item => item.getAttribute("aria-label")),
+        regions: [...document.querySelectorAll('[role="region"]')].map(item => item.getAttribute("aria-label")),
+        nodes: document.querySelectorAll('#calibration-database .react-flow__node').length })`);
+      console.log(`${workspace} Calibration qudit graph: expected ${system.qudits.length} qudits, saw ${seen}`);
+      throw error;
+    }
     assert.equal(await evaluate(shown(categoryNav)), false, "Device controls stay scoped to the Device tab");
 
     if (family === "cat-qubits") {
