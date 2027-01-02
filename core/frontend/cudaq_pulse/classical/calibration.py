@@ -75,6 +75,25 @@ __all__ = [
 ]
 
 
+def _check_positive(**values: float) -> None:
+    """Refuses a parameter of a posterior that is 0 or less, by its name."""
+    if any(value <= 0 for value in values.values()):
+        raise InvalidValueError(
+            f"{' and '.join(values)} must be positive, got {', '.join(map(str, values.values()))}"
+        )
+
+
+def _check_positive_cost() -> OpCounts:
+    from .._op_tables import OpCounts
+
+    return OpCounts()
+
+
+# The check is made where Python calls the estimator: a controller, which has
+# no exceptions, runs the arithmetic alone.
+_check_positive.controller_cost = _check_positive_cost  # type: ignore[attr-defined]
+
+
 # ── T1: a gamma posterior over the decay rate ───────────────────────────────
 
 
@@ -131,6 +150,7 @@ def t1_wait(alpha: float, beta: float, scale: float = 1.0) -> float:
         alpha, beta = cal.t1_update(2.0, 40_000.0, False, 20_000)
         print(round(cal.t1_wait(alpha, beta)))  # 15789
     """
+    _check_positive(alpha=alpha, beta=beta)
     return scale * beta / alpha
 
 
@@ -212,6 +232,7 @@ def ramsey_setting(
         wait_ns, phase = cal.ramsey_setting(500_000, 1e5, max_wait_ns=250.0)
         print(wait_ns, round(phase, 3))  # 250.0 0.785
     """
+    _check_positive(sigma_hz=sigma_hz)
     max_wait_ns = as_nanoseconds(max_wait_ns)
     wait_ns = scale * 1e9 / sigma_hz
     if max_wait_ns is not None:
@@ -885,6 +906,7 @@ def adaptive_t1_wait(shape: float, rate: float, scale: float = 0.51) -> float:
         shape, rate = cal.adaptive_t1_update(2.0, 40_000.0, 0, 20_000, 0.02, 0.01)
         print(round(cal.adaptive_t1_wait(shape, rate)))  # 8114
     """
+    _check_positive(shape=shape, rate=rate)
     return scale * rate / shape
 
 
