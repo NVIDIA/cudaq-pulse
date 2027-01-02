@@ -982,7 +982,8 @@ def any_or_all(
                     from ._kept import tree_bit
 
                     note_builder(builder)
-                    found = _leaf(tree_bit(found, found), True, found.scope)
+                    if found.__class__ is _Choice:
+                        found = _leaf(tree_bit(found, found), True, found.scope)
                     if _joined_size(found, kept, either) > _MAX_CHOICE_VALUES:
                         kept = _leaf(tree_bit(kept, kept), True, kept.scope)
                 found = _choice_map(operator.or_ if either else operator.and_, found, kept)
