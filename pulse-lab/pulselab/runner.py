@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 
 from .browser_bundle import (
@@ -55,6 +56,7 @@ APPLICATION_ROOT = Path(__file__).resolve().parent.parent
 FINISHED = {"succeeded", "failed", "cancelled", "interrupted"}
 OUTPUT_LIMIT = 64 * 1024 * 1024
 PREVIEW_LIMIT = 4 * 1024 * 1024
+POINT_CACHE_BYTES = 16 * 1024 * 1024
 DECODER_HISTORY_LIMIT = 12
 DECODER_HISTORY_BYTES = 8 * 1024 * 1024
 DECODER_ARTIFACT = re.compile(
@@ -141,6 +143,7 @@ class RunManager:
             native_worker = [sys.executable, str(native_worker)]
         self.native_worker = list(native_worker)
         self._lock = threading.RLock()
+        self._point_cache: tuple[tuple, dict] | None = None
         self._queue = queue.Queue()
         self._active: dict[str, subprocess.Popen] = {}
         self._closed = False
@@ -590,11 +593,29 @@ class RunManager:
             if record.get("decoder_point") is not None:
                 break
 
-    def _result(self, run_id: str) -> dict:
+    def _result(self, run_id: str, *, for_point: bool = False) -> dict:
         path = self._directory(run_id) / "result.json"
-        return (
-            json_object(path.read_text(encoding="utf-8"), "saved results") if path.exists() else {}
-        )
+        try:
+            stream = path.open(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        with stream:
+            info = os.fstat(stream.fileno())
+            # Only point reads share data. Run summaries may modify the decoded result.
+            if not for_point or info.st_size > POINT_CACHE_BYTES:
+                return json_object(stream.read(), "saved results")
+            key = (
+                run_id,
+                info.st_dev,
+                info.st_ino,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+            )
+            with self._lock:
+                if self._point_cache is None or self._point_cache[0] != key:
+                    self._point_cache = key, json_object(stream.read(), "saved results")
+                return self._point_cache[1]
 
     def get(self, run_id: str) -> dict:
         record = self._record(run_id)
@@ -660,7 +681,11 @@ class RunManager:
     def point(self, run_id: str, index: int) -> dict:
         record = self._record(run_id)
         complete = record["status"] == "succeeded"
-        response = self._result(run_id) if complete else {"results": self._partial_results(record)}
+        response = (
+            self._result(run_id, for_point=True)
+            if complete
+            else {"results": self._partial_results(record)}
+        )
         points = response.get("results", [])
         if not points:
             raise WorkspaceError("This run has no recorded results yet.", "not_found")
@@ -668,7 +693,7 @@ class RunManager:
         if type(index) is not int or actual is None:
             raise WorkspaceError("This run has no result at that index.", "not_found")
         first = index == points[0]["index"]
-        return {
+        point = {
             **actual,
             **({"partial": True} if not complete else {}),
             "schedule": actual.get("schedule") or (response.get("schedule") if first else None),
@@ -678,6 +703,7 @@ class RunManager:
             "recipe_source": record["recipe"]["routine"]["source"],
             "source_revision": record["source_revision"],
         }
+        return deepcopy(point) if complete else point
 
     def read_snapshot_file(self, run_id: str, path: str) -> dict:
         record = self._record(run_id)
@@ -768,6 +794,7 @@ class RunManager:
             if self._closed:
                 return
             self._closed = True
+            self._point_cache = None
             for record in self.list():
                 if record["status"] not in FINISHED:
                     self._update(record, "interrupted", error="The Lab service stopped.")
