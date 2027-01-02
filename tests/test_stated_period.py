@@ -13,6 +13,8 @@ under each policy.
 
 from __future__ import annotations
 
+import re
+
 import cudaq_pulse as pulse
 import pytest
 
@@ -128,7 +130,7 @@ def test_a_timed_tone_change_off_the_stated_period_is_refused(system, change_per
     # A program another compiler timed: its tone changes are read as its
     # pulses are, so a shift made at another period than the loop states is
     # refused rather than exported with other phases.
-    with pytest.raises(pulse.PulseError, match=said):
+    with pytest.raises(pulse.PulseError, match=re.escape(said)):
         pulse.load(timed_shot(change_period), entry="shot", qudits=system.qudits[:2])
 
 
