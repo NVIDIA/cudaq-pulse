@@ -201,7 +201,8 @@ private:
 /// passes shaped it; for each line its ops play on, where its first op
 /// there starts and its last ends, and the most cycles a line is held
 /// (`held`); the period at the loop's level of its first op that has one;
-/// and the first op whose period differs from `stated`.
+/// and the first op whose period differs from `stated`. Tone changes are
+/// read only with `changes` (readRound).
 struct Round {
   std::optional<int64_t> first, last, repeat;
   llvm::DenseMap<mlir::Operation *, std::pair<int64_t, int64_t>> lines;
@@ -214,10 +215,14 @@ struct Round {
 };
 
 Round readRound(mlir::scf::ForOp loop, int64_t stated, Undelay &undelay,
-                AllocationTracer &trace) {
+                AllocationTracer &trace, bool changes = true) {
   Round round;
   size_t level = enclosingLoops(loop).size();
   loop.getBody()->walk([&](mlir::Operation *op) {
+    if (!changes &&
+        mlir::isa<ShiftPhaseOp, SetPhaseOp, ShiftFrequencyOp, SetFrequencyOp>(
+            op))
+      return;
     auto call = mlir::dyn_cast<CallOp>(op);
     std::optional<int64_t> start =
         call ? call.getStartCycles() : startCycles(op);
@@ -227,13 +232,7 @@ Round readRound(mlir::scf::ForOp loop, int64_t stated, Undelay &undelay,
       return;
     llvm::ArrayRef<int64_t> periods =
         call ? call.getPeriodCycles() : periodCycles(op);
-    // A tone change takes no time, and pulse-frame-changes places it after
-    // the schedule passes: the same each round (period 0) where no pulse in
-    // the loop plays with its tone. Whether a retune repeats at the stated
-    // period is the scheduler's to tell (the retune that cannot repeat).
-    if (level < periods.size() &&
-        !mlir::isa<ShiftPhaseOp, SetPhaseOp, ShiftFrequencyOp, SetFrequencyOp>(
-            op)) {
+    if (level < periods.size()) {
       if (!round.repeat)
         round.repeat = periods[level];
       if (stated && periods[level] != stated &&
@@ -350,7 +349,13 @@ mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop) {
   Undelay undelay;
   undelay.of(loop);
   AllocationTracer trace;
-  Round round = readRound(loop, trips > 1 ? period : 0, undelay, trace);
+  // Tone changes take no time, and pulse-frame-changes places them after the
+  // schedule passes: the same in each round where no pulse in the loop plays
+  // with the tone. The pulses keep the stated period; whether a retune
+  // repeats at it is the scheduler's to tell (the retune that cannot
+  // repeat). So they are not read, placed or not.
+  Round round = readRound(loop, trips > 1 ? period : 0, undelay, trace,
+                          /*changes=*/false);
   if (round.apart && round.found > period)
     return loop.emitError("this loop states a period of ")
            << period << " cycles, and one round of it needs " << round.found
