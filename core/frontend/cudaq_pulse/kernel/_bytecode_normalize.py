@@ -748,6 +748,9 @@ def _decode(code: CodeType) -> DecodedCode:
                 next_protected += 1
                 notes[len(out)] = ("try",)
                 out.append([UNSUPPORTED, _TRY_MESSAGE])
+                # The NOP before the protected body carries the span of the try statement.
+                if prev is not None and prev_name == "NOP":
+                    positions.append(prev.positions)
 
             if off in with_starts and len(out) == marked:
                 # Refuse a with statement where its expression starts, not at the

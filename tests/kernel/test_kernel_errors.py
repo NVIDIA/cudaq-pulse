@@ -1360,6 +1360,22 @@ def test_unsupported_constructs_say_what_they_are(body, message):
     assert "bytecode" not in str(e.value)
 
 
+def test_an_unsupported_try_points_to_the_try_line():
+    @pulse.kernel
+    def k(q):
+        try:
+            # Pick the first amplitude.
+            amps = [0.1, 0.2]
+            drive(get_drive_line(q), square(16, amps[0]))
+        except IndexError:
+            pass
+
+    with pytest.raises(CompilationError, match="try and with statements") as e:
+        python_ir(k, Q[0])
+    assert e.value.location.line == k.__wrapped__.__code__.co_firstlineno + 2
+    assert "try:" in _note(e)
+
+
 def _enclosed(body, call="k"):
     """A kernel over a function ``k(q)`` of *body*, defined where ``n`` is 3."""
     namespace: dict = {}
