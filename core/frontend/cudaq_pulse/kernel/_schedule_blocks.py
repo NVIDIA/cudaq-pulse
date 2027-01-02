@@ -77,7 +77,11 @@ def validate_max_duration(cycles: int | None) -> int | None:
             "@pulse.kernel(max_duration_cycles={})",
             cycles_only=True,
         )
-    if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles <= 0:
+    if isinstance(cycles, bool) or not isinstance(cycles, int):
+        raise InvalidTypeError(
+            f"max_duration_cycles must be a whole number of cycles > 0, got {cycles!r}"
+        )
+    if cycles <= 0:
         raise InvalidValueError(
             f"max_duration_cycles must be a whole number of cycles > 0, got {cycles!r}"
         )

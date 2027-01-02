@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { rpc, scopedUrl } from "../../pulse/rpc";
 import { browserRuntime } from "../../pulse/runtimeMode";
@@ -32,6 +32,27 @@ const iqArtifact = "iq_samples";
 const densityArtifact = "density_matrix";
 const inlineArtifacts = new Set([measurementArtifact, acquisitionArtifact, shotsArtifact, iqArtifact, densityArtifact]);
 const outputAnchors = new Set(["measurements", "iq", "density-matrix", "envelopes", "core"]);
+const previewLimit = 256 * 1024;
+
+function isPreviewable(name: string) {
+  return /\.(?:txt|text|log|csv|tsv|json|jsonl|html?|md|ya?ml|xml)$/i.test(name);
+}
+
+function withinPreviewLimit(value: string) {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length &&
+      value.charCodeAt(index + 1) >= 0xdc00 && value.charCodeAt(index + 1) <= 0xdfff) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+    if (bytes > previewLimit) return false;
+  }
+  return true;
+}
 
 const message = (error: unknown) => error instanceof Error ? error.message : typeof error === "string" ? error : formatValue(record(error).message ?? error);
 
@@ -100,6 +121,9 @@ export default function RecordedController({
   const [pointSnapshot, setPointSnapshot] = useState<{ point?: RecordedPoint; error?: string; key: string }>();
   const [pointRevision, refreshPoint] = useState(0);
   const [requestedShots, setRequestedShots] = useState<string>();
+  const [previewName, setPreviewName] = useState<string>();
+  const previewClose = useRef<HTMLButtonElement>(null);
+  const previewOpener = useRef<HTMLButtonElement | null>(null);
 
   const points = run?.results ?? [];
   const index = requestedPoint === null ? points[0]?.index : queryPoint;
@@ -139,6 +163,27 @@ export default function RecordedController({
   const shots = useArtifact(runId, shotsOpen ? shotsName : undefined, point?.index);
   const iq = useArtifact(runId, iqName, point?.index);
   const density = useArtifact(runId, densityName, point?.index);
+  const preview = useArtifact(runId, previewName, point?.index);
+  const previewText = useMemo(() => {
+    const value = preview.value;
+    if (value?.encoding !== "utf-8" || !withinPreviewLimit(value.text)) return undefined;
+    if (!previewName?.toLowerCase().endsWith(".json")) return value.text;
+    try { return JSON.stringify(JSON.parse(value.text), null, 2); }
+    catch { return value.text; }
+  }, [preview.value, previewName]);
+  const previewTooLarge = preview.value?.encoding === "utf-8" && !withinPreviewLimit(preview.value.text);
+  useEffect(() => {
+    if (!previewName) return;
+    previewClose.current?.focus();
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreviewName(undefined);
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [previewName]);
+  useEffect(() => {
+    if (previewName === undefined) previewOpener.current?.focus();
+  }, [previewName]);
   const controllerProgram = useMemo(() => {
     if (controller.value?.encoding !== "utf-8") return;
     try { return JSON.parse(controller.value.text) as unknown; } catch { return undefined; }
@@ -289,9 +334,16 @@ export default function RecordedController({
       </div>
       <ul className={panelStyle}>
         {outputDownloads.map(name => <li key={name}>
-          <a className={linkStyle} href={artifactHref(run, name, point?.index)} download={browserRuntime ? undefined : true}>
-            Download {artifactLabel(name)}
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <a className={linkStyle} href={artifactHref(run, name, point?.index)} download={browserRuntime ? undefined : true}>
+              Download {artifactLabel(name)}
+            </a>
+            {isPreviewable(name) && <button type="button" className={linkStyle} aria-haspopup="dialog"
+              onClick={event => {
+                previewOpener.current = event.currentTarget;
+                setPreviewName(name);
+              }}>Preview {artifactLabel(name)}</button>}
+          </div>
         </li>)}
         {runDownloads.map(name => <li key={`run:${name}`}>
           <a className={linkStyle} href={artifactHref(run, name)} download={browserRuntime ? undefined : true}>
@@ -299,6 +351,29 @@ export default function RecordedController({
           </a>
         </li>)}
       </ul>
+    </section>}
+    {previewName && <section role="dialog" aria-label={`Preview ${artifactLabel(previewName)}`} aria-modal="false"
+      className={`${panelStyle} fixed inset-x-4 top-16 z-50 mx-auto max-h-[80vh] max-w-4xl overflow-auto shadow-xl`}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="min-w-0 break-all text-sm font-semibold">{artifactLabel(previewName)}</h3>
+        <button ref={previewClose} type="button" className="pl-button pl-button--sm" onClick={() => setPreviewName(undefined)}>
+          Close preview
+        </button>
+      </div>
+      {preview.loading && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">Loading artifact preview…</p>}
+      {preview.error && <p role="alert" className="text-xs text-[var(--pl-danger-fg)]">Could not load artifact: {preview.error}</p>}
+      {preview.value && preview.value.encoding !== "utf-8" && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">
+        This artifact is not available for preview. Download it to inspect the file.
+      </p>}
+      {previewTooLarge && <p role="status" className="text-xs text-[var(--pl-fg-muted)]">
+        This artifact is larger than 256 KiB and is too large to preview. Download it to inspect the file.
+      </p>}
+      {previewText !== undefined && <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--pl-line)] bg-[var(--pl-surface-2)] p-3 text-xs">
+        {previewText}
+      </pre>}
+      <a className={linkStyle} href={artifactHref(run!, previewName, point?.index)} download={browserRuntime ? undefined : true}>
+        Download {artifactLabel(previewName)}
+      </a>
     </section>}
   </section>;
 }

@@ -214,6 +214,28 @@ def test_lengths_mix_with_other_float_parameters():
     assert lowered.arguments == (0.3, 1.5, 20.0, 100.0)
 
 
+def test_wait_arithmetic_on_specialized_float_parameters():
+    def lengths(q, tau: float, offset: float):
+        d = get_drive_line(q)
+        wait(d, tau * pulse.ns)
+        wait(d, 10 + tau)
+        wait(d, 100 - tau)
+        wait(d, 600 / tau)
+        wait(d, -offset)
+        wait(d, abs(offset))
+
+    lowered = _static_twin(lengths).lower(Q[0], 30.0, -5.0)
+    assert [e.duration_cycles for e in lowered.schedule] == [60, 40, 70, 20, 5, 5]
+
+
+def test_a_specialized_float_cannot_be_added_to_a_time():
+    def mixed_units(q, tau: float):
+        wait(get_drive_line(q), tau + 10 * pulse.ns)
+
+    with pytest.raises(TypeError, match="a float parameter is a number of cycles"):
+        _static_twin(mixed_units).lower(Q[0], 30.0)
+
+
 def test_a_sweep_compiles_once_and_never_evicts():
     kernel = pulse.kernel(t1, cache_size=4)
     for i in range(200):

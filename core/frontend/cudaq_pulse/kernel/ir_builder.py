@@ -301,7 +301,7 @@ class UndecidableComparison(_UndecidableComparisons):
     __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _outcome
     __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = _outcome
     __mod__ = __rmod__ = __pow__ = __rpow__ = __neg__ = __pos__ = __abs__ = _outcome
-    __str__ = __format__ = _outcome
+    __str__ = __format__ = __hash__ = _outcome
 
     def __repr__(self) -> str:
         return shared_text(self, _node_repr, _leaf_repr)
@@ -410,6 +410,10 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     def __str__(self) -> str:
         self._not_concrete("str()")
+
+    # A set finds a member, and a dict a key, by the hash of its value.
+    def __hash__(self) -> int:
+        self._not_concrete("a set or a dict key")
 
     def __float__(self) -> float:
         self._not_concrete("float()")

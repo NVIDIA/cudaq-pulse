@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import "../../pulse/monaco";
@@ -93,6 +93,10 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
   const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_QUERY).matches);
   const [compactSelection, setCompactSelection] = useState<{ key: string; pane: CompactPane }>();
   const [openFiles, setOpenFiles] = useState<string[]>([]);
+  const closeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const workspaceFiles = useRef<HTMLElement>(null);
+  const showFilesButton = useRef<HTMLButtonElement>(null);
+  const focusAfterClose = useRef<string | null>();
   const rightPane = useRef<HTMLDivElement>(null);
   const [authoring, setAuthoring] = useState<
     { type: "source"; recorded?: { path: string; text: string }; imported?: { file: File; folder: string } } |
@@ -167,11 +171,21 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     else compiler.selectPath(path);
   }
 
+  useLayoutEffect(() => {
+    const path = focusAfterClose.current;
+    if (path === undefined) return;
+    focusAfterClose.current = undefined;
+    const target = path === null ? showFilesButton.current ?? workspaceFiles.current : closeButtons.current.get(path);
+    target?.focus();
+  }, [openFiles]);
+
   function closeFile(path: string) {
     const index = tabs.indexOf(path);
     const remaining = tabs.filter(file => file !== path);
+    const neighbor = remaining[index] ?? remaining[index - 1];
+    focusAfterClose.current = neighbor ?? null;
     setOpenFiles(remaining);
-    if (!compiler.snapshot && path === compiler.path) compiler.selectPath(remaining[Math.min(index, remaining.length - 1)] ?? "");
+    if (!compiler.snapshot && path === compiler.path) compiler.selectPath(neighbor ?? "");
   }
   useEffect(() => {
     if (active && new URLSearchParams(search).get("visual") === "recorded") {
@@ -292,13 +306,17 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!active || authoring || !isPulse || (!event.ctrlKey && !event.metaKey)) return;
       if (event.target instanceof HTMLElement && event.target.closest("#pulse-assistant, #pulse-settings")) return;
+      // A held key, an input composition, and an open modal dialog run no command. A key that
+      // would run one is still consumed, so the browser does not act on it instead.
+      const ignored = event.repeat || event.isComposing ||
+        [...document.querySelectorAll("dialog[open]")].some(dialog => dialog.matches(":modal"));
       if (event.key === "Enter") {
         event.preventDefault();
-        compile();
+        if (!ignored) compile();
       }
       if (event.key.toLowerCase() === "s" && dirty) {
         event.preventDefault();
-        save();
+        if (!ignored) save();
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -411,6 +429,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
       <header className="compiler-heading flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h1 className="pl-page-head__title">Compiler Explorer</h1>
+          {compiler.recovered && <p role="status" className="mt-1 text-xs text-[var(--pl-fg-muted)]">Recovered unsaved edits.</p>}
           {experimentName && <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-[var(--pl-fg-muted)]">
             <p className="min-w-0 break-words">
               {recordedSource ? "Recorded experiment" : "Experiment"} · <span className="font-medium text-[var(--pl-fg)]">{experimentName}</span>
@@ -435,7 +454,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
       </header>
 
       {compact && <div className="compiler-mobile-nav pl-segmented" role="group" aria-label="Compiler workspace view">
-        {isPulse && <button type="button" aria-pressed={compactPane === "files"} aria-controls="compiler-workspace-files"
+        {isPulse && <button ref={showFilesButton} type="button" aria-pressed={compactPane === "files"} aria-controls="compiler-workspace-files"
           onClick={() => selectCompactPane("files")}><Icon name="folder" size={15} />Files</button>}
         <button type="button" aria-pressed={compactPane === "source"} aria-controls="compiler-left-pane"
           disabled={outputOnly} onClick={() => selectCompactPane("source")}>{hasTimeline ? "Builder" : "Source"}</button>
@@ -444,7 +463,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
       </div>}
       <div className="compiler-workbench flex min-h-0 min-w-0 flex-1 gap-2"
         style={{ "--compiler-files-width": `${filesWidth}px` } as CSSProperties}>
-        {isPulse && (filesOpen || compact) && <><WorkspaceFiles paths={compiler.paths} starter={starter}
+        {isPulse && (filesOpen || compact) && <><WorkspaceFiles panelRef={workspaceFiles} paths={compiler.paths} starter={starter}
           hidden={!filesVisible} compact={compact}
           activePath={compiler.snapshot ? "" : compiler.path} drafts={compiler.draftPaths}
           onOpen={source => {
@@ -468,7 +487,7 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
           style={stacked ? undefined : { width: `${actualHorizontal * 100}%` }}>
           {(!isPulse || (!compact && (!filesOpen || stacked))) && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--pl-line)] bg-[var(--pl-surface-1)] px-2 py-1.5">
             {!isPulse && <button type="button" className="pl-button pl-button--sm" onClick={() => setMode("pulse")}>Pulse Compiler</button>}
-            {isPulse && !filesOpen && <button type="button" className="pl-button pl-button--sm"
+            {isPulse && !filesOpen && <button ref={showFilesButton} type="button" className="pl-button pl-button--sm"
               onClick={() => showFiles(true)}><Icon name="folder" size={14} /> Show workspace files</button>}
             {isPulse && stacked && !compact && <button type="button" className="pl-button pl-button--sm" onClick={() => {
               if (hasTimeline && view === "timeline") selectPaneView("output");
@@ -518,7 +537,11 @@ const CompilerTab = ({ active = true, toolchain, savedRevision, starter }: {
                   <button type="button" title={path} aria-pressed={active} className="compiler-open-file truncate px-2.5 py-2 text-xs" onClick={() => { if (!active) compiler.selectPath(path); }}>
                     {filename}{compiler.draftPaths.includes(path) && <span role="img" aria-label="Unsaved changes"> ●</span>}
                   </button>
-                  <button type="button" className="min-w-[24px] px-2 text-xs hover:bg-[var(--border)]/30" aria-label={`Close ${path}`} onClick={() => closeFile(path)}>×</button>
+                  <button type="button" className="min-w-[24px] px-2 text-xs hover:bg-[var(--border)]/30" aria-label={`Close ${path}`}
+                    ref={button => {
+                      if (button) closeButtons.current.set(path, button);
+                      else closeButtons.current.delete(path);
+                    }} onClick={() => closeFile(path)}>×</button>
                 </div>;
               })}
               {compiler.snapshot && !projectJson && <span className="shrink-0 bg-[var(--panel)] px-3 py-2 text-xs" title={compiler.path}>

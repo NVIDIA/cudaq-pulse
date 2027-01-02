@@ -74,6 +74,20 @@ class CalibrationScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "selected sweep slice"):
             analyze_run(run, **options, fixed={"bias": 2})
 
+    def test_rabi_fit_of_many_pi_rotations(self):
+        for angle in (0.03, 0.05, 0.12, 0.2, 0.3):
+            run = run_with_samples(
+                [
+                    (index / 40, 0, 0.1 + 0.8 * math.sin(math.pi * index / 80 / angle) ** 2)
+                    for index in range(41)
+                ]
+            )
+            fit = analyze_run(
+                run, axis="amplitude", metric="population", method="rabi", fixed={"bias": 0}
+            )
+            self.assertAlmostEqual(fit["value"], angle, places=4)
+            self.assertLess(fit["rmse"], 1e-3)
+
     def test_rabi_analysis_and_promotion_require_drive_amplitude(self):
         run = run_with_samples(
             [(x, x, math.sin(math.pi * x / 0.4) ** 2) for x in [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3]]

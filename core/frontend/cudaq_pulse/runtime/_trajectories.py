@@ -1414,6 +1414,21 @@ class _Operators:
             self.static = self._mode_by_mode(eye, np.zeros(0))
             self.row_matrices = [self._product(on, eye) for on in self.rows]
 
+    def on_device(self, asarray: Callable[[Any], Any]) -> _Operators:
+        """A copy whose matrices are *asarray* of these (``cupy.asarray``:
+        on a GPU), to apply to state vectors held there. The coefficients of
+        the driven rows stay NumPy values."""
+        other = copy.copy(self)
+        other.diagonal = asarray(self.diagonal)
+        other.local = [asarray(m) for m in self.local]
+        other.rows = [{m: asarray(f) for m, f in on.items()} for on in self.rows]
+        other.products = [(c, {m: asarray(f) for m, f in on.items()}) for c, on in self.products]
+        other.jumps = [(c, {m: asarray(f) for m, f in on.items()}) for c, on in self.jumps]
+        if self.static is not None:
+            other.static = asarray(self.static)
+            other.row_matrices = [asarray(m) for m in self.row_matrices]
+        return other
+
     def _multiplications(self) -> int:
         """The multiplications per column of ``H_eff psi`` mode by mode,
         every driven row counted."""

@@ -36,6 +36,30 @@ if TYPE_CHECKING:
 _MOST_WRITTEN_OUT = 1024
 
 
+def waveform_retry(
+    tracer: PulseIREmitter,
+    loop: _Loop,
+    prog: Any,
+    for_idx: int,
+    hoisted: bool,
+    unbound: dict[str, StackVal] | None,
+    entered: Any,
+) -> dict[str, StackVal] | None:
+    """On a repeated waveform nest, start with the current incoming waveform.
+    Readout entries, peeled loops and retries keep their own tracing rules.
+    """
+    if unbound is not None or entered is not None or hoisted or tracer.b._n_readouts:
+        return unbound
+    retries = getattr(tracer, "_round_joins", None)
+    if retries and loop.it.__class__.__name__ != "_Peeled":
+        name = retries.get((prog.code, for_idx, len(loop.rng), id(tracer._fn_globals)))
+        if name is not None:
+            value = tracer.locals.get(name)
+            if value.__class__ is IRValue and value.vtype == "waveform":
+                return {name: value}
+    return None
+
+
 def rounds_alike(
     tracer: PulseIREmitter,
     loop: _Loop,
