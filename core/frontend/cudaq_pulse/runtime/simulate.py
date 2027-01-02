@@ -3970,7 +3970,9 @@ def _simulate_members(
     alone from its own state there, as ``simulate`` of it alone does: it
     measures, branches and draws its shots from its own seed. A program
     without measurements can take expectations on the stack at its end.
-    The GPU backend, a program that calls functions, takes expectations at
+    On the GPU backend the members evolve together in batched runs in which
+    each drives its own envelopes (``_simulate_members_gpu``).
+    A program that calls functions, takes expectations at
     earlier times or reads run-time values, a readout model, a backend of its own (a coupled
     program's), programs on different qudits and a register whose steps
     adapt to its state refuse the members with ``_UnbatchedError``: each is
@@ -3978,7 +3980,7 @@ def _simulate_members(
     lowered = members.lowered
     if (
         tree
-        or backend != "cpu"
+        or backend not in ("cpu", "gpu")
         or cpu_backend is not _CpuBackend
         or compiled is not lowered[0]
         or members.results is not None
@@ -3994,15 +3996,6 @@ def _simulate_members(
     qudits = compiled.qudits
     dims, level_fields = _level_attributes(target, qudits, levels)
     dim = math.prod(dims)
-    if (
-        dim > _propagate.MAX_MAPPED_DIM
-        and not getattr(_FOUND, "dt_given", True)
-        and not _FIXED_STEPS.get()
-    ):
-        # Alone, a register of more than 4 levels without a dt_ns takes
-        # steps adapted to its own state; stacked members would take the
-        # fixed step, and differ from it by that step's error.
-        raise _UnbatchedError
     options: dict[str, Any] = {
         "levels": levels,
         "shots_count": shots_count,
@@ -4020,6 +4013,19 @@ def _simulate_members(
         "values_put_in": values_put_in,
         "iq": iq,
     }
+    if backend == "gpu":
+        return _simulate_members_gpu(
+            members, target, dims, level_fields, t_start=t_start, options=options
+        )
+    if (
+        dim > _propagate.MAX_MAPPED_DIM
+        and not getattr(_FOUND, "dt_given", True)
+        and not _FIXED_STEPS.get()
+    ):
+        # Alone, a register of more than 4 levels without a dt_ns takes
+        # steps adapted to its own state; stacked members would take the
+        # fixed step, and differ from it by that step's error.
+        raise _UnbatchedError
 
     # The members by the module each is simulated with.
     programs: dict[int, _Program] = {}
@@ -4098,6 +4104,86 @@ def _simulate_members(
     members.results = results
     first_result: SimulationResult = results[0]
     return first_result
+
+
+def _simulate_members_gpu(
+    members: _Members,
+    target: Any,
+    dims: tuple[int, ...],
+    level_fields: Any,
+    *,
+    t_start: float,
+    options: dict[str, Any],
+) -> SimulationResult:
+    """``_simulate_members`` on the GPU backend. Each member evolves with
+    the others from *t_start* to its program's first measurement or its
+    end, in batched runs in which each drives its own envelopes
+    (``_evolve_members_gpu``), then goes on alone from its own state there,
+    as ``simulate`` of it alone does. A program that takes expectations
+    refuses the members with ``_UnbatchedError``."""
+    lowered = members.lowered
+    qudits = lowered[0].qudits
+    t_end = options["t_end"]
+    integrator = options["integrator"]
+    compiler = None
+    engines: list[_GpuBackend] = []
+    ends: list[float] = []
+    for member in lowered:
+        module, _, lock = _module_for(
+            member, list(member.arguments), (), "gpu", options["values_put_in"]
+        )
+        try:
+            found = module.next_measurement([])
+        except _ExpectationsHeldError:
+            raise _UnbatchedError from None
+        end = _program_end(module, options["clock_ghz"]) if t_end is None else t_end
+        if end < t_start:
+            raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
+        # To the first measurement, or to the end.
+        if found is not None and found[4] <= end:
+            end = max(found[4], t_start)
+        base = target._simulation_attributes(
+            qudits,
+            integrator=integrator,
+            dephasing=options["dephasing"],
+            levels=level_fields,
+            module=module,
+        )
+        engine = _GpuBackend(module, dims, options["dt_ns"], base, lock, integrator, compiler)
+        compiler = engine.compiler
+        engines.append(engine)
+        ends.append(end)
+    state = _initial_state(members.states, math.prod(dims))
+    if members.states is None:
+        state = _thermal_state(target, qudits, dims, state)
+    states = [engine.prepare(state) for engine in engines]
+    # The members that evolve together to each time.
+    together: dict[float, list[int]] = {}
+    for k, end in enumerate(ends):
+        if end > t_start:
+            together.setdefault(end, []).append(k)
+    for end, group in together.items():
+        evolved = _evolve_members_gpu(
+            [engines[k] for k in group], [states[k] for k in group], t_start, end
+        )
+        for k, evolved_state in zip(group, evolved, strict=True):
+            states[k] = evolved_state
+    # The members go on alone, each compiling with the compiler they shared.
+    gpu_backend = functools.partial(_GpuBackend, compiler=compiler)
+    results: list[SimulationResult] = []
+    for k, member in enumerate(lowered):
+        result = _simulate_compiled(
+            member,
+            target,
+            initial_state=_SharedStart.made(states[k]),
+            t_start=ends[k],
+            gpu_backend=gpu_backend,
+            **options,
+        )
+        result.times_ns = (t_start, result.times_ns[1])
+        results.append(result)
+    members.results = results
+    return results[0]
 
 
 class _Program(NamedTuple):
@@ -5697,11 +5783,15 @@ class _GpuBackend(_Backend):
         base: str,
         lock: Any,
         integrator: str,
+        compiler: Any = None,
     ) -> None:
         super().__init__(module, dims, dt_ns, base, lock)
-        from ._jit import JITCompiler
+        if compiler is None:
+            from ._jit import JITCompiler
 
-        self.compiler = JITCompiler()
+            compiler = JITCompiler()
+        # The members of a sweep each have a backend, and share one compiler.
+        self.compiler = compiler
         self.integrator = integrator
         # Collapse operators depend on the target alone. A program that
         # measures lowers only along a measurement path over a window, so ask
@@ -5798,9 +5888,17 @@ class _GpuBackend(_Backend):
                     results[i] = result
         return results
 
-    def _execute(self, text: str, states: list[Any], mixed: bool) -> list[Any]:
+    def _execute(
+        self,
+        text: str,
+        states: list[Any],
+        mixed: bool,
+        envelopes: npt.NDArray[np.float64] | None = None,
+    ) -> list[Any]:
         """Run one interval, the module *text*, on the GPU from each of
-        *states*, as one batch."""
+        *states*, as one batch: every member under the envelopes of *text*,
+        or each under its own of the table *envelopes*
+        (``_member_envelopes``)."""
         jit_module = self.compiler.compile_pulse_mlir(text)
         # cuDensityMat stores a density matrix with the ket index fastest,
         # and a batch member after member.
@@ -5814,9 +5912,152 @@ class _GpuBackend(_Backend):
         library = self.compiler._runtime.library
         if library.cudm_set_initial_state(buffer.ctypes.data, buffer.nbytes, len(states)) != 0:
             raise ExecutionError("could not set the cuDensityMat initial state")
+        if envelopes is not None and (
+            library.cudm_set_member_envelopes(envelopes.ctypes.data, envelopes.size, len(states))
+            != 0
+        ):
+            # The next run on this thread takes none of this one's states.
+            library.cudm_set_initial_state(None, 0, 1)
+            raise ExecutionError("could not set the cuDensityMat member envelopes")
         results = self.compiler.load_and_run(
             jit_module, qudit_count=len(self.dims), state_dim=self.dim, count=len(states)
         )
         if mixed:
             return [r.to_numpy().ravel().reshape((self.dim, self.dim), order="F") for r in results]
         return [r.to_numpy().ravel() for r in results]
+
+
+def _evolve_members_gpu(
+    engines: list[_GpuBackend], states: list[Any], t0: float, t1: float
+) -> list[Any]:
+    """Each member's state of *states* evolved from *t0* to *t1* by its
+    backend of *engines*, the GPU backend of its own program, over a window
+    without measurements.
+
+    Members whose programs lower to the same operators there, their drive
+    envelopes aside, run as one batched run, bounded by ``_BATCH_BYTES``, in
+    which each drives its own envelopes (``_member_envelopes``): the first
+    one's module is compiled, and the runtime evaluates each member's
+    envelopes in its place. Where the run would propagate idle stretches on
+    the host (``_idle.through_gpu``), their stretches must be the same too.
+    Any other member runs alone, as ``evolve`` runs it."""
+    from ._idle import through_gpu
+
+    first = engines[0]
+    steps = first.steps(t0, t1)
+    attributes = _interval_attributes([], t0, t1, steps)
+    programs = []
+    for engine in engines:
+        with engine.lock:
+            engine.module.set_attributes(engine.base, attributes)
+            programs.append(engine.module.operator_program())
+    groups: list[tuple[Any, list[int]]] = []
+    for k, program in enumerate(programs):
+        shape = (_operator_shape(program), states[k].ndim, engines[k].dissipative)
+        for held, group in groups:
+            try:
+                same = bool(held == shape)
+            except ValueError:
+                same = False
+            if same:
+                group.append(k)
+                break
+        else:
+            groups.append((shape, [k]))
+    results: list[Any] = [None] * len(states)
+    limit = max(1, _BATCH_BYTES // states[0].nbytes)
+    for _, group in groups:
+        for lo in range(0, len(group), limit):
+            members = group[lo : lo + limit]
+            envelopes = None
+            if len(members) > 1:
+                envelopes = _member_envelopes([programs[k] for k in members])
+            if (
+                envelopes is not None
+                and steps >= 1024
+                and len({_drive_spans(programs[k], t0, t1) for k in members}) > 1
+            ):
+                envelopes = None
+            if envelopes is None:
+                for k in members:
+                    results[k] = engines[k].evolve(states[k], [], t0, t1)
+                continue
+            leader = engines[members[0]]
+            batch = [states[k] for k in members]
+            if steps >= 1024:
+                split = through_gpu(leader, batch, [], t0, t1, steps, envelopes)
+                if split is not None:
+                    for k, result in zip(members, split, strict=True):
+                        results[k] = result
+                    continue
+            mixed = batch[0].ndim == 2
+            run = attributes[:-1]
+            if mixed and not leader.dissipative:
+                run += ", qop.mixed_state"
+            with leader.lock:
+                leader.module.set_attributes(leader.base, run + "}")
+                text = leader.module.print()
+            evolved = leader._execute(text, batch, mixed, envelopes)
+            for k, result in zip(members, evolved, strict=True):
+                if not _bounded(result, states[k]):
+                    raise _DivergedError((t1 - t0) / steps)
+                results[k] = result
+    return results
+
+
+def _operator_shape(program: Any) -> Any:
+    """What of an operator program (``operator_program``) the module the GPU
+    backend compiles from it depends on, but the parameters of its callback
+    terms: its extents, its constant terms, and its callback terms'
+    coefficients, kinds and operators, Hamiltonian and collapse."""
+    extents, hamiltonian, collapse, *_ = program
+    return (
+        extents,
+        [
+            (re, im, kind, factors) if kind else (re, im, factors)
+            for re, im, kind, _, factors in hamiltonian
+        ],
+        [(re, im, kind, factors) for re, im, kind, _, factors in collapse],
+    )
+
+
+def _member_envelopes(programs: list[Any]) -> npt.NDArray[np.float64] | None:
+    """The table of the envelopes that the members of a batched GPU run drive
+    (``cudm_set_member_envelopes``), of their operator programs *programs*
+    (of one ``_operator_shape``): for each envelope that the first member's
+    callback terms drive, its kind, then each member's parameters of it.
+    The runtime names an envelope by the first member's kind and
+    parameters, so None if another member drives two such terms apart."""
+    terms = [[(kind, params) for _, _, kind, params, _ in (*p[1], *p[2]) if kind] for p in programs]
+    listed: dict[tuple[float, ...], list[tuple[float, ...]]] = {}
+    table = [0.0]
+    for position, (kind, params) in enumerate(terms[0]):
+        own = [tuple(member[position][1]) for member in terms]
+        key = (kind, *params)
+        held = listed.get(key)
+        if held is not None:
+            if held != own:
+                return None
+            continue
+        listed[key] = own
+        table.append(float(kind))
+        for parameters in own:
+            table.append(float(len(parameters)))
+            table.extend(parameters)
+    table[0] = float(len(listed))
+    return np.array(table, dtype=np.float64)
+
+
+def _drive_spans(program: Any, t0: float, t1: float) -> tuple[Any, ...]:
+    """What ``_idle.through_gpu`` splits the window from *t0* to *t1* of an
+    operator program by: the supports of the drives in it, and the terms
+    that act throughout."""
+    from ._idle import plays_throughout
+
+    found: list[Any] = []
+    for _, _, kind, params, _ in program[1]:
+        if kind:
+            start, end = _propagate.support(params)
+            if end > t0 and start < t1:
+                found.append((kind, *params) if plays_throughout(kind, params) else (start, end))
+    return tuple(found)

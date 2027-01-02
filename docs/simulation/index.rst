@@ -913,10 +913,18 @@ third of the loop's time (``--registers 2q-wait``). The ratio depends on
 the machine: on a macOS CI runner the registers past 4 levels took about
 as long as the loop.
 
+On the GPU backend the members go together up to the first measurement in
+batched cuDensityMat runs, each member driving its own envelopes in them,
+and then each goes on alone, as above. Members whose programs differ only in
+their drive envelopes (a sweep of amplitudes, phases or detunings) share a
+run, up to 256 MiB of states per run. Members whose operators differ
+otherwise, and members that reach their first measurement or their end at
+different times (a sweep of a wait or of a pulse's length), run alone, as
+does a program that takes expectations.
+
 The members are simulated one by one, with the same
-results, where a simulation already runs its own way: the GPU backend
-(cuDensityMat evolves a batch of states under one operator, and the members'
-coefficients differ), a program that calls classical functions, a readout
+results, where a simulation already runs its own way: a program that calls
+classical functions, a readout
 model, a program that holds a coupling line, a model
 simulated by trajectories, members whose programs hold different qudits,
 and a register of more than 4 levels simulated without ``dt_ns``, whose

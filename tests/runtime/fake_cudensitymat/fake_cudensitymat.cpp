@@ -15,10 +15,12 @@
 #include <cudensitymat.h>
 
 #include <algorithm>
+#include <cmath>
 #include <complex>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -55,17 +57,29 @@ struct FakeCudmOperator {
 
 namespace {
 
+// A callback is asked for one value per member and must write each: the
+// storage starts as NaN, and a value left so fails the action.
 cudensitymatStatus_t scalarsAt(const FakeCudmOperator *op, double time,
                                std::vector<Complex> &values) {
   std::fill(values.begin(), values.end(), Complex{});
   std::vector<cuDoubleComplex> samples(values.size());
+  const double unwritten = std::numeric_limits<double>::quiet_NaN();
   for (const auto &[term, termCoefficient] : op->terms) {
     for (const Product &product : term->products) {
-      std::fill(samples.begin(), samples.end(), make_cuDoubleComplex(1.0, 0.0));
-      if (product.callback &&
-          product.callback(time, static_cast<int64_t>(samples.size()), 0,
-                           nullptr, CUDA_C_64F, samples.data(), nullptr) != 0)
-        return CUDENSITYMAT_STATUS_INVALID_VALUE;
+      if (!product.callback) {
+        std::fill(samples.begin(), samples.end(),
+                  make_cuDoubleComplex(1.0, 0.0));
+      } else {
+        std::fill(samples.begin(), samples.end(),
+                  make_cuDoubleComplex(unwritten, unwritten));
+        if (product.callback(time, static_cast<int64_t>(samples.size()), 0,
+                             nullptr, CUDA_C_64F, samples.data(),
+                             nullptr) != 0 ||
+            std::any_of(samples.begin(), samples.end(), [](cuDoubleComplex s) {
+              return std::isnan(s.x) || std::isnan(s.y);
+            }))
+          return CUDENSITYMAT_STATUS_INVALID_VALUE;
+      }
       for (size_t member = 0; member < values.size(); ++member)
         values[member] += termCoefficient * product.coefficient *
                           Complex(samples[member].x, samples[member].y);

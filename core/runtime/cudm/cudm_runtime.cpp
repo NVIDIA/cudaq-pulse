@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <new>
 #include <optional>
 #include <string>
@@ -27,7 +28,15 @@ struct WaveformCallback {
   bool active = false;
   int32_t kind = 0;
   std::vector<double> parameters;
+  // The parameters of each member of a batch, where the members drive
+  // envelopes of their own; empty where every member drives `parameters`.
+  std::vector<std::vector<double>> members;
 };
+
+// The envelopes of a batch's members (cudm_set_member_envelopes): by member
+// 0's kind then parameters, the parameters of each member.
+using MemberEnvelopes =
+    std::map<std::vector<double>, std::vector<std::vector<double>>>;
 
 // One handle is one run: the JIT-compiled program creates it, builds its
 // operators on it, evolves and destroys it, all on the calling thread. The
@@ -40,6 +49,8 @@ struct HandleData {
   std::vector<std::pair<uint32_t, CudmClassicalHandler>> classical;
   // The states of the run each hold this many members, evolved together.
   int64_t batch = 1;
+  // Empty unless the members drive envelopes of their own.
+  MemberEnvelopes memberEnvelopes;
 };
 
 struct StateData {
@@ -100,7 +111,20 @@ private:
   const HandleData *previous_;
 };
 
-int32_t evaluateWaveformCallback(size_t slot, double time,
+int32_t evaluateEnvelope(int32_t kind, const std::vector<double> &parameters,
+                         double time, cuDoubleComplex &scalar) {
+  double value = 0.0;
+  if (int32_t status = cudaq_pulse::evaluateCallback(
+          kind, parameters.data(), parameters.size(), time, value))
+    return status;
+  scalar = make_cuDoubleComplex(value, 0.0);
+  return 0;
+}
+
+// cuDensityMat asks for one value per member of the batch. Members that
+// drive envelopes of their own take each theirs; otherwise the envelope is
+// evaluated once and every member takes it.
+int32_t evaluateWaveformCallback(size_t slot, double time, int64_t batchSize,
                                  cudaDataType_t dataType, void *scalarStorage) {
   const HandleData *run = activeRun;
   if (!run || slot >= run->callbacks.size() || !run->callbacks[slot].active)
@@ -108,28 +132,32 @@ int32_t evaluateWaveformCallback(size_t slot, double time,
   const WaveformCallback &callback = run->callbacks[slot];
   if (!scalarStorage)
     return 2;
-  double value = 0.0;
-  if (int32_t status = cudaq_pulse::evaluateCallback(
-          callback.kind, callback.parameters.data(), callback.parameters.size(),
-          time, value))
-    return status;
   if (dataType != CUDA_C_64F)
     return 4;
-  *static_cast<cuDoubleComplex *>(scalarStorage) =
-      make_cuDoubleComplex(value, 0.0);
-  return 0;
+  auto *values = static_cast<cuDoubleComplex *>(scalarStorage);
+  const int64_t count = std::max<int64_t>(batchSize, 1);
+  if (callback.members.empty()) {
+    int32_t status =
+        evaluateEnvelope(callback.kind, callback.parameters, time, values[0]);
+    for (int64_t member = 1; status == 0 && member < count; ++member)
+      values[member] = values[0];
+    return status;
+  }
+  if (static_cast<size_t>(count) > callback.members.size())
+    return 5;
+  int32_t status = 0;
+  for (int64_t member = 0; status == 0 && member < count; ++member)
+    status = evaluateEnvelope(callback.kind, callback.members[member], time,
+                              values[member]);
+  return status;
 }
 
-// Every member of a batch plays the same envelope.
 template <size_t Slot>
 int32_t waveformCallback(double time, int64_t batchSize, int32_t,
                          const double *, cudaDataType_t dataType,
                          void *scalarStorage, cudaStream_t) {
-  auto status = evaluateWaveformCallback(Slot, time, dataType, scalarStorage);
-  auto *values = static_cast<cuDoubleComplex *>(scalarStorage);
-  for (int64_t member = 1; status == 0 && member < batchSize; ++member)
-    values[member] = values[0];
-  return status;
+  return evaluateWaveformCallback(Slot, time, batchSize, dataType,
+                                  scalarStorage);
 }
 
 template <size_t... Slots>
@@ -141,9 +169,10 @@ constexpr auto makeWaveformCallbackTable(std::index_sequence<Slots...>) {
 constexpr auto waveformCallbackTable =
     makeWaveformCallbackTable(std::make_index_sequence<callbackCapacity>{});
 
-std::optional<size_t> allocateCallbackSlot(HandleData *run, int32_t kind,
-                                           const double *parameters,
-                                           int32_t parameterCount) {
+std::optional<size_t>
+allocateCallbackSlot(HandleData *run, int32_t kind, const double *parameters,
+                     int32_t parameterCount,
+                     std::vector<std::vector<double>> members) {
   size_t slot = run->callbacks.size();
   if (!run->freeCallbackSlots.empty()) {
     slot = run->freeCallbackSlots.back();
@@ -157,6 +186,7 @@ std::optional<size_t> allocateCallbackSlot(HandleData *run, int32_t kind,
   callback.active = true;
   callback.kind = kind;
   callback.parameters.assign(parameters, parameters + parameterCount);
+  callback.members = std::move(members);
   return slot;
 }
 
@@ -165,9 +195,67 @@ void releaseCallbackSlot(HandleData *run, size_t slot) {
   run->freeCallbackSlots.push_back(slot);
 }
 
+std::vector<double> envelopeKey(double kind, const double *parameters,
+                                size_t count) {
+  std::vector<double> key;
+  key.reserve(count + 1);
+  key.push_back(kind);
+  key.insert(key.end(), parameters, parameters + count);
+  return key;
+}
+
+// Each member's parameters of the envelope that member 0 drives with `kind`
+// and `parameters`, from the run's member envelopes. A sum that is not
+// listed whole is made for each member of its envelopes' (the lowering sums
+// the envelopes of one operator into one callback). Nothing if an envelope
+// is not listed.
+std::optional<std::vector<std::vector<double>>>
+memberParameters(const HandleData &run, int32_t kind, const double *parameters,
+                 size_t count) {
+  const auto &envelopes = run.memberEnvelopes;
+  auto found =
+      envelopes.find(envelopeKey(static_cast<double>(kind), parameters, count));
+  if (found != envelopes.end())
+    return found->second;
+  if (kind != cudaq_pulse::kSumKind || count == 0)
+    return std::nullopt;
+  const double summed = parameters[0];
+  if (!(summed >= 0.0) || summed != std::floor(summed))
+    return std::nullopt;
+  const auto members = static_cast<size_t>(run.batch);
+  std::vector<std::vector<double>> sums(members, {summed});
+  size_t at = 1;
+  for (int64_t i = 0; i < static_cast<int64_t>(summed); ++i) {
+    if (count - at < 2)
+      return std::nullopt;
+    const double memberKind = parameters[at];
+    const double size = parameters[at + 1];
+    if (!(size >= 0.0) || size != std::floor(size) ||
+        static_cast<double>(count - at - 2) < size)
+      return std::nullopt;
+    const auto length = static_cast<size_t>(size);
+    auto entry =
+        envelopes.find(envelopeKey(memberKind, parameters + at + 2, length));
+    if (entry == envelopes.end())
+      return std::nullopt;
+    for (size_t m = 0; m < members; ++m) {
+      const std::vector<double> &own = entry->second[m];
+      sums[m].push_back(memberKind);
+      sums[m].push_back(static_cast<double>(own.size()));
+      sums[m].insert(sums[m].end(), own.begin(), own.end());
+    }
+    at += 2 + length;
+  }
+  if (at != count)
+    return std::nullopt;
+  return sums;
+}
+
 thread_local std::vector<std::byte> lastResult;
 thread_local std::vector<std::byte> pendingInitialState;
 thread_local int64_t pendingBatch = 1;
+thread_local MemberEnvelopes pendingEnvelopes;
+thread_local int64_t pendingEnvelopeMembers = 0;
 thread_local std::string lastError;
 
 CudmStatus fail(CudmStatus status, const char *message) {
@@ -583,6 +671,16 @@ CudmStatus cudm_init(CudmHandle *handle) {
   if (!handle)
     return fail(CUDM_ERROR_INVALID_HANDLE, "cudm_init received a null output");
   *handle = nullptr;
+  MemberEnvelopes envelopes = std::move(pendingEnvelopes);
+  const int64_t envelopeMembers = pendingEnvelopeMembers;
+  pendingEnvelopes.clear();
+  pendingEnvelopeMembers = 0;
+  if (!envelopes.empty() && envelopeMembers != pendingBatch) {
+    pendingBatch = 1;
+    pendingInitialState.clear();
+    return fail(CUDM_ERROR_INVALID_STATE,
+                "the member envelopes are not for the batch of this run");
+  }
   auto *data = new (std::nothrow) HandleData{};
   if (!data)
     return fail(CUDM_ERROR_INTERNAL, "failed to allocate cuDensityMat handle");
@@ -594,6 +692,7 @@ CudmStatus cudm_init(CudmHandle *handle) {
   }
   data->batch = pendingBatch;
   pendingBatch = 1;
+  data->memberEnvelopes = std::move(envelopes);
   lastError.clear();
   lastResult.clear();
   *handle = data;
@@ -746,6 +845,48 @@ CudmStatus cudm_set_initial_state(const void *data, int64_t size,
   const auto *bytes = static_cast<const std::byte *>(data);
   pendingInitialState.assign(bytes, bytes + size);
   pendingBatch = count;
+  return CUDM_SUCCESS;
+}
+
+CudmStatus cudm_set_member_envelopes(const double *table, int64_t size,
+                                     int64_t count) {
+  pendingEnvelopes.clear();
+  pendingEnvelopeMembers = 0;
+  auto refuse = [] {
+    pendingEnvelopes.clear();
+    return fail(CUDM_ERROR_INVALID_STATE, "invalid member envelope table");
+  };
+  auto whole = [](double value) {
+    return value >= 0.0 && value == std::floor(value) &&
+           value < static_cast<double>(std::numeric_limits<int32_t>::max());
+  };
+  if (size < 1 || !table || count < 1 || !whole(table[0]))
+    return refuse();
+  const auto members = static_cast<size_t>(count);
+  const auto end = static_cast<size_t>(size);
+  size_t at = 1;
+  for (auto e = static_cast<int64_t>(table[0]); e > 0; --e) {
+    if (at >= end || !whole(table[at]) || table[at] == 0.0)
+      return refuse();
+    const double kind = table[at++];
+    std::vector<std::vector<double>> parameters(members);
+    for (auto &own : parameters) {
+      if (at >= end || !whole(table[at]) ||
+          static_cast<double>(end - at - 1) < table[at])
+        return refuse();
+      const auto length = static_cast<size_t>(table[at++]);
+      own.assign(table + at, table + at + length);
+      at += length;
+    }
+    auto key = envelopeKey(kind, parameters[0].data(), parameters[0].size());
+    auto [entry, added] =
+        pendingEnvelopes.try_emplace(std::move(key), std::move(parameters));
+    if (!added && entry->second != parameters)
+      return refuse();
+  }
+  if (at != end)
+    return refuse();
+  pendingEnvelopeMembers = count;
   return CUDM_SUCCESS;
 }
 
@@ -947,8 +1088,20 @@ CudmStatus cudm_op_term_append(CudmHandle handle, CudmOpTerm term,
     if (termData->owner != owner)
       return fail(CUDM_ERROR_INVALID_HANDLE,
                   "operator term belongs to a different cuDensityMat handle");
-    callbackSlot = allocateCallbackSlot(owner, callbackKind, callbackParameters,
-                                        callbackParameterCount);
+    std::vector<std::vector<double>> members;
+    if (!owner->memberEnvelopes.empty()) {
+      auto found =
+          memberParameters(*owner, callbackKind, callbackParameters,
+                           static_cast<size_t>(callbackParameterCount));
+      if (!found)
+        return fail(CUDM_ERROR_INVALID_STATE,
+                    "a drive envelope of this run is not among the envelopes "
+                    "given for its members");
+      members = std::move(*found);
+    }
+    callbackSlot =
+        allocateCallbackSlot(owner, callbackKind, callbackParameters,
+                             callbackParameterCount, std::move(members));
     if (!callbackSlot)
       return fail(CUDM_ERROR_INTERNAL,
                   "the drives of this program need more than 1024 envelope "

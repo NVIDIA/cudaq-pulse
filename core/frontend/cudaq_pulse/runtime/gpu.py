@@ -343,6 +343,8 @@ def _declare_prototypes(library: ctypes.CDLL) -> None:
     library.cudm_runtime_version.restype = ctypes.c_int64
     library.cudm_set_initial_state.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64]
     library.cudm_set_initial_state.restype = ctypes.c_int
+    library.cudm_set_member_envelopes.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64]
+    library.cudm_set_member_envelopes.restype = ctypes.c_int
     library.cudm_last_result_size.argtypes = []
     library.cudm_last_result_size.restype = ctypes.c_int64
     library.cudm_last_result_copy.argtypes = [ctypes.c_void_p, ctypes.c_int64]

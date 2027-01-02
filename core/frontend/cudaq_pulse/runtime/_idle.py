@@ -123,6 +123,7 @@ def through_gpu(
     t0: float,
     t1: float,
     steps: int,
+    envelopes: npt.NDArray[np.float64] | None = None,
 ) -> list[Any] | None:
     """*states*, which evolve under the same operators along *entries*,
     evolved from *t0* to *t1* in *steps* steps by *backend*, the GPU path:
@@ -130,7 +131,9 @@ def through_gpu(
     exactly on the host, state by state, every other stretch run on the GPU
     as one batch with the steps it has in the whole; None if there is no
     such stretch or the register's idle Lindbladian is not constant in any
-    frame."""
+    frame. With *envelopes* (``simulate._member_envelopes``) the states are
+    members that each drive their own envelopes in those runs, and whose
+    idle stretches are *backend*'s."""
     from .simulate import (
         _active_ranges,
         _bounded,
@@ -194,7 +197,7 @@ def through_gpu(
         with backend.lock:
             backend.module.set_attributes(backend.base, attributes + "}")
             text = backend.module.print()
-        results = backend._execute(text, states, mixed)
+        results = backend._execute(text, states, mixed, envelopes)
         for result, state in zip(results, states, strict=True):
             if not _bounded(result, state):
                 raise _DivergedError(h)
