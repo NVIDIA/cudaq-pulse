@@ -14,6 +14,7 @@ out, under ``asap`` and ``alap``.
 
 from __future__ import annotations
 
+import math
 import random
 from typing import Any
 
@@ -55,6 +56,7 @@ NAMES: dict[str, Any] = {
     "square": square,
     "sync": sync,
     "wait": wait,
+    "pulse": pulse,
 }
 
 # Two drives in a row have different amplitudes: written out they do not fuse.
@@ -222,6 +224,39 @@ def test_a_phase_shift_after_a_sync_that_waits_plays_as_written_out(policy: str)
     if policy == "asap":
         assert _lowered(body, KEPT, policy).timing.loops
     assert not written_out_differs(_events(body, WRITTEN_OUT, policy), _events(body, KEPT, policy))
+
+
+# A loop that states its period, a frequency set of t12 in an inner loop of
+# one round: each round plays t12 at the same place in its 1200 cycles.
+STATED_PERIOD = """\
+    for _ in range({rounds}):
+        pulse.round_period(1200)
+        drive(d, square(40, 0.2), tone=t12)
+        for _ in range(5):
+            for _ in range(1):
+                sync(r, s)
+                set_frequency(t12, 4700200000.0)
+            readout(s, square(24, 0.05))
+            sync(d, r)
+        shift_frequency(e.tone, -3e6)
+"""
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("rounds", [2, 3, 6])
+def test_a_stated_period_loop_keeps_its_rounds_apart(rounds: int, policy: str) -> None:
+    # Compiled, not refused: each round's first drive of t12 is 1200 cycles
+    # after the one before, and from the second round on t12 is 200 kHz off
+    # its 4.7 GHz frame all round, so each is 2 pi 200 kHz 1200 cycles further
+    # on. (The loop written out cannot state its period, so it is not the
+    # reference.)
+    events = _events(STATED_PERIOD.format(rounds=rounds), KEPT, policy)
+    firsts = [event for event in events if event["duration_cycles"] == 40]
+    assert [event["start_cycles"] for event in firsts] == [1200 * k for k in range(rounds)]
+    step = 2 * math.pi * 200e3 * 1200 / (QS.clock_ghz * 1e9)
+    for before, after in zip(firsts[1:-1], firsts[2:], strict=True):
+        turned = math.remainder(after["phase_rad"] - before["phase_rad"], 2 * math.pi)
+        assert turned == pytest.approx(step, abs=1e-9)
 
 
 def test_the_change_is_made_where_the_sync_frees_its_line() -> None:
