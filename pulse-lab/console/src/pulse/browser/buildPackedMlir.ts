@@ -54,13 +54,16 @@ export async function openPulseRuntime(base: string) {
   return { runtime, memory };
 }
 
-// The encoded C ABI version is (major << 16) | minor. Every 0.x release from
-// 0.57 on takes the cqp_build_inputs layout written below; a later layout that
-// needs more fields is refused by the library's own size check.
+// The encoded C ABI version is (major << 16) | minor. This file writes the
+// cqp_build_inputs, cqp_error and cqp_buffer layouts of the ABIs listed here
+// by hand, and nothing else checks them: raise lastPackedAbiMinor only in the
+// commit that moves the engine pin, after reading those layouts again.
 const firstPackedAbiMinor = 57;
+const lastPackedAbiMinor = 58;
 
 export function supportedPackedAbi(encoded: number) {
-  return encoded >>> 16 === 0 && (encoded & 0xffff) >= firstPackedAbiMinor;
+  const minor = encoded & 0xffff;
+  return encoded >>> 16 === 0 && minor >= firstPackedAbiMinor && minor <= lastPackedAbiMinor;
 }
 
 export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memory | undefined, recording: PackedMlirInput) {
@@ -68,7 +71,7 @@ export function buildPackedMlir(cabi: PulseRuntime, wasmMemory: WebAssembly.Memo
   const memory = wasmMemory;
   const abi = cabi._cqp_abi_version();
   if (!supportedPackedAbi(abi)) {
-    throw new Error(`This compiler requires browser Pulse C ABI 0.${firstPackedAbiMinor} or a later 0.x release, not ${abi >>> 16}.${abi & 0xffff}.`);
+    throw new Error(`This compiler requires browser Pulse C ABI 0.${firstPackedAbiMinor} to 0.${lastPackedAbiMinor}, not ${abi >>> 16}.${abi & 0xffff}.`);
   }
   const owned: number[] = [];
   let cachedView = new DataView(memory.buffer);
