@@ -214,7 +214,7 @@ export default function CarrierGraph({
     <div ref={container} className="h-56 xl:h-[var(--carrier-graph-height)] overflow-hidden rounded-[var(--pl-radius-md)] border border-[var(--pl-line)] bg-[var(--pl-surface-0)]"
       style={{ "--carrier-graph-height": `${carrierGraphHeight(positions.points)}px` } as CSSProperties}
       role="region" aria-label={regionLabel}>
-      <ReactFlow nodes={nodes} edges={edges} minZoom={0.15} fitView fitViewOptions={fitOptions()} proOptions={proOptions}
+      <ReactFlow id="carrier-graph" nodes={nodes} edges={edges} minZoom={0.15} fitView fitViewOptions={fitOptions()} proOptions={proOptions}
         onInit={instance => { flow.current = instance; }}
         onEdgeClick={(_event, edge) => { if (edge.data) onSelect?.(edge.data); }}
         onNodeDragStop={(_event, node) => setMoved(current => ({ ...current, [node.id]: node.position }))}
