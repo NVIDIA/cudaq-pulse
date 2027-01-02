@@ -105,7 +105,10 @@ fn model_selects_seeded_cpu_trajectories_and_reports_uncertainty() {
         .split_once("; ")
         .unwrap();
     let message = error.to_string();
-    assert!(message.starts_with(head) && message.ends_with(tail), "{message}");
+    assert!(
+        message.starts_with(head) && message.ends_with(tail),
+        "{message}"
+    );
     for (entry, [real, imaginary]) in result.density.density().iter().zip(fixture.density) {
         assert!((entry.real - real).hypot(entry.imaginary - imaginary) <= 1e-9);
     }
