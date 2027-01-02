@@ -18,6 +18,7 @@ import itertools
 import math
 from fractions import Fraction
 
+import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse.classical import calibration as cal
@@ -220,6 +221,34 @@ def test_counting_ones():
 
 
 # ── Rounding at the edges of the estimators' domains ────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("shots_count", "error", "message"),
+    [
+        (0, pulse.InvalidValueError, "must be at least 1, got 0"),
+        (-1, pulse.InvalidValueError, "must be at least 1, got -1"),
+        (2.5, pulse.InvalidTypeError, "must be an int, got 2.5"),
+        (True, pulse.InvalidTypeError, "must be an int, got True"),
+    ],
+)
+def test_the_estimators_refuse_a_shots_count_that_is_no_count(shots_count, error, message):
+    with pytest.raises(error, match=f"decay_time: shots_count {message}"):
+        cal.decay_time(0.95, 0.75, 0.47, 5_000, shots_count)
+    # Points that give no estimate don't hide the count.
+    with pytest.raises(error, match=f"decay_time: shots_count {message}"):
+        cal.decay_time(0.5, 0.5, 0.3, 5_000, shots_count)
+    with pytest.raises(error, match=f"sparse_phase: shots_count {message}"):
+        cal.sparse_phase(0.15, 0.15, 0.85, shots_count)
+
+
+@pytest.mark.parametrize("count", [int, np.int64])
+def test_a_shots_count_gives_the_estimates_of_the_docstrings(count):
+    p = [0.9 * math.exp(-t / 20_000) + 0.05 for t in (0, 5_000, 15_000)]
+    t, sigma, ok = cal.decay_time(*p, 5_000, count(1000))
+    assert (round(t), round(sigma), ok) == (20000, 7561, True)
+    theta, sigma = cal.sparse_phase(0.15, 0.15, 0.85, shots_count=count(100))
+    assert (round(theta, 3), round(sigma, 3)) == (-2.356, 0.072)
 
 
 def _count_triples(shots_count):
