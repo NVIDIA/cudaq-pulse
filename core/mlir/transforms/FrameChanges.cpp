@@ -4556,11 +4556,13 @@ private:
   /// `loop` split at round `front`, or written out (`front` 0) where that is
   /// at most kMostRoundsWrittenOut rounds in all the loops around it, for
   /// `change`: no one start and period places it in all its rounds. A loop
-  /// that states its period is asked all the same: the scheduler reports
-  /// the retune that cannot repeat at it.
+  /// that states its period is neither split nor written out: the change
+  /// keeps the placement of all its rounds (carriedPlace), which asks the
+  /// scheduler where that cannot repeat at the stated period.
   void split(mlir::Operation *change, mlir::scf::ForOp loop, int64_t front) {
     std::optional<int64_t> trips = tripsOf(loop);
-    if (pulse::kCoupled || !trips || *trips <= 1)
+    if (pulse::kCoupled || !trips || *trips <= 1 ||
+        loop->hasAttr("pulse.period_cycles"))
       return;
     if (!front) {
       int64_t rounds = *trips;
