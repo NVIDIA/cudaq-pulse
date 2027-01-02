@@ -363,6 +363,32 @@ def test_a_global_list_of_arrays_is_cached_until_an_array_changes():
         ARRAYS[0][0] = 0.05
 
 
+AMPLITUDES = np.array([0.1])
+WIDTHS = {8}
+
+
+def test_cache_tracks_in_place_changes_to_a_global_array_and_set():
+    @pulse.kernel
+    def k(q):
+        drive(get_drive_line(q), square(max(WIDTHS), AMPLITUDES[0]))
+
+    q = _device().qudits[0]
+    first = k.lower(q)
+    assert first.schedule[0].duration_cycles == 8
+    assert first.export_to_controller()["events"][0]["amplitude"]["re"] == 0.1
+    assert k.lower(q) is first
+    try:
+        AMPLITUDES[0] = 0.2
+        second = k.lower(q)
+        assert second.export_to_controller()["events"][0]["amplitude"]["re"] == 0.2
+        assert k.lower(q) is second
+        WIDTHS.add(16)
+        assert k.lower(q).schedule[0].duration_cycles == 16
+    finally:
+        AMPLITUDES[0] = 0.1
+        WIDTHS.discard(16)
+
+
 class _Pulses:
     def __init__(self, amplitude):
         self.amplitude = amplitude
@@ -400,6 +426,27 @@ def test_a_method_of_a_global_is_cached_until_the_global_changes():
 
 def _drive(d, duration):
     drive(d, square(duration, AMPLITUDE))
+
+
+def _nested_drive(d, duration):
+    _drive(d, duration)
+
+
+@pytest.mark.parametrize(
+    "play", [_drive, _nested_drive, pulse.kernel(_drive)], ids=["helper", "nested helper", "kernel"]
+)
+def test_cache_tracks_globals_read_by_a_helper_or_called_kernel(play, monkeypatch):
+    @pulse.kernel
+    def k(q):
+        play(get_drive_line(q), 16)
+
+    q = _device().qudits[0]
+    first = k.lower(q)
+    assert first.export_to_controller()["events"][0]["amplitude"]["re"] == 0.1
+    assert k.lower(q) is first
+    monkeypatch.setitem(globals(), "AMPLITUDE", 0.2)
+    assert k.lower(q).export_to_controller()["events"][0]["amplitude"]["re"] == 0.2
+    assert k.cache_info().compiled == 2
 
 
 class _Gates:
