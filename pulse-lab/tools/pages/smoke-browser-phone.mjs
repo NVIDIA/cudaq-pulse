@@ -51,7 +51,7 @@ export async function smokePhoneLayout({ url, openWorkspace, evaluate, until, pa
     await until(() => evaluate(`Boolean(document.getElementById(${JSON.stringify(pane)})?.getClientRects().length)`), `the ${label} pane`);
     await fit(`Compiler ${label}`);
   }
-  const search = selector('.pl-topbar button[aria-label="Search or run a command"]');
+  const search = selector('.pl-topbar button[aria-label^="Search workspace"]');
   assert(await evaluate(`(() => {
     const { width, height } = ${search}.getBoundingClientRect();
     return width >= 44 && height >= 44;

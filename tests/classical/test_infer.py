@@ -7,6 +7,7 @@ reason a version is rejected (with the line it points at)."""
 import contextlib
 import importlib
 import inspect
+import re
 import sys
 
 import cudaq_pulse as pulse
@@ -133,6 +134,66 @@ def _match(x: pulse.Bits) -> pulse.Bits:
             return x + [0]
 
 
+def _named_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    if not x[0]:
+        kept = out
+    if not x[0]:
+        kept.append(1)
+    return out
+
+
+def _in_a_tuple_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    if not x[0]:
+        kept = (out, 1)
+    if not x[0]:
+        kept[0].append(1)
+    return out
+
+
+def _a_method_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out = [0, 0]
+    if not x[0]:
+        append = out.append
+    if not x[0]:
+        append(1)
+    return out
+
+
+def _none_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out, kept = [0, 0], None
+    if x[0]:
+        kept = out
+    if kept is not None:
+        kept.append(1)
+    return out
+
+
+def _tested_for_none(x: pulse.Bits) -> pulse.Bits:
+    kept = None
+    if x[0]:
+        kept = x
+    if kept is None:
+        return [0]
+    return x
+
+
+def _an_item_in_one_arm(x: pulse.Bits) -> pulse.Bits:
+    out, rows = [0, 0], [[1], [2]]
+    kept = out if x[0] else rows[0]
+    kept.append(1)
+    return out
+
+
+def _only_read(x: pulse.Bits) -> pulse.Bits:
+    out, kept = [0, 0], None
+    if x[0]:
+        kept = out
+    flip = kept is not None and sum(kept)
+    return [b ^ flip for b in out]
+
+
 def test_branches_the_lengths_decide_take_one_path():
     assert _lengths(_pad_even, x=5) == (6,)
     assert _lengths(_pad_even, x=6) == (6,)
@@ -148,6 +209,18 @@ def test_branches_the_values_decide_are_rejected_at_their_line():
     assert f"(4 at line {top}, 3 at line {bottom})" in message
     message = _rejected(_boolop, "depending on its test", x=2)
     assert "`k and 2 or 3` has value 2 or 3" in message
+
+
+def test_a_list_one_path_gives_a_second_name():
+    for fn in (_named_in_one_arm, _in_a_tuple_in_one_arm, _a_method_in_one_arm):
+        line = _line(fn, "if not x[0]:") + 2
+        message = _rejected(fn, "`out` has length 2 or 3", x=4)
+        assert f"depending on the if at line {line}" in message
+    for fn in (_none_in_one_arm, _an_item_in_one_arm):
+        message = _rejected(fn, "could change it", x=4)
+        assert f"at line {_line(fn, 'kept.append')}" in message
+    _rejected(_tested_for_none, "different lengths", x=4)
+    assert _lengths(_only_read, x=4) == (2,)
 
 
 # ── Loops ───────────────────────────────────────────────────────────────────
@@ -366,6 +439,51 @@ def test_a_condition_on_the_values_is_rejected_with_the_comprehension():
     _rejected(_filter, r"`filter\(None, x\)` keeps only some items", x=4)
 
 
+def _over_a_set(x: pulse.Bits) -> pulse.Bits:
+    return [b ^ 1 for b in set(x)]
+
+
+def _generator_over_a_set(x: pulse.Bits) -> pulse.Bits:
+    return list(b ^ 1 for b in set(x))
+
+
+def _nested_ranges(x: pulse.Bits) -> pulse.Bits:
+    return [0 for i in range(len(x)) for _ in range(i)]
+
+
+def _for_ranges(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    for i in range(len(x)):
+        for _ in range(i):
+            out.append(0)
+    return out
+
+
+def _over_the_set_bits(x: pulse.Bits) -> pulse.Bits:
+    fired = [b for b in x if b]
+    return [b for _ in fired for b in x]
+
+
+def _for_the_sum(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    for _ in range(sum(x)):
+        out.append(0)
+    return out
+
+
+def test_what_a_loop_runs_over_is_named_when_it_has_no_length():
+    for fn, text, reason in (
+        (_over_a_set, "set(x)", "`set(x)` returns something whose length"),
+        (_generator_over_a_set, "set(x)", "`set(x)` returns something whose length"),
+        (_nested_ranges, "range(i)", "`i` depends on values"),
+        (_for_ranges, "range(i)", "whose number of passes isn't known (`i` depends on values"),
+        (_over_the_set_bits, "if b", "`[b for b in x if b]` is a comprehension with a condition"),
+        (_for_the_sum, "range", "whose number of passes isn't known (`sum(x)` depends on values"),
+    ):
+        message = _rejected(fn, re.escape(reason), x=4)
+        assert f"(line {_line(fn, text)})" in message
+
+
 def test_a_number_a_generator_expression_assigns_is_not_followed():
     def f(x: pulse.Bits) -> pulse.Bits:
         n = 5
@@ -496,6 +614,61 @@ def _in_a_container(x: pulse.Bits) -> pulse.Bits:
     return out
 
 
+def _each_in_turn(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    for side in (left, right):
+        side.append(x[0])
+    return left + right
+
+
+def _each_extended(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    for side in [left, right]:
+        side += x
+    return left
+
+
+def _chosen_by_value(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    (left, right)[x[0]].append(1)
+    return left
+
+
+def _extended_in_a_container(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    rows = [out, [1]]
+    rows[0] += x
+    return out
+
+
+def _the_longer(x: pulse.Bits) -> pulse.Bits:
+    out, other = list(x), [0]
+    longer = max(out, other, key=len)
+    longer.append(1)
+    return out
+
+
+def _numbered(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    for i, side in enumerate((left, right)):
+        side.append(i)
+    return left
+
+
+def _in_a_generator(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    any(side.append(1) for side in (left, right))
+    return left
+
+
+def _items_read(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    parity = 0
+    for side in (left, right):
+        parity ^= sum(side)
+    return left + [parity, *right]
+
+
 def _closure(x: pulse.Bits) -> pulse.Bits:
     out = []
 
@@ -539,6 +712,20 @@ def _aliased(x: pulse.Bits) -> pulse.Bits:
     b = a
     b.append(1)
     return a
+
+
+def test_a_list_changed_as_an_item_has_no_length():
+    for fn, change in (
+        (_chosen_by_value, ".append(1)"),
+        (_extended_in_a_container, "rows[0] += x"),
+        (_the_longer, "longer.append"),
+        (_in_a_generator, "side.append"),
+    ):
+        message = _rejected(fn, "could change it", x=3)
+        assert f"(line {_line(fn, change)})" in message
+    for fn in (_each_in_turn, _each_extended, _numbered):
+        _rejected(fn, "`left` changes inside the `for` loop", x=3)
+    assert _lengths(_items_read, x=3) == (3,)
 
 
 def test_a_list_something_unseen_could_change_has_no_length():

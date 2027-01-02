@@ -904,14 +904,18 @@ def call_error(
     """The error for the Python call ``fname(*args)`` that raised *error*
     while the kernel traced. A pulse value among *args* is named by what it
     is. The message is Python's own unless the error is that value's: a
-    measurement result passed as an argument, as before, or a pulse value
+    measurement result passed as an argument or in a list or tuple, or a pulse value
     passed alone to a function of one number, which says what it is not.
     A call that failed on what stands for a kernel parameter in a list or
     an array it reads needs the parameter's value; any other AttributeError
     is raised as it is."""
     from ._conditions import _BRANCH_ON_IT, measured, measurement_operand_error, pulse_value, quoted
 
-    if any(a.__class__ is IRValue and a.vtype == "measurement" for a in args):
+    if any(
+        a.__class__ is IRValue and a.vtype == "measurement"
+        for arg in args
+        for a in (arg if arg.__class__ in (list, tuple) else (arg,))
+    ):
         return measurement_operand_error(f"{fname}()")
     if isinstance(error, (TypeError, AttributeError)) and (
         names := _held_parameters(fn, args, kwargs)

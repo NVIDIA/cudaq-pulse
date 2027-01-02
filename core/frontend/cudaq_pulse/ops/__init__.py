@@ -528,11 +528,12 @@ def wait(
             is an error. It may be computed from ``float`` kernel
             parameters with ``+``, ``-``, ``*`` and ``/``; the kernel then
             compiles once, and each call rounds the length to the nearest
-            cycle (ties up) and schedules with it. When it is computed from
-            the answer of a classical call, the wait is a variable region:
-            every line syncs before it, and everything after it shifts with
-            its length, which is known only when the program runs; an
-            answer in nanoseconds is ``f.result() * pulse.ns``, converted
+            cycle (ties up) and schedules with it. When a classical answer
+            sets the duration, only the lines on the wait's timeline sync
+            before the wait. Later operations on those lines shift by the
+            duration determined at run time. Lines on other timelines keep
+            their scheduled times.
+            An answer in nanoseconds is ``f.result() * pulse.ns``, converted
             with one multiply by a constant.
         bounds: ``(lowest, highest)``, each in clock cycles or a time;
             ``highest`` may be ``None``. A call whose parameter-derived

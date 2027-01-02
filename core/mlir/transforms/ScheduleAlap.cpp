@@ -203,12 +203,26 @@ namespace {
 
 constexpr int64_t kNever = std::numeric_limits<int64_t>::max() / 4;
 
+/// A hash of `pointer` whose buckets depend only on how far apart the
+/// pointers lie (ValueTimeKey).
+inline unsigned spacedHash(const void *pointer) {
+  auto address = reinterpret_cast<uintptr_t>(pointer);
+  return static_cast<unsigned>(static_cast<uint64_t>(address >> 4) *
+                               0x9E3779B97F4A7C15ULL);
+}
+
 /// These maps look up times by SSA value identity on every scheduling round.
-/// Use the pointer hash for that identity, as DenseMap does for raw pointers.
+/// The hash is as cheap as DenseMap's for raw pointers, but the buckets it
+/// gives do not depend on where the values lie, only on how far apart: the
+/// low bits of the address over 16 (no two values are closer) times an odd
+/// constant. Values moved together by some offset, as a change elsewhere in
+/// the library or the process moves them, then fill the same buckets, in
+/// the same order, and each lookup probes as many times: the pointer hash's
+/// shifted bits changed with the offset, and with them the probes, by up to
+/// 2% of a kept loop's compile.
 struct ValueTimeKey : llvm::DenseMapInfo<mlir::Value> {
   static unsigned getHashValue(mlir::Value value) {
-    return llvm::DenseMapInfo<const void *>::getHashValue(
-        value.getAsOpaquePointer());
+    return spacedHash(value.getAsOpaquePointer());
   }
 };
 using ValueTimes = llvm::DenseMap<mlir::Value, int64_t, ValueTimeKey>;
@@ -2583,6 +2597,52 @@ public:
       return end;
     return capPastLastEnd(op, end);
   }
+
+  /// Room in readyAt and lateAt for twice the values of the region (up to
+  /// kRoomyValues; past them, for as many as it holds), made once loops
+  /// have been scheduled kRoomAfterLoops times, where the rounds look the
+  /// same values up again and again: a lookup then meets few other values
+  /// in its probes, and about as few wherever the values lie. The probes at
+  /// the loads DenseMap grows at moved the cost of a kept loop's compile by
+  /// 1.7% from one layout to another. A region whose loops are gone through
+  /// a few times looks each value up a few times and keeps the maps as they
+  /// grow: the room would cost it more than it saves.
+  /// lateAt is filled by the backward pass alone (alap): asap never makes
+  /// its room, and alap makes it at its first backward loop past the count.
+  void reserveValueTimes(bool backward) {
+    constexpr unsigned kRoomAfterLoops = 16;
+    if (loopsBeforeRoom > kRoomAfterLoops) [[likely]] {
+      if (backward && lateRoom) [[unlikely]] {
+        lateAt.reserve(lateRoom);
+        lateRoom = 0;
+      }
+      return;
+    }
+    if (++loopsBeforeRoom > kRoomAfterLoops)
+      makeValueTimesRoomy(backward);
+  }
+
+  LLVM_ATTRIBUTE_NOINLINE void makeValueTimesRoomy(bool backward) {
+    constexpr size_t kRoomyValues = size_t{1} << 16;
+    size_t values = 0;
+    region->walk([&](mlir::Block *block) {
+      values += block->getNumArguments();
+      for (mlir::Operation &op : *block)
+        values += op.getNumResults();
+    });
+    size_t room = values <= kRoomyValues ? 2 * values : values;
+    readyAt.reserve(room);
+    if (backward)
+      lateAt.reserve(room);
+    else
+      lateRoom = room;
+  }
+
+  /// The loops scheduled so far, up to past reserveValueTimes' count.
+  unsigned loopsBeforeRoom = 0;
+  /// The room lateAt gets at the first backward loop, once readyAt has had
+  /// its room in a forward one; 0 once made or not owed.
+  size_t lateRoom = 0;
 
   LLVM_ATTRIBUTE_NOINLINE int64_t capPastLastEnd(mlir::Operation *op,
                                                  int64_t end) {
@@ -7485,14 +7545,35 @@ private:
     return {begin, end};
   }
 
+  /// Whether the ops on each line move by one period, given each op's in
+  /// turn (add). Ops on one line that move apart do not repeat as one
+  /// pattern: the loop would be written out a round at a time
+  /// (periodMismatch), so it is gone through without the jump. roundsMoved
+  /// gives the ops in the order of the body, so the first two that move
+  /// apart, and the lines traced before them, are the same from one run to
+  /// the next, wherever the ops lie.
+  struct LinePeriods {
+    pulse::AllocationTracer trace;
+    llvm::DenseMap<mlir::Operation *, int64_t> ofLine;
+    bool add(mlir::Operation *op, int64_t period) {
+      if (mlir::isa<classical::WaitOp>(op) || op->getNumOperands() == 0 ||
+          !isLineType(op->getOperand(0).getType()))
+        return true;
+      auto [it, inserted] =
+          ofLine.try_emplace(trace(op->getOperand(0)), period);
+      return inserted || it->second == period;
+    }
+  };
+
   /// Whether every op of `loop` that has samples in round `later` has as
   /// many in round `earlier`, for the same iterations of the loops inside,
   /// each `periodOf` it later (none: the first one's difference, which
-  /// `periods` then notes); false where `periodOf` has none for one.
+  /// `periods` then notes); false where `periodOf` has none for one, or
+  /// where `lines` finds two ops of one line with periods of their own.
   bool roundsMoved(mlir::scf::ForOp loop, int64_t earlier, int64_t later,
                    llvm::DenseMap<mlir::Operation *, int64_t> *periods,
                    const llvm::DenseMap<mlir::Operation *, int64_t> *periodOf,
-                   int64_t sign) {
+                   int64_t sign, LinePeriods *lines = nullptr) {
     size_t depth = iteration.size() - 1;
     bool apart = true;
     loop.getBody()->walk([&](mlir::Operation *op) {
@@ -7533,29 +7614,13 @@ private:
       }
       if (periods)
         (*periods)[op] = period;
+      if (lines && !lines->add(op, period)) {
+        apart = false;
+        return mlir::WalkResult::interrupt();
+      }
       return mlir::WalkResult::advance();
     });
     return apart;
-  }
-
-  /// Whether the ops on each line move by one period, `periods` having
-  /// each op's. Ops on one line that move apart do not repeat as one
-  /// pattern: the loop would be written out a round at a time
-  /// (periodMismatch), so it is gone through without the jump.
-  static bool
-  onePeriodPerLine(const llvm::DenseMap<mlir::Operation *, int64_t> &periods) {
-    pulse::AllocationTracer trace;
-    llvm::DenseMap<mlir::Operation *, int64_t> ofLine;
-    for (auto [op, period] : periods) {
-      if (mlir::isa<classical::WaitOp>(op) || op->getNumOperands() == 0 ||
-          !isLineType(op->getOperand(0).getType()))
-        continue;
-      auto [it, inserted] =
-          ofLine.try_emplace(trace(op->getOperand(0)), period);
-      if (!inserted && it->second != period)
-        return false;
-    }
-    return true;
   }
 
   /// Which values `loop` carries come from a measurement (carriesOutcome),
@@ -7711,8 +7776,9 @@ private:
       }
     auto periods =
         std::make_shared<llvm::DenseMap<mlir::Operation *, int64_t>>();
-    if (!roundsMoved(loop, k - sign, k, periods.get(), nullptr, sign) ||
-        periods->empty() || !onePeriodPerLine(*periods))
+    LinePeriods lines;
+    if (!roundsMoved(loop, k - sign, k, periods.get(), nullptr, sign, &lines) ||
+        periods->empty())
       return std::nullopt;
     for (int64_t i = 1; i < n; ++i)
       if (!roundsMoved(loop, k - sign * (i + 1), k - sign * i, nullptr,
@@ -11663,6 +11729,7 @@ private:
   }
 
   mlir::LogicalResult forwardLoop(mlir::scf::ForOp loop) {
+    reserveValueTimes(/*backward=*/false);
     // A loop that states its period starts each round one period after the
     // one before (forwardStatedLoop); this is the code for one that states
     // none, as it was without them.
@@ -13994,14 +14061,15 @@ private:
         end = std::min(end, ceilings[t]);
       if (holding())
         end = std::min(end, heldCeilingOf(op));
-      bool isReadout = mlir::isa<pulse::ReadoutOp>(op);
+      // A probe takes a readout's lane, as in the forward pass.
+      bool isReadout = pulse::isOneOf<pulse::ReadoutOp, pulse::ProbeOp>(op);
       int64_t owner = several() ? controllerOf(op) : kAnyOwner;
-      if (isReadout) {
+      if (auto readout = mlir::dyn_cast<pulse::ReadoutOp>(op)) {
         int64_t latency =
             several() ? controllers.own(owner) : resources.readoutLatency;
         if (resources.enabled)
           end -= latency;
-        int64_t needed = late(mlir::cast<pulse::ReadoutOp>(op).getResult());
+        int64_t needed = late(readout.getResult());
         if (needed != kNever)
           end = std::min(end, needed - latency - readoutDelayOf(op));
       } else if (auto probe = mlir::dyn_cast<pulse::ProbeOp>(op)) {
@@ -14313,6 +14381,7 @@ private:
   }
 
   mlir::LogicalResult backwardLoop(mlir::scf::ForOp loop) {
+    reserveValueTimes(/*backward=*/true);
     // Test only: every iteration simulated (testWalk).
     const bool walkAll = testWalk();
     // One per question, so a refusal of one does not hold back the other.

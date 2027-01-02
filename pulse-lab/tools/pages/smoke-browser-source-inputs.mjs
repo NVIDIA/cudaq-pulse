@@ -175,7 +175,7 @@ export async function smokeCompilerLayout({ url, openWorkspace, navigate, rpc, e
     assert(!await evaluate('document.querySelector(".pl-topbar button[aria-label^=Current]")'));
     async function openPalette() {
       await until(() => evaluate(`(() => {
-        const trigger = document.querySelector('button[aria-label="Search or run a command"]');
+        const trigger = document.querySelector('button[aria-label^="Search workspace"]');
         if (!trigger) return false;
         trigger.click();
         return true;
@@ -414,8 +414,8 @@ async function smokeWorkspaceSwitches({ url, navigate, rpc, evaluate, until }, i
     option.click();
     return true;
   })()`), label);
-  const openSwitcher = () => click('button[aria-label^="Switch workspace (current:"]', "open the workspace switcher");
-  const selectStarter = name => click(`${switcher} button[aria-label="Open ${name}"]`, `switch to ${name} from the picker`);
+  const openSwitcher = () => click('button[aria-label$=". Switch workspace"]', "open the workspace switcher");
+  const selectStarter = name => click(`${switcher} button[aria-label="Open workspace: ${name}"]`, `switch to ${name} from the picker`);
   const hasNoPriorSelection = `["recipe", "source", "point", "share"].every(key => !${pageQuery}.has(key))`;
 
   await go(imported, "/?source=routines%2Fexample.mlir", "Compiler", `${selectedSource} === "routines/example.mlir"`);
@@ -436,7 +436,7 @@ async function smokeWorkspaceSwitches({ url, navigate, rpc, evaluate, until }, i
 
   await go("cat-qubits", "/calibration?" + new URLSearchParams({ recipe: catRecipe }), "Calibration",
     `document.querySelector("#builder")?.dataset.recipe === ${JSON.stringify(catRecipe)}`);
-  await click('button[aria-label="Search or run a command"]', "open workspace search on Calibration");
+  await click('button[aria-label^="Search workspace"]', "open workspace search on Calibration");
   await until(() => evaluate(`(() => {
     const input = document.querySelector(${JSON.stringify(commands + " input")});
     if (!input) return false;
@@ -482,7 +482,7 @@ export async function smokeBrowserWorkspaceEntry({ url, openWorkspace, navigate,
   picker.searchParams.set("workspace", "");
   picker.hash = "/";
   await openWorkspace(picker.href);
-  await until(() => evaluate('Boolean(document.querySelector(\'button[aria-label="Open Transmons"]\'))'),
+  await until(() => evaluate('Boolean(document.querySelector(\'button[aria-label="Open workspace: Transmons"]\'))'),
     "starter workspaces in the browser picker");
   const before = await rpc("list_workspaces");
   await clickButton("Create workspace");
