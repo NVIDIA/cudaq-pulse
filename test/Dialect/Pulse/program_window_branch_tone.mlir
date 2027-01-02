@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// RUN: cudaq-pulse-opt %s --verify-diagnostics --pulse-program-window="start=100 tones=true"
+// RUN: cudaq-pulse-opt %s --verify-diagnostics --pulse-window-tones="start=100"
 
 // A drive in a measured branch, cycles 60 to 76, and a frequency change of
 // its tone after the branch that the schedule starts at cycle 64, before the
@@ -15,8 +15,8 @@
 !t = !pulse.tone
 !w = !pulse.waveform
 
+// expected-error @+1 {{pulse-window-tones: a pulse in a measured branch before the cut ends at cycle 76, after a later change of its tone starts (cycle 64), so the tone's state at the cut depends on the branch's outcome}}
 module {
-  // expected-error @+1 {{pulse-program-window: a pulse in a measured branch before the cut ends at cycle 76, after a later change of its tone starts (cycle 64), so the tone's state at the cut depends on the branch's outcome}}
   func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
     %a_readout = arith.constant 5.000000e-02 : f64
     %a_arm = arith.constant 7.000000e-02 : f64
