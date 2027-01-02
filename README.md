@@ -48,6 +48,9 @@ Linux x86_64/aarch64 and macOS arm64, Python 3.12+. No GPU, CUDA toolkit or
 container needed: the wheel carries its own MLIR.
 Next: [Getting Started](https://nvidia.github.io/cudaq-pulse/getting_started.html).
 
+[Open Pulse Lab](https://nvidia.github.io/cudaq-pulse/pulse-lab/) to try the
+**Transmons** starter in your browser without installing anything.
+
 ## Why CUDA-Q Pulse
 
 - **Real-time control in the program.** Measure-and-react, feedback and calls

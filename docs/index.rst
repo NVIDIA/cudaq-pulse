@@ -55,6 +55,10 @@ Start here
 Then read :doc:`tutorials/first_pulse_program`: the tutorial explains that
 kernel line by line and simulates it.
 
+`Open Pulse Lab <https://nvidia.github.io/cudaq-pulse/pulse-lab/>`__ to try the
+**Transmons** starter without installing anything.
+Your browser saves the workspace locally.
+
 Then pick what you are doing
 ----------------------------
 
