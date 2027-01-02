@@ -385,16 +385,16 @@ def test_the_perf_guard_is_a_part_of_its_own_on_every_leg_that_runs_it():
 def test_the_base_is_built_at_one_path_with_a_compiler_cache_of_its_own():
     """The gate and the perf-gate-base job build a base beside the tree in
     the same folder (perf-gate.py --base-dir), so its compiler commands
-    repeat from run to run. The base job keeps a cache of its own
-    (base-perf-gate, over the perf-gate job's, which it only reads); on
-    main it also builds the pushed commit as a base, the base of the
-    changes after it, and saves the cache when a base built. The gate reads
-    the base cache for a base it builds itself. Each drops what it did not
-    use before a save; main keeps only the newest base cache."""
+    repeat from run to run. The base job, on main only, keeps a cache of
+    its own (base-perf-gate, over the perf-gate job's, which it only
+    reads): it builds and measures the pushed commit as a base, the base
+    of the changes after it, and saves the cache when a base built. The
+    gate reads the base cache for a base it builds itself. Each drops what
+    it did not use before a save; main keeps only the newest base cache."""
     gate = _job_text("ci.yml", "perf-gate")
     base = _job_text("ci.yml", "perf-gate-base")
     folder = "--base-dir /tmp/perf-gate-base"
-    assert gate.count(folder) == 1 and base.count(folder) == 2
+    assert gate.count(folder) == 1 and base.count(folder) == 1
     caches = {
         "perf-gate": ("perf-gate", "base-perf-gate", None),
         "perf-gate-base": (
@@ -416,12 +416,19 @@ def test_the_base_is_built_at_one_path_with_a_compiler_cache_of_its_own():
         ], job
         if save:
             assert steps[1].split("\n")[4] == f"          {save}", job
-    # Main builds the pushed commit as a base, without failing the job.
-    tip = base[base.index("- name: Build this commit as the next changes' base (main)\n") :]
+    # Main builds and measures the pushed commit as a base, without failing
+    # the job, and caches it under the key the gate looks it up by.
+    assert (
+        "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' "
+        "&& needs.changes.outputs.python == 'true' }}"
+    ) in base
+    tip = base[base.index("- name: Measure this commit as the next changes' base\n") :]
     tip = tip.split("\n      - ")[0]
-    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n" in tip
     assert "continue-on-error: true\n" in tip
-    assert "perf-gate.py --base-build HEAD --base-dir /tmp/perf-gate-base" in tip
+    assert "perf-gate.py --base-commit HEAD --next-base" in tip
+    assert "--base-only perf-gate/base --base-dir /tmp/perf-gate-base" in tip
+    assert "key: ${{ steps.measure.outputs.key }}\n          path: perf-gate/base" in base
+    assert "key: ${{ steps.base.outputs.key }}\n          path: perf-gate/base" in gate
     # perf-gate.py writes base-built (BASE_BUILT) once a base built.
     assert (
         "- id: built\n"
@@ -480,6 +487,10 @@ def test_no_compiler_cache_key_is_another_s_prefix():
             keys |= {f"{p}-py{v}" for p in platforms for v in pythons}
         elif key == "linux-x86_64-${{ matrix.compiler }}":
             keys |= {f"linux-x86_64-{c}" for c in compilers}
+        elif key in ("${{ steps.base.outputs.key }}", "${{ steps.measure.outputs.key }}"):
+            # The perf gate's measured bases (perf-gate.py base_cache_key),
+            # restored by their whole key only: not a compiler cache.
+            continue
         else:
             assert "${{" not in key, key
             keys.add(key)
@@ -580,9 +591,10 @@ def test_the_summary_waits_for_every_job_and_always_runs():
     jobs = _jobs("ci.yml")
     needs, condition = jobs["ci-ok"]
     waited = set(re.findall(r"[\w-]+", needs))
-    # gpu runs elsewhere; perf-gate-base-cache deletes main's older base
-    # caches and gates nothing.
-    assert waited == set(jobs) - {"ci-ok", "gpu", "perf-gate-base-cache"}
+    # gpu runs elsewhere; perf-gate-base measures main's pushes as the
+    # next changes' bases, for the cache, and perf-gate-base-cache deletes
+    # main's older base caches: they gate nothing.
+    assert waited == set(jobs) - {"ci-ok", "gpu", "perf-gate-base", "perf-gate-base-cache"}
     assert condition.startswith("${{ always()")
 
 
@@ -640,7 +652,6 @@ _ALL = (
     "test-macos",
     "test-docs",
     "perf-gate",
-    "perf-gate-base",
     "build-free-threaded",
     "test-free-threaded",
     "old-compilers",
@@ -662,7 +673,6 @@ _PYTHON_JOBS = (
     "test",
     "test-macos",
     "perf-gate",
-    "perf-gate-base",
     "build-free-threaded",
     "test-free-threaded",
     "export-v2-equivalence-build",

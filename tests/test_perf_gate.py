@@ -2093,23 +2093,30 @@ def test_a_run_with_no_base_judges_every_row_against_the_stored_baseline(scope):
     )
 
 
-def test_ci_dispatches_a_branch_with_its_merge_base_and_a_baseline_run_with_none():
+def _base_step():
     job = (_ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    step = job[job.index("- name: Perf gate") :]
-    step = step[: step.index("\n\n")]
+    step = job[job.index("- name: The change's base\n") :]
+    return step[: step.index("\n      # ")]
+
+
+def test_ci_dispatches_a_branch_with_its_merge_base_and_a_baseline_run_with_none():
+    step = _base_step()
     assert 'base="$(git merge-base HEAD origin/main)"' in step
     assert '[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]' in step
     assert '[ "$PERF_BASELINE" != true ]' in step
     assert "PERF_BASELINE: ${{ inputs.perf_baseline }}" in step
+    # The gate takes the base this step found.
+    job = (_ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    gate = job[job.index("- name: Perf gate") :]
+    gate = gate[: gate.index("\n\n")]
+    assert "BASE: ${{ steps.base.outputs.base }}" in gate and 'base="$BASE"' in gate
+    assert "--base-measured perf-gate/base --save-base perf-gate/base" in gate
 
 
 def test_a_merge_queue_group_is_measured_against_the_groups_base():
-    job = (_ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    for name in ("- name: Perf gate", "- name: Measure the base"):
-        step = job[job.index(name) :]
-        step = step[: step.index("\n\n")]
-        assert "QUEUE_BASE: ${{ github.event.merge_group.base_sha }}" in step, name
-        assert '[ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"' in step, name
+    step = _base_step()
+    assert "QUEUE_BASE: ${{ github.event.merge_group.base_sha }}" in step
+    assert '[ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"' in step
 
 
 def test_a_python_only_change_whose_own_calls_differ_is_judged_against_the_baseline():
@@ -3178,10 +3185,12 @@ def test_a_planted_cost_fails_though_one_run_s_listed_functions_moved_up():
 def test_a_base_measured_beside_the_gate_stands_in_only_for_the_same_base_and_host(
     tmp_path, monkeypatch
 ):
-    """The perf-gate-base job's base (--base-only) is used in place of one
+    """A base measured before the gate needed it (--base-only, or an
+    earlier gate's --save-base, from CI's cache) is used in place of one
     measured in the gate's job only when it is the same commit, judged the
     same way, from as many starting states, on a host of the same
-    environment, kernel and CPU; otherwise the gate measures it itself."""
+    environment, kernel and CPU; otherwise the gate measures it itself. A
+    base built beside the tree stands in for the same base of any change."""
     monkeypatch.setattr(gate, "_git", lambda *args: "abc123\n")
     environment = {"python": "3.12.15", gate.VISIBLE_CPUS: 4}
     beside = tmp_path / "beside"
@@ -3225,7 +3234,6 @@ def test_a_base_measured_beside_the_gate_stands_in_only_for_the_same_base_and_ho
             {"commit": "def456"},
             {"why": "the base could not be built"},
             {"kind": "base"},
-            {"scope": "the change touches measured code: y.cpp"},
             {"processes": 3},
             {"host": {**gate.host_key(environment), "kernel": "another"}},
             {"host": {**gate.host_key(environment), gate.VISIBLE_CPUS: 8}},
@@ -3239,6 +3247,10 @@ def test_a_base_measured_beside_the_gate_stands_in_only_for_the_same_base_and_ho
         record(**changes)
         counts, why = measured(tmp_path / f"dumps{k}")
         assert counts is None and why.startswith("the base measured beside"), changes
+    # Measured for another change on the same base: used.
+    record(scope="the change touches measured code: y.cpp")
+    counts, why = measured(tmp_path / "dumps_other")
+    assert why == "" and counts is not None
     # No record, or a fetch that failed: measured here.
     assert (
         gate.measured_beside(None, None, "base", "abc", "", environment, 2, tmp_path, no_aslr=True)[
@@ -3349,3 +3361,74 @@ def test_the_base_is_fetched_from_any_attempt_and_not_waited_for_in_vain(
     assert "repos/owner/repo/actions/runs/1/artifacts?per_page=100" in log
     assert "perf-gate-base-" in log
     assert ("attempts/2/jobs" in log) == jobs_asked
+
+
+def test_a_base_is_cached_under_its_kind_commit_and_host(tmp_path, monkeypatch):
+    """CI caches a base under the key --base-key prints: how a failing row
+    would be judged against it, its commit (for a base measured on the
+    tree's build, the tree's commit too) and the host; a base the gate
+    measured itself is written as --base-only writes one (--save-base),
+    unless the folder holds the base it was given."""
+    shas = {
+        "base1^{commit}": "a" * 40,
+        f"{'a' * 40}^{{commit}}": "a" * 40,
+        "HEAD^{commit}": "b" * 40,
+    }
+    monkeypatch.setattr(gate, "_git", lambda *args: shas.get(args[-1], "") + "\n")
+    environment = {"python": "3.12.15", gate.VISIBLE_CPUS: 4}
+    digest = gate.host_digest(environment)
+    assert len(digest) == 16
+    assert gate.base_cache_key("native-base", "base1", environment) == (
+        f"perf-gate-base-v1-native-base-{'a' * 40}-{digest}"
+    )
+    assert gate.base_cache_key("base", "base1", environment) == (
+        f"perf-gate-base-v1-base-{'a' * 40}-{'b' * 40}-{digest}"
+    )
+    assert gate.base_cache_key("", "base1", environment) == ""
+    assert gate.base_cache_key("base", "missing", environment) == ""
+    # Another CPU is another key.
+    other = {"vendor_id": "x", "model name": "another", "flags": "f"}
+    monkeypatch.setattr(gate, "host_key", lambda env: {**env, "cpu": other})
+    assert gate.host_digest(environment) != digest
+    monkeypatch.undo()
+    monkeypatch.setattr(gate, "_git", lambda *args: shas.get(args[-1], "") + "\n")
+    # How a failing row would be judged.
+    for scope, refused, kind in [
+        ("", "", "base"),
+        ("the change touches measured code: x.cpp", "", "native-base"),
+        ("the change touches measured code: x.cpp", "the change touches tools/perf-gate.py", ""),
+        ("the base 12345678 is not an ancestor of this tree", "", ""),
+    ]:
+        monkeypatch.setattr(gate, "base_scope", lambda commit, scope=scope: scope)
+        monkeypatch.setattr(gate, "native_base_scope", lambda commit, refused=refused: refused)
+        assert gate.base_kind("base1") == kind, scope
+    # A base measured here, written for the cache.
+    dumps = tmp_path / "dumps"
+    (dumps / "native-base" / "run0").mkdir(parents=True)
+    (dumps / "native-base" / "run0" / "callgrind.out").write_text("x")
+    out = tmp_path / "base"
+    counts = {"c": [10.0, {"bytecodes": 5}]}
+    scope = "the change touches measured code: x.cpp"
+    gate.save_base(out, "native-base", "base1", scope, environment, 1, True, counts, dumps)
+    record = json.loads((out / gate.BASE_RECORD).read_text())
+    assert record["commit"] == "a" * 40 and record["kind"] == "native-base"
+    assert record["counts"] == counts and record["why"] == "" and record["no_aslr"] is True
+    assert (out / "dumps" / "native-base" / "run0" / "callgrind.out").read_text() == "x"
+    key = (out / gate.BASE_CACHE_KEY).read_text().strip()
+    assert key == gate.base_cache_key("native-base", "base1", environment)
+    # A folder that holds a base already is left as it is.
+    gate.save_base(out, "native-base", "base1", scope, environment, 1, True, {}, dumps)
+    assert json.loads((out / gate.BASE_RECORD).read_text())["counts"] == counts
+    # And it stands in for the base of another change, on this host.
+    counts_back, why = gate.measured_beside(
+        out,
+        None,
+        "native-base",
+        "base1",
+        "the change touches measured code: y.cpp",
+        environment,
+        1,
+        tmp_path / "taken",
+        no_aslr=True,
+    )
+    assert why == "" and counts_back == {"c": (10.0, {"bytecodes": 5})}

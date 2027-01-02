@@ -541,11 +541,11 @@ jobs:
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
-    # The tree (about 12 min), a wait for the base measured beside it (at
-    # most 5 min, tools/perf-gate-fetch-base.sh) and, without it, the base
-    # measured here (about 13 min).
+    # The tree (about 12 min) and, when a row needs its base and the cache
+    # has none measured on a host like this one, the base measured here
+    # (about 13 min).
     timeout-minutes: 40
-    # actions: read, to take the base perf-gate-base measured.
+    # actions: read, to take main's baseline (perf-gate-main-baseline.py).
     permissions:
       contents: read
       actions: read
@@ -599,6 +599,46 @@ jobs:
       - name: Build
         run: uv run --no-sync python tools/perf-gate.py --build build/dev
 
+      # The commit the change was applied to, its base: a pull request runs
+      # on its merge commit, applied to the tip of its base branch when
+      # GitHub made the merge: that is its base, not the commit the branch
+      # began at, which the event names; a push's base is the previous tip;
+      # a run dispatched on a branch other than main has the branch's merge
+      # base with main (none when it takes a baseline). The key is the
+      # one the base is cached under, on a host like this one (perf-gate.py
+      # --base-key: how a failing row would be judged against the base, its
+      # commit, and the environment, kernel and CPU model and flags); none
+      # when no row would be.
+      - name: The change's base
+        id: base
+        env:
+          PERF_BASELINE: ${{ inputs.perf_baseline }}
+          BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base="$BEFORE"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ] \
+            && [ "$PERF_BASELINE" != true ]; then
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          key=
+          if [ -n "$base" ] && [ "$PERF_BASELINE" != true ]; then
+            key="$(uv run --no-sync python tools/perf-gate.py --base-key --base-commit "$base")"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "base ${base:-none}; cache key ${key:-none}"
+      # The base measured on a host like this one, by an earlier run or, on
+      # main, by the perf-gate-base job of the push that made it.
+      - id: cached-base
+        if: steps.base.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.base.outputs.key }}
+          path: perf-gate/base
+
       # Callgrind runs side by side, each from a starting state of its own
       # (perf-gate.py STATES, cases.py starting_state): a case's count is
       # their median, and the summary shows how far they differ (the
@@ -607,12 +647,7 @@ jobs:
       # records and which labels a failure (perf-gate.py --help). A layout
       # only row is compared with the base the change was applied to, which
       # the gate measures in this job when such a row fails (--help, base
-      # comparison). A pull request runs on its merge commit, applied to the
-      # tip of its base branch when GitHub made the merge: that is its base,
-      # not the commit the branch began at, which the event names; a push's
-      # base is the previous tip; a run dispatched on a branch other than
-      # main has the branch's merge base with main (none when it takes a
-      # baseline).
+      # comparison).
       #
       # Every run but the one that takes a baseline is strict: it fails
       # unless the counts were measured, with address randomization off,
@@ -620,12 +655,12 @@ jobs:
       # with a baseline in bootstrap mode, the gate would pass having gated
       # nothing (perf-gate.py --help).
       #
-      # The base is measured beside this job, while this job measures the
-      # tree, by the perf-gate-base job on a runner of its own; when a row
-      # needs it, the gate takes that job's artifact (--fetch-base) if it
-      # stands for a base measured here: the same base, judged the same way,
-      # on a host of the same environment, kernel and CPU (perf-gate.py
-      # measured_beside); otherwise it measures the base here, as before.
+      # The base is measured on this runner, never on another: when a row
+      # needs it, the gate takes the cached one (--base-measured) if it
+      # stands for a base measured here: the same base, judged the same
+      # way, on a host of the same environment, kernel and CPU (perf-gate.py
+      # measured_beside); otherwise it measures the base here and writes it
+      # for the cache (--save-base).
       #
       # The baseline is main's own: the perf-gate-baseline artifact of the
       # newest push to main whose perf gate passed, read as data through the
@@ -641,17 +676,10 @@ jobs:
       - name: Perf gate
         env:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
-          BEFORE: ${{ github.event.before }}
-          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BASE: ${{ steps.base.outputs.base }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="$BEFORE"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
-          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ] \
-            && [ "$PERF_BASELINE" != true ]; then
-            base="$(git merge-base HEAD origin/main)"
-          fi
+          base="$BASE"
           strict=yes
           baseline=benchmarks/baselines/perf_gate.json
           anchor=
@@ -665,10 +693,19 @@ jobs:
           uv run --no-sync python tools/perf-gate.py --baseline "$baseline" ${anchor:+--anchor "$anchor"} \
             ${strict:+--strict} ${base:+--base-commit "$base"} \
             --base-dir /tmp/perf-gate-base \
-            --base-measured perf-gate/base \
-            --fetch-base "sh tools/perf-gate-fetch-base.sh perf-gate/base perf-gate-base-" \
+            --base-measured perf-gate/base --save-base perf-gate/base \
             --out perf-gate/perf_gate.json --dumps perf-gate/callgrind \
             --summary "$GITHUB_STEP_SUMMARY"
+
+      # A base this job measured, for the next run on a host like this one.
+      - if: >-
+          ${{ !cancelled() && steps.base.outputs.key != ''
+          && steps.cached-base.outputs.cache-hit != 'true'
+          && hashFiles('perf-gate/base/base.json') != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.base.outputs.key }}
+          path: perf-gate/base
       - uses: ./.github/actions/ccache
         with:
           step: save
@@ -695,13 +732,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # The perf gate's base, measured on a runner of its own while the gate
-  # measures the tree, as the gate would measure it when a row fails
-  # (perf-gate.py --base-only): on the tree's build when the change keeps
-  # the base's measured code, else built beside it. Its artifact is
-  # perf-gate.py's --base-measured; the gate measures the base itself when
-  # this one does not stand for a base measured there. The same image,
-  # setup and base commit as the perf-gate job.
+  # On main, each push measured as the base of the changes after it
+  # (perf-gate.py --base-only --next-base: built beside the tree, as the gate
+  # builds a base it compares by calls), on a runner of its own, and cached
+  # under the key the gate looks it up by (--base-key: the commit, how it is
+  # judged and the host). A later change's gate, on a host like this one,
+  # takes it in place of measuring its base itself; on another host it
+  # measures the base in its own job. The job also builds the base with
+  # the base compiler cache, and saves it, so that a base the gate builds
+  # hits it. It gates nothing: the summary does not wait for it.
   perf-gate-base:
     concurrency:
       group: >-
@@ -710,8 +749,8 @@ jobs:
         || format('ci-perf-gate-base-{0}-{1}-{2}',
           github.run_id, github.run_attempt, strategy.job-index || 0) }}
       queue: max
-    name: perf gate base (the change's base, linux-x86_64)
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
+    name: perf gate base (the next changes' base, main, linux-x86_64)
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -743,49 +782,40 @@ jobs:
       - run: uv sync --locked --no-default-groups --group build
       - uses: ./.github/actions/mlir-toolchain
       # The cache of the base built beside the tree, over the perf-gate
-      # job's (read only), which builds the tree when the base runs on it.
-      # The base is built at one path (--base-dir) in every run, the
-      # compiler's command lines with it, so main's last base build hands
-      # back every object whose sources the change's base shares (a base
-      # at a new temporary path hit 14 of 98). No key is another's prefix
-      # (restore-keys match by prefix), hence base-perf-gate.
+      # job's (read only). The base is built at one path (--base-dir) in
+      # every run, the compiler's command lines with it, so this push's
+      # base build hands back every object whose sources a later base
+      # shares (a base at a new temporary path hit 14 of 98). No key is
+      # another's prefix (restore-keys match by prefix), hence
+      # base-perf-gate.
       - uses: ./.github/actions/ccache
         with:
           step: setup
           key: base-perf-gate
           also: perf-gate
 
-      # The perf-gate job's base commit, found as there, built in the same
-      # folder as there.
-      - name: Measure the base
-        env:
-          BEFORE: ${{ github.event.before }}
-          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: |
-          base="$BEFORE"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base="$(git rev-parse HEAD^1)"; fi
-          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$QUEUE_BASE"; fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
-            base="$(git merge-base HEAD origin/main)"
-          fi
-          if [ -n "$base" ]; then
-            uv run --no-sync python tools/perf-gate.py --base-commit "$base" --base-only perf-gate/base \
-              --base-dir /tmp/perf-gate-base
-          fi
-      # On main, this push is the base of the changes made after it: it is
-      # built here as a base, so that the cache saved below holds what they
-      # compile (the base measured above is the push's previous tip). A
-      # failure leaves the base measured above and its cache as they are.
-      - name: Build this commit as the next changes' base (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # This push, built in the folder the gate builds a base in, measured
+      # as the gate measures a base built beside the tree. A failure leaves
+      # no base to cache; the gate then measures it when a row needs it.
+      - name: Measure this commit as the next changes' base
+        id: measure
         continue-on-error: true
-        run: uv run --no-sync python tools/perf-gate.py --base-build HEAD --base-dir /tmp/perf-gate-base
+        run: |
+          uv run --no-sync python tools/perf-gate.py --base-commit HEAD --next-base \
+            --base-only perf-gate/base --base-dir /tmp/perf-gate-base
+          key="$(python3 -c 'import json; r = json.load(open("perf-gate/base/base.json")); print("" if r["why"] or not r["counts"] else open("perf-gate/base/cache-key").read().strip())')"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - if: steps.measure.outcome == 'success' && steps.measure.outputs.key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.measure.outputs.key }}
+          path: perf-gate/base
       # Whether a base's build succeeded here (perf-gate.py's BASE_BUILT),
       # and so whether the cache holds a whole base.
       - id: built
         if: ${{ !cancelled() }}
         run: echo "built=$([ -f /tmp/perf-gate-base/base-built ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      # The hit rate, and on main the cache, when a base was built.
+      # The hit rate, and the cache, when a base was built.
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/ccache
         with:
@@ -794,17 +824,10 @@ jobs:
           also: perf-gate
           save: ${{ steps.built.outputs.built == 'true' }}
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: perf-gate-base-${{ github.run_attempt }}
-          path: perf-gate/base
-          if-no-files-found: ignore
-          retention-days: 3
-
-  # One base cache at a time: once perf-gate-base saved this push's, main
-  # deletes the older ones, so the repository's caches do not grow by one
-  # per push. Its own job, the only one that may write to the repository's
+  # One base compiler cache at a time: once perf-gate-base saved this
+  # push's, main deletes the older ones, so the repository's caches do not
+  # grow by one per push; of the bases measured on main, the newest 20 are
+  # kept. Its own job, the only one that may write to the repository's
   # caches; housekeeping that gates nothing, so the summary does not wait
   # for it. It deletes nothing unless this push's cache is listed, only
   # caches saved before it, and a cache already gone is no error.
@@ -832,6 +855,11 @@ jobs:
             exit 0
           fi
           jq -r --arg t "$kept" '.actions_caches[] | select(.created_at < $t) | .id' <<< "$list" |
+            while read -r id; do gh api -X DELETE "$caches/$id" || true; done
+          # The bases measured on main: the newest 20, the bases of the
+          # changes made since, are kept.
+          list="$(gh api "$caches?key=perf-gate-base-v1-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100")"
+          jq -r '.actions_caches[20:][] | .id' <<< "$list" |
             while read -r id; do gh api -X DELETE "$caches/$id" || true; done
 
   # Free-threaded CPython: the extension is built to run without the GIL and
@@ -1158,7 +1186,7 @@ jobs:
       ${{ ((github.event_name == 'pull_request' || github.event_name == 'merge_group') || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, console, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
+    needs: [changes, lint, console, build, build-macos, test, test-macos, test-docs, perf-gate, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

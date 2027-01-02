@@ -91,7 +91,6 @@ def plan(
         "test-macos": shards,
         "perf-gate": not gpu_only and python,
         "build-free-threaded": whole and python,
-        "perf-gate-base": whole and python,
         "test-free-threaded": shards,
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,

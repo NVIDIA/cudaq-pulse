@@ -158,6 +158,7 @@ import argparse
 import collections
 import concurrent.futures
 import fnmatch
+import hashlib
 import json
 import os
 import platform
@@ -2012,9 +2013,15 @@ def measure_native_base(
         _git("worktree", "remove", "--force", str(source))
 
 
-# The record of a base measured beside the gate (--base-only), in its
-# directory beside the dumps of its runs.
+# The record of a base measured beside the gate (--base-only), or by the
+# gate itself (--save-base), in its directory beside the dumps of its runs.
 BASE_RECORD = "base.json"
+# Beside it, the key CI caches it under (base_cache_key).
+BASE_CACHE_KEY = "cache-key"
+BASE_CACHE = "perf-gate-base-v1"
+# The scope of a commit measured as the base of the changes after it
+# (--next-base): CI, on main.
+NEXT_BASE = "measured as the base of the changes after it"
 
 
 def host_key(environment: dict[str, Any]) -> dict[str, Any]:
@@ -2035,6 +2042,87 @@ def host_key(environment: dict[str, Any]) -> dict[str, Any]:
     return {**environment, "kernel": platform.release(), "cpu": cpu}
 
 
+def host_digest(environment: dict[str, Any]) -> str:
+    """A short digest of host_key, for the base cache's key."""
+    text = json.dumps(host_key(environment), sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def base_kind(commit: str) -> str:
+    """How a failing row of this tree would be judged against its base
+    *commit*: "base" (the base's Python sources on this build), or
+    "native-base" (the base built beside the tree), or "" when it would
+    not be."""
+    scope = base_scope(commit)
+    if not scope:
+        return "base"
+    if scope.startswith("the change touches measured code") and not native_base_scope(commit):
+        return "native-base"
+    return ""
+
+
+def base_cache_key(kind: str, commit: str, environment: dict[str, Any]) -> str:
+    """The key CI caches a base under: its kind, its commit, for a base
+    measured on this tree's build this tree's commit too (the build it ran
+    on), and the host (host_digest); "" without a kind or a commit."""
+    sha = (_git("rev-parse", "--verify", f"{commit}^{{commit}}") or "").strip()
+    if not kind or not sha:
+        return ""
+    head = (_git("rev-parse", "--verify", "HEAD^{commit}") or "").strip()
+    tree = [head] if kind == "base" else []
+    return "-".join([BASE_CACHE, kind, sha, *tree, host_digest(environment)])
+
+
+def base_record(
+    commit: str, environment: dict[str, Any], processes: int, no_aslr: bool
+) -> dict[str, Any]:
+    """A base's record (BASE_RECORD) before it is measured."""
+    return {
+        "commit": (_git("rev-parse", "--verify", f"{commit}^{{commit}}") or "").strip(),
+        # The tree whose build a base of kind "base" ran on.
+        "head": (_git("rev-parse", "--verify", "HEAD^{commit}") or "").strip(),
+        "host": host_key(environment),
+        "processes": processes,
+        # Whether its Callgrind runs had address randomization off, as the
+        # gate's own must for a base to stand in for one measured there.
+        "no_aslr": no_aslr,
+        "kind": None,
+        "scope": "",
+        "why": "",
+        "counts": {},
+    }
+
+
+def write_base_record(out: Path, record: dict[str, Any], environment: dict[str, Any]) -> None:
+    """Writes *record* (BASE_RECORD) and its cache key (BASE_CACHE_KEY) into *out*."""
+    (out / BASE_RECORD).write_text(json.dumps(record, indent=2) + "\n")
+    key = base_cache_key(record["kind"] or "", record["commit"], environment)
+    (out / BASE_CACHE_KEY).write_text(key + "\n")
+
+
+def save_base(
+    out: Path,
+    kind: str,
+    commit: str,
+    scope: str,
+    environment: dict[str, Any],
+    processes: int,
+    no_aslr: bool,
+    counts: dict[str, list[Any]],
+    dumps: Path,
+) -> None:
+    """Writes a base the gate measured itself into *out* as --base-only
+    would (--save-base), for CI to cache; nothing if *out* already holds
+    a record (the base it was given)."""
+    if (out / BASE_RECORD).exists():
+        return
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(dumps / kind, out / "dumps" / kind)
+    record = base_record(commit, environment, processes, no_aslr)
+    record.update(kind=kind, scope=scope, counts=counts)
+    write_base_record(out, record, environment)
+
+
 def measure_base_only(
     commit: str,
     python: str,
@@ -2043,29 +2131,20 @@ def measure_base_only(
     environment: dict[str, Any],
     out: Path,
     base_dir: Path | None = None,
+    next_base: bool = False,
 ) -> str:
     """Measures the base *commit* as this tree's gate would if a row failed
     (base_scope: on the tree's build, or built beside it, in *base_dir*
-    when given: --base-dir), on a runner of its own while the gate measures
-    the tree, and writes the record (BASE_RECORD) and the dumps
-    (DIR/dumps/base or native-base) into *out*; or writes why it measured
-    nothing. Returns that reason, "" when the base was measured."""
-    sha = (_git("rev-parse", "--verify", f"{commit}^{{commit}}") or "").strip()
-    record: dict[str, Any] = {
-        "commit": sha,
-        "host": host_key(environment),
-        "processes": processes,
-        # Whether its Callgrind runs had address randomization off, as the
-        # gate's own must for a base to stand in for one measured there.
-        "no_aslr": bool(_no_aslr()),
-        "kind": None,
-        "scope": "",
-        "why": "",
-        "counts": {},
-    }
+    when given: --base-dir), on a runner of its own, and writes the record
+    (BASE_RECORD), its cache key and the dumps (DIR/dumps/base or
+    native-base) into *out*; or writes why it measured nothing. With
+    *next_base*, measures *commit* built beside the tree, as the base of
+    the changes after it (CI, on main). Returns that reason, "" when the
+    base was measured."""
+    record = base_record(commit, environment, processes, bool(_no_aslr()))
     out.mkdir(parents=True, exist_ok=True)
     dumps = out / "dumps"
-    scope = base_scope(commit)
+    scope = NEXT_BASE if next_base else base_scope(commit)
     record["scope"] = scope
     why = ""
     tree = Path(pythonpath)
@@ -2080,7 +2159,7 @@ def measure_base_only(
         )
         if base is not None:
             record["counts"] = {n: [c, w] for n, (c, w) in base.items()}
-    elif scope.startswith("the change touches measured code"):
+    elif next_base or scope.startswith("the change touches measured code"):
         record["kind"] = "native-base"
         why = native_base_scope(commit)
         if not why:
@@ -2102,7 +2181,7 @@ def measure_base_only(
     else:
         why = scope
     record["why"] = why
-    (out / BASE_RECORD).write_text(json.dumps(record, indent=2) + "\n")
+    write_base_record(out, record, environment)
     return why
 
 
@@ -2118,14 +2197,18 @@ def measured_beside(
     *,
     no_aslr: bool,
 ) -> tuple[dict[str, tuple[float, dict[str, float] | None]] | None, str]:
-    """The base the perf-gate-base job measured (--base-only) while this job
-    measured the tree, its runs' dumps copied to *dumps* / *kind*: each
-    case's count and Python work; or None and why it does not stand for a
-    base measured here, which is then measured here. It stands for one
-    only when it is the same base commit, judged the same way (*kind*,
-    *scope*), from as many starting states, with address randomization off
-    as in this job's runs (*no_aslr*) or on as in them, on a host with the
-    same environment, kernel and CPU (host_key)."""
+    """A base measured before the gate needed it (--base-only, or an
+    earlier gate's --save-base: in CI, from the cache), its runs' dumps
+    copied to *dumps* / *kind*: each case's count and Python work; or None
+    and why it does not stand for a base measured here, which is then
+    measured here. It stands for one only when it is the same base commit,
+    judged the same way (*kind*; a base of kind "base", which ran on the
+    tree's build, for the same tree), from as many starting states, with
+    address randomization off as in this job's runs (*no_aslr*) or on as
+    in them, on a host with the same environment, kernel and CPU
+    (host_key). A base built beside the tree (native-base) is measured the
+    same whichever change it is the base of (*scope* names the change's
+    files), so it stands in for any of them."""
     if directory is None:
         return None, "no base measured beside this job"
     if fetch:
@@ -2140,6 +2223,7 @@ def measured_beside(
     except (OSError, ValueError) as e:
         return None, f"the base measured beside this job cannot be read: {e}"
     sha = (_git("rev-parse", "--verify", f"{commit}^{{commit}}") or "").strip()
+    head = (_git("rev-parse", "--verify", "HEAD^{commit}") or "").strip()
     host = host_key(environment)
     theirs = record.get("host") or {}
     differ = sorted(k for k in set(host) | set(theirs) if host.get(k) != theirs.get(k))
@@ -2150,7 +2234,8 @@ def measured_beside(
         else f"it measured nothing: {record.get('why')}"
         if record.get("why")
         else "it judged the change another way"
-        if record.get("kind") != kind or record.get("scope") != scope
+        if record.get("kind") != kind
+        or (kind == "base" and (record.get("scope") != scope or record.get("head") != head))
         else f"its host differs ({', '.join(differ)})"
         if differ
         else "its address randomization differs from this job's"
@@ -2621,15 +2706,19 @@ base comparison:
   a row fails on instructions, in about half a minute; its dumps are in
   the base directory of the dumps.
 
-  In CI the base is measured beside the gate: the perf-gate-base job
-  measures it (--base-only DIR), on a runner of its own, while the gate
-  measures the tree, as the gate would measure it here; the gate takes it
-  (--base-measured DIR, --fetch-base COMMAND) only when a row needs its
-  base, and only when it is the same commit, judged the same way, from
-  as many starting states, with address randomization as off (or on) as
-  in its own runs, on a host with the same environment, kernel and CPU
-  model and flags (measured_beside); otherwise it measures the base
-  here. Either way the base's dumps are where they would be.
+  In CI the gate measures the base in its own job, on its own runner,
+  and keeps it in the repository's cache, keyed by the base commit, how
+  it is judged and the host (--base-key: environment, kernel, CPU model
+  and flags); a base measured here is written with --save-base DIR. On
+  main, the perf-gate-base job measures each pushed commit as the base of
+  the changes after it (--base-only DIR --next-base) and caches it the
+  same way. The gate takes a cached base (--base-measured DIR) only when
+  a row needs its base, and only when it is the same commit, judged the
+  same way (for a Python-only change, on the same tree), from as many
+  starting states, with address randomization as off (or on) as in its
+  own runs, on a host with the same environment, kernel and CPU model and
+  flags (measured_beside); otherwise it measures the base here. Either
+  way the base's dumps are where they would be.
 
 native base comparison:
   A change to native code moves the build's layout too, and its base's
@@ -2637,7 +2726,9 @@ native base comparison:
   failure the base could judge, the gate checks the base out beside the
   tree (in a new temporary folder, or under --base-dir: CI's two jobs pass
   one path, so that both build the base with the same compiler commands
-  and the perf-gate-base job's compiler cache hits from run to run),
+  and the perf-gate-base job's compiler cache hits from run to run; a
+  base built so is measured the same whichever change it is the base of,
+  so a cached one stands in for any of them),
   builds it as the job builds the tree (--build, with the extension's
   symbols kept: the same code, with names; then BASE_BUILT in the
   folder), and runs it once
@@ -2767,7 +2858,27 @@ def main() -> int:
         type=Path,
         metavar="DIR",
         help="only measure the base (--base-commit) as a failing row would have it measured, "
-        "into DIR, for the gate's --base-measured: CI's perf-gate-base job",
+        "into DIR, for the gate's --base-measured",
+    )
+    parser.add_argument(
+        "--next-base",
+        action="store_true",
+        help="with --base-only: measure --base-commit built beside the tree, as the base of "
+        "the changes after it (CI's perf-gate-base job, on main, for the base cache)",
+    )
+    parser.add_argument(
+        "--base-key",
+        action="store_true",
+        help="only print the key CI caches this tree's base (--base-commit) under: how a "
+        "failing row would be judged against it, its commit and the host; nothing if no "
+        "row would be",
+    )
+    parser.add_argument(
+        "--save-base",
+        type=Path,
+        metavar="DIR",
+        help="when this run measures its base itself, write it into DIR as --base-only "
+        "would (unless DIR holds a base already), for CI to cache",
     )
     parser.add_argument(
         "--base-measured",
@@ -2798,6 +2909,16 @@ def main() -> int:
         help="a shell command that fills --base-measured's DIR, run only when a row needs its base",
     )
     args = parser.parse_args()
+    if args.base_key:
+        if args.base_commit:
+            print(
+                base_cache_key(
+                    base_kind(args.base_commit), args.base_commit, _environment(args.python)
+                )
+            )
+        return 0
+    if args.next_base and not args.base_only:
+        parser.error("--next-base measures with --base-only")
     if args.build:
         build_tree(ROOT, (ROOT / args.build).resolve(), args.python)
         return 0
@@ -2823,6 +2944,7 @@ def main() -> int:
             _environment(args.python),
             args.base_only.resolve(),
             args.base_dir.resolve() if args.base_dir else None,
+            next_base=args.next_base,
         )
         print(f"base not measured: {why}" if why else "base measured")
         return 0
@@ -2954,6 +3076,18 @@ def main() -> int:
                         if base is not None:
                             base_calls = calls_by_run(dumps / "base")
                             tree_calls = calls_by_run(dumps)
+                            if args.save_base:
+                                save_base(
+                                    args.save_base.resolve(),
+                                    "base",
+                                    args.base_commit,
+                                    "",
+                                    environment,
+                                    args.processes,
+                                    no_aslr,
+                                    {n: [c, w] for n, (c, w) in base.items()},
+                                    dumps,
+                                )
                     elif scope.startswith("the change touches measured code"):
                         # A change to native code: judged on its base built
                         # here, by the calls its native functions made.
@@ -2992,6 +3126,18 @@ def main() -> int:
                                     base_dir,
                                     dumps / "native-base",
                                 )
+                                if native is not None and args.save_base:
+                                    save_base(
+                                        args.save_base.resolve(),
+                                        "native-base",
+                                        args.base_commit,
+                                        scope,
+                                        environment,
+                                        args.processes,
+                                        no_aslr,
+                                        {n: [c, w] for n, (c, w, _) in native.items()},
+                                        dumps,
+                                    )
                             tree_calls = calls_by_run(dumps)
                         if why:
                             scope += f"; and not against its base built here: {why}"
