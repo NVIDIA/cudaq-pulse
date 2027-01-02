@@ -46,6 +46,14 @@ def drives_only(qs: list):
 
 
 @pulse.kernel
+def probes_only(qs: list, rounds: int):
+    for _ in range(rounds):
+        for q in qs:
+            p = probe(get_readout_line(q), square(400, 0.1))
+            acquire(p, 0, square(400, 1.0))
+
+
+@pulse.kernel
 def back_to_back(q, r, s):
     a = get_drive_line(q)
     b = get_drive_line(r)
@@ -190,6 +198,26 @@ def test_readouts_past_their_limit_fail_alone():
         "5 readouts play at once from cycle 0; the control system plays at most 4 "
         '(max_concurrent_readouts): compile with schedule="rcp" or "alap_rcp", which keep to it',
     )
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+@pytest.mark.parametrize("rounds", [1, 1000])
+def test_a_probe_counts_toward_the_readout_limit(schedule, rounds):
+    system = _system(max_concurrent_readouts=4)
+    with pytest.raises(ControllerLimitError) as caught:
+        _lower(probes_only, system, schedule, system.qudits[:5], rounds)
+    assert caught.value.violations == (
+        "5 readouts play at once from cycle 0; the control system plays at most 4 "
+        '(max_concurrent_readouts): compile with schedule="rcp" or "alap_rcp", which keep to it',
+    )
+    _lower(probes_only, system, schedule, system.qudits[:4], rounds)
+
+
+@pytest.mark.parametrize("schedule", _RCP)
+def test_the_rcp_schedules_give_a_probe_the_place_of_a_readout(schedule):
+    system = _system(max_concurrent_readouts=1)
+    lowered = _lower(probes_only, system, schedule, system.qudits[:3], 1)
+    assert sorted(e.start_cycles for e in lowered.schedule) == [0, 400, 800]
 
 
 def test_the_count_names_the_most_at_once_when_it_grows():

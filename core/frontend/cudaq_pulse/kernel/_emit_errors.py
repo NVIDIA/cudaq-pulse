@@ -1234,3 +1234,14 @@ def arm_changed_a_container(emitter: Any, header: int, containers: Any) -> Compi
         "a measurement-conditioned branch may only change list entries that hold lines or tones",
         code="runtime_value",
     )
+
+
+def arm_changed_an_array() -> CompilationError:
+    """The error of an arm of a measurement-conditioned branch that changes
+    a NumPy array made before the branch."""
+    return CompilationError(
+        "a measurement-conditioned branch cannot change a NumPy array made before it: "
+        "the code after the branch would read the change for every outcome",
+        code="runtime_value",
+        fix="make the branch an array of its own, as in scaled = amps * 2",
+    )

@@ -213,12 +213,101 @@ def _append_if(x: pulse.Bits) -> pulse.Bits:
     return out
 
 
+def _then_the_other(x: pulse.Bits) -> pulse.Bits:
+    first, out = [0], [1]
+    for b in x:
+        first.append(b)
+        first = out
+    return out
+
+
+def _then_the_other_while(x: pulse.Bits) -> pulse.Bits:
+    first, out = [0], [1]
+    bits = list(x)
+    while bits.pop():
+        first.append(1)
+        first = out
+    return out
+
+
+def _last_kept(x: pulse.Bits) -> pulse.Bits:
+    out, last = [0], None
+    for _ in x:
+        if last is not None:
+            last.append(1)
+        last = out
+    return out
+
+
+def _in_a_tuple(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    state = (out, 0)
+    for b in x:
+        state[0].append(b)
+        state = (out, len(out))
+    return out
+
+
+def _no_longer_a_tuple(x: pulse.Bits) -> pulse.Bits:
+    out, first = [0], [0]
+    state = (first, 0)
+    for b in x:
+        if len(out) > 1:
+            state = [0]
+        else:
+            state[0].append(b)
+        out.append(b)
+    return out
+
+
+def _previous(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    for i in range(len(x)):
+        if i:
+            out = out + previous  # noqa: F821
+        previous = [x[i]]  # noqa: F841
+    return out
+
+
+def _counted_previous(x: pulse.Bits) -> pulse.Bits:
+    out, n = [0], 0
+    for b in x:
+        if n:
+            out = out + previous  # noqa: F821
+        previous = [b]  # noqa: F841
+        n += 1
+    return out
+
+
+def _taking_turns(x: pulse.Bits) -> pulse.Bits:
+    a, c = [0], [0]
+    b = a
+    for _ in x:
+        a.append(1)
+        a, b, c = b, c, a
+    return c
+
+
 def test_loops_that_move_by_the_same_amount_each_pass():
     assert _lengths(_append, data=7) == (7,)
     assert _lengths(_corrections, syndrome=4) == (5,)
     assert _lengths(_nested, a=3, b=2) == (6,)
     assert _lengths(_counted_while, x=4) == (4,)
     assert _lengths(_break, x=3) == (2,)  # a bit is never above 5
+
+
+def test_a_pass_that_changes_which_names_hold_a_list():
+    for fn in (_then_the_other, _last_kept, _in_a_tuple, _no_longer_a_tuple, _taking_turns):
+        for n in range(1, 6):
+            assert _lengths(fn, x=n) == (len(fn([0] * n)),), (fn.__name__, n)
+    _rejected(_taking_turns, "can't follow its control flow", x=20)
+    _rejected(_then_the_other_while, "`out` changes inside the `while` loop", x=3)
+
+
+def test_a_name_an_earlier_pass_binds():
+    line = _line(_previous, "if i:")
+    assert f"depending on the if at line {line}" in _rejected(_previous, "`out` has length", x=3)
+    _rejected(_counted_previous, "`out` changes inside the `for` loop", x=3)
 
 
 def test_loops_the_values_decide_are_rejected_at_their_line():
@@ -284,6 +373,75 @@ def test_a_number_a_generator_expression_assigns_is_not_followed():
         return [0] * n
 
     _rejected(f, "`n` is assigned in a generator expression", x=3)
+
+
+def _pairs_read_twice(x: pulse.Bits) -> pulse.Bits:
+    pairs = zip(x, x[1:], strict=False)
+    left = []
+    right = []
+    for a, _ in pairs:
+        left.append(a)
+    for _, b in pairs:
+        right.append(b)
+    return [0, *left, *right]
+
+
+def _map_read_twice(x: pulse.Bits) -> pulse.Bits:
+    flipped = map(lambda b: b ^ 1, x)
+    parity = sum(flipped) % 2
+    return [parity, *flipped]
+
+
+def _generator_read_twice(x: pulse.Bits) -> pulse.Bits:
+    flipped = (b ^ 1 for b in x)
+    return [any(flipped), *flipped]
+
+
+def _reversed_read_twice(x: pulse.Bits) -> pulse.Bits:
+    back = reversed(x)
+    return [*back, *back]
+
+
+def _read_to_a_break(x: pulse.Bits) -> pulse.Bits:
+    numbered = enumerate(x)
+    first = 0
+    for i, b in numbered:
+        if b:
+            first = i
+            break
+    return [first, *[0] * len(list(numbered))]
+
+
+def _list_then_map(x: pulse.Bits) -> pulse.Bits:
+    out = list(x)
+    for _ in range(3):
+        parity = sum(out) % 2
+        out = map(lambda b, p=parity: b ^ p, out)
+    return list(out)
+
+
+def _each_read_once(x: pulse.Bits) -> pulse.Bits:
+    out = []
+    for _ in range(2):
+        pairs = zip(x, x, strict=True)
+        for a, b in pairs:
+            out.append(a ^ b)
+    back = reversed(out) if len(out) > 4 else out
+    return [b for b in back]
+
+
+def test_an_iterator_gives_its_items_once():
+    for fn, text in (
+        (_pairs_read_twice, "for a, _"),
+        (_map_read_twice, "sum(flipped)"),
+        (_generator_read_twice, "any(flipped)"),
+        (_reversed_read_twice, "*back"),
+        (_read_to_a_break, "for i, b"),
+    ):
+        _rejected(fn, f"is an iterator, and line {_line(fn, text)} already reads it", x=3)
+    _rejected(_list_then_map, "`out` changes inside the `for` loop", x=3)
+    for n in (1, 2, 3):
+        assert _lengths(_each_read_once, x=n) == (2 * n,)
 
 
 # ── Counting set bits ───────────────────────────────────────────────────────

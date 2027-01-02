@@ -1579,6 +1579,19 @@ def test_a_probe_is_a_pulse_of_its_readout_line():
     assert loop["line_ends_round"] == (False, True)
 
 
+@pytest.mark.parametrize("rounds", [1, 1000])
+def test_the_lanes_count_a_probe_as_a_readout(rounds):
+    @pulse.kernel(unroll_threshold=0)
+    def probes(a, b):
+        for _ in range(rounds):
+            for q in (a, b):
+                p = probe(get_readout_line(q), square(100, 0.05))
+                acquire(p, 0, square(100, 1.0))
+
+    row = summary(pulse.compile(probes, quantum_system=QS, schedule="asap").lower(Q[0], Q[1]))
+    assert (row["lanes"]["drive"]["peak"], row["lanes"]["readout"]["peak"]) == (0, 2)
+
+
 def test_a_probe_is_no_readout_of_its_detector():
     # The detector is held by the probe's acquisition windows, not the probe.
     system = pulse.ControlSystem(
