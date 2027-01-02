@@ -2599,15 +2599,22 @@ public:
   /// 1.7% from one layout to another. A region whose loops are gone through
   /// a few times looks each value up a few times and keeps the maps as they
   /// grow: the room would cost it more than it saves.
-  void reserveValueTimes() {
+  /// lateAt is filled by the backward pass alone (alap): asap never makes
+  /// its room, and alap makes it at its first backward loop past the count.
+  void reserveValueTimes(bool backward) {
     constexpr unsigned kRoomAfterLoops = 16;
-    if (loopsBeforeRoom > kRoomAfterLoops) [[likely]]
+    if (loopsBeforeRoom > kRoomAfterLoops) [[likely]] {
+      if (backward && lateRoom) [[unlikely]] {
+        lateAt.reserve(lateRoom);
+        lateRoom = 0;
+      }
       return;
+    }
     if (++loopsBeforeRoom > kRoomAfterLoops)
-      makeValueTimesRoomy();
+      makeValueTimesRoomy(backward);
   }
 
-  LLVM_ATTRIBUTE_NOINLINE void makeValueTimesRoomy() {
+  LLVM_ATTRIBUTE_NOINLINE void makeValueTimesRoomy(bool backward) {
     constexpr size_t kRoomyValues = size_t{1} << 16;
     size_t values = 0;
     region->walk([&](mlir::Block *block) {
@@ -2617,11 +2624,17 @@ public:
     });
     size_t room = values <= kRoomyValues ? 2 * values : values;
     readyAt.reserve(room);
-    lateAt.reserve(room);
+    if (backward)
+      lateAt.reserve(room);
+    else
+      lateRoom = room;
   }
 
   /// The loops scheduled so far, up to past reserveValueTimes' count.
   unsigned loopsBeforeRoom = 0;
+  /// The room lateAt gets at the first backward loop, once readyAt has had
+  /// its room in a forward one; 0 once made or not owed.
+  size_t lateRoom = 0;
 
   LLVM_ATTRIBUTE_NOINLINE int64_t capPastLastEnd(mlir::Operation *op,
                                                  int64_t end) {
@@ -11708,7 +11721,7 @@ private:
   }
 
   mlir::LogicalResult forwardLoop(mlir::scf::ForOp loop) {
-    reserveValueTimes();
+    reserveValueTimes(/*backward=*/false);
     // A loop that states its period starts each round one period after the
     // one before (forwardStatedLoop); this is the code for one that states
     // none, as it was without them.
@@ -14359,7 +14372,7 @@ private:
   }
 
   mlir::LogicalResult backwardLoop(mlir::scf::ForOp loop) {
-    reserveValueTimes();
+    reserveValueTimes(/*backward=*/true);
     // Test only: every iteration simulated (testWalk).
     const bool walkAll = testWalk();
     // One per question, so a refusal of one does not hold back the other.
