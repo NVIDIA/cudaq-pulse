@@ -93,12 +93,13 @@ public:
   /// loop around it are looked at: the two are linear in the rounds.
   static void
   startsInAPulse(mlir::func::FuncOp function,
+                 const llvm::SmallPtrSetImpl<mlir::Operation *> &asked,
                  llvm::SmallPtrSetImpl<mlir::Operation *> &doubted) {
     // Each tone value back to the value before the changes made on it.
     llvm::DenseMap<mlir::Value, mlir::Value> bare;
     function.walk([&](mlir::Operation *op) {
       if (!isFrameChange(op) || mlir::isa<pulse::ShiftPhaseOp>(op) ||
-          !pulse::hasStart(op))
+          !pulse::hasStart(op) || asked.contains(op))
         return mlir::WalkResult::advance();
       llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(op);
       if (loops.empty() || loops.size() > 4)
@@ -145,6 +146,7 @@ public:
   /// each change before the pulse that plays with it.
   static void
   startsPastItsPulse(mlir::func::FuncOp function,
+                     const llvm::SmallPtrSetImpl<mlir::Operation *> &asked,
                      llvm::SmallPtrSetImpl<mlir::Operation *> &doubted) {
     llvm::SmallVector<mlir::Operation *> changes;
     function.walk([&](mlir::Operation *op) {
@@ -157,6 +159,8 @@ public:
     // found first.
     llvm::DenseMap<mlir::Operation *, std::optional<int64_t>> earliest;
     for (mlir::Operation *op : llvm::reverse(changes)) {
+      if (asked.contains(op))
+        continue;
       llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(op);
       if (loops.empty() || loops.size() > 4)
         continue;
