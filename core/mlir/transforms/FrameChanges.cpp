@@ -192,6 +192,10 @@ constexpr llvm::StringLiteral kFirstRoundsWantedAttr =
 /// removed by ScheduleAlap.cpp, and by the bindings with the module's ask.
 [[maybe_unused]] constexpr llvm::StringLiteral kRoundsOffAttr =
     "pulse.rounds_off";
+/// On the copy of a module with its calls stood in for (placeAroundCalls):
+/// the written-out pass leaves its changes as placed.
+[[maybe_unused]] constexpr llvm::StringLiteral kCallsStoodInAttr =
+    "pulse.calls_stood_in";
 
 #if PULSE_COUPLED
 /// Whether `change` changes the drive tone of a qudit that the tone of a
@@ -833,6 +837,10 @@ public:
   /// Whether a change was placed in a loop whose first round makes it
   /// elsewhere than the rest, that round not taken off.
   bool wantsFirstRounds() const { return firstRoundsWanted; }
+  /// Whether a change in a loop was placed by something other than where
+  /// its tone and line are free in each round: once its value is in, or
+  /// (one that retimes) at the next pulse or at no place (unsure).
+  bool placedUnsure() const { return unsure; }
   static bool hasChosenValue(mlir::Operation *change) {
     return valueChosen(change);
   }
@@ -1078,6 +1086,9 @@ public:
         unanchored = true;
       }
     }
+    unsure = unsure ||
+             (depth && (afterValue ||
+                        ((unanchored || source == change) && retimes(change))));
     finish(change, std::move(*time), source, opener, depth, afterValue,
            unanchored);
   }
@@ -5063,6 +5074,8 @@ private:
   /// elsewhere, that loop not reshaped: the schedule passes take that
   /// round off once asked (wantsFirstRounds).
   bool firstRoundsWanted = false;
+  /// placedUnsure.
+  bool unsure = false;
   /// beforeChanges's value by value, and handsOnAlone's answer by loop and
   /// value; found once.
   llvm::DenseMap<mlir::Value, mlir::Value> bare;
@@ -5488,7 +5501,9 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
     // pattern of the places its rounds written out give it; the loops
     // whose rounds follow none asked to be reshaped.
     if constexpr (Place)
-      if (changes && !*segments && WrittenOutPlacement::applies(function)) {
+      if (changes && !*segments && placement.placedUnsure() &&
+          !module->hasAttr(kCallsStoodInAttr) &&
+          WrittenOutPlacement::applies(function)) {
         llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
         WrittenOutPlacement(function, latency).run(asks);
         firstRounds = firstRounds || !asks.empty();
@@ -5607,6 +5622,10 @@ struct PulseFrameChangesPass
     mlir::FailureOr<bool> stood = pulse::standInForCalls(*standing);
     if (mlir::failed(stood) || !*stood)
       return stood;
+    // The written-out pass leaves a copy with its calls stood in for as
+    // placed: the drives standing in are not the calls' pulses.
+    (*standing)->setAttr(kCallsStoodInAttr,
+                         mlir::UnitAttr::get(module.getContext()));
     placeAndMark<true>(*standing, readoutLatency);
     if ((*standing)->hasAttr(kFirstRoundsWantedAttr)) [[unlikely]]
       askFirstRounds(*standing, module);
@@ -5749,7 +5768,8 @@ findAnswerCrossings(mlir::Operation *op, int64_t latency) {
   // The loops WrittenOutPlacement asks for, as placeAndMark finds them,
   // where the placement asks for none: a loop it reshapes is placed again
   // after, and WrittenOutPlacement gives its changes their patterns then.
-  if (loops.empty() && !classical::declaresClassicalCalls(module) &&
+  if (loops.empty() && placement.placedUnsure() &&
+      !classical::declaresClassicalCalls(module) &&
       WrittenOutPlacement::applies(function)) {
     llvm::SmallVector<WrittenOutPlacement::Ask, 2> asks;
     WrittenOutPlacement(function, latency).run(asks);
