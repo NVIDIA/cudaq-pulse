@@ -187,11 +187,11 @@ def test_bad_qudit_traceback_points_only_to_the_call(monkeypatch, mode):
     monkeypatch.setenv("CUDAQ_PULSE_TRACEBACK", mode)
     with pytest.raises(InvalidTypeError) as caught:
         fixed(4.0, Q[0], 0.5)
-    frames = traceback.extract_tb(caught.value.__traceback__)
-    assert frames[0].filename == __file__
-    assert all(frame.filename != __file__ for frame in frames[1:])
+    entries = traceback.extract_tb(caught.value.__traceback__)
+    assert entries[0].filename == __file__
+    assert all(entry.filename != __file__ for entry in entries[1:])
     if not mode:
-        assert len(frames) == 1
+        assert len(entries) == 1
 
 
 def test_only_qudits_may_be_variadic():
