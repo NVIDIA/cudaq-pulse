@@ -568,6 +568,61 @@ def _in_a_container(x: pulse.Bits) -> pulse.Bits:
     return out
 
 
+def _each_in_turn(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    for side in (left, right):
+        side.append(x[0])
+    return left + right
+
+
+def _each_extended(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    for side in [left, right]:
+        side += x
+    return left
+
+
+def _chosen_by_value(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    (left, right)[x[0]].append(1)
+    return left
+
+
+def _extended_in_a_container(x: pulse.Bits) -> pulse.Bits:
+    out = [0]
+    rows = [out, [1]]
+    rows[0] += x
+    return out
+
+
+def _the_longer(x: pulse.Bits) -> pulse.Bits:
+    out, other = list(x), [0]
+    longer = max(out, other, key=len)
+    longer.append(1)
+    return out
+
+
+def _numbered(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    for i, side in enumerate((left, right)):
+        side.append(i)
+    return left
+
+
+def _in_a_generator(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    any(side.append(1) for side in (left, right))
+    return left
+
+
+def _items_read(x: pulse.Bits) -> pulse.Bits:
+    left, right = [0], [1]
+    parity = 0
+    for side in (left, right):
+        parity ^= sum(side)
+    return left + [parity, *right]
+
+
 def _closure(x: pulse.Bits) -> pulse.Bits:
     out = []
 
@@ -611,6 +666,20 @@ def _aliased(x: pulse.Bits) -> pulse.Bits:
     b = a
     b.append(1)
     return a
+
+
+def test_a_list_changed_as_an_item_has_no_length():
+    for fn, change in (
+        (_chosen_by_value, ".append(1)"),
+        (_extended_in_a_container, "rows[0] += x"),
+        (_the_longer, "longer.append"),
+        (_in_a_generator, "side.append"),
+    ):
+        message = _rejected(fn, "could change it", x=3)
+        assert f"(line {_line(fn, change)})" in message
+    for fn in (_each_in_turn, _each_extended, _numbered):
+        _rejected(fn, "`left` changes inside the `for` loop", x=3)
+    assert _lengths(_items_read, x=3) == (3,)
 
 
 def test_a_list_something_unseen_could_change_has_no_length():
