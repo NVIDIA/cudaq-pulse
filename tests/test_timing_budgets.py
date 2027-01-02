@@ -150,6 +150,7 @@ def test_a_blocking_answer_has_no_bound():
         (-3, pulse.InvalidValueError),
         (True, pulse.InvalidTypeError),
         ("80", pulse.InvalidTypeError),
+        (200 * pulse.ns, pulse.InvalidTypeError),
     ],
 )
 def test_max_duration_cycles_is_a_positive_whole_number(value, error):

@@ -335,7 +335,8 @@ void checkAmplitudes(ControllerWalk &walk, llvm::ArrayRef<ControllerLine> lines,
   char most[32];
   std::snprintf(most, sizeof most, "%g", *limits.maxAmplitude);
   for (const ControllerRecord &event : walk.result) {
-    const bool readout = isKind(event.kind, "readout");
+    const bool readout =
+        isKind(event.kind, "readout") || isKind(event.kind, "probe");
     if ((!readout && !isKind(event.kind, "drive")) || !event.start ||
         event.line < 0 || static_cast<size_t>(event.line) >= lines.size() ||
         (!limits.memoryLines.empty() &&
@@ -449,7 +450,7 @@ private:
     const auto &[kind, line, qudit, start, duration, iteration, nodes,
                  frequency, phase, branches, joined, refs, callee, mode,
                  timeout] = event;
-    bool readout = kind == "readout";
+    bool readout = kind == "readout" || kind == "probe";
     return start && duration &&
            (readout || kind == "drive" || kind == "play") &&
            (limits.lines.empty() || limits.lines.contains({readout, qudit}));

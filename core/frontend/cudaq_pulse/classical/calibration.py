@@ -34,11 +34,12 @@ guide).
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .._errors import InvalidValueError, _hide
+from .._errors import InvalidTypeError, InvalidValueError, _hide
 from .._units import Time, as_nanoseconds
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -72,6 +73,25 @@ __all__ = [
     "three_point_decay",
     "three_point_phase",
 ]
+
+
+def _check_positive(**values: float) -> None:
+    """Refuses a parameter of a posterior that is 0 or less, by its name."""
+    if any(value <= 0 for value in values.values()):
+        raise InvalidValueError(
+            f"{' and '.join(values)} must be positive, got {', '.join(map(str, values.values()))}"
+        )
+
+
+def _check_positive_cost() -> OpCounts:
+    from .._op_tables import OpCounts
+
+    return OpCounts()
+
+
+# The check is made where Python calls the estimator: a controller, which has
+# no exceptions, runs the arithmetic alone.
+_check_positive.controller_cost = _check_positive_cost  # type: ignore[attr-defined]
 
 
 # ── T1: a gamma posterior over the decay rate ───────────────────────────────
@@ -130,6 +150,7 @@ def t1_wait(alpha: float, beta: float, scale: float = 1.0) -> float:
         alpha, beta = cal.t1_update(2.0, 40_000.0, False, 20_000)
         print(round(cal.t1_wait(alpha, beta)))  # 15789
     """
+    _check_positive(alpha=alpha, beta=beta)
     return scale * beta / alpha
 
 
@@ -211,6 +232,7 @@ def ramsey_setting(
         wait_ns, phase = cal.ramsey_setting(500_000, 1e5, max_wait_ns=250.0)
         print(wait_ns, round(phase, 3))  # 250.0 0.785
     """
+    _check_positive(sigma_hz=sigma_hz)
     max_wait_ns = as_nanoseconds(max_wait_ns)
     wait_ns = scale * 1e9 / sigma_hz
     if max_wait_ns is not None:
@@ -309,7 +331,13 @@ def three_point_phase(
     p_minus: float, p_zero: float, p_plus: float, theta: float, delta: float
 ) -> float:
     """The phase error e in ``p = a - b cos(theta + e)``, from p measured at
-    theta - delta, theta and theta + delta (radians), whatever a and b are.
+    theta - delta, theta and theta + delta (radians). For positive contrast b
+    and a step delta that is not a multiple of pi, the estimate is independent
+    of the offset a and is wrapped to ``[-pi, pi)``.
+
+    Zero contrast or a step that is a multiple of pi leaves the phase
+    undetermined. A negative contrast is equivalent to a positive contrast
+    with the phase shifted by pi.
 
     p+ - p- = 2 b sin(delta) sin(theta + e) and
     p+ + p- - 2 p0 = 2 b (1 - cos(delta)) cos(theta + e).
@@ -325,7 +353,13 @@ def three_point_phase(
     """
     difference = p_plus - p_minus
     curvature = p_plus + p_minus - 2 * p_zero
-    angle = math.atan2(difference * (1 - math.cos(delta)), curvature * math.sin(delta))
+    # For negative sin(delta), swap the outer samples and use the positive
+    # sine so atan2 sees the correct quadrant.
+    sine = math.sin(delta)
+    if sine < 0.0:
+        difference = -difference
+        sine = -sine
+    angle = math.atan2(difference * (1 - math.cos(delta)), curvature * sine)
     error = angle - theta
     return (error + math.pi) % (2 * math.pi) - math.pi
 
@@ -884,6 +918,7 @@ def adaptive_t1_wait(shape: float, rate: float, scale: float = 0.51) -> float:
         shape, rate = cal.adaptive_t1_update(2.0, 40_000.0, 0, 20_000, 0.02, 0.01)
         print(round(cal.adaptive_t1_wait(shape, rate)))  # 8114
     """
+    _check_positive(shape=shape, rate=rate)
     return scale * rate / shape
 
 
@@ -973,6 +1008,25 @@ def binary_search_phase(mean_hz: float, wait_ns: float | Time) -> float:
     return (0.5 * math.pi - turn * mean_hz * wait_ns * 1e-9) % turn
 
 
+def _check_shots(*, function: str, shots_count: int) -> None:
+    """Refuses a number of shots that is not an int of at least 1."""
+    if isinstance(shots_count, bool) or not isinstance(shots_count, numbers.Integral):
+        raise InvalidTypeError(f"{function}: shots_count must be an int, got {shots_count!r}")
+    if shots_count < 1:
+        raise InvalidValueError(f"{function}: shots_count must be at least 1, got {shots_count}")
+
+
+def _check_shots_cost() -> OpCounts:
+    from .._op_tables import OpCounts
+
+    return OpCounts()
+
+
+# The check is made where Python calls the estimator: a controller, which has
+# no exceptions, runs the arithmetic alone.
+_check_shots.controller_cost = _check_shots_cost  # type: ignore[attr-defined]
+
+
 def decay_time(
     p0: float, p1: float, p3: float, spacing: float | Time, shots_count: int
 ) -> tuple[float, float, bool]:
@@ -1000,6 +1054,7 @@ def decay_time(
         t, sigma, ok = cal.decay_time(p(0), p(5_000), p(15_000), 5_000, 1000)
         print(round(t), round(sigma), ok)  # 20000 7561 True
     """
+    _check_shots(function="decay_time", shots_count=shots_count)
     spacing = as_nanoseconds(spacing)
     d1 = p1 - p0
     d3 = p3 - p0
@@ -1041,6 +1096,7 @@ def sparse_phase(
         theta, sigma = cal.sparse_phase(0.15, 0.15, 0.85, shots_count=100)
         print(round(theta, 3), round(sigma, 3))  # -2.356 0.072
     """
+    _check_shots(function="sparse_phase", shots_count=shots_count)
     y = p_minus - p_plus
     x = 2.0 * p_zero - p_minus - p_plus
     theta = math.atan2(y, x)

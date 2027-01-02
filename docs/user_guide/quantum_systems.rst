@@ -516,8 +516,11 @@ again with the same calibration takes what it built before. On
 ``transmon_surface17`` with its shipped calibration, building the system,
 its fingerprint, its pickles and its system file are as without them. A
 qudit of the same values at its index has the same tuning, whatever its
-label (a label is a name) and metadata; a qudit changed in any other value
-has none, unless a calibration gives it one. A system at a drift age
+label (a label is a name) and metadata, and ``replace()`` keeps it in a
+copy whose ``index``, ``frequency_hz`` and ``anharmonicity_hz`` are as
+they were, such as ``q.replace(t1_us=60.0)``; a change to any of them
+resets it. A qudit built with another value of any other field has none,
+unless a calibration gives it one. A system at a drift age
 (``drift(qs, age)``) is the exception: its true qudits and couplings keep
 the tunings, controls and g_c of the calibrated ones, the circuit being
 the device's at any age.

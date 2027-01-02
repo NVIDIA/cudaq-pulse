@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type Ref } from "react";
 import { starterExampleTitle } from "../../pulse/starterExampleTitles";
 import { StarterIqRecordingButton } from "../../pulse/StarterIqRecording";
 
@@ -32,7 +32,8 @@ function fileTree(paths: string[], starter?: string) {
   return root;
 }
 
-export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNew, onClose, onImport, starter, tools, hidden, compact }: {
+export default function WorkspaceFiles({ panelRef, paths, activePath, drafts, onOpen, onNew, onClose, onImport, starter, tools, hidden, compact }: {
+  panelRef?: Ref<HTMLElement>;
   paths: string[];
   activePath: string;
   drafts: string[];
@@ -120,7 +121,7 @@ export default function WorkspaceFiles({ paths, activePath, drafts, onOpen, onNe
     </ul>;
   }
 
-  return <aside id="compiler-workspace-files" aria-label="Workspace files" hidden={hidden}
+  return <aside ref={panelRef} tabIndex={-1} id="compiler-workspace-files" aria-label="Workspace files" hidden={hidden}
     className={`compiler-files flex min-w-0 flex-col overflow-hidden rounded-lg border bg-[var(--panel)] text-xs ${drop ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
     onDragOver={event => {
       if (!onImport || !event.dataTransfer.types.includes("Files")) return;

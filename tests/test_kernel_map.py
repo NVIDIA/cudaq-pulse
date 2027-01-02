@@ -51,6 +51,42 @@ def test_a_map_counts_qudits_in_ideal_gate_errors():
         two.gate_error(np.eye(8))
 
 
+@pytest.mark.level0
+def test_ideal_gate_rejects_invalid_inputs():
+    identity = KernelMap(np.eye(4), (0,), (2,))
+    for ideal, error, message in (
+        (None, InvalidTypeError, "a unitary matrix or a gate of pulse.gates"),
+        ({}, InvalidTypeError, "a unitary matrix or a gate of pulse.gates"),
+        ([[1, 0], ["a", 1]], InvalidTypeError, "a unitary matrix or a gate of pulse.gates"),
+        (np.eye(3), InvalidValueError, "its ideal gate is 2 x 2"),
+    ):
+        for reader in (identity.gate_error, identity.pauli_error):
+            with pytest.raises(error, match=message):
+                reader(ideal)
+
+
+@pytest.mark.parametrize(
+    "ideal",
+    [
+        [["1", "0"], ["0", "1"]],
+        np.array([[1, 0], ["1", 1]], dtype=object),
+        np.array([[1, 0], [None, 1]], dtype=object),
+    ],
+)
+def test_ideal_gate_does_not_coerce_non_numeric_entries(ideal):
+    identity = KernelMap(np.eye(4), (0,), (2,))
+    for reader in (identity.gate_error, identity.pauli_error):
+        with pytest.raises(InvalidTypeError, match="a unitary matrix or a gate of pulse.gates"):
+            reader(ideal)
+
+
+def test_ideal_gate_accepts_numeric_object_arrays():
+    identity = KernelMap(np.eye(4), (0,), (2,))
+    ideal = np.eye(2, dtype=object)
+    assert identity.gate_error(ideal) == pytest.approx(0)
+    assert all(value == pytest.approx(0) for value in identity.pauli_error(ideal).values())
+
+
 def _map_of(program, *args, **options):
     """The map of one run of *program* that the process readers of
     ``simulate``'s result read (``SimulationResult._process_map``)."""

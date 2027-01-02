@@ -7,15 +7,17 @@
 // service (python3 -m pulselab serve) against a throwaway state directory
 // on a free port, and drives headless Chrome over the DevTools protocol,
 // reusing the approach of pulse-lab/tools/pages/smoke-browser-lab.mjs.
-// Node builtins only; axe-core is the single added dependency.
+// Node builtins only, no added dependencies.
 //
 // Every page is checked at a desktop and a mobile viewport, in the dark
 // and light themes, for:
 //   - the expected heading (the page actually rendered),
 //   - uncaught exceptions and console errors,
 //   - horizontal overflow,
-//   - axe WCAG 2.1 A/AA violations, minus the tracked allowlist in
-//     allowlist.mjs (an entry that stops matching also fails).
+//   - accessibility: accessible names, landmarks, unique ids and, at the
+//     desktop viewport, keyboard reachability of key controls (a11y.mjs),
+//     minus the tracked allowlist in allowlist.mjs (an entry that stops
+//     matching also fails).
 //
 // Usage: node e2e/run.mjs [--skip-build] [--screenshots <dir>]
 // Environment: CHROME_BIN (browser binary), PYTHON (interpreter),
@@ -26,17 +28,35 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_ALLOWLIST, partitionViolations } from "./allowlist.mjs";
+import { checkAccessibility } from "./a11y.mjs";
+import { A11Y_ALLOWLIST, partitionViolations } from "./allowlist.mjs";
 
 const consoleDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pulseLabDir = resolve(consoleDir, "..");
 
+// keys: controls that must be reachable with Tab, matched against the
+// focused element's aria-label or text.
+const THEME_TOGGLE = /^Switch to the (dark|light) theme$/;
+const WORKSPACE_KEYS = [
+  /^Device$/,
+  /^Calibration$/,
+  /^Compiler$/,
+  /^Run$/,
+  /^Search workspace/,
+  THEME_TOGGLE,
+  /^Settings$/,
+];
 const PAGES = [
-  { name: "launcher", path: "/", heading: "Choose a workspace" },
-  { name: "device", path: "/device", heading: "Device" },
-  { name: "calibration", path: "/calibration", heading: "Calibration" },
-  { name: "compiler", path: "/", heading: "Compiler Explorer" },
-  { name: "run", path: "/run", heading: "Run" },
+  {
+    name: "launcher",
+    path: "/",
+    heading: "Choose a workspace",
+    keys: [/^Search workspace/, THEME_TOGGLE, /^(Open|Resume) workspace: Transmons$/],
+  },
+  { name: "device", path: "/device", heading: "Device", keys: WORKSPACE_KEYS },
+  { name: "calibration", path: "/calibration", heading: "Calibration", keys: WORKSPACE_KEYS },
+  { name: "compiler", path: "/", heading: "Compiler Explorer", keys: WORKSPACE_KEYS },
+  { name: "run", path: "/run", heading: "Run", keys: WORKSPACE_KEYS },
 ];
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 900, mobile: false },
@@ -47,7 +67,6 @@ const THEMES = [
   { name: "dark", value: "nvidia" },
   { name: "light", value: "nvidia-light" },
 ];
-const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 function parseArgs(argv) {
   const options = { skipBuild: false, screenshots: process.env.E2E_SCREENSHOTS || "" };
@@ -154,7 +173,17 @@ class Cdp {
     const message = { id, method, params };
     if (sessionId) message.sessionId = sessionId;
     return new Promise((resolveSend, reject) => {
-      this.pending.set(id, { resolve: resolveSend, reject });
+      // A page that never settles (a modal dialog, a busy main thread)
+      // would otherwise stall the whole suite.
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(method + " timed out after 30 s"));
+      }, 30_000);
+      const settle = (fn) => (value) => {
+        clearTimeout(timer);
+        fn(value);
+      };
+      this.pending.set(id, { resolve: settle(resolveSend), reject: settle(reject) });
       this.socket.send(JSON.stringify(message));
     });
   }
@@ -261,7 +290,7 @@ async function setTheme(cdp, sessionId, theme) {
       "Could not select the " + theme.name + ' theme (select shows "' + applied + '")'
     );
   }
-  // Let the new theme paint before axe measures contrast.
+  // Let the new theme paint before the page is checked.
   await evaluateFn(
     cdp,
     sessionId,
@@ -269,16 +298,7 @@ async function setTheme(cdp, sessionId, theme) {
   );
 }
 
-async function checkCombination(
-  cdp,
-  sessionId,
-  baseUrl,
-  page,
-  viewport,
-  theme,
-  axeSource,
-  screenshotsDir
-) {
+async function checkCombination(cdp, sessionId, baseUrl, page, viewport, theme, screenshotsDir) {
   const label = page.name + " / " + viewport.name + " / " + theme.name;
   const problems = [];
   await cdp.send(
@@ -379,45 +399,24 @@ async function checkCombination(
     );
   }
 
-  await evaluate(cdp, sessionId, axeSource);
-  const violations = await evaluateFn(
+  const violations = await checkAccessibility(
     cdp,
     sessionId,
-    (tags) =>
-      axe
-        .run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] })
-        .then((results) =>
-          results.violations.map((v) => ({
-            id: v.id,
-            impact: v.impact,
-            help: v.help,
-            helpUrl: v.helpUrl,
-            nodes: v.nodes.map((n) => ({
-              html: n.html,
-              target: n.target,
-              failureSummary: n.failureSummary,
-            })),
-          }))
-        ),
-    AXE_TAGS
+    evaluateFn,
+    viewport.mobile ? [] : page.keys
   );
   const { failures, allowed } = partitionViolations(page.name, violations);
   for (const failure of failures) {
     problems.push(
       label +
-        ": axe " +
+        ": " +
         failure.rule +
-        " (" +
-        failure.impact +
-        ") " +
+        ": " +
         failure.help +
-        "\n    " +
-        failure.node.html +
-        "\n    target: " +
+        " (" +
         failure.node.target.join(" ") +
-        (failure.node.failureSummary
-          ? "\n    " + failure.node.failureSummary.replace(/\n/g, "\n    ")
-          : "")
+        ")" +
+        (failure.node.html ? "\n    " + failure.node.html : "")
     );
   }
 
@@ -438,10 +437,6 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const chromeBin = findChrome();
   const python = process.env.PYTHON || "python3";
-  const axeSource = readFileSync(
-    join(consoleDir, "node_modules", "axe-core", "axe.min.js"),
-    "utf8"
-  );
 
   if (!options.skipBuild) {
     console.log("Building the console (npm run build:pulse) ...");
@@ -486,6 +481,12 @@ async function main() {
     await cdp.send("Page.enable", {}, sessionId);
     await cdp.send("Runtime.enable", {}, sessionId);
     await cdp.send("Log.enable", {}, sessionId);
+    await cdp.send("DOM.enable", {}, sessionId);
+    await cdp.send("Accessibility.enable", {}, sessionId);
+    // A leave-page prompt (unsaved edits) would block the next navigation.
+    cdp.on("Page.javascriptDialogOpening", () => {
+      cdp.send("Page.handleJavaScriptDialog", { accept: true }, sessionId).catch(() => {});
+    });
     await cdp.send(
       "Emulation.setEmulatedMedia",
       {
@@ -518,7 +519,6 @@ async function main() {
               page,
               viewport,
               theme,
-              axeSource,
               screenshotsDir
             );
             problems.push(...result.problems);
@@ -541,13 +541,14 @@ async function main() {
     cdp?.close();
     chrome?.kill("SIGTERM");
     service.kill("SIGTERM");
-    rmSync(workDir, { recursive: true, force: true });
+    // Chrome can still be writing its profile just after SIGTERM.
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
-  for (const entry of AXE_ALLOWLIST) {
+  for (const entry of A11Y_ALLOWLIST) {
     if (!usedAllowlistIssues.has(entry.issue)) {
       problems.push(
-        "Stale axe allowlist entry: " +
+        "Stale accessibility allowlist entry: " +
           entry.rule +
           " tracked in #" +
           entry.issue +

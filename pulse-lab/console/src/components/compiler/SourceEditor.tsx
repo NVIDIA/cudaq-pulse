@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
+import Editor, { DiffEditor, type Monaco, type OnMount } from "@monaco-editor/react";
 import { useExperimentStore } from "../../stores/experimentStore";
 import { toSource, useCircuitStore } from "../../stores/circuitStore";
 import type { SourceLanguage } from "../../stores/compilerStore";
@@ -8,6 +8,7 @@ import { monacoLanguage, configurePulseEditor } from "./mlirLanguage";
 import { compilerWordWrap } from "./editorOptions";
 import { browserRuntime } from "../../pulse/runtimeMode";
 import { monacoThemeFor } from "../../pulse/monacoTheme";
+import { readExperimentFile } from "../../pulse/experimentInputs";
 
 export type SourceJump = { line: number; sequence: number };
 export type LineFocus = { line: number; follow: boolean; column?: number; outputLine?: number };
@@ -55,11 +56,56 @@ const SourceEditor = ({
   const focusListener = useRef(onLineFocus);
   focusListener.current = onLineFocus;
   const [editorReady, setEditorReady] = useState(false);
+  const [comparison, setComparison] = useState<
+    | { key: string; status: "loading" }
+    | { key: string; status: "ready"; saved: string }
+    | { key: string; status: "error"; message: string }
+  >();
+  const requestId = useRef(0);
+  const comparisonKey = JSON.stringify([snapshot, path, capturedInput, showWorkingFile, projectJson, loading]);
+  const currentComparisonKey = useRef(comparisonKey);
+  currentComparisonKey.current = comparisonKey;
   const isReadOnly = Boolean(snapshot) || loading;
   const language = monacoLanguage(path);
   const modelPath = snapshot ? `snapshot/${snapshot}/${capturedInput ? "inputs/" : "files/"}${path}` : `project/${path}`;
   const sdkSource = browserRuntime && !snapshot && language === "python";
   const browserPython = language === "python" && import.meta.env.VITE_PULSE_PYTHON_RUNTIME === "1";
+  const canCompare = Boolean(
+    snapshot &&
+    path &&
+    !loading &&
+    !projectJson &&
+    showWorkingFile &&
+    !/\.(?:packed|mlirbc)$/i.test(path)
+  );
+
+  useEffect(() => {
+    requestId.current += 1;
+    setComparison(undefined);
+    return () => { requestId.current += 1; };
+  }, [comparisonKey]);
+
+  const closeComparison = () => {
+    requestId.current += 1;
+    setComparison(undefined);
+  };
+
+  const compareWithSavedFile = async () => {
+    if (!canCompare) return;
+    const id = ++requestId.current;
+    const key = comparisonKey;
+    setComparison({ key, status: "loading" });
+    try {
+      // No run ID: this reads the current workspace file rather than the recorded snapshot.
+      const saved = await readExperimentFile(path);
+      if (id !== requestId.current || key !== currentComparisonKey.current) return;
+      setComparison({ key, status: "ready", saved: saved.text });
+    } catch (error) {
+      if (id !== requestId.current || key !== currentComparisonKey.current) return;
+      const message = error instanceof Error ? error.message : "The saved workspace file could not be read.";
+      setComparison({ key, status: "error", message: message || "The saved workspace file could not be read." });
+    }
+  };
 
   const handleEditorMount: OnMount = useCallback((ed, monaco) => {
     editorRef.current = ed;
@@ -146,6 +192,7 @@ const SourceEditor = ({
           {!compact && <button type="button" className={control} onClick={onNewSource} disabled={loading}>New source</button>}
           {snapshot
             ? <>
+                {canCompare && <button type="button" className={control} onClick={compareWithSavedFile}>Compare with saved file</button>}
                 {showWorkingFile && <button className={control} onClick={() => onPath(path)}>Working file</button>}
                 {onUseCapturedDraft && <button className={control} onClick={onUseCapturedDraft}>Use captured text as draft</button>}
               </>
@@ -160,7 +207,45 @@ const SourceEditor = ({
       </div>
       {notice && <p role="status" className="border-b border-[var(--border)] px-3 py-1 text-xs text-[var(--muted)]">{notice}</p>}
       <div className="compiler-editor-body min-h-0 flex-1">
-        {path && !projectJson && !/\.(?:packed|mlirbc)$/i.test(path)
+        {comparison?.key === comparisonKey ? (
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-xs">
+              <span className="text-[var(--text)]">Recorded source</span>
+              <span aria-hidden="true" className="text-[var(--muted)]">→</span>
+              <span className="text-[var(--text)]">Saved workspace file</span>
+              <button type="button" className={`ml-auto ${control}`} onClick={closeComparison}>Close comparison</button>
+            </div>
+            {comparison.status === "loading" ? (
+              <p role="status" className="p-3 text-xs text-[var(--muted)]">Loading saved workspace file…</p>
+            ) : comparison.status === "error" ? (
+              <p role="alert" className="p-3 text-xs text-rose-400">Could not compare with the saved workspace file: {comparison.message}</p>
+            ) : comparison.saved === value ? (
+              <p role="status" className="p-3 text-xs text-[var(--muted)]">No differences. The recorded source and saved workspace file are identical.</p>
+            ) : (
+              <DiffEditor
+                height="100%"
+                original={value}
+                modified={comparison.saved}
+                language={language}
+                theme={monacoThemeFor(theme)}
+                beforeMount={configurePulseEditor}
+                options={{
+                  ariaLabel: "Recorded source compared with saved workspace file",
+                  readOnly: true,
+                  originalEditable: false,
+                  renderSideBySide: true,
+                  minimap: { enabled: false },
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  fontSize,
+                  lineNumbers: "on",
+                  padding: { top: 8, bottom: 8 },
+                  ...compilerWordWrap,
+                }}
+              />
+            )}
+          </div>
+        ) : path && !projectJson && !/\.(?:packed|mlirbc)$/i.test(path)
           ? <Editor
               height="100%"
               path={modelPath}

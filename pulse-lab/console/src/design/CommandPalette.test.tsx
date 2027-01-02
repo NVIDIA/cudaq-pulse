@@ -22,6 +22,32 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScroll;
 });
 
+it.each(["Home", "End"])("leaves %s and its Shift variant to the search input", (key) => {
+  const first: PaletteItem = { id: "run", group: "Commands", label: "Run", run: vi.fn() };
+  const second: PaletteItem = { id: "results", group: "Commands", label: "Run results", run: vi.fn() };
+  render(<CommandPalette open onClose={vi.fn()} items={[first, second]} />);
+  const search = screen.getByRole("combobox");
+  fireEvent.change(search, { target: { value: "run" } });
+  expect(fireEvent.keyDown(search, { key })).toBe(true);
+  expect(fireEvent.keyDown(search, { key, shiftKey: true })).toBe(true);
+});
+
+it("keeps arrow navigation and Enter selection in the command palette", async () => {
+  const run = vi.fn();
+  const first: PaletteItem = { id: "run", group: "Commands", label: "Run", run };
+  const second: PaletteItem = { id: "results", group: "Commands", label: "Run results", run: vi.fn() };
+  render(<CommandPalette open onClose={vi.fn()} items={[first, second]} />);
+  const search = screen.getByRole("combobox");
+  fireEvent.change(search, { target: { value: "run" } });
+  expect(fireEvent.keyDown(search, { key: "ArrowDown" })).toBe(false);
+  expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Run results");
+  expect(fireEvent.keyDown(search, { key: "ArrowUp" })).toBe(false);
+  expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Run");
+  expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 it("keeps the keyboard choice when matching workspace results arrive", () => {
   const first: PaletteItem = { id: "route", group: "Go to", label: "Run", run: vi.fn() };
   const choice: PaletteItem = { id: "topic", group: "Learn", label: "Run results", run: vi.fn() };
