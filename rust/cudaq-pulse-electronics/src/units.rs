@@ -220,7 +220,18 @@ impl Time {
         if !clock_ghz.is_finite() || clock_ghz <= 0.0 {
             return Err(UnitError::InvalidClock);
         }
-        Ok(self.ratio().as_ref() * decimal_ratio(clock_ghz)?)
+        let cycles = self.ratio().as_ref() * decimal_ratio(clock_ghz)?;
+        // As Python's in_cycles: a float may be off by 4 units in its last
+        // place, up to 2**-10 cycles, so 7 / 2.4 ns at 2.4 GHz is 7 cycles.
+        if !cycles.is_integer() {
+            let whole = (&cycles + BigRational::new(1.into(), 2.into())).floor();
+            let (numerator, denominator) = (cycles.numer(), cycles.denom());
+            let off = (numerator - whole.numer() * denominator).abs() << 50usize;
+            if off <= numerator.abs().min(denominator << 40usize) {
+                return Ok(whole);
+            }
+        }
+        Ok(cycles)
     }
 }
 
