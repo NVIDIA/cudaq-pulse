@@ -7,6 +7,7 @@ import { NAV_TABS, resolveDeviceCategory } from "../config/navigation";
 import { PulseRpcError, rpc, workspaceId } from "./rpc";
 import { browserRuntime, labRoot } from "./runtimeMode";
 import type { WorkspaceBundle } from "./workspaceTransfer";
+import type { LabBuild } from "./browser/labBuild";
 
 export interface Workspace {
   name: string;
@@ -14,6 +15,8 @@ export interface Workspace {
   default_recipe?: string;
   default_calibration_recipe?: string;
   share_error?: string;
+  /** The build that made the opened share, when it differs from this Lab's. */
+  shared_build?: LabBuild;
   environment: Record<string, unknown>;
   hardware_backends?: Record<string, {
     host_environment?: string[];

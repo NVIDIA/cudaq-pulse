@@ -1,9 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { serveBrowserStarters } from "./browserStarters.js";
+import { setLabBuildEnv } from "./labBuildEnv.js";
 
 const serviceUrl = process.env.PULSE_LAB_URL ?? "http://127.0.0.1:8765";
 const LOOPBACK_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/;
+
+setLabBuildEnv();
 
 export default defineConfig({
   plugins: [react(), {

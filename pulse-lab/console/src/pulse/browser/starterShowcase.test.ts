@@ -8,6 +8,7 @@ import target from "../../../../browser-starter/devices/chevron-target.json?raw"
 import device from "../../../../examples/starters/transmons/devices/surface17-system.json?raw";
 import { runEngine } from "./engine";
 import { browserRpc } from "./workspace";
+import { encodeShare } from "./portable";
 import { readWorkspaceBundle } from "../workspaceTransfer";
 
 interface SavedFile { path: string; text: string; revision: string }
@@ -413,5 +414,38 @@ it("lists paths without including the retired bundled Python example or changing
     expect(await browserRpc("list_files", {})).toContainEqual({ path, size: 4 });
   } finally {
     mock.stored.delete(key);
+  }
+});
+
+it("names the build of a link made with another Lab build, and opens the same program either way", async () => {
+  const originalHash = location.hash;
+  const lab = "a".repeat(40);
+  const compiler = "b".repeat(40);
+  vi.stubEnv("VITE_PULSE_LAB_COMMIT", lab);
+  vi.stubEnv("VITE_PULSE_COMPILER_REVISION", compiler);
+  vi.stubEnv("VITE_PULSE_COMPILER_ABI", "58");
+  const bundle = { format: "cudaq-pulse.lab.experiment/1", source: "module {}\n",
+    recipe: { name: "Stamped", target: "Transmons", axes: [], parameters: {}, shots: 0, routine: {
+      kind: "mlir", source: "stamped.mlir", entry: "main",
+      options: { compile_only: true, concrete: true, place_qudits: false, bindings: {}, clock_ghz: 1 } } } };
+  const open = async (build?: object) => {
+    const share = encodeShare(JSON.stringify({ ...bundle, build }));
+    expect(share).toBeDefined();
+    location.hash = "/run?" + new URLSearchParams({ share: share! });
+    return await browserRpc("workspace", {}) as { default_recipe: string; shared_build?: unknown };
+  };
+  try {
+    const plain = await open();
+    expect(plain.default_recipe).toMatch(/^experiments\/shared-/);
+    expect(plain).not.toHaveProperty("shared_build");
+    const same = await open({ lab, compiler, abi: 58 });
+    expect(same).toEqual(expect.objectContaining({ default_recipe: plain.default_recipe }));
+    expect(same).not.toHaveProperty("shared_build");
+    const other = { lab: "c".repeat(40), compiler, abi: 57 };
+    await expect(open(other)).resolves.toMatchObject({ default_recipe: plain.default_recipe, shared_build: other });
+  } finally {
+    vi.unstubAllEnvs();
+    location.hash = originalHash;
+    await browserRpc("workspace", {});
   }
 });

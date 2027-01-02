@@ -8,6 +8,7 @@ import { rpc } from "../rpc";
 import { labRoot } from "../runtimeMode";
 import { workspaceRecordingUrl, type WorkspaceEntry } from "../Workspace";
 import { readWorkspaceBundle, recordedRunTransferLimit, workspaceFormat } from "../workspaceTransfer";
+import { labBuild } from "./labBuild";
 import { encodeShare, shareLinkLimit, starterExampleShare, type PortableExperiment } from "./portable";
 
 const button = "min-h-8 rounded border border-[var(--border)] px-3 text-xs hover:border-[var(--accent)]";
@@ -50,7 +51,9 @@ export default function ShareExperiment({ path }: { path?: string }) {
       const { starter_workspace, ...exported } = await rpc<PortableExperiment & { starter_workspace?: string }>(
         "export_browser_experiment", { path, include_starter: true });
       setStarterWorkspace(starter_workspace);
-      setBundle(JSON.stringify(exported));
+      // The stamp names the Lab and compiler build, so whoever opens the share can tell when theirs differs.
+      const build = labBuild();
+      setBundle(JSON.stringify({ ...exported, ...(build && { build }) }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally { setPending(false); }

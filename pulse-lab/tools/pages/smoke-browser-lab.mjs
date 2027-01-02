@@ -275,6 +275,17 @@ try {
   await page("Page.navigate", { url: shared.href });
   await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(recipePath)}`),
     "the shared Rabi experiment imported by URL");
+  const buildBanner = `document.querySelector('[aria-label="Shared from another build"]')`;
+  assert.equal(await evaluate(`Boolean(${buildBanner})`), false, "An unstamped link shows no build banner");
+  // The same experiment stamped by another Lab build opens the same recipe and names that build.
+  const otherBuild = { lab: "0".repeat(40), compiler: revision, abi: Number(buildScript.match(/^pulse_abi=(\d+)$/m)[1]) };
+  const stamped = new URL(url);
+  stamped.hash = "/run?" + new URLSearchParams({
+    share: Buffer.from(JSON.stringify({ ...JSON.parse(payload), build: otherBuild })).toString("base64url") });
+  await navigate(stamped.href);
+  const bannerText = await until(() => evaluate(`${buildBanner}?.textContent`), "the banner for a link from another build");
+  assert.match(bannerText, /Made with: Lab 000000000, compiler [0-9a-f]{9}, C ABI \d+\. This Lab: Lab [0-9a-f]{9}/);
+  assert.equal(await evaluate(`document.querySelector("#run")?.dataset.recipe`), recipePath);
   const editor = new URL(url);
   editor.hash = "/?" + new URLSearchParams({ recipe: recipePath, source: sourcePath });
   await navigate(editor.href);
@@ -921,7 +932,13 @@ try {
     const sharedBytes = Buffer.from(sharedPayload, "base64url");
     const sharedBundle = JSON.parse(sharedBytes);
     assert.equal(sharedBundle.electronics, rack.text);
-    const importedPath = `experiments/shared-${sha256(sharedBytes).slice(0, 16)}.lab.json`;
+    // Every share names the Lab commit and the compiler build of its engine.
+    assert.equal(sharedBundle.build.compiler, revision);
+    assert.equal(sharedBundle.build.abi, otherBuild.abi);
+    assert.match(sharedBundle.build.lab, /^[0-9a-f]{40}$/);
+    if (process.env.GITHUB_SHA) assert.equal(sharedBundle.build.lab, process.env.GITHUB_SHA);
+    const { build: _build, ...unstamped } = sharedBundle;
+    const importedPath = `experiments/shared-${sha256(JSON.stringify(unstamped)).slice(0, 16)}.lab.json`;
     await clickButton("Close");
     await navigate(sharedLocation.href);
     await until(() => evaluate(`document.querySelector("#run")?.dataset.recipe === ${JSON.stringify(importedPath)}`),

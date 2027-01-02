@@ -17,6 +17,7 @@ import { browserPythonExampleAssets } from "./pythonExamples";
 import { annotateCapturedPythonMlir } from "./pythonMlirLocations";
 import { starterPythonExamplePaths } from "./pythonStarters";
 import { deriveElectronics } from "./electronics";
+import { labBuild, sameBuild, unstampBundle, type LabBuild } from "./labBuild";
 import { decodeShare, portableExperiment, starterExampleShare, validPythonCapture,
   type PortableExperiment, type PythonCaptureProvenance } from "./portable";
 import { compositionExtension, starterCompositionFile, starterCompositionPath } from "../../components/topology/controlComposition";
@@ -227,7 +228,8 @@ async function capturedSources(value: unknown): Promise<SourceFile[]> {
 
 let seeded: Promise<void> | undefined;
 const unavailableStarterFiles = new Set<string>();
-let sharedOpening: { link: string; result: Promise<{ shared?: string; share_error?: string }> } | undefined;
+type SharedOpening = { shared?: string; share_error?: string; shared_build?: LabBuild };
+let sharedOpening: { link: string; result: Promise<SharedOpening> } | undefined;
 const starterPacks = new Map<string, Promise<Record<string, string> | undefined>>();
 
 function starterFiles(project: typeof catalog[number]) {
@@ -315,8 +317,15 @@ async function openSharedExperiment(link: string | null) {
     return {};
   }
   if (sharedOpening?.link !== link) {
-    const opened = link === starterExampleShare ? openBundledStarter() : Promise.resolve().then(() => importBundle(decodeShare(link)));
-    const result = opened.then(shared => ({ shared }))
+    const opened = link === starterExampleShare ? openBundledStarter().then(shared => ({ shared }))
+      : Promise.resolve().then(async () => {
+        const { payload, build } = unstampBundle(decodeShare(link));
+        const shared = await importBundle(payload);
+        // A link made with another build names it, since its program may compile differently here.
+        const current = labBuild();
+        return { shared, ...(build && !(current && sameBuild(build, current)) && { shared_build: build }) };
+      });
+    const result: Promise<SharedOpening> = opened
       .catch(error => ({ share_error: error instanceof Error ? error.message : "Unable to open the shared experiment." }));
     sharedOpening = { link, result };
   }
@@ -1612,11 +1621,11 @@ export async function browserRpc(method: string, params: Record<string, unknown>
     const loading = seed();
     if (link) await loading;
     else void loading.catch(() => undefined);
-    const { shared, share_error } = await openSharedExperiment(link);
+    const { shared, share_error, shared_build } = await openSharedExperiment(link);
     return { id: workspace.id, name: workspace.name, root: workspace.root,
       default_recipe: shared ?? workspace.default_recipe,
       default_calibration_recipe: starter?.default_calibration_recipe,
-      share_error, environment: {}, hardware_backends: {} };
+      share_error, ...(shared_build && { shared_build }), environment: {}, hardware_backends: {} };
   }
   await seed();
   const { shared, share_error } = await openSharedExperiment(link);
@@ -1692,7 +1701,7 @@ export async function browserRpc(method: string, params: Record<string, unknown>
       const payload = checkedBundle(params.payload);
       const document = JSON.parse(payload);
       return document?.format === "cudaq-pulse.lab.iq-recording/1" ? importIqRecording(document)
-        : { path: await importBundle(payload, params.captured_sources) };
+        : { path: await importBundle(unstampBundle(payload).payload, params.captured_sources) };
     }
     case "open_starter_iq_recording": {
       if (starter?.starter !== "transmons") fail("Open the Transmons starter to inspect this recording.");

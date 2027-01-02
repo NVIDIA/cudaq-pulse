@@ -20,6 +20,7 @@ import { DEVICE_CATEGORIES, deviceCategorySearch, legacyQecLocation, NAV_TABS,
   SECTION_NAV, workspaceRecipeSearch } from "./config/navigation";
 import CommandPalette, { ShortcutSheet, type PaletteItem } from "./design/CommandPalette";
 import Toaster from "./design/Toaster";
+import { AboutBuild, SharedBuildBanner } from "./pulse/browser/LabBuildNotes";
 import { Icon } from "./design/icons";
 import { history, useHistory } from "./design/history";
 import { useMotionPreference, type MotionPreference } from "./design/motion";
@@ -553,6 +554,7 @@ const AppShell = () => {
           className="mx-3 my-2 break-words rounded border border-[var(--border)] p-2 text-xs text-[var(--danger)]">
           Could not open the shared experiment. {workspace.share_error}
         </p>}
+        {routeParams.has("share") && workspace.shared_build && <SharedBuildBanner build={workspace.shared_build} />}
         <Suspense
           fallback={
             <div className="space-y-4 p-2" role="status" aria-label="Loading view">
@@ -684,6 +686,7 @@ const AppShell = () => {
             {error && <p role="alert" className="text-danger">{error}</p>}
             {workspace && !browserRuntime && <a href={scopedUrl("/lab")} className="pl-link-row">Open advanced workbench <Icon name="chevronRight" size={14} /></a>}
           </section>
+          {browserRuntime && <AboutBuild />}
           {workspace && !browserRuntime && <ProjectEnvironment visible={settingsOpen} focusField={settingsField}
             onSaved={() => {
               setEnvironmentVersion(version => version + 1);
