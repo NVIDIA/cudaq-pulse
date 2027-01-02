@@ -3978,10 +3978,11 @@ private:
       takeOff(loops.back(), later->firsts.size());
     for (const Left::Early &early : later->early)
       takeOff(early.loop, early.firsts.size());
-    // A loop that states its period keeps its first round (carriedPlace).
-    if (llvm::any_of(peeled, [&](mlir::scf::ForOp loop) {
-          return !tripsOf(loop) || loop->hasAttr("pulse.period_cycles");
-        }))
+    // A loop whose rounds are not known cannot have its first rounds taken
+    // off. One that states its period is asked all the same (askFirstRounds),
+    // and the scheduler reports a retune that cannot repeat at it.
+    if (llvm::any_of(peeled,
+                     [&](mlir::scf::ForOp loop) { return !tripsOf(loop); }))
       return std::nullopt;
     return std::move(later->at);
   }
@@ -4365,8 +4366,7 @@ private:
         pulse::enclosingLoops(change);
     Rounds from(loops.size(), 0);
     for (mlir::scf::ForOp loop : peeled)
-      if (auto level = llvm::find(loops, loop);
-          level != loops.end() && !loop->hasAttr("pulse.period_cycles"))
+      if (auto level = llvm::find(loops, loop); level != loops.end())
         from[level - loops.begin()] = std::max<int64_t>(fronts.lookup(loop), 1);
     return atOrAfter(next, at, loops, from);
   }
@@ -4543,11 +4543,12 @@ private:
 
   /// `loop` split at round `front`, or written out (`front` 0) where that is
   /// at most kMostRoundsWrittenOut rounds in all the loops around it, for
-  /// `change`: no one start and period places it in all its rounds.
+  /// `change`: no one start and period places it in all its rounds. A loop
+  /// that states its period is asked all the same: the scheduler reports
+  /// the retune that cannot repeat at it.
   void split(mlir::Operation *change, mlir::scf::ForOp loop, int64_t front) {
     std::optional<int64_t> trips = tripsOf(loop);
-    if (pulse::kCoupled || !trips || *trips <= 1 ||
-        loop->hasAttr("pulse.period_cycles"))
+    if (pulse::kCoupled || !trips || *trips <= 1)
       return;
     if (!front) {
       int64_t rounds = *trips;
