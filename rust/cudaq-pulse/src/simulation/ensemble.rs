@@ -410,8 +410,9 @@ impl SimulationResult {
     /// and final density. The resulting acceptance is relative to the original
     /// ensemble, and each kept measurement record retains its original columns.
     ///
-    /// This returns an error if the selected branches have no probability or
-    /// if the solver used trajectories, whose results have no branches.
+    /// This returns an error if the selected branches have no probability.
+    /// A result of trajectories has one branch, as its program takes no
+    /// measurements: keeping it returns the result unchanged.
     /// Records and their IQ data are omitted when a reported outcome occurs
     /// in both kept and rejected branches.
     #[doc = include_str!("../python_links/SimulationResult/postselect.md")]
@@ -433,16 +434,24 @@ impl SimulationResult {
 
     fn postselect_impl(
         &self,
-        keep: impl FnMut(&Branch) -> bool,
+        mut keep: impl FnMut(&Branch) -> bool,
         use_shot_identity: bool,
     ) -> Result<Self, Error> {
+        let kept = self.branches.iter().map(&mut keep).collect::<Vec<_>>();
         if self.trajectory.is_some() {
+            // A program simulated by trajectories takes no measurements, so
+            // its result has the one branch, kept whole or not at all.
+            if kept.iter().all(|&keep| keep) {
+                return Ok(self.clone());
+            }
+            if !kept.iter().any(|&keep| keep) {
+                return Err(Error::EmptyPostselection(kept.len()));
+            }
             return Err(Error::UnsupportedFeature(
-                "this result of trajectories holds no branches to post-select yet (a program \
+                "a result of trajectories keeps all of its branches or none (a program \
                  simulated by trajectories takes no measurements yet)",
             ));
         }
-        let kept = self.branches.iter().map(keep).collect::<Vec<_>>();
         let selected = self
             .branches
             .iter()
