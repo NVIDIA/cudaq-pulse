@@ -212,6 +212,10 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
     setSelectedEvent(null);
     setPendingEvent(undefined);
   }, [run?.id, point]);
+  useEffect(() => {
+    setDiagnosticFilter("");
+    setSelectedDiagnostic(undefined);
+  }, [run?.id]);
   const routine = run?.recipe?.routine;
   const python = routine?.kind === "python" || (routine?.kind === "visual" && routine.options?.language === "python");
   const recordedPoint = result?.pointIndex ?? run?.point_index;
@@ -278,6 +282,7 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
   const selectedDiagnosticIndex = matchingDiagnostics.some(item => item.index === selectedDiagnostic)
     ? selectedDiagnostic : matchingDiagnostics[0]?.index;
   const selectedDiagnosticMessage = matchingDiagnostics.find(item => item.index === selectedDiagnosticIndex)?.message;
+  const copiedDiagnostic = showDiagnostics ? selectedDiagnosticMessage : undefined;
   const compiledPath = result?.draftSource ?? run?.recipe?.routine.source;
   const currentSource = Boolean(run && (snapshot === run.id || source === compiledPath &&
     (result?.draftText !== undefined ? sourceText === result.draftText : saved && run.source_revision === revision)));
@@ -616,8 +621,8 @@ const OutputPanel = ({ result, busy, error, source, revision, recipeRevision, se
       </div>
       {run && <div className="compiler-output-actions flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--muted)]">
         <span className="break-all">{run.id.slice(0, 8)}{sourceStatus && ` · ${sourceStatus}`}{recipeRevision && run.recipe_revision !== recipeRevision ? " · Earlier experiment revision" : ""}</span>
-        {(actualLines.length > 0 || selectedDiagnosticMessage !== undefined) && <CopyButton className={action} text={() => selectedDiagnosticMessage ?? copyText()}
-          title={selectedDiagnosticMessage === undefined && selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} />}
+        {(actualLines.length > 0 || copiedDiagnostic !== undefined) && <CopyButton className={action} text={() => copiedDiagnostic ?? copyText()}
+          title={copiedDiagnostic === undefined && selected?.language === "mlir" ? "Copy MLIR with source locations" : undefined} />}
         {downloadHref && <a className={action} href={downloadHref} download={browserRuntime ? undefined : true}>Download</a>}
         {selected?.name === "scheduled_mlir" && artifact?.encoding === "utf-8" && run.status === "succeeded" && (
           <button type="button" className={action} onClick={() => onSaveMlir(loadedText, run, recordedPoint)}>
