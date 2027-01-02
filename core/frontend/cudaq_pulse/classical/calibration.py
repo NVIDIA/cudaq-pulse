@@ -34,11 +34,12 @@ guide).
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .._errors import InvalidValueError, _hide
+from .._errors import InvalidTypeError, InvalidValueError, _hide
 from .._units import Time, as_nanoseconds
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -973,6 +974,25 @@ def binary_search_phase(mean_hz: float, wait_ns: float | Time) -> float:
     return (0.5 * math.pi - turn * mean_hz * wait_ns * 1e-9) % turn
 
 
+def _check_shots(*, function: str, shots_count: int) -> None:
+    """Refuses a number of shots that is not an int of at least 1."""
+    if isinstance(shots_count, bool) or not isinstance(shots_count, numbers.Integral):
+        raise InvalidTypeError(f"{function}: shots_count must be an int, got {shots_count!r}")
+    if shots_count < 1:
+        raise InvalidValueError(f"{function}: shots_count must be at least 1, got {shots_count}")
+
+
+def _check_shots_cost() -> OpCounts:
+    from .._op_tables import OpCounts
+
+    return OpCounts()
+
+
+# The check is made where Python calls the estimator: a controller, which has
+# no exceptions, runs the arithmetic alone.
+_check_shots.controller_cost = _check_shots_cost  # type: ignore[attr-defined]
+
+
 def decay_time(
     p0: float, p1: float, p3: float, spacing: float | Time, shots_count: int
 ) -> tuple[float, float, bool]:
@@ -1000,6 +1020,7 @@ def decay_time(
         t, sigma, ok = cal.decay_time(p(0), p(5_000), p(15_000), 5_000, 1000)
         print(round(t), round(sigma), ok)  # 20000 7561 True
     """
+    _check_shots(function="decay_time", shots_count=shots_count)
     spacing = as_nanoseconds(spacing)
     d1 = p1 - p0
     d3 = p3 - p0
@@ -1041,6 +1062,7 @@ def sparse_phase(
         theta, sigma = cal.sparse_phase(0.15, 0.15, 0.85, shots_count=100)
         print(round(theta, 3), round(sigma, 3))  # -2.356 0.072
     """
+    _check_shots(function="sparse_phase", shots_count=shots_count)
     y = p_minus - p_plus
     x = 2.0 * p_zero - p_minus - p_plus
     theta = math.atan2(y, x)
