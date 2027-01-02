@@ -9,6 +9,7 @@ import ToolchainReadiness, { type ToolchainAccess } from "../../pulse/ToolchainR
 import { useExperimentStore } from "../../stores/experimentStore";
 import SweepBuilder from "./SweepBuilder";
 import SweepResults from "./SweepResults";
+import SaveSweepPoint from "./SaveSweepPoint";
 import ExperimentPicker from "./ExperimentPicker";
 import "./sweeps.css";
 import RunHistory from "../history/RunHistory";
@@ -391,6 +392,8 @@ const SweepsTab = ({ mode = "sweeps", calibration = false, embedded = false, onC
               errorHint={errorInControls ? "See the Run controls for details." : "See Recorded outputs for details."}
               initialPoint={run.id === chosenRun ? chosenPoint : undefined}
               defaultPoint={params.has("point") ? undefined : run.results?.[0]?.index}
+              renderPointAction={point => <SaveSweepPoint key={point.index} run={run} point={point} recipes={recipes}
+                onSaved={path => setSearch({ recipe: path })} />}
               onPointSelect={selectResultPoint} />}
           {renderInspection({ recipe: record, run, runs, errorInControls, loading: busy,
           selectRun: id => {
