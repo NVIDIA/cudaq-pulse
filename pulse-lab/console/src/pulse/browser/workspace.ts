@@ -990,7 +990,7 @@ async function plan(
         recipe.axes.length || Object.keys(recipe.parameters ?? {}).length ||
         !bindings || typeof bindings !== "object" || Array.isArray(bindings) || Object.keys(bindings).length ||
         typeof clock !== "number" || !Number.isFinite(clock) || clock <= 0)) {
-      fail("A motion inspection bundle needs concrete Pulse MLIR at main, a positive clock, and empty sweep bindings.");
+      fail("A compile-only inspection bundle needs concrete Pulse MLIR at main, a positive clock, and empty sweep bindings.");
     }
   }
   const sourcePath = graphRoutine ? visualPath(recipe.routine.source) : recipe.routine.source;

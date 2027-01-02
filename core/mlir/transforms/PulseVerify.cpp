@@ -66,7 +66,7 @@ mlir::LogicalResult checkCalls(mlir::ModuleOp module);
 
 namespace pulse {
 /// A scheduled loop keeps the period it states (StatedPeriods.cpp).
-mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop);
+mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop, bool changes);
 } // namespace pulse
 
 namespace {
@@ -421,7 +421,8 @@ private:
     bool first = !second;
     if (!first && !unwalked.empty() && unwalked.count(loop))
       return;
-    if (first && mlir::failed(pulse::checkStatedPeriod(loop))) [[unlikely]] {
+    if (first && mlir::failed(pulse::checkStatedPeriod(loop, /*changes=*/true)))
+        [[unlikely]] {
       hadError = true;
       unwalked.insert(loop);
       return;
